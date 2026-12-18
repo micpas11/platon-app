@@ -543,7 +543,7 @@ struct NutritionView: View {
                                 .padding(.top, 8)
                             Button("OK") { showSaveFailedAlert = false }
                                 .platonPopStart()
-                                .padding(.top, 14)
+                                .padding(.top, 11)
                         }
                     }
                 } else if let entry = entryToCopy {
@@ -576,7 +576,7 @@ struct NutritionView: View {
                                         }
                                         .padding(.horizontal, PlatonLayout.cardPadH)
                                         .padding(.vertical, PlatonLayout.cardPadV)
-                                        .frame(minHeight: 56)
+                                        .frame(minHeight: 44)
                                         .background(PlatonColor.surface)
                                         .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS))
                                     }
@@ -584,7 +584,7 @@ struct NutritionView: View {
                                 }
                             }
                         }
-                        .padding(.top, 14)
+                        .padding(.top, 11)
                     }
                 }
             }
@@ -772,7 +772,7 @@ struct NutritionView: View {
                 .minimumScaleFactor(0.9)
                 .padding(.horizontal, PlatonLayout.gap)
                 .padding(.vertical, PlatonLayout.gapRow)
-                .frame(minHeight: 48)
+                .frame(minHeight: 44)
                 .background(PlatonColor.surfaceSecondary)
                 .foregroundStyle(PlatonColor.text)
                 .clipShape(Capsule())
@@ -1066,7 +1066,7 @@ struct NutritionView: View {
             // Patch 120 (N-13): the header tap target is 54pt
             // total (5pt vertical padding included) — the
             // reference `.meal-head` height.
-            .frame(minHeight: 54)
+            .frame(minHeight: 44)
             .contentShape(Rectangle())
             .overlay(alignment: .trailing) {
                 Button {
@@ -1641,11 +1641,11 @@ private struct CopyMealsPage: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, PlatonLayout.cardPadH)
-            .padding(.vertical, 13)
+            .padding(.vertical, 11)
             .background(PlatonColor.linkSoft)
             .foregroundStyle(PlatonColor.accent)
             .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS))
-            .padding(.top, 16)
+            .padding(.top, 13)
             // `.cm-monthnav` (L2747): margin-top 20 = the 12pt
             // stack gap + 8pt here. Month label `.cm-mlabel`
             // (L2748): 18/700, −0.015em = −0.27pt at 18pt, full
@@ -1659,7 +1659,7 @@ private struct CopyMealsPage: View {
                     Image(systemName: "chevron.left")
                         .font(.system(size: PlatonLayout.glyphChevron, weight: .semibold))
                 }
-                .frame(width: 36, height: 36)
+                .frame(width: PlatonLayout.iconButtonSize, height: PlatonLayout.iconButtonSize)
                 .background(PlatonColor.surfaceSecondary)
                 .foregroundStyle(PlatonColor.text)
                 .clipShape(Circle())
@@ -1677,7 +1677,7 @@ private struct CopyMealsPage: View {
                     Image(systemName: "chevron.right")
                         .font(.system(size: PlatonLayout.glyphChevron, weight: .semibold))
                 }
-                .frame(width: 36, height: 36)
+                .frame(width: PlatonLayout.iconButtonSize, height: PlatonLayout.iconButtonSize)
                 .background(PlatonColor.surfaceSecondary)
                 .foregroundStyle(PlatonColor.text)
                 .clipShape(Circle())
@@ -1713,7 +1713,7 @@ private struct CopyMealsPage: View {
             // gap 20/7, 7px volt dot, 15×15 r5 dashed box, dynamic
             // destination label ("destination (Nov 30)"). Margin
             // -top 14 = the 12pt stack gap + 2pt here.
-            HStack(spacing: 20) {
+            HStack(spacing: 11) {
                 HStack(spacing: 7) {
                     Circle().fill(PlatonColor.volt).frame(width: 7, height: 7)
                     Text("has logged meals")
@@ -1769,7 +1769,7 @@ private struct CopyMealsPage: View {
                 .platonPrimary()
                 .disabled(!canCopy)
                 .padding(.horizontal, PlatonLayout.margin)
-                .padding(.top, 18)
+                .padding(.top, 15)
                 .padding(.bottom, 12)
         }
     }
@@ -1788,7 +1788,7 @@ private struct CopyMealsPage: View {
             .lineSpacing(4)
             .multilineTextAlignment(.center)
             .frame(maxWidth: .infinity, alignment: .center)
-            .padding(16)
+            .padding(13)
             .background(PlatonColor.surface)
             .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS))
     }
@@ -1824,7 +1824,7 @@ private struct CopyMealsPage: View {
                 .frame(maxWidth: .infinity)
                 .padding(.top, 6)
                 .padding(.bottom, 4)
-                .frame(minHeight: 46)
+                .frame(minHeight: 44)
                 .background(
                     Group {
                         if isSel { PlatonGradient.primaryButton }
@@ -1845,7 +1845,7 @@ private struct CopyMealsPage: View {
             .buttonStyle(CmDayButtonStyle())
             .accessibilityLabel(dayLabel(day))
         } else {
-            Color.clear.frame(minHeight: 46)
+            Color.clear.frame(minHeight: 44)
         }
     }
 
@@ -1919,7 +1919,7 @@ private struct CopyMealsPage: View {
                 .disabled(items.isEmpty)
                 .opacity(items.isEmpty ? PlatonOpacity.disabled : 1)
             }
-            .frame(minHeight: 52)
+            .frame(minHeight: 44)
             if isExpanded {
                 // `.cm-items` (L2795): padding 2/0/12/40.
                 VStack(alignment: .leading, spacing: 0) {
@@ -2035,7 +2035,7 @@ private struct SaveMealPage: View {
                 .foregroundStyle(PlatonColor.muted)
                 .multilineTextAlignment(.center)
                 .frame(maxWidth: .infinity)
-                .padding(.top, 18)
+                .padding(.top, 15)
             ForEach(Array(Meal.allCases.enumerated()), id: \.offset) { pair in
                 saveMealRow(pair.element)
                     .padding(.top, pair.offset == 0 ? 20 : 10)
@@ -2046,7 +2046,7 @@ private struct SaveMealPage: View {
                     .foregroundStyle(PlatonColor.amber)
                     .multilineTextAlignment(.center)
                     .frame(maxWidth: .infinity)
-                    .padding(.top, 14)
+                    .padding(.top, 11)
             }
         }
         .platonPushedPage()
@@ -3019,7 +3019,7 @@ struct SavedMealEditorView: View {
                     Image(systemName: "xmark")
                         .font(.system(size: PlatonType.body, weight: .semibold))
                         .foregroundStyle(PlatonColor.text)
-                        .frame(width: 36, height: 36)
+                        .frame(width: PlatonLayout.iconButtonSize, height: PlatonLayout.iconButtonSize)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Remove \(item.name)")
@@ -3139,14 +3139,14 @@ private struct SavedMealsManagePage: View {
                             onDelete(meal)
                         }
                         .platonPopStart()
-                        .padding(.top, 14)
+                        .padding(.top, 11)
                         Button("Cancel") { mealPendingDelete = nil }
                             .font(.system(size: PlatonType.sub, weight: .semibold))
                             .foregroundStyle(PlatonColor.text)
                             .padding(PlatonLayout.dialogButtonPad)
                             .frame(maxWidth: .infinity, minHeight: 44)
                             .overlay(RoundedRectangle(cornerRadius: PlatonLayout.radiusM).stroke(PlatonColor.line, lineWidth: 1))
-                            .padding(.top, 14)
+                            .padding(.top, 11)
                     }
                 }
             }
@@ -3206,7 +3206,7 @@ private struct RenameSavedMealPage: View {
                             .padding(.top, 8)
                         Button("OK") { showDuplicateNameAlert = false }
                             .platonPopStart()
-                            .padding(.top, 14)
+                            .padding(.top, 11)
                     }
                 }
             }
@@ -3340,7 +3340,7 @@ private struct LogRecipePage: View {
                             .padding(.top, 8)
                         Button("OK") { showSaveFailed = false }
                             .platonPopStart()
-                            .padding(.top, 14)
+                            .padding(.top, 11)
                     }
                 }
             }
@@ -3722,7 +3722,7 @@ private struct FoodDragPreview: View {
                     .foregroundStyle(PlatonColor.muted)
             }
         }
-        .padding(.vertical, 13)
+        .padding(.vertical, 11)
         .padding(.horizontal, PlatonLayout.pillPadH)
         .frame(width: 320, alignment: .leading)
         .background(PlatonColor.surfaceSolid)
@@ -3868,7 +3868,7 @@ private struct FoodRow: View {
                     .foregroundStyle(PlatonColor.muted)
             }
         }
-        .padding(.vertical, 13)
+        .padding(.vertical, 11)
         .padding(.horizontal, PlatonLayout.pillPadH)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(PlatonColor.surfaceSolid)
@@ -3907,7 +3907,7 @@ private struct DisplaySettingsPage: View {
                 .padding(.top, 10)
             // Rows container margin-top 14 (static HTML L4211).
             displayRow(preview: DisplayChipPreview(text: "Cal", fill: PlatonColor.linkSoft, ink: PlatonColor.linkLight), label: "Calories", isOn: $showCalories)
-                .padding(.top, 14)
+                .padding(.top, 11)
             Rectangle().fill(PlatonColor.line).frame(height: 1)
             displayRow(preview: DisplayChipPreview(text: "P", fill: PlatonColor.macroProteinSoft, ink: PlatonColor.protein), label: "Protein", isOn: $showProtein)
             Rectangle().fill(PlatonColor.line).frame(height: 1)
@@ -3935,14 +3935,14 @@ private struct DisplaySettingsPage: View {
                     .accessibilityLabel("Smart Suggestions")
                     .platonMesoSwitch()
             }
-            .padding(.vertical, 13)
+            .padding(.vertical, 11)
             // V-15: the trailing explainer ("These control the
             // chips...") is REMOVED — no counterpart in the
             // reference sheet. The Done button follows the last
             // row directly (`.logwrap` padding-top 18, L939).
             Button("Done") { dismiss() }
                 .platonPrimary()
-                .padding(.top, 18)
+                .padding(.top, 15)
         }
         .platonPushedPage()
     }
@@ -3965,7 +3965,7 @@ private struct DisplaySettingsPage: View {
                 .accessibilityLabel(label)
                 .platonMesoSwitch()
         }
-        .padding(.vertical, 13)
+        .padding(.vertical, 11)
     }
 }
 

@@ -1495,7 +1495,7 @@ struct FoodSearchView: View {
                                 .padding(.top, 8)
                             Button("OK") { showEmptyMealAlert = false }
                                 .platonPopStart()
-                                .padding(.top, 14)
+                                .padding(.top, 11)
                         }
                     }
                 }
@@ -1508,7 +1508,7 @@ struct FoodSearchView: View {
                                 .padding(.top, 8)
                             Button("OK") { showSaveFailedAlert = false }
                                 .platonPopStart()
-                                .padding(.top, 14)
+                                .padding(.top, 11)
                         }
                     }
                 }
@@ -1573,7 +1573,7 @@ struct FoodSearchView: View {
     /// left-aligned; switching tabs moves the underline but
     /// keeps the field/tiles above in place.
     private var foodSearchTabs: some View {
-        HStack(spacing: 24) {
+        HStack(spacing: 11) {
             ForEach(FoodSearchTab.allCases, id: \.self) { option in
                 let isActive = tab == option
                 Button { tab = option } label: {
@@ -1683,7 +1683,7 @@ struct FoodSearchView: View {
                     .scrollContentBackground(.hidden)
                     .padding(.horizontal, PlatonLayout.pillPadH)
                     .padding(.vertical, PlatonLayout.gap)
-                    .frame(minHeight: 64)
+                    .frame(minHeight: 44)
                     .background(PlatonColor.surface)
                     .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusMD))
                 if describeText.isEmpty {
@@ -1691,7 +1691,7 @@ struct FoodSearchView: View {
                         .font(.system(size: PlatonType.body))
                         .foregroundStyle(PlatonColor.muted)
                         .padding(.horizontal, PlatonLayout.cardPadH)
-                        .padding(.vertical, 20)
+                        .padding(.vertical, 16)
                         .allowsHitTesting(false)
                 }
             }
@@ -2069,7 +2069,7 @@ struct FoodSearchView: View {
                     // Patch 206 (F223): shared empty state; the
                     // Spacer still pins the branch to the top.
                     PlatonEmptyState(message: "No saved meals yet.", compact: true, showsIcon: false)
-                        .padding(.top, 30)
+                        .padding(.top, 24)
                     Spacer()
                 }
             } else {
@@ -2506,7 +2506,7 @@ private struct SearchTile: View {
             .padding(.top, 13)
             .padding(.horizontal, 4)
             .padding(.bottom, 11)
-            .frame(minHeight: 76)
+            .frame(minHeight: 44)
             .background(PlatonColor.surface)
             .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusMD))
             .overlay(
@@ -2852,7 +2852,7 @@ private struct AddSavedMealView: View {
                 Image(systemName: "pencil")
                     .font(.system(size: PlatonLayout.glyphIconButton, weight: .semibold))
                     .foregroundStyle(PlatonColor.muted)
-                    .frame(width: 36, height: 36)
+                    .frame(width: PlatonLayout.iconButtonSize, height: PlatonLayout.iconButtonSize)
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Edit \(savedMeal.name)")
@@ -3423,7 +3423,7 @@ struct CustomFoodPage: View {
                     Image(systemName: "trash")
                         .font(.system(size: PlatonLayout.tileLargeGlyph))
                         .foregroundStyle(PlatonColor.danger)
-                        .frame(width: 36, height: 36)
+                        .frame(width: PlatonLayout.iconButtonSize, height: PlatonLayout.iconButtonSize)
                         .background(Circle().fill(PlatonColor.surfaceSecondary))
                         .overlay(Circle().stroke(PlatonColor.glassLine, lineWidth: 1))
                 }

@@ -588,7 +588,7 @@ struct ProgressView: View {
                     if checkIns.isEmpty {
                         PlatonEmptyState(message: "No check-ins yet. Weekly check-ins start from the Dashboard row when one is due.", compact: true, showsIcon: false)
                     } else {
-                        VStack(spacing: 14) {
+                        VStack(spacing: 11) {
                             ForEach(checkIns) { record in
                                     // Patch 112.1 (F50): PlatonCard,
                                     // matching the summary cards — the flat
@@ -1155,7 +1155,7 @@ struct ProgressView: View {
                             .padding(.top, 8)
                         Button("Done", action: closeTileDialogs)
                             .platonPopStart()
-                            .padding(.top, 14)
+                            .padding(.top, 11)
                     }
                 }
             } else if showAvgCalPopover {
@@ -1167,7 +1167,7 @@ struct ProgressView: View {
                             .padding(.top, 8)
                         Button("Done", action: closeTileDialogs)
                             .platonPopStart()
-                            .padding(.top, 14)
+                            .padding(.top, 11)
                     }
                 }
             } else if showTDEEPopover {
@@ -1177,7 +1177,7 @@ struct ProgressView: View {
                             .padding(.top, 8)
                         Button("Done", action: closeTileDialogs)
                             .platonPopStart()
-                            .padding(.top, 14)
+                            .padding(.top, 11)
                     }
                 }
             }
@@ -1456,7 +1456,7 @@ private struct GoalPickerPage: View {
                             }
                             .padding(.top, 12)
                         }
-                        .padding(.top, 18)
+                        .padding(.top, 15)
                         if paceOverCap {
                             // Patch 206 (W4-24): over-cap pace is
                             // REJECTED (Save disables), never
@@ -1727,7 +1727,7 @@ private struct StepGoalDetailView: View {
                 Image(systemName: "chevron.left")
                     .font(.system(size: PlatonType.sub, weight: .semibold))
                     .foregroundStyle(PlatonColor.muted)
-                    .frame(width: 36, height: 36)
+                    .frame(width: PlatonLayout.iconButtonSize, height: PlatonLayout.iconButtonSize)
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Previous day")
@@ -1739,7 +1739,7 @@ private struct StepGoalDetailView: View {
                 Image(systemName: "chevron.right")
                     .font(.system(size: PlatonType.sub, weight: .semibold))
                     .foregroundStyle(PlatonColor.muted)
-                    .frame(width: 36, height: 36)
+                    .frame(width: PlatonLayout.iconButtonSize, height: PlatonLayout.iconButtonSize)
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Next day")
@@ -1963,7 +1963,7 @@ private struct StepGoalDetailView: View {
     private func syncSection(profile: Profile) -> some View {
         VStack(alignment: .leading, spacing: PlatonLayout.gapRow) {
             Toggle(isOn: healthSyncBinding(profile: profile)) {
-                HStack(spacing: 15) {
+                HStack(spacing: 12) {
                     ZStack {
                         RoundedRectangle(cornerRadius: PlatonLayout.radiusM)
                             .fill(PlatonColor.surfaceSecondary)
@@ -2298,7 +2298,7 @@ private struct CheckInPage: View {
     /// (first row: 2pt top padding, no divider), muted 14/600
     /// label, 14/600 tabular right value, line-height 1.45.
     private func wkcRow(label: String, value: String, isFirst: Bool = false) -> some View {
-        HStack(spacing: 16) {
+        HStack(spacing: 11) {
             Text(label)
                 .font(.system(size: PlatonType.sub, weight: .semibold))
                 .foregroundStyle(PlatonColor.muted)
@@ -2412,7 +2412,7 @@ private struct CheckInPage: View {
                             RoundedRectangle(cornerRadius: PlatonLayout.radiusS)
                                 .stroke(PlatonColor.glassLine, lineWidth: 1)
                         )
-                        .padding(.top, 18)
+                        .padding(.top, 15)
                         // Evidence rows (D28, `.wkc-rows`) — fresh
                         // check-ins only: they describe the current
                         // weeks, not the week an edited record
@@ -2427,7 +2427,7 @@ private struct CheckInPage: View {
                                     wkcRow(label: "Target rate", value: "\(displayWeight(target) >= 0 ? "+" : "")\(displayWeight(target).cleanNumber) \(weightUnit)/week")
                                 }
                             }
-                            .padding(.top, 18)
+                            .padding(.top, 15)
                         }
                         if let estimatedTDEE {
                             VStack(alignment: .leading, spacing: 0) {
@@ -2693,7 +2693,7 @@ private struct ProgressEntriesListView: View {
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, PlatonLayout.cardPadV)
                 .padding(.horizontal, PlatonLayout.cardPadH)
-                .frame(minHeight: 56)
+                .frame(minHeight: 44)
                 .background(PlatonColor.surface)
                 .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS))
                 .overlay(
@@ -2789,7 +2789,7 @@ private struct ProgressEntriesListView: View {
     /// value right — the same row shape the tab's old tape
     /// rows used.
     private func measurementRow(label: String, value: String) -> some View {
-        HStack(spacing: 14) {
+        HStack(spacing: 11) {
             Text(label)
                 .font(.system(size: PlatonType.body, weight: .semibold))
                 .foregroundStyle(PlatonColor.accent)
@@ -3125,7 +3125,7 @@ private struct ProgressEntryFormView: View {
                 Button("Delete this entry") { showDeleteConfirm = true }
                     .font(.system(size: PlatonType.body, weight: .bold))
                     .foregroundStyle(PlatonColor.danger)
-                    .frame(maxWidth: .infinity, minHeight: 52)
+                    .frame(maxWidth: .infinity, minHeight: 44)
                     .background(PlatonColor.surface)
                     .clipShape(Capsule())
             }
@@ -3231,14 +3231,14 @@ private struct ProgressEntryFormView: View {
                             deleteEntry()
                         }
                         .platonPopStart()
-                        .padding(.top, 14)
+                        .padding(.top, 11)
                         Button("Cancel") { showDeleteConfirm = false }
                             .font(.system(size: PlatonType.sub, weight: .semibold))
                             .foregroundStyle(PlatonColor.text)
                             .padding(PlatonLayout.dialogButtonPad)
                             .frame(maxWidth: .infinity, minHeight: 44)
                             .overlay(RoundedRectangle(cornerRadius: PlatonLayout.radiusM).stroke(PlatonColor.line, lineWidth: 1))
-                            .padding(.top, 14)
+                            .padding(.top, 11)
                     }
                 }
             }

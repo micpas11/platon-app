@@ -184,7 +184,7 @@ struct ExportView: View {
                         }
                         .padding(.vertical, PlatonLayout.cardPadV)
                         .padding(.horizontal, PlatonLayout.cardPadH)
-                        .frame(maxWidth: .infinity, minHeight: 56, alignment: .leading)
+                        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                         .background(PlatonColor.surface)
                         .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS))
                     }
@@ -211,7 +211,7 @@ struct ExportView: View {
                     }
                     .padding(.vertical, PlatonLayout.cardPadV)
                     .padding(.horizontal, PlatonLayout.cardPadH)
-                    .frame(maxWidth: .infinity, minHeight: 56, alignment: .leading)
+                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                     .background(PlatonColor.surface)
                     .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS))
                 }
@@ -258,7 +258,7 @@ struct ExportView: View {
                     }
                     .padding(.vertical, PlatonLayout.cardPadV)
                     .padding(.horizontal, PlatonLayout.cardPadH)
-                    .frame(maxWidth: .infinity, minHeight: 56, alignment: .leading)
+                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                     .background(PlatonColor.surface)
                     .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS))
                 }
@@ -314,14 +314,14 @@ struct ExportView: View {
                         .padding(.top, 8)
                         Button("Import") { confirmPendingImport() }
                             .platonPopStart()
-                            .padding(.top, 14)
+                            .padding(.top, 11)
                         Button("Cancel") { cancelPendingImport() }
                             .font(.system(size: PlatonType.sub, weight: .semibold))
                             .foregroundStyle(PlatonColor.text)
                             .padding(PlatonLayout.dialogButtonPad)
                             .frame(maxWidth: .infinity, minHeight: 44)
                             .overlay(RoundedRectangle(cornerRadius: PlatonLayout.radiusM).stroke(PlatonColor.line, lineWidth: 1))
-                            .padding(.top, 14)
+                            .padding(.top, 11)
                     }
                 }
             } else if showImportCancelled {
@@ -333,7 +333,7 @@ struct ExportView: View {
                             .padding(.top, 8)
                         Button("OK") { showImportCancelled = false }
                             .platonPopStart()
-                            .padding(.top, 14)
+                            .padding(.top, 11)
                     }
                 }
             } else if showExportError {
@@ -345,7 +345,7 @@ struct ExportView: View {
                             .padding(.top, 8)
                         Button("OK") { showExportError = false }
                             .platonPopStart()
-                            .padding(.top, 14)
+                            .padding(.top, 11)
                     }
                 }
             } else if showImportSummary {
@@ -361,7 +361,7 @@ struct ExportView: View {
                         .padding(.top, 8)
                         Button("OK") { showImportSummary = false }
                             .platonPopStart()
-                            .padding(.top, 14)
+                            .padding(.top, 11)
                     }
                 }
             } else if showImportError {
@@ -377,7 +377,7 @@ struct ExportView: View {
                         .padding(.top, 8)
                         Button("OK") { showImportError = false }
                             .platonPopStart()
-                            .padding(.top, 14)
+                            .padding(.top, 11)
                     }
                 }
             }

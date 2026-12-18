@@ -661,7 +661,7 @@ struct AnalysisPRRow: View {
 
     var body: some View {
         HStack(spacing: PlatonLayout.gap) {
-            ExerciseThumbnailView(exerciseId: record.exerciseId, size: 48)
+            ExerciseThumbnailView(exerciseId: record.exerciseId, size: 42)
             VStack(alignment: .leading, spacing: 1) {
                 Text(record.name)
                     .font(.system(size: PlatonType.body, weight: .semibold))
@@ -1344,7 +1344,7 @@ struct CheckInSummaryCardView: View {
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .padding(.vertical, 13)
+            .padding(.vertical, 11)
         }
         .padding(.top, 2)
     }
@@ -1609,7 +1609,7 @@ struct WeeklyMacroChartView: View {
                     // Weeknav: left chevron to the older week,
                     // right chevron back toward this week
                     // (Patch 93.4; 44pt hit targets, Patch 158).
-                    HStack(spacing: 16) {
+                    HStack(spacing: 11) {
                         Button { weekOffset = min(1, weekOffset + 1) } label: {
                             Image(systemName: "chevron.left")
                                 .font(.system(size: PlatonLayout.glyphChevron, weight: .semibold))
@@ -1730,7 +1730,7 @@ struct WeeklyMacroChartView: View {
                     // Legend: Target Met / Under Target /
                     // Target Range (colors need naming here,
                     // unlike the weight chart).
-                    HStack(spacing: 18) {
+                    HStack(spacing: 12) {
                         HStack(spacing: 6) {
                             Circle()
                                 .fill(PlatonColor.accent)
@@ -1758,7 +1758,7 @@ struct WeeklyMacroChartView: View {
                         options: MacroChartMetric.allCases,
                         selection: $metric
                         ) { $0.label }
-                    .padding(.top, 16)
+                    .padding(.top, 13)
                     .onChange(of: metric) { _, _ in selectedDate = nil }
                     .onChange(of: weekOffset) { _, _ in selectedDate = nil }
                 }
@@ -2024,7 +2024,7 @@ struct AdherenceCalendarView: View {
                             .font(.system(size: PlatonType.body, weight: isSelected ? .bold : .semibold))
                             .monospacedDigit()
                             .foregroundStyle(dayForeground(dayState))
-                            .frame(width: 36, height: 36)
+                            .frame(width: PlatonLayout.iconButtonSize, height: PlatonLayout.iconButtonSize)
                             .background(dayFill(dayState))
                             .clipShape(Circle())
                             .overlay(
@@ -2167,7 +2167,7 @@ struct AdherenceCalendarView: View {
                     Image(systemName: "chevron.left")
                         .font(.system(size: PlatonType.body, weight: .semibold))
                         .foregroundStyle(monthOffset > minOffset ? PlatonColor.accent : PlatonColor.faint)
-                        .frame(width: 36, height: 36)
+                        .frame(width: PlatonLayout.iconButtonSize, height: PlatonLayout.iconButtonSize)
                         .background(PlatonColor.surface3)
                         .clipShape(Circle())
                         .frame(width: PlatonLayout.hitTarget, height: PlatonLayout.hitTarget)
@@ -2185,7 +2185,7 @@ struct AdherenceCalendarView: View {
                     Image(systemName: "chevron.right")
                         .font(.system(size: PlatonType.body, weight: .semibold))
                         .foregroundStyle(monthOffset < 0 ? PlatonColor.accent : PlatonColor.faint)
-                        .frame(width: 36, height: 36)
+                        .frame(width: PlatonLayout.iconButtonSize, height: PlatonLayout.iconButtonSize)
                         .background(PlatonColor.surface3)
                         .clipShape(Circle())
                         .frame(width: PlatonLayout.hitTarget, height: PlatonLayout.hitTarget)
@@ -2212,7 +2212,7 @@ struct AdherenceCalendarView: View {
                     }
                 }
             }
-            HStack(spacing: 14) {
+            HStack(spacing: 11) {
                 legendItem(fill: PlatonColor.linkSoft, label: "In range")
                 legendItem(fill: .clear, label: "★ All macros hit", star: true)
                 legendItem(fill: .clear, label: "Off target", textColor: PlatonColor.amber)
@@ -2266,7 +2266,7 @@ struct TopFoodsView: View {
                             .font(.system(size: isHero ? PlatonType.title2 : PlatonType.body, weight: .bold))
                             .monospacedDigit()
                             .foregroundStyle(isHero ? PlatonColor.accent : PlatonColor.muted)
-                            .frame(width: 36, height: 36)
+                            .frame(width: PlatonLayout.iconButtonSize, height: PlatonLayout.iconButtonSize)
                             .background(isHero ? PlatonColor.linkSoft : PlatonColor.surface3)
                             .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusXS))
                         VStack(alignment: .leading, spacing: 1) {
@@ -2397,7 +2397,7 @@ struct AnalysisMicroTile: View {
             }
         }()
         let isFirst = micro == Array(selectedMicros).sorted().first
-        return HStack(alignment: .firstTextBaseline, spacing: 14) {
+        return HStack(alignment: .firstTextBaseline, spacing: 11) {
             Text(micro)
                 .font(.system(size: PlatonType.body, weight: .semibold))
             Spacer()
@@ -3172,7 +3172,7 @@ struct MuscleFigureBlockView: View {
     var body: some View {
         let blockCoverage = coverage
         return VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 16) {
+            HStack(spacing: 11) {
                 // Patch 158 (W4-10): 44pt hit targets — the
                 // chevron glyphs are unchanged (was 30pt).
                 Button { weekOffset = min(1, weekOffset + 1) } label: {
@@ -3345,7 +3345,7 @@ struct VolumeTrendSectionView: View {
             Text("Volume trend")
                 .font(.system(size: PlatonType.body, weight: .bold))
                 .tracking(PlatonType.trackingSection)
-                .padding(.top, 20)
+                .padding(.top, 13)
                 .padding(.bottom, 10)
             Text("Working volume counts completed working and drop sets only — warmup and deload sets are excluded. Each workout is compared only with its own previous session.")
                 .font(.system(size: PlatonType.sub, weight: .medium))

@@ -360,14 +360,14 @@ struct ProfileSetupView: View {
                             step = 2
                         }
                         .platonPopStart()
-                        .padding(.top, 14)
+                        .padding(.top, 11)
                         Button("Keep editing") { showStepThreeDiscardAlert = false }
                             .font(.system(size: PlatonType.sub, weight: .semibold))
                             .foregroundStyle(PlatonColor.text)
                             .padding(PlatonLayout.dialogButtonPad)
                             .frame(maxWidth: .infinity, minHeight: 44)
                             .overlay(RoundedRectangle(cornerRadius: PlatonLayout.radiusM).stroke(PlatonColor.line, lineWidth: 1))
-                            .padding(.top, 14)
+                            .padding(.top, 11)
                     }
                 }
             }
@@ -391,14 +391,14 @@ struct ProfileSetupView: View {
                             finishTargets()
                         }
                         .platonPopStart()
-                        .padding(.top, 14)
+                        .padding(.top, 11)
                         Button("Keep my targets") { showUseRecommendedConfirm = false }
                             .font(.system(size: PlatonType.sub, weight: .semibold))
                             .foregroundStyle(PlatonColor.text)
                             .padding(PlatonLayout.dialogButtonPad)
                             .frame(maxWidth: .infinity, minHeight: 44)
                             .overlay(RoundedRectangle(cornerRadius: PlatonLayout.radiusM).stroke(PlatonColor.line, lineWidth: 1))
-                            .padding(.top, 14)
+                            .padding(.top, 11)
                     }
                 }
             }

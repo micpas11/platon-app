@@ -712,7 +712,7 @@ struct HydrationView: View {
                                 Text(snap.entries.count == 1 ? "1 drink logged" : "\(snap.entries.count) drinks logged")
                                     .font(.system(size: PlatonType.sub, weight: .medium))
                                     .foregroundStyle(PlatonColor.muted)
-                                    .padding(.top, 14)
+                                    .padding(.top, 11)
                             }
                         }
                     }
@@ -1175,7 +1175,7 @@ private struct HydrationRow: View {
                     .font(.system(size: PlatonType.sub, weight: .semibold).monospacedDigit())
                     .foregroundStyle(PlatonColor.text)
             }
-            .padding(.vertical, 13)
+            .padding(.vertical, 11)
             .padding(.horizontal, PlatonLayout.pillPadH)
             .frame(maxWidth: .infinity)
             // Surface fill (was the outer row's background): the
@@ -1563,7 +1563,7 @@ private struct BeverageDetailPage: View {
                         .font(.system(size: PlatonType.title2, weight: .bold))
                         .tracking(PlatonType.trackingValue)
                         .foregroundStyle(PlatonColor.text)
-                        .padding(.top, 22)
+                        .padding(.top, 15)
                     if let subtitleText {
                         Text(subtitleText)
                             .font(.system(size: PlatonType.body, weight: .medium))
@@ -1727,7 +1727,7 @@ private struct BeverageDetailPage: View {
                     ZStack {
                         Circle()
                             .fill(PlatonColor.surfaceSecondary)
-                            .frame(width: 36, height: 36)
+                            .frame(width: PlatonLayout.iconButtonSize, height: PlatonLayout.iconButtonSize)
                             .overlay(Circle().stroke(PlatonColor.glassLine, lineWidth: 1))
                         Image(systemName: isStarred ? "star.fill" : "star")
                             .font(.system(size: PlatonLayout.tileLargeGlyph, weight: .semibold))
@@ -3712,7 +3712,7 @@ private struct NewDrinkPage: View {
                             .foregroundStyle(PlatonColor.muted)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.top, 22)
+                    .padding(.top, 15)
                     // `.prow` "Name" label row (Patch 67, V-98):
                     // label "Name" + `.pinput` field (HTML
                     // L5349–5352), matching the detail page's

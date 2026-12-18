@@ -371,7 +371,7 @@ struct WorkoutView: View {
                         // Patch 206 (F165/F235): the shared
                         // row-density card, standard icon
                         // tile, faint chevron glyph.
-                        PlatonCard(density: .row, minHeight: 60) {
+                        PlatonCard(density: .row, minHeight: 44) {
                             HStack(spacing: PlatonLayout.gap) {
                                 ZStack {
                                     RoundedRectangle(cornerRadius: PlatonLayout.radiusM)
@@ -899,7 +899,7 @@ struct WorkoutView: View {
                                 .padding(PlatonLayout.dialogButtonPad)
                                 .frame(maxWidth: .infinity, minHeight: 44)
                                 .overlay(RoundedRectangle(cornerRadius: PlatonLayout.radiusM).stroke(PlatonColor.line, lineWidth: 1))
-                                .padding(.top, 14)
+                                .padding(.top, 11)
                             Button("Discard & start this workout") {
                                 showOverwriteWarning = false
                                 pendingOverwriteWorkout = nil
@@ -912,14 +912,14 @@ struct WorkoutView: View {
                                 showLiveWorkout = true
                             }
                             .platonPopStart()
-                            .padding(.top, 14)
+                            .padding(.top, 11)
                             Button("Cancel") { pendingOverwriteWorkout = nil; showOverwriteWarning = false }
                                 .font(.system(size: PlatonType.sub, weight: .semibold))
                                 .foregroundStyle(PlatonColor.text)
                                 .padding(PlatonLayout.dialogButtonPad)
                                 .frame(maxWidth: .infinity, minHeight: 44)
                                 .overlay(RoundedRectangle(cornerRadius: PlatonLayout.radiusM).stroke(PlatonColor.line, lineWidth: 1))
-                                .padding(.top, 14)
+                                .padding(.top, 11)
                         }
                     }
                 }
@@ -942,14 +942,14 @@ struct WorkoutView: View {
                                 deleteWorkout(for: plan)
                             }
                             .platonDanger()
-                            .padding(.top, 14)
+                            .padding(.top, 11)
                             Button("Cancel") { pendingDeletePlan = nil }
                                 .font(.system(size: PlatonType.sub, weight: .semibold))
                                 .foregroundStyle(PlatonColor.text)
                                 .padding(PlatonLayout.dialogButtonPad)
                                 .frame(maxWidth: .infinity, minHeight: 44)
                                 .overlay(RoundedRectangle(cornerRadius: PlatonLayout.radiusM).stroke(PlatonColor.line, lineWidth: 1))
-                                .padding(.top, 14)
+                                .padding(.top, 11)
                         }
                     }
                 }
@@ -2226,7 +2226,7 @@ struct WorkoutView: View {
                                     .font(.system(size: PlatonLayout.glyphChevron))
                                     .foregroundStyle(PlatonColor.faint)
                                     .rotationEffect(.degrees(180))
-                                    .frame(width: 36, height: 36)
+                                    .frame(width: PlatonLayout.iconButtonSize, height: PlatonLayout.iconButtonSize)
                             }
                             .buttonStyle(.plain)
                             Button {
@@ -2251,7 +2251,7 @@ struct WorkoutView: View {
                         Rectangle()
                             .fill(PlatonColor.line)
                             .frame(height: 1)
-                            .padding(.top, 16)
+                            .padding(.top, 13)
                         if plan.isRest {
                             // Rest-day note (`.wk-day-note`, L1247:
                             // muted, 14, line-height 1.55, border-top
@@ -2270,7 +2270,7 @@ struct WorkoutView: View {
                             Rectangle()
                                 .fill(PlatonColor.line)
                                 .frame(height: 1)
-                                .padding(.top, 16)
+                                .padding(.top, 13)
                         }
                         // (Patch 68: the `.tm-row` block was
                         // removed here — it lives only on the
@@ -2496,7 +2496,7 @@ struct WorkoutView: View {
                                     Image(systemName: "chevron.down")
                                         .font(.system(size: PlatonLayout.glyphChevron))
                                         .foregroundStyle(PlatonColor.faint)
-                                        .frame(width: 36, height: 36)
+                                        .frame(width: PlatonLayout.iconButtonSize, height: PlatonLayout.iconButtonSize)
                                 }
                                 .contentShape(Rectangle())
                             }
@@ -2744,7 +2744,7 @@ struct WorkoutView: View {
                     // `.card-head` (L452): baseline row, gap 14,
                     // margin-bottom 12. Title 16/700, −0.015em;
                     // pill 11/700, 0.04em, uppercase, 4/9, r99.
-                    HStack(alignment: .firstTextBaseline, spacing: 14) {
+                    HStack(alignment: .firstTextBaseline, spacing: 11) {
                         Text(state.title)
                             .font(.system(size: PlatonType.body, weight: .bold))
                             .tracking(PlatonType.trackingSection)
@@ -2826,7 +2826,7 @@ struct WorkoutView: View {
                                 }
                                 .padding(.top, 11)
                             }
-                            .padding(.vertical, 13)
+                            .padding(.vertical, 11)
                             .padding(.horizontal, PlatonLayout.cardPadH)
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .background(PlatonColor.amberSoft)
@@ -2864,7 +2864,7 @@ struct WorkoutView: View {
                                 }
                                 .padding(.top, 11)
                             }
-                            .padding(.vertical, 13)
+                            .padding(.vertical, 11)
                             .padding(.horizontal, PlatonLayout.margin)
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .background(PlatonColor.amberSoft)
@@ -3471,7 +3471,7 @@ struct FatigueCheckInSheet: View {
                         Image(systemName: "chevron.left")
                             .font(.system(size: PlatonLayout.glyphIconButton, weight: .semibold))
                             .foregroundStyle(PlatonColor.muted)
-                            .frame(width: 36, height: 36)
+                            .frame(width: PlatonLayout.iconButtonSize, height: PlatonLayout.iconButtonSize)
                             .background(PlatonColor.surfaceSecondary)
                             .clipShape(Circle())
                             .overlay(
@@ -3564,7 +3564,7 @@ struct FatigueCheckInSheet: View {
                 dismiss()
             }
             .platonPrimary()
-            .padding(.top, 18)
+            .padding(.top, 15)
             .padding(.horizontal, PlatonLayout.margin)
             .padding(.bottom, 2)
             .background(PlatonColor.sheetBg)
@@ -3579,7 +3579,7 @@ struct FatigueCheckInSheet: View {
             .font(.system(size: PlatonType.body, weight: .bold))
             .tracking(PlatonType.trackingSection)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.top, 18)
+            .padding(.top, 15)
     }
 
     /// `.meso-pct` toggle buttons: flex-1, 1px line border,
@@ -3600,7 +3600,7 @@ struct FatigueCheckInSheet: View {
                     Text(title)
                         .font(.system(size: PlatonType.body, weight: .bold))
                         .foregroundStyle(selected ? PlatonColor.linkLight : PlatonColor.muted)
-                        .frame(maxWidth: .infinity, minHeight: 52)
+                        .frame(maxWidth: .infinity, minHeight: 44)
                         .padding(.vertical, PlatonLayout.cardPadV)
                         .padding(.horizontal, PlatonLayout.margin)
                         .background(selected ? PlatonColor.linkSoft : PlatonColor.surface)
@@ -4024,7 +4024,7 @@ struct AddActivityView: View {
                             Button("Delete this activity") { showDeleteActivityConfirm = true }
                                 .font(.system(size: PlatonType.body, weight: .bold))
                                 .foregroundStyle(PlatonColor.danger)
-                                .frame(maxWidth: .infinity, minHeight: 52)
+                                .frame(maxWidth: .infinity, minHeight: 44)
                                 .background(PlatonColor.surface)
                                 .clipShape(Capsule())
                         }
@@ -4061,7 +4061,7 @@ struct AddActivityView: View {
                                 .padding(.top, 10)
                         }
                     }
-                    .padding(.top, 18)
+                    .padding(.top, 15)
                     .padding(.horizontal, PlatonLayout.margin)
                     .padding(.bottom, 2)
                     .background(PlatonColor.sheetBg)
@@ -4122,14 +4122,14 @@ struct AddActivityView: View {
                                     dismiss()
                                 }
                                 .platonPopStart()
-                                .padding(.top, 14)
+                                .padding(.top, 11)
                                 Button("Cancel") { showDeleteActivityConfirm = false }
                                     .font(.system(size: PlatonType.sub, weight: .semibold))
                                     .foregroundStyle(PlatonColor.text)
                                     .padding(PlatonLayout.dialogButtonPad)
                                     .frame(maxWidth: .infinity, minHeight: 44)
                                     .overlay(RoundedRectangle(cornerRadius: PlatonLayout.radiusM).stroke(PlatonColor.line, lineWidth: 1))
-                                    .padding(.top, 14)
+                                    .padding(.top, 11)
                             }
                         }
                     }
@@ -5521,7 +5521,7 @@ struct LiveWorkoutView: View {
                         pendingDeleteSetIndex = nil
                     }
                     .platonPopStart()
-                    .padding(.top, 14)
+                    .padding(.top, 11)
                     Button("Cancel") {
                         pendingDeleteExerciseIndex = nil
                         pendingDeleteSetIndex = nil
@@ -5532,7 +5532,7 @@ struct LiveWorkoutView: View {
                         .padding(PlatonLayout.dialogButtonPad)
                         .frame(maxWidth: .infinity, minHeight: 44)
                         .overlay(RoundedRectangle(cornerRadius: PlatonLayout.radiusM).stroke(PlatonColor.line, lineWidth: 1))
-                        .padding(.top, 14)
+                        .padding(.top, 11)
                 }
             }
         } else if showRemoveExerciseAlert {
@@ -5579,7 +5579,7 @@ struct LiveWorkoutView: View {
                         removeExerciseIndex = nil
                     }
                     .platonPopStart()
-                    .padding(.top, 14)
+                    .padding(.top, 11)
                     Button("Cancel") {
                         removeExerciseIndex = nil
                         showRemoveExerciseAlert = false
@@ -5589,7 +5589,7 @@ struct LiveWorkoutView: View {
                         .padding(PlatonLayout.dialogButtonPad)
                         .frame(maxWidth: .infinity, minHeight: 44)
                         .overlay(RoundedRectangle(cornerRadius: PlatonLayout.radiusM).stroke(PlatonColor.line, lineWidth: 1))
-                        .padding(.top, 14)
+                        .padding(.top, 11)
                 }
             }
         } else if showEmptyFinishAlert {
@@ -5605,14 +5605,14 @@ struct LiveWorkoutView: View {
                         finish()
                     }
                     .platonPopStart()
-                    .padding(.top, 14)
+                    .padding(.top, 11)
                     Button("Keep editing") { showEmptyFinishAlert = false }
                         .font(.system(size: PlatonType.sub, weight: .semibold))
                         .foregroundStyle(PlatonColor.text)
                         .padding(PlatonLayout.dialogButtonPad)
                         .frame(maxWidth: .infinity, minHeight: 44)
                         .overlay(RoundedRectangle(cornerRadius: PlatonLayout.radiusM).stroke(PlatonColor.line, lineWidth: 1))
-                        .padding(.top, 14)
+                        .padding(.top, 11)
                 }
             }
         } else if showFinishSaveFailedAlert {
@@ -5629,14 +5629,14 @@ struct LiveWorkoutView: View {
                         finish()
                     }
                     .platonPopStart()
-                    .padding(.top, 14)
+                    .padding(.top, 11)
                     Button("Keep editing") { showFinishSaveFailedAlert = false }
                         .font(.system(size: PlatonType.sub, weight: .semibold))
                         .foregroundStyle(PlatonColor.text)
                         .padding(PlatonLayout.dialogButtonPad)
                         .frame(maxWidth: .infinity, minHeight: 44)
                         .overlay(RoundedRectangle(cornerRadius: PlatonLayout.radiusM).stroke(PlatonColor.line, lineWidth: 1))
-                        .padding(.top, 14)
+                        .padding(.top, 11)
                 }
             }
         }
@@ -5683,7 +5683,7 @@ struct LiveWorkoutView: View {
                         PlatonEmptyState(message: "No exercises in this workout yet. Add the first one from the Exercise Library.", compact: true, showsIcon: false)
                         Button("+ Add Exercise") { showAddExercise = true }
                             .platonSecondary()
-                            .padding(.top, 16)
+                            .padding(.top, 13)
                     }
                     .padding(.vertical, 2)
                 }
@@ -5887,8 +5887,8 @@ struct LiveWorkoutView: View {
         Button("+ Add Exercise") { showAddExercise = true }
             .font(.system(size: PlatonType.body, weight: .bold))
             .foregroundStyle(PlatonColor.accent)
-            .padding(14)
-            .frame(maxWidth: .infinity, minHeight: 52)
+            .padding(11)
+            .frame(maxWidth: .infinity, minHeight: 44)
             .background(PlatonColor.surface)
             .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusMD))
             .overlay(
@@ -6139,7 +6139,7 @@ struct LiveWorkoutView: View {
                 Image(systemName: "chevron.left")
                     .font(.system(size: PlatonLayout.glyphIconButton, weight: .semibold))
                     .foregroundStyle(PlatonColor.muted)
-                    .frame(width: 36, height: 36)
+                    .frame(width: PlatonLayout.iconButtonSize, height: PlatonLayout.iconButtonSize)
                     .background(PlatonColor.surfaceSecondary)
                     .clipShape(Circle())
                     .overlay(Circle().stroke(PlatonColor.glassLine, lineWidth: 1))
@@ -6689,20 +6689,20 @@ struct LiveWorkoutView: View {
                     .frame(maxWidth: .infinity)
                     .background(PlatonColor.surfaceSecondary)
                     .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusMD))
-                    .padding(.top, 16)
+                    .padding(.top, 13)
                     Button("Start rest") {
                         closeLiveOverlays()
                         startRestCountdown()
                     }
                     .platonPopStart()
-                    .padding(.top, 14)
+                    .padding(.top, 11)
                     if restRemaining != nil {
                         Button("Stop timer") {
                             closeLiveOverlays()
                             stopRestCountdown()
                         }
                         .platonDanger()
-                        .padding(.top, 14)
+                        .padding(.top, 11)
                     }
                 }
             }
@@ -7054,7 +7054,7 @@ struct LiveWorkoutView: View {
                 }
                 .platonSecondary()
             }
-            .padding(.top, 16)
+            .padding(.top, 13)
         }
         .padding(.top, 10)
     }
@@ -7162,7 +7162,7 @@ struct LiveWorkoutView: View {
                 }
                 .platonSecondary()
             }
-            .padding(.top, 16)
+            .padding(.top, 13)
         }
         .padding(.top, 10)
     }
@@ -7254,7 +7254,7 @@ struct LiveWorkoutView: View {
                     // VStack, so the expanded-member stacking
                     // (the outer VStack's 8pt) and the set-row
                     // gaps (T3) are untouched.
-                    VStack(alignment: .leading, spacing: 18) {
+                    VStack(alignment: .leading, spacing: 12) {
                         ForEach(indices, id: \.self) { itemIndex in
                             exerciseCardHeader(index: itemIndex, groupLetter: nil, headerOnly: true, fingerprint: fingerprint)
                         }
@@ -7495,7 +7495,7 @@ struct LiveWorkoutView: View {
         let previous = previousSets(for: exercise, fingerprint: fingerprint)
         let isDone = isExerciseDone(exercise)
         return HStack(alignment: .top, spacing: PlatonLayout.gap) {
-            ExerciseThumbnailView(exerciseId: exercise.exerciseId, size: 60)
+            ExerciseThumbnailView(exerciseId: exercise.exerciseId, size: 52)
             // Patch 178.2 (H4): name/subline gap 5 → 7pt (the
             // ~6–8pt reference estimate, veto-flagged).
             VStack(alignment: .leading, spacing: 7) {
@@ -7547,7 +7547,7 @@ struct LiveWorkoutView: View {
                 Text(groupLetter)
                     .font(.system(size: PlatonType.body, weight: .bold))
                     .foregroundStyle(PlatonColor.buttonInk)
-                    .frame(width: 36, height: 36)
+                    .frame(width: PlatonLayout.iconButtonSize, height: PlatonLayout.iconButtonSize)
                     .background(PlatonColor.accent)
                     .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusXS))
                     .padding(.top, 7)
@@ -7607,7 +7607,7 @@ struct LiveWorkoutView: View {
                 object: "platon-live-exercise:\(exercise.id.uuidString)" as NSString)
         } preview: {
             HStack(spacing: PlatonLayout.gap) {
-                ExerciseThumbnailView(exerciseId: exercise.exerciseId, size: 44)
+                ExerciseThumbnailView(exerciseId: exercise.exerciseId, size: 40)
                 Text(exercise.exerciseName)
                     .font(.system(size: PlatonType.body, weight: .semibold))
                     .foregroundStyle(PlatonColor.text)
@@ -7842,7 +7842,7 @@ struct LiveWorkoutView: View {
         // ~6pt of clearance.
         .padding(.vertical, 3)
         .padding(.horizontal, PlatonLayout.compactPadH)
-        .frame(minHeight: 50, alignment: .leading)
+        .frame(minHeight: 44, alignment: .leading)
         // Done + warmup/deload rows keep the surface background
         // (the reference overrides the volt fill there); done
         // working/drop rows take the volt 13% fill. Warmup and
@@ -8175,7 +8175,7 @@ struct LiveWorkoutView: View {
                 }
                 .font(.system(size: PlatonType.body, weight: .semibold))
                 .foregroundStyle(PlatonColor.accent)
-                .frame(maxWidth: .infinity, minHeight: 48)
+                .frame(maxWidth: .infinity, minHeight: 44)
                 .overlay(RoundedRectangle(cornerRadius: PlatonLayout.radiusM).stroke(PlatonColor.accent, lineWidth: 1))
                 Button("Save") {
                     saveEditTime(exerciseIndex: exerciseIndex, setIndex: setIndex)
@@ -8183,7 +8183,7 @@ struct LiveWorkoutView: View {
                 .platonPopStart()
                 .frame(maxWidth: .infinity)
             }
-            .padding(.top, 16)
+            .padding(.top, 13)
             .padding(.bottom, 20)
         }
         .padding(.horizontal, PlatonLayout.margin)
@@ -8470,7 +8470,7 @@ struct LiveWorkoutView: View {
                             closeLiveOverlays()
                         }
                         .platonDanger()
-                        .padding(.top, 14)
+                        .padding(.top, 11)
                     }
                     VStack(spacing: 0) {
                         Rectangle().fill(PlatonColor.line).frame(height: 1)
@@ -8493,12 +8493,12 @@ struct LiveWorkoutView: View {
                         // Patch 203: divider-to-footnote gap
                         // 24 → 14pt (whole-dialog compaction,
                         // user-directed Dec 13, 2026).
-                        .padding(.top, 14)
+                        .padding(.top, 11)
                     }
                     // Patch 203: gap above the divider 24 → 14pt
                     // (whole-dialog compaction, user-directed
                     // Dec 13, 2026).
-                    .padding(.top, 14)
+                    .padding(.top, 11)
                 }
             }
     }
@@ -9202,8 +9202,8 @@ private struct SupersetPickerSheet: View {
         let muscle = entry?.primaryMuscles.first ?? entry?.group
         let setCount = exercise.sets.count
         let subline = muscle.map { "\($0) · \(setCount) sets" } ?? "\(setCount) sets"
-        return HStack(spacing: 13) {
-            ExerciseThumbnailView(exerciseId: exercise.exerciseId, size: 60)
+        return HStack(spacing: 11) {
+            ExerciseThumbnailView(exerciseId: exercise.exerciseId, size: 52)
             VStack(alignment: .leading, spacing: 0) {
                 Text(exercise.exerciseName)
                     .font(.system(size: PlatonType.body, weight: .semibold))
@@ -9218,7 +9218,7 @@ private struct SupersetPickerSheet: View {
         }
         .padding(.vertical, 9)
         .padding(.horizontal, PlatonLayout.cardPadH)
-        .frame(maxWidth: .infinity, minHeight: 76, alignment: .leading)
+        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
         .background(PlatonColor.surface)
         .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusRow))
     }
@@ -9235,11 +9235,11 @@ private struct CreateCustomExerciseRow: View {
 
     var body: some View {
         Button(action: action) {
-            HStack(spacing: 13) {
+            HStack(spacing: 11) {
                 Image(systemName: "plus.circle.fill")
                     .font(.system(size: 26))
                     .foregroundStyle(PlatonColor.accent)
-                    .frame(width: 60, height: 60)
+                    .frame(width: 52, height: 52)
                 VStack(alignment: .leading, spacing: 0) {
                     Text("Create custom exercise")
                         .font(.system(size: PlatonType.body, weight: .semibold))
@@ -9257,7 +9257,7 @@ private struct CreateCustomExerciseRow: View {
             }
             .padding(.vertical, 9)
             .padding(.horizontal, PlatonLayout.cardPadH)
-            .frame(maxWidth: .infinity, minHeight: 80, alignment: .leading)
+            .frame(maxWidth: .infinity, minHeight: 68, alignment: .leading)
             .background(PlatonColor.surface)
             .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusRow))
             .contentShape(Rectangle())
@@ -9426,9 +9426,9 @@ private struct CreateCustomExerciseView: View {
                     .font(.system(size: PlatonLayout.glyphChevron, weight: .semibold))
                     .foregroundStyle(PlatonColor.faint)
             }
-            .padding(.vertical, 13)
+            .padding(.vertical, 11)
             .padding(.horizontal, PlatonLayout.cardPadH)
-            .frame(maxWidth: .infinity, minHeight: 52, alignment: .leading)
+            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
             .background(PlatonColor.surface)
             .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS))
             .contentShape(Rectangle())
@@ -9551,7 +9551,7 @@ private struct AddExerciseSheet: View {
                 .foregroundStyle(PlatonColor.muted)
                 .multilineTextAlignment(.center)
                 .frame(maxWidth: .infinity)
-                .padding(.top, 14)
+                .padding(.top, 11)
             // Patch 97: the ScrollView is ALWAYS rendered, with
             // the results or the no-match note inside it — so the
             // page always fills the full height and the field
@@ -9617,14 +9617,14 @@ private struct AddExerciseSheet: View {
                             performToggleOff(entry)
                         }
                         .platonPopStart()
-                        .padding(.top, 14)
+                        .padding(.top, 11)
                         Button("Cancel") { pendingRemoval = nil }
                             .font(.system(size: PlatonType.sub, weight: .semibold))
                             .foregroundStyle(PlatonColor.text)
                             .padding(PlatonLayout.dialogButtonPad)
                             .frame(maxWidth: .infinity, minHeight: 44)
                             .overlay(RoundedRectangle(cornerRadius: PlatonLayout.radiusM).stroke(PlatonColor.line, lineWidth: 1))
-                            .padding(.top, 14)
+                            .padding(.top, 11)
                     }
                 }
             }
@@ -9801,7 +9801,7 @@ private struct NotesHistoryView: View {
                         .font(.system(size: PlatonType.body, weight: .bold))
                         .padding(.vertical, PlatonLayout.gap)
                         .padding(.horizontal, PlatonLayout.cardPadH)
-                        .frame(minHeight: 48)
+                        .frame(minHeight: 44)
                         .background(PlatonGradient.primaryButton)
                         .foregroundStyle(PlatonColor.buttonInk)
                         .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusM))
@@ -9850,7 +9850,7 @@ private struct NotesHistoryView: View {
                             pendingDeleteIndex = nil
                         }
                         .platonPopStart()
-                        .padding(.top, 14)
+                        .padding(.top, 11)
                         Button("Cancel") {
                             pendingDeleteIndex = nil
                             showDeleteAlert = false
@@ -9860,7 +9860,7 @@ private struct NotesHistoryView: View {
                             .padding(PlatonLayout.dialogButtonPad)
                             .frame(maxWidth: .infinity, minHeight: 44)
                             .overlay(RoundedRectangle(cornerRadius: PlatonLayout.radiusM).stroke(PlatonColor.line, lineWidth: 1))
-                            .padding(.top, 14)
+                            .padding(.top, 11)
                     }
                 }
             }
@@ -9972,7 +9972,7 @@ private struct NotesHistoryView: View {
                         .font(.system(size: PlatonType.sub, weight: .semibold))
                         .padding(.vertical, PlatonLayout.gap)
                         .padding(.horizontal, PlatonLayout.compactPadH)
-                        .frame(maxWidth: .infinity, minHeight: 52)
+                        .frame(maxWidth: .infinity, minHeight: 44)
                         .background(PlatonColor.surfaceSecondary)
                         .overlay(RoundedRectangle(cornerRadius: PlatonLayout.radiusM).stroke(PlatonColor.line, lineWidth: 1))
                         .disabled(draftText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
@@ -9984,7 +9984,7 @@ private struct NotesHistoryView: View {
                     .font(.system(size: PlatonType.sub, weight: .semibold))
                     .padding(.vertical, PlatonLayout.gap)
                     .padding(.horizontal, PlatonLayout.compactPadH)
-                    .frame(maxWidth: .infinity, minHeight: 52)
+                    .frame(maxWidth: .infinity, minHeight: 44)
                     .background(PlatonColor.surfaceSecondary)
                     .overlay(RoundedRectangle(cornerRadius: PlatonLayout.radiusM).stroke(PlatonColor.line, lineWidth: 1))
                 }
@@ -10009,7 +10009,7 @@ private struct NotesHistoryView: View {
                     .font(.system(size: PlatonType.sub, weight: .semibold))
                     .padding(.vertical, PlatonLayout.gap)
                     .padding(.horizontal, PlatonLayout.compactPadH)
-                    .frame(maxWidth: .infinity, minHeight: 52)
+                    .frame(maxWidth: .infinity, minHeight: 44)
                     .background(PlatonColor.surfaceSecondary)
                     .overlay(RoundedRectangle(cornerRadius: PlatonLayout.radiusM).stroke(PlatonColor.line, lineWidth: 1))
                     Button("Delete", role: .destructive) {
@@ -10020,7 +10020,7 @@ private struct NotesHistoryView: View {
                     .foregroundStyle(PlatonColor.danger)
                     .padding(.vertical, PlatonLayout.gap)
                     .padding(.horizontal, PlatonLayout.compactPadH)
-                    .frame(maxWidth: .infinity, minHeight: 52)
+                    .frame(maxWidth: .infinity, minHeight: 44)
                     .background(PlatonColor.surfaceSecondary)
                     .overlay(RoundedRectangle(cornerRadius: PlatonLayout.radiusM).stroke(PlatonColor.line, lineWidth: 1))
                 }
@@ -10664,7 +10664,7 @@ struct DayTargetMusclesRow: View {
             Text("Target Muscles")
                 .font(.system(size: PlatonType.title3, weight: .bold))
                 .tracking(PlatonType.trackingSection)
-                .padding(.top, 26)
+                .padding(.top, 13)
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 10) {
                     ForEach(targets, id: \.name) { target in
@@ -10678,7 +10678,7 @@ struct DayTargetMusclesRow: View {
                 .padding(EdgeInsets(top: 8, leading: 2, bottom: 8, trailing: 2))
             }
             .scrollTargetBehavior(.viewAligned)
-            .padding(.top, 14)
+            .padding(.top, 11)
             .padding(.horizontal, -2)
         }
     }
@@ -11774,7 +11774,7 @@ struct ExerciseBrowserView: View {
     /// anatomy thumbnails; Platón's tokens carry none for
     /// muscle groups, and none is invented here.
     private func bucketRow(label: String) -> some View {
-        HStack(spacing: 13) {
+        HStack(spacing: 11) {
             Text(label)
                 .font(.system(size: PlatonType.body, weight: .semibold))
                 .tracking(PlatonType.trackingRow)
@@ -11786,7 +11786,7 @@ struct ExerciseBrowserView: View {
         }
         .padding(.vertical, 9)
         .padding(.horizontal, PlatonLayout.cardPadH)
-        .frame(maxWidth: .infinity, minHeight: 60, alignment: .leading)
+        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
         .background(PlatonColor.surface)
         .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusRow))
     }
@@ -12606,7 +12606,7 @@ struct ExerciseDetailView: View {
                             // flagged in the fix log).
                             VStack(spacing: 0) {
                                 ForEach(Array(entry.instructions.enumerated()), id: \.offset) { index, step in
-                                    HStack(alignment: .top, spacing: 14) {
+                                    HStack(alignment: .top, spacing: 11) {
                                         Text(String(format: "%02d", index + 1))
                                             .font(.system(size: PlatonType.body, weight: .bold))
                                             .monospacedDigit()
@@ -12615,7 +12615,7 @@ struct ExerciseDetailView: View {
                                             .font(.system(size: PlatonType.body))
                                             .lineSpacing(3)
                                     }
-                                    .padding(.vertical, 13)
+                                    .padding(.vertical, 11)
                                     .frame(maxWidth: .infinity, alignment: .leading)
                                     if index < entry.instructions.count - 1 {
                                         Rectangle().fill(PlatonColor.line).frame(height: 1)
@@ -12673,7 +12673,7 @@ struct ExerciseDetailView: View {
                 // Patch 291: extra top clearance so the
                 // segment control sits clear of the header
                 // fade below at rest.
-                .padding(.top, 14)
+                .padding(.top, 11)
                 .padding(.bottom, PlatonLayout.bottomClearance)
         }
         // Patch 291 (Dec 17 video): scrolled content hard-
@@ -12736,7 +12736,7 @@ struct ExerciseDetailView: View {
             .font(.system(size: PlatonType.title3, weight: .bold))
             .tracking(PlatonType.trackingSection)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.top, 14)
+            .padding(.top, 11)
             .padding(.bottom, 2)
     }
 
@@ -12761,7 +12761,7 @@ struct ExerciseDetailView: View {
     /// 20/700 tabular, `.pl` 600/14 + `.pd` muted 14/500.
     /// The trophy size (26) is unquoted — flagged.
     private func prCard(kind: String, value: String, small: String, label: String, date: Date) -> some View {
-        HStack(spacing: 14) {
+        HStack(spacing: 11) {
             Image(systemName: "trophy.fill")
                 .font(.system(size: PlatonType.title))
                 .foregroundStyle(PlatonColor.amber)
@@ -12945,7 +12945,7 @@ struct ExerciseDetailView: View {
                             }
                             .frame(maxWidth: .infinity, alignment: .trailing)
                         }
-                        .padding(.vertical, 13)
+                        .padding(.vertical, 11)
                         .opacity(row.isMuted ? 0.62 : 1)
                     }
                 }
@@ -13056,7 +13056,7 @@ private struct WkOptRow: View {
             }
             .padding(.vertical, PlatonLayout.cardPadV)
             .padding(.horizontal, PlatonLayout.cardPadH)
-            .frame(maxWidth: .infinity, minHeight: 56, alignment: .leading)
+            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
             .background(PlatonColor.surface)
             .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS))
         }
@@ -13245,7 +13245,7 @@ private struct EffOptRow: View {
             }
             .padding(.vertical, 6)
             .padding(.horizontal, PlatonLayout.cardPadH)
-            .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
+            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
             .background(tint.opacity(fillOpacity))
             .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS))
             .overlay(RoundedRectangle(cornerRadius: PlatonLayout.radiusS).stroke(tint.opacity(borderOpacity), lineWidth: 1.5))
@@ -13323,10 +13323,10 @@ private struct ExRowView: View {
     var reasonChips: [String] = []
 
     var body: some View {
-        HStack(spacing: 13) {
-            // Patch 288.1: 76pt tile (was 60) — figure
+        HStack(spacing: 11) {
+            // Patch 288.1: 76pt tile (was 60); Patch 293: 64 — figure
             // readable at library row size.
-            ExerciseThumbnailView(exerciseId: entry.id, size: 76)
+            ExerciseThumbnailView(exerciseId: entry.id, size: 64)
             VStack(alignment: .leading, spacing: 0) {
                 Text(entry.name)
                     .font(.system(size: PlatonType.body, weight: .semibold))
@@ -13481,7 +13481,7 @@ private struct VideoFacadeView: View {
                             .foregroundStyle(PlatonColor.muted)
                             .multilineTextAlignment(.center)
                     }
-                    .padding(18)
+                    .padding(15)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
             }
@@ -13514,7 +13514,7 @@ private struct WkKindCell: View {
                 .foregroundStyle(isSelected ? PlatonColor.linkLight : PlatonColor.text)
                 .padding(.vertical, compact ? 12 : 14)
                 .padding(.horizontal, compact ? 6 : 12)
-                .frame(maxWidth: .infinity, minHeight: 52)
+                .frame(maxWidth: .infinity, minHeight: 44)
                 .background(isSelected ? PlatonColor.linkSoft : PlatonColor.surface)
                 .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusMD))
                 .overlay(RoundedRectangle(cornerRadius: PlatonLayout.radiusMD).stroke(isSelected ? PlatonColor.glassLine : Color.clear, lineWidth: 1))

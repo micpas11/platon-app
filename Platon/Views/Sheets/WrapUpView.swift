@@ -170,7 +170,7 @@ struct WrapUpView: View {
                 // No per-row done marks; exit is the chrome
                 // back affordance or the sticky Done footer.
                 PlatonCompletionCheck(isComplete: true, animateOnAppear: true, diameter: 64, checkSize: 28, lineWidth: 4)
-                    .padding(.top, 18)
+                    .padding(.top, 15)
                 Text("Workout complete.")
                     .font(.system(size: PlatonType.title2, weight: .bold))
                     .tracking(PlatonType.trackingValue)
@@ -191,7 +191,7 @@ struct WrapUpView: View {
                     .font(.system(size: PlatonType.hero, weight: .heavy))
                     .tracking(PlatonType.trackingHero)
                     .monospacedDigit()
-                    .padding(.top, 20)
+                    .padding(.top, 13)
                 Text(heroSubline)
                     .font(.system(size: PlatonType.sub, weight: .medium))
                     .foregroundStyle(PlatonColor.muted)
@@ -214,7 +214,7 @@ struct WrapUpView: View {
                     .background(PlatonColor.amberSoft)
                     .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusMD))
                     .overlay(RoundedRectangle(cornerRadius: PlatonLayout.radiusMD).stroke(PlatonColor.amber.opacity(0.35), lineWidth: 1))
-                    .padding(.top, 16)
+                    .padding(.top, 13)
                 }
 
                 // Warmup/light exclusion note (L37971–L37977,
@@ -229,12 +229,12 @@ struct WrapUpView: View {
                     // user's target shot ("7 Exercises").
                     if onFeedback != nil {
                         setNote("How did each exercise feel? Your answer shapes next time's suggested weight — tap again to clear.")
-                            .padding(.top, 16)
+                            .padding(.top, 13)
                     }
                     Text("\(rowModels.count) Exercises")
                         .font(.system(size: PlatonType.title3, weight: .bold))
                         .tracking(PlatonType.trackingCardTitle)
-                        .padding(.top, 26)
+                        .padding(.top, 13)
                         .padding(.bottom, 14)
                     // First-completion note (L37984): ONLY
                     // when exercises exist AND there is no
@@ -327,7 +327,7 @@ struct WrapUpView: View {
                     setNote(anyLoggedSets == true
                         ? "Every checked-off set was a warmup or light / deload set, so no working volume was counted — the workout is saved on the day either way."
                         : "No sets were checked off in this session, so there is nothing to break down yet — the workout is saved on the day either way.")
-                        .padding(.top, 16)
+                        .padding(.top, 13)
                 }
             }
             .padding(PlatonLayout.margin)
@@ -371,7 +371,7 @@ struct WrapUpView: View {
             }
             .platonPrimary()
             .padding(.horizontal, PlatonLayout.margin)
-            .padding(.top, 18)
+            .padding(.top, 15)
             .padding(.bottom, 2)
             .background(PlatonColor.sheetBg)
         }

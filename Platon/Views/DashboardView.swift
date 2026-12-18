@@ -1930,7 +1930,7 @@ private struct DailyWeighInSheet: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
+        VStack(alignment: .leading, spacing: 11) {
             header
             Rectangle()
                 .fill(PlatonColor.line)
@@ -2020,7 +2020,7 @@ private struct DailyWeighInSheet: View {
                 Image(systemName: "xmark")
                     .font(.system(size: PlatonType.body, weight: .semibold))
                     .foregroundStyle(PlatonColor.muted)
-                    .frame(width: 36, height: 36)
+                    .frame(width: PlatonLayout.iconButtonSize, height: PlatonLayout.iconButtonSize)
             }
             .accessibilityLabel("Close")
         }
@@ -2164,7 +2164,7 @@ private struct DailyWeighInSheet: View {
     private var saveButton: some View {
         Button("Save Weight") { saveWeight() }
             .font(.system(size: PlatonType.body, weight: .semibold))
-            .frame(maxWidth: .infinity, minHeight: 52)
+            .frame(maxWidth: .infinity, minHeight: 44)
             .background(PlatonGradient.primaryButton)
             .foregroundStyle(PlatonColor.buttonInk)
             .clipShape(Capsule())
@@ -2183,7 +2183,7 @@ private struct DailyWeighInSheet: View {
     }
 
     private var timePickerSheet: some View {
-        VStack(spacing: 16) {
+        VStack(spacing: 11) {
             Text("Reminder time")
                 .font(.system(size: PlatonType.title3, weight: .bold))
                 .foregroundStyle(PlatonColor.text)
@@ -2192,7 +2192,7 @@ private struct DailyWeighInSheet: View {
                 .labelsHidden()
             Button("Done") { showTimePicker = false }
                 .font(.system(size: PlatonType.body, weight: .semibold))
-                .frame(maxWidth: .infinity, minHeight: 52)
+                .frame(maxWidth: .infinity, minHeight: 44)
                 .background(PlatonGradient.primaryButton)
                 .foregroundStyle(PlatonColor.buttonInk)
                 .clipShape(Capsule())
@@ -2351,7 +2351,7 @@ private struct ChecklistRow: View {
 
     var body: some View {
         Button(action: action) {
-            HStack(spacing: 14) {
+            HStack(spacing: 11) {
                 // Patch 59 (D15): the `.box` — 29×29 circle,
                 // 2pt surface-3 border; when done, volt
                 // fill/border with a 13×13 volt-ink check

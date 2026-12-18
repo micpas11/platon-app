@@ -272,14 +272,14 @@ struct CycleTrackingView: View {
                             pendingDeleteStart = nil
                         }
                         .platonPopStart()
-                        .padding(.top, 14)
+                        .padding(.top, 11)
                         Button("Cancel") { pendingDeleteStart = nil }
                             .font(.system(size: PlatonType.sub, weight: .semibold))
                             .foregroundStyle(PlatonColor.text)
                             .padding(PlatonLayout.dialogButtonPad)
                             .frame(maxWidth: .infinity, minHeight: 44)
                             .overlay(RoundedRectangle(cornerRadius: PlatonLayout.radiusM).stroke(PlatonColor.line, lineWidth: 1))
-                            .padding(.top, 14)
+                            .padding(.top, 11)
                     }
                 }
             }
@@ -342,10 +342,10 @@ struct CycleTrackingView: View {
             calendarHistoryButton(starts: starts)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(18)
+        .padding(15)
         .background(PlatonColor.cycleSoft)
         .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS))
-        .padding(.top, 16)
+        .padding(.top, 13)
     }
 
     /// "Calendar & history" `.wk-opt` button (v.126 L39735,
@@ -385,12 +385,12 @@ struct CycleTrackingView: View {
             }
             .padding(.vertical, PlatonLayout.cardPadV)
             .padding(.horizontal, PlatonLayout.cardPadH)
-            .frame(maxWidth: .infinity, minHeight: 56, alignment: .leading)
+            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
             .background(PlatonColor.surfaceSecondary)
             .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS))
         }
         .buttonStyle(.plain)
-        .padding(.top, 14)
+        .padding(.top, 11)
         .accessibilityLabel("Calendar and history")
     }
 
@@ -417,7 +417,7 @@ struct CycleTrackingView: View {
     private var cycleEmptyNotes: some View {
         VStack(alignment: .leading, spacing: 0) {
             cycleSetNote("No period logged yet. Log one from the daily weigh-in — \"Period started? → Log it\" — or set your last period start in Settings → Cycle tracking, and your phase guidance will show here.")
-                .padding(.top, 18)
+                .padding(.top, 15)
             cycleSetNote("On hormonal birth control or don't get a period? Pregnancy and postpartum tracking is not available in this build.")
                 .padding(.top, 12)
         }
@@ -504,7 +504,7 @@ struct CycleTrackingView: View {
                     .padding(.top, 6)
             }
         }
-        .padding(16)
+        .padding(13)
         .background(PlatonColor.surface)
         .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS))
         .overlay(
@@ -541,7 +541,7 @@ struct CycleTrackingView: View {
                 .font(.system(size: PlatonType.title2, weight: .bold))
                 .tracking(PlatonType.trackingValue)
                 .foregroundStyle(PlatonColor.text)
-                .padding(.top, 18)
+                .padding(.top, 15)
             LazyVGrid(
                 columns: Array(repeating: GridItem(.flexible(), spacing: 4), count: 7),
                 spacing: 4
@@ -631,7 +631,7 @@ struct CycleTrackingView: View {
     /// `.cy-legend` (v.126 L2857–L2860): muted 11/600, gap 14,
     /// 12×12 radius-4 swatches.
     private var cycleLegend: some View {
-        HStack(spacing: 14) {
+        HStack(spacing: 11) {
             HStack(spacing: 6) {
                 RoundedRectangle(cornerRadius: 4)
                     .fill(PlatonColor.cycle)
@@ -691,7 +691,7 @@ struct CycleTrackingView: View {
                     .font(.system(size: PlatonType.title3, weight: .bold))
                     .tracking(PlatonType.trackingCardTitle)
                     .foregroundStyle(PlatonColor.text)
-                    .padding(.top, 26)
+                    .padding(.top, 13)
                 Text("Recent cycles: " + trend.intervalsDays.suffix(6).map { "\($0) days" }.joined(separator: ", "))
                     .font(.system(size: PlatonType.sub, weight: .medium))
                     .foregroundStyle(PlatonColor.text)
@@ -709,7 +709,7 @@ struct CycleTrackingView: View {
             }
         } else {
             cycleSetNote("Log a second period start and your cycle trend — average, shortest, longest, and a predicted window — will show here.")
-                .padding(.top, 26)
+                .padding(.top, 13)
         }
     }
 
@@ -724,13 +724,13 @@ struct CycleTrackingView: View {
                 .font(.system(size: PlatonType.title3, weight: .bold))
                 .tracking(PlatonType.trackingCardTitle)
                 .foregroundStyle(PlatonColor.text)
-                .padding(.top, 26)
+                .padding(.top, 13)
             VStack(spacing: 0) {
                 ForEach(Array(ordered.enumerated()), id: \.offset) { index, start in
                     cycleHistoryRow(start: start, index: index, ordered: ordered)
                 }
             }
-            .padding(.top, 14)
+            .padding(.top, 11)
             Text("Delete a wrong date, then log the correct one, to fix a mistyped start.")
                 .font(.system(size: PlatonType.sub, weight: .medium))
                 .foregroundStyle(PlatonColor.muted)
@@ -855,7 +855,7 @@ struct CyclePhasePill: View {
             // instead of the bespoke pill (own shadow/highlight
             // deleted). Full-width row, cycle dot, phase label,
             // "Your Cycle" chip trailing.
-            PlatonCard(density: .flat, verticalPadding: PlatonLayout.gap, minHeight: 48) {
+            PlatonCard(density: .flat, verticalPadding: PlatonLayout.gap, minHeight: 44) {
                 HStack(spacing: 10) {
                     Circle()
                         .fill(PlatonColor.cycle)

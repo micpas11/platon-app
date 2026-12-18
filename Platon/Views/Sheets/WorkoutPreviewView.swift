@@ -627,14 +627,14 @@ struct WorkoutPreviewView: View {
                             removePlanIndex = nil
                         }
                         .platonPopStart()
-                        .padding(.top, 14)
+                        .padding(.top, 11)
                         Button("Cancel") { removePlanIndex = nil }
                             .font(.system(size: PlatonType.sub, weight: .semibold))
                             .foregroundStyle(PlatonColor.text)
                             .padding(PlatonLayout.dialogButtonPad)
                             .frame(maxWidth: .infinity, minHeight: 44)
                             .overlay(RoundedRectangle(cornerRadius: PlatonLayout.radiusM).stroke(PlatonColor.line, lineWidth: 1))
-                            .padding(.top, 14)
+                            .padding(.top, 11)
                     }
                 }
             } else if let sessionIndex = removeSessionIndex {
@@ -652,14 +652,14 @@ struct WorkoutPreviewView: View {
                             removeSessionIndex = nil
                         }
                         .platonPopStart()
-                        .padding(.top, 14)
+                        .padding(.top, 11)
                         Button("Cancel") { removeSessionIndex = nil }
                             .font(.system(size: PlatonType.sub, weight: .semibold))
                             .foregroundStyle(PlatonColor.text)
                             .padding(PlatonLayout.dialogButtonPad)
                             .frame(maxWidth: .infinity, minHeight: 44)
                             .overlay(RoundedRectangle(cornerRadius: PlatonLayout.radiusM).stroke(PlatonColor.line, lineWidth: 1))
-                            .padding(.top, 14)
+                            .padding(.top, 11)
                     }
                 }
             }
@@ -762,7 +762,7 @@ struct WorkoutPreviewView: View {
             .buttonStyle(.plain)
             .accessibilityLabel("Add an exercise from the Exercise Library")
         }
-        .padding(.top, 26)
+        .padding(.top, 13)
         .padding(.bottom, 6)
     }
 
@@ -777,7 +777,7 @@ struct WorkoutPreviewView: View {
             compact: true,
             showsIcon: false
         )
-        .padding(.top, 16)
+        .padding(.top, 13)
     }
 
     // MARK: - Exercise rows (`.exrow`)
@@ -838,7 +838,7 @@ struct WorkoutPreviewView: View {
                 }
             } label: {
                 HStack(spacing: PlatonLayout.gap) {
-                    ExerciseThumbnailView(exerciseId: row.exerciseId, size: 60)
+                    ExerciseThumbnailView(exerciseId: row.exerciseId, size: 52)
                     VStack(alignment: .leading, spacing: 2) {
                         if isSupersetFirst {
                             HStack(spacing: 3) {
@@ -885,7 +885,7 @@ struct WorkoutPreviewView: View {
         }
         .padding(.vertical, PlatonLayout.rowPadV)
         .padding(.horizontal, PlatonLayout.cardPadH)
-        .frame(maxWidth: .infinity, minHeight: 80, alignment: .leading)
+        .frame(maxWidth: .infinity, minHeight: 68, alignment: .leading)
         // Patch 99.9: report the row's bounds for the kebab
         // popover, keyed by the menu's target index — the
         // plan index when mapped, else the session index
@@ -1198,7 +1198,7 @@ struct WorkoutPreviewView: View {
                     .font(.system(size: PlatonType.title2, weight: .bold))
                     .tracking(PlatonType.trackingValue)
                     .foregroundStyle(PlatonColor.text)
-                    .padding(.top, 22)
+                    .padding(.top, 15)
                 Text(warmupPlan.subtitle)
                     .font(.system(size: PlatonType.body, weight: .medium))
                     .foregroundStyle(PlatonColor.muted)
@@ -1208,7 +1208,7 @@ struct WorkoutPreviewView: View {
                         if index > 0 {
                             Rectangle().fill(PlatonColor.line).frame(height: 1)
                         }
-                        HStack(spacing: 16) {
+                        HStack(spacing: 11) {
                             Text(row.0)
                                 .font(.system(size: PlatonType.body, weight: .medium))
                                 .foregroundStyle(PlatonColor.muted)
@@ -1222,7 +1222,7 @@ struct WorkoutPreviewView: View {
                         .padding(.vertical, PlatonLayout.gap)
                     }
                 }
-                .padding(.top, 14)
+                .padding(.top, 11)
                 Spacer()
             }
             .padding(.horizontal, PlatonLayout.margin)
@@ -1308,7 +1308,7 @@ private struct EditPlanSetsSheet: View {
             onDone: { onSave(sets, repLower, repUpper) }
         ) {
             VStack(alignment: .leading, spacing: PlatonLayout.gap) {
-                PlatonCard(density: .row, minHeight: 80) {
+                PlatonCard(density: .row, minHeight: 68) {
                 VStack(alignment: .leading, spacing: PlatonLayout.gapRow) {
                     HStack(spacing: PlatonLayout.gap) {
                         ZStack {
@@ -1318,9 +1318,9 @@ private struct EditPlanSetsSheet: View {
                                     RoundedRectangle(cornerRadius: PlatonLayout.radiusM)
                                         .stroke(PlatonColor.line, lineWidth: 1)
                                 )
-                            ExerciseThumbnailView(exerciseId: exerciseId, size: 60)
+                            ExerciseThumbnailView(exerciseId: exerciseId, size: 52)
                         }
-                        .frame(width: 60, height: 60)
+                        .frame(width: 52, height: 52)
                         VStack(alignment: .leading, spacing: 2) {
                             Text(exerciseName)
                                 .font(.system(size: PlatonType.body, weight: .semibold))
@@ -1354,7 +1354,7 @@ private struct EditPlanSetsSheet: View {
                 Spacer()
             }
             .padding(.horizontal, PlatonLayout.margin)
-            .padding(.top, 22)
+            .padding(.top, 15)
         }
     }
 }
@@ -1400,7 +1400,7 @@ private struct EditSessionSetsSheet: View {
             onDone: { onSave(sets, reps) }
         ) {
             VStack(alignment: .leading, spacing: PlatonLayout.gap) {
-                PlatonCard(density: .row, minHeight: 80) {
+                PlatonCard(density: .row, minHeight: 68) {
                 VStack(alignment: .leading, spacing: PlatonLayout.gapRow) {
                     HStack(spacing: PlatonLayout.gap) {
                         ZStack {
@@ -1410,9 +1410,9 @@ private struct EditSessionSetsSheet: View {
                                     RoundedRectangle(cornerRadius: PlatonLayout.radiusM)
                                         .stroke(PlatonColor.line, lineWidth: 1)
                                 )
-                            ExerciseThumbnailView(exerciseId: exerciseId, size: 60)
+                            ExerciseThumbnailView(exerciseId: exerciseId, size: 52)
                         }
-                        .frame(width: 60, height: 60)
+                        .frame(width: 52, height: 52)
                         VStack(alignment: .leading, spacing: 2) {
                             Text(exerciseName)
                                 .font(.system(size: PlatonType.body, weight: .semibold))
@@ -1435,7 +1435,7 @@ private struct EditSessionSetsSheet: View {
                 Spacer()
             }
             .padding(.horizontal, PlatonLayout.margin)
-            .padding(.top, 22)
+            .padding(.top, 15)
         }
     }
 }
@@ -1537,9 +1537,9 @@ private struct PlanSupersetPickerSheet: View {
         let entry = ExerciseLibrary.loadAll().first { $0.id == exercise.exerciseId }
         let muscle = entry?.primaryMuscles.first ?? entry?.group
         let subline = muscle.map { "\($0) · \(exercise.sets) sets" } ?? "\(exercise.sets) sets"
-        return PlatonCard(density: .row, minHeight: 76) {
+        return PlatonCard(density: .row, minHeight: 44) {
         HStack(spacing: PlatonLayout.gap) {
-            ExerciseThumbnailView(exerciseId: exercise.exerciseId, size: 60)
+            ExerciseThumbnailView(exerciseId: exercise.exerciseId, size: 52)
             VStack(alignment: .leading, spacing: 0) {
                 Text(entry?.name ?? exercise.exerciseId)
                     .font(.system(size: PlatonType.body, weight: .semibold))
@@ -1639,9 +1639,9 @@ private struct SessionSupersetPickerSheet: View {
         let entry = ExerciseLibrary.loadAll().first { $0.id == logged.exerciseId }
         let muscle = entry?.primaryMuscles.first ?? entry?.group
         let subline = muscle.map { "\($0) · \(logged.sets.count) sets" } ?? "\(logged.sets.count) sets"
-        return PlatonCard(density: .row, minHeight: 76) {
+        return PlatonCard(density: .row, minHeight: 44) {
         HStack(spacing: PlatonLayout.gap) {
-            ExerciseThumbnailView(exerciseId: logged.exerciseId, size: 60)
+            ExerciseThumbnailView(exerciseId: logged.exerciseId, size: 52)
             VStack(alignment: .leading, spacing: 0) {
                 Text(logged.exerciseName)
                     .font(.system(size: PlatonType.body, weight: .semibold))

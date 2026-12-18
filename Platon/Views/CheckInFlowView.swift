@@ -477,7 +477,7 @@ struct CheckInFlowView: View {
                             .padding(.top, 8)
                         Button("OK") { showConfidenceInfo = false }
                             .platonPopStart()
-                            .padding(.top, 14)
+                            .padding(.top, 11)
                     }
                 }
             }
@@ -1085,14 +1085,14 @@ private struct CheckInManualTargetsSheet: View {
                                 dismiss()
                             }
                             .platonPopStart()
-                            .padding(.top, 14)
+                            .padding(.top, 11)
                             Button("Keep editing") { showDiscardAlert = false }
                                 .font(.system(size: PlatonType.sub, weight: .semibold))
                                 .foregroundStyle(PlatonColor.text)
                                 .padding(PlatonLayout.dialogButtonPad)
                                 .frame(maxWidth: .infinity, minHeight: 44)
                                 .overlay(RoundedRectangle(cornerRadius: PlatonLayout.radiusM).stroke(PlatonColor.line, lineWidth: 1))
-                                .padding(.top, 14)
+                                .padding(.top, 11)
                         }
                     }
                 }

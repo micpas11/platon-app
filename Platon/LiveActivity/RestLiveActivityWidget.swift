@@ -65,7 +65,7 @@ struct RestLiveActivityWidget: Widget {
                 Divider()
                 restRow(context.state.deadline)
             }
-            .padding(14)
+            .padding(11)
             .activityBackgroundTint(.black)
             .foregroundStyle(.white)
             .widgetURL(Self.restURL)

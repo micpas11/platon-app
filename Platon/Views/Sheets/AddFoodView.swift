@@ -369,7 +369,7 @@ struct AddFoodView: View {
                             Image(systemName: "pencil")
                                 .font(.system(size: PlatonLayout.tileLargeGlyph))
                                 .foregroundStyle(PlatonColor.muted)
-                                .frame(width: 36, height: 36)
+                                .frame(width: PlatonLayout.iconButtonSize, height: PlatonLayout.iconButtonSize)
                                 .background(Circle().fill(PlatonColor.surfaceSecondary))
                                 .overlay(Circle().stroke(PlatonColor.glassLine, lineWidth: 1))
                         }
@@ -381,7 +381,7 @@ struct AddFoodView: View {
                             Image(systemName: "star.fill")
                                 .font(.system(size: PlatonLayout.tileLargeGlyph))
                                 .foregroundStyle(isFavorite ? PlatonColor.accent : PlatonColor.muted)
-                                .frame(width: 36, height: 36)
+                                .frame(width: PlatonLayout.iconButtonSize, height: PlatonLayout.iconButtonSize)
                                 .background(Circle().fill(PlatonColor.surfaceSecondary))
                                 .overlay(Circle().stroke(PlatonColor.glassLine, lineWidth: 1))
                         }
@@ -755,7 +755,7 @@ struct AddFoodView: View {
                                 .padding(.top, 8)
                             Button("OK") { showSaveFailedAlert = false }
                                 .platonPopStart()
-                                .padding(.top, 14)
+                                .padding(.top, 11)
                         }
                     }
             }
@@ -900,7 +900,7 @@ struct AddFoodView: View {
             if showDivider {
                 Rectangle().fill(PlatonColor.line).frame(height: 1)
             }
-            HStack(spacing: 16) {
+            HStack(spacing: 11) {
                 Text(label)
                     .font(.system(size: PlatonType.body, weight: .medium))
                     .foregroundStyle(PlatonColor.muted)

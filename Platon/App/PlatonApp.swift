@@ -317,7 +317,7 @@ struct LaunchScreenView: View {
     var body: some View {
         ZStack {
             PlatonField()
-            VStack(spacing: 16) {
+            VStack(spacing: 11) {
                 ZStack {
                     if let uiImage = UIImage(named: "philosopher") {
                         Image(uiImage: uiImage)

@@ -485,7 +485,7 @@ private struct PlatonFloatingTabBar: View {
                     .minimumScaleFactor(0.8)
             }
             .foregroundStyle(color)
-            .frame(maxWidth: .infinity, minHeight: 46)
+            .frame(maxWidth: .infinity, minHeight: 44)
             .padding(.top, 5)
             .padding(.horizontal, 2)
             .padding(.bottom, 4)

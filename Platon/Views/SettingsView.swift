@@ -1307,7 +1307,7 @@ private struct DexaTrendChartView: View {
                             )
                         }
                     }
-                    HStack(spacing: 18) {
+                    HStack(spacing: 12) {
                         HStack(spacing: 6) {
                             RoundedRectangle(cornerRadius: 2)
                                 .fill(PlatonColor.voltMuted)
@@ -1477,7 +1477,7 @@ private struct DexaDetailContent: View {
             }
             Button("+ Log a past result") { showDexaResultEntry = true }
                 .font(.system(size: PlatonType.body, weight: .semibold))
-                .frame(maxWidth: .infinity, minHeight: 52)
+                .frame(maxWidth: .infinity, minHeight: 44)
                 .background(PlatonGradient.primaryButton)
                 .foregroundStyle(PlatonColor.buttonInk)
                 .clipShape(Capsule())
@@ -1526,7 +1526,7 @@ private struct DexaDetailContent: View {
     /// `.medium` detent: the graphical calendar needs more height
     /// than the wheel time picker's fraction(0.4) — flagged.
     private var dexaDatePickerSheet: some View {
-        VStack(spacing: 16) {
+        VStack(spacing: 11) {
             DatePicker("", selection: draftDexaDateBinding, displayedComponents: .date)
             .datePickerStyle(.graphical)
             .labelsHidden()
@@ -1551,7 +1551,7 @@ private struct DexaDetailContent: View {
             .platonSecondary()
             Button("Done") { commitDexaDatePicker() }
                 .font(.system(size: PlatonType.body, weight: .semibold))
-                .frame(maxWidth: .infinity, minHeight: 52)
+                .frame(maxWidth: .infinity, minHeight: 44)
                 .background(PlatonGradient.primaryButton)
                 .foregroundStyle(PlatonColor.buttonInk)
                 .clipShape(Capsule())
@@ -2161,7 +2161,7 @@ private struct DexaResultEntryView: View {
                 entrySection(title: "Bone", fields: boneFields)
                 Button("Save result") { saveResult() }
                     .font(.system(size: PlatonType.body, weight: .semibold))
-                    .frame(maxWidth: .infinity, minHeight: 52)
+                    .frame(maxWidth: .infinity, minHeight: 44)
                     .background(PlatonGradient.primaryButton)
                     .foregroundStyle(PlatonColor.buttonInk)
                     .clipShape(Capsule())
@@ -2233,14 +2233,14 @@ private struct DexaResultEntryView: View {
                             dismiss()
                         }
                         .platonPopStart()
-                        .padding(.top, 14)
+                        .padding(.top, 11)
                         Button("Keep editing") { showDexaDiscardAlert = false }
                             .font(.system(size: PlatonType.sub, weight: .semibold))
                             .foregroundStyle(PlatonColor.text)
                             .padding(PlatonLayout.dialogButtonPad)
                             .frame(maxWidth: .infinity, minHeight: 44)
                             .overlay(RoundedRectangle(cornerRadius: PlatonLayout.radiusM).stroke(PlatonColor.line, lineWidth: 1))
-                            .padding(.top, 14)
+                            .padding(.top, 11)
                     }
                 }
             }
@@ -2260,7 +2260,7 @@ private struct DexaResultEntryView: View {
                             .padding(.top, 8)
                         Button("OK") { dexaValidationMessage = nil }
                             .platonPopStart()
-                            .padding(.top, 14)
+                            .padding(.top, 11)
                     }
                 }
             }
@@ -2289,7 +2289,7 @@ private struct DexaResultEntryView: View {
     private var floatingSaveButton: some View {
         Button("Save result") { saveResult() }
             .font(.system(size: PlatonType.body, weight: .semibold))
-            .frame(maxWidth: .infinity, minHeight: 52)
+            .frame(maxWidth: .infinity, minHeight: 44)
             .background(PlatonGradient.primaryButton)
             .foregroundStyle(PlatonColor.buttonInk)
             .clipShape(Capsule())
@@ -2682,7 +2682,7 @@ func mesoPctRow(labels: [String], selectedIndex: Int?, onSelect: @escaping (Int)
                     // frame would render taller instead.
                     .padding(.vertical, PlatonLayout.cardPadV)
                     .padding(.horizontal, PlatonLayout.margin)
-                    .frame(maxWidth: .infinity, minHeight: 52)
+                    .frame(maxWidth: .infinity, minHeight: 44)
                     .background(isSelected ? PlatonColor.linkSoft2 : PlatonColor.surface)
                     .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusMD))
                     .overlay(
@@ -2901,14 +2901,14 @@ private struct NutritionDetailPage: View {
                             dismiss()
                         }
                         .platonPopStart()
-                        .padding(.top, 14)
+                        .padding(.top, 11)
                         Button("Keep editing") { showDiscardAlert = false }
                             .font(.system(size: PlatonType.sub, weight: .semibold))
                             .foregroundStyle(PlatonColor.text)
                             .padding(PlatonLayout.dialogButtonPad)
                             .frame(maxWidth: .infinity, minHeight: 44)
                             .overlay(RoundedRectangle(cornerRadius: PlatonLayout.radiusM).stroke(PlatonColor.line, lineWidth: 1))
-                            .padding(.top, 14)
+                            .padding(.top, 11)
                     }
                 }
             }
@@ -3165,7 +3165,7 @@ struct MesocycleDetailView: View {
                         Text("Hard training weeks")
                             .font(.system(size: PlatonType.body, weight: .semibold))
                         Spacer()
-                        HStack(spacing: 14) {
+                        HStack(spacing: 11) {
                             Button {
                                 profile.mesocycleHardWeeks = max(1, profile.mesocycleHardWeeks - 1)
                                 modelContext.platonSaveChecked()
@@ -3212,7 +3212,7 @@ struct MesocycleDetailView: View {
                         Text("Deload length")
                             .font(.system(size: PlatonType.body, weight: .semibold))
                         Spacer()
-                        HStack(spacing: 14) {
+                        HStack(spacing: 11) {
                             Button {
                                 profile.mesocycleDeloadWeeks = max(1, profile.mesocycleDeloadWeeks - 1)
                                 modelContext.platonSaveChecked()
@@ -3972,14 +3972,14 @@ struct NutritionTargetsDetailView: View {
                                 targetsAlert = nil
                             }
                             .platonPopStart()
-                            .padding(.top, 14)
+                            .padding(.top, 11)
                             Button("Cancel") { targetsAlert = nil }
                                 .font(.system(size: PlatonType.sub, weight: .semibold))
                                 .foregroundStyle(PlatonColor.text)
                                 .padding(PlatonLayout.dialogButtonPad)
                                 .frame(maxWidth: .infinity, minHeight: 44)
                                 .overlay(RoundedRectangle(cornerRadius: PlatonLayout.radiusM).stroke(PlatonColor.line, lineWidth: 1))
-                                .padding(.top, 14)
+                                .padding(.top, 11)
                         case .confirmClear:
                             Text("Your hand-set override will be cleared and the recommendation used again. Unsaved edits in the field will also be discarded.")
                                 .font(.system(size: PlatonType.body))
@@ -3990,14 +3990,14 @@ struct NutritionTargetsDetailView: View {
                                 targetsAlert = nil
                             }
                             .platonPopStart()
-                            .padding(.top, 14)
+                            .padding(.top, 11)
                             Button("Cancel") { targetsAlert = nil }
                                 .font(.system(size: PlatonType.sub, weight: .semibold))
                                 .foregroundStyle(PlatonColor.text)
                                 .padding(PlatonLayout.dialogButtonPad)
                                 .frame(maxWidth: .infinity, minHeight: 44)
                                 .overlay(RoundedRectangle(cornerRadius: PlatonLayout.radiusM).stroke(PlatonColor.line, lineWidth: 1))
-                                .padding(.top, 14)
+                                .padding(.top, 11)
                         case .holdSaved:
                             Text(savedMessage ?? Self.savedMessageText)
                                 .font(.system(size: PlatonType.body))
@@ -4008,7 +4008,7 @@ struct NutritionTargetsDetailView: View {
                                 targetsAlert = nil
                             }
                             .platonPopStart()
-                            .padding(.top, 14)
+                            .padding(.top, 11)
                         }
                     }
                 }

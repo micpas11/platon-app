@@ -3,7 +3,7 @@ import SwiftData
 import UIKit
 import CoreLocation
 
-// MARK: - Type scale (body 16pt base)
+// MARK: - Type scale (body 15pt base, Patch 293 scale-down)
 
 /// Type roles (Patch 206, F171 — the one weight/tracking rule;
 /// surfaces pick a ROLE, never a weight + hand-derived tracking):
@@ -18,25 +18,30 @@ import CoreLocation
 /// - Value: `trackingValue` at its size.
 /// - Caption/badge: `caption` bold, `trackingCaption` when
 ///   uppercased.
+/// Patch 293 (user, Dec 17, 2026): whole-app scale-down —
+/// every size ~15% smaller (body 16→15, title 26→22,
+/// hero 34→28); the app read crowded next to the
+/// reference. Roles/tracking unchanged; margin 12 and
+/// hitTarget 44 deliberately NOT scaled.
 /// Tracking values are the em-derived constants the surfaces
 /// already used (−0.01em at 16 = −0.16, etc.), named once here
 /// so same-role labels cannot drift by hundredths.
 enum PlatonType {
-    static let timer: CGFloat = 38
-    static let hero: CGFloat = 34
-    static let title: CGFloat = 26
-    static let display: CGFloat = 24
-    static let value: CGFloat = 22
-    static let title2: CGFloat = 20
-    static let title3: CGFloat = 18
-    static let body: CGFloat = 16
-    static let sub: CGFloat = 14
-    static let footnote: CGFloat = 12
-    static let caption: CGFloat = 11
-    static let micro: CGFloat = 10
+    static let timer: CGFloat = 32
+    static let hero: CGFloat = 28
+    static let title: CGFloat = 22
+    static let display: CGFloat = 20
+    static let value: CGFloat = 19
+    static let title2: CGFloat = 17
+    static let title3: CGFloat = 16
+    static let body: CGFloat = 15
+    static let sub: CGFloat = 13
+    static let footnote: CGFloat = 11
+    static let caption: CGFloat = 10
+    static let micro: CGFloat = 9
     /// Patch 282 (QA Section 4): launch-fallback mark only —
     /// named so no font literal survives outside the scale.
-    static let launchMark: CGFloat = 64
+    static let launchMark: CGFloat = 54
 
     // Tracking per role (Patch 206, F171; see the role rule above).
     static let trackingEyebrow: CGFloat = 0.72
@@ -55,16 +60,16 @@ enum PlatonLayout {
     // Patch 235 (user, Dec 14, 2026): side margin 20 → 12,
     // app felt crammed; noticeably roomier chosen.
     static let margin: CGFloat = 12
-    static let gap: CGFloat = 12
-    static let bottomClearance: CGFloat = 96
+    static let gap: CGFloat = 10
+    static let bottomClearance: CGFloat = 84
     /// `--row-pad-v: 9px` (row-card vertical padding).
-    static let rowPadV: CGFloat = 9
+    static let rowPadV: CGFloat = 7
     /// `--gap-row: 8px` (row-card stack gap).
-    static let gapRow: CGFloat = 8
+    static let gapRow: CGFloat = 6
     /// `--radius-row: 24px` (row-card radius).
-    static let radiusRow: CGFloat = 24
+    static let radiusRow: CGFloat = 20
     /// `--radius-s: 18px` (inner-tile / row radius).
-    static let radiusS: CGFloat = 18
+    static let radiusS: CGFloat = 15
     /// Patch 100 Delta 3 (beauty #5): the SMALL radius — the
     /// 10pt radius already used by small fields, chips, and
     /// tiles (unit pickers, calendar day cells, badges, the
@@ -74,7 +79,7 @@ enum PlatonLayout {
     /// token rather than a literal. Do not use it for
     /// cards — cards take `radiusL` / `radiusRow` /
     /// `radiusS`.
-    static let radiusXS: CGFloat = 10
+    static let radiusXS: CGFloat = 8
     /// Patch 100 (beauty #5, "three radii, no more"): the LARGE
     /// radius — the 28pt card radius already used by
     /// `PlatonCard` (and the floating tab bar). This names the
@@ -83,23 +88,23 @@ enum PlatonLayout {
     /// them. The beauty file gives no numeric values, so no
     /// other literal was migrated: the 14/10/22 literals
     /// elsewhere in this file keep their values (see report).
-    static let radiusL: CGFloat = 28
+    static let radiusL: CGFloat = 22
     /// Swipe-action button width (Patch 91.4): ONE width for every
     /// swipe-revealed action button in the app — the Hydration
     /// log-row Delete, the Hydration picker-row Delete, and the
     /// Nutrition Copy/Delete pair (whose `actionsWidth` is 2×
     /// this). Single source of truth; the live rows alias it
     /// locally; live rows pass their caller-supplied width.
-    static let swipeActionWidth: CGFloat = 76
-    /// Icon-button circle diameter (Patch 91.9): `--icon-btn:
-    /// 36px` (v.126 L2580), the one 36px circle per context pair
+    static let swipeActionWidth: CGFloat = 64
+    /// Icon-button circle diameter (Patch 91.9; 36→32 in
+    /// Patch 293, hit frame stays 44): `--icon-btn: 36px` (v.126 L2580), the one 36px circle per context pair
     /// — `.meal-add`, `.hyd-add-btn`, `.nut-head-btn`,
     /// `.sheet-back`, `.favtoggle`, `.live-iconbtn` (group C,
     /// L2619–2628; `.nut-head-btn` L2691–2697; `.hyd-add-btn`
     /// L1154). Single source of truth for every circular
     /// icon/+ button; the reference glyph inside is 19px
     /// (plus/gear/copy SVGs, L3230/L3233/L3246/L3433).
-    static let iconButtonSize: CGFloat = 36
+    static let iconButtonSize: CGFloat = 32
     /// Patch 206 (F219): the two radii the surfaces already used
     /// as literals (12 ×85 sites, 16 ×37) — inner tiles/menus
     /// (`radiusM`) and menu/popover/option rows (`radiusMD`).
@@ -107,47 +112,48 @@ enum PlatonLayout {
     /// `radiusMD` 16, `radiusS` 18, `radiusRow` 24,
     /// `radiusL` 28. Capsule-shaped elements use `Capsule()`,
     /// never a radius literal.
-    static let radiusM: CGFloat = 12
-    static let radiusMD: CGFloat = 16
+    static let radiusM: CGFloat = 10
+    static let radiusMD: CGFloat = 14
     /// Patch 206 (F220): card-internal padding — the 14v/16h
     /// every card/row already used as literals.
-    static let cardPadH: CGFloat = 16
-    static let cardPadV: CGFloat = 14
+    static let cardPadH: CGFloat = 13
+    static let cardPadV: CGFloat = 11
     /// Patch 206 (W7-40): dialog-card padding (`PlatonPopCard`),
     /// deliberately roomier than card padding.
-    static let dialogPad: CGFloat = 22
+    static let dialogPad: CGFloat = 18
     /// Patch 206 (F221): glyph sizes per role — disclosure /
     /// pager chevrons, the glyph inside a 36pt icon-button
     /// circle, and the search magnifier (kept at its measured
     /// 18, named rather than rounded to 19).
-    static let glyphChevron: CGFloat = 17
-    static let glyphIconButton: CGFloat = 19
-    static let glyphSearch: CGFloat = 18
+    static let glyphChevron: CGFloat = 15
+    static let glyphIconButton: CGFloat = 17
+    static let glyphSearch: CGFloat = 16
     /// Patch 206 (F221): leading icon tiles — standard
-    /// 40pt/`radiusM`/glyph 20, large 46pt/`radiusS`/glyph 21
+    /// 34pt/`radiusM`/glyph 17, large 40pt/`radiusS`/glyph 18
+    /// (Patch 293 scale-down from 40/20 and 46/21)
     /// (the `PlatonCardRow` tile). One of the two, never a
     /// third size.
-    static let tileStandard: CGFloat = 40
-    static let tileStandardGlyph: CGFloat = 20
-    static let tileLarge: CGFloat = 46
-    static let tileLargeGlyph: CGFloat = 21
+    static let tileStandard: CGFloat = 34
+    static let tileStandardGlyph: CGFloat = 17
+    static let tileLarge: CGFloat = 40
+    static let tileLargeGlyph: CGFloat = 18
     /// Patch 206 (F224): the one kebab-menu card width
     /// (`PlatonMenuCard` default).
-    static let menuWidth: CGFloat = 248
+    static let menuWidth: CGFloat = 220
     /// Patch 282 (QA Section 4): minimum hit target (HIG 44).
     /// Visual glyphs/circles may stay smaller (iconButtonSize
     /// 36 is the settled look); the tappable frame reaches 44.
     static let hitTarget: CGFloat = 44
     /// Patch 282: pill/chip internal horizontal padding — the
     /// 14pt every pill already used, named once.
-    static let pillPadH: CGFloat = 14
+    static let pillPadH: CGFloat = 12
     /// Patch 282: compact table/row horizontal padding — the
     /// 10pt set tables and dense rows already used, named once
     /// (snapping to margin 12 would squeeze set columns).
-    static let compactPadH: CGFloat = 10
+    static let compactPadH: CGFloat = 8
     /// Patch 282: dialog secondary-button padding — the 11pt
     /// every dialog button already used, named once.
-    static let dialogButtonPad: CGFloat = 11
+    static let dialogButtonPad: CGFloat = 9
 }
 
 /// Patch 100 (beauty #1, "one spring, everywhere"): the ONE
@@ -1490,7 +1496,7 @@ extension View {
     func platonField() -> some View {
         font(.system(size: PlatonType.body, weight: .semibold))
             .foregroundStyle(PlatonColor.text)
-            .padding(.vertical, 13)
+            .padding(.vertical, 11)
             .padding(.horizontal, PlatonLayout.pillPadH)
             .background(PlatonColor.surface)
             .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS))
@@ -1763,7 +1769,7 @@ struct PlatonPickerOptionRow<Badge: View>: View {
 
     var body: some View {
         Button(action: action) {
-            HStack(alignment: .top, spacing: 14) {
+            HStack(alignment: .top, spacing: 11) {
                 badge()
                 VStack(alignment: .leading, spacing: 2) {
                     Text(label)
@@ -1894,7 +1900,7 @@ struct PlatonMenuRow: View {
             }
             .padding(.vertical, PlatonLayout.gap)
             .padding(.horizontal, PlatonLayout.pillPadH)
-            .frame(maxWidth: .infinity, minHeight: 52, alignment: .leading)
+            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -2534,7 +2540,7 @@ struct PlatonOptionRowStyle: ButtonStyle {
             // so the 56pt floor governs).
             .padding(.horizontal, PlatonLayout.cardPadH)
             .padding(.vertical, PlatonLayout.cardPadV)
-            .frame(maxWidth: .infinity, minHeight: 56, alignment: .leading)
+            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
             // Patch 42: the label is an HStack with a Spacer, and
             // without an explicit content shape the Spacer middle
             // of the row never hit-tests — taps (and XCTest's
@@ -2684,7 +2690,7 @@ struct PlatonSearchField: View {
             TextField(placeholder, text: $text)
                 .font(.system(size: PlatonType.body))
                 .foregroundStyle(PlatonColor.text)
-                .padding(.vertical, 13)
+                .padding(.vertical, 11)
                 .textInputAutocapitalization(.never)
                 .disableAutocorrection(true)
             if !text.isEmpty {
@@ -2844,7 +2850,7 @@ struct PlatonCardRow<Trailing: View>: View {
         }
         .padding(.vertical, PlatonLayout.cardPadV)
         .padding(.horizontal, PlatonLayout.cardPadH)
-        .frame(maxWidth: .infinity, minHeight: 56, alignment: .leading)
+        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
         .background(PlatonColor.surface)
         .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS))
         // Patch 73 (SH-11): `.set-row { border: 1px solid
@@ -3747,7 +3753,7 @@ struct PlatonTextInput: View {
             .font(.system(size: PlatonType.body, weight: .semibold))
             .foregroundStyle(PlatonColor.text)
             .keyboardType(keyboardType)
-            .padding(.vertical, 13)
+            .padding(.vertical, 11)
             .padding(.horizontal, PlatonLayout.pillPadH)
             .background(PlatonColor.surface)
             .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS))
@@ -4125,7 +4131,7 @@ struct PlatonPopDialog<Content: View>: View {
                     content
                 }
             }
-            .padding(24)
+            .padding(20)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }

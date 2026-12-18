@@ -141,7 +141,7 @@ struct QuickOptimizationsView: View {
                     Text("Based on your last 4 workouts")
                         .platonEyebrow()
                         .textCase(.uppercase)
-                        .padding(.top, 18)
+                        .padding(.top, 15)
                     // `.dname` (L900–901): 20/700, −0.02em,
                     // line-height 1.2; inline margin-top 8 in
                     // `openQO` (L38092/L38099). The count span
@@ -250,7 +250,7 @@ struct QuickOptimizationsView: View {
                                                 recordPRDecision(workoutName: workoutName, count: completionCount, exerciseId: row.exerciseId, confirmed: true)
                                             }
                                             .font(.system(size: PlatonType.sub, weight: .bold))
-                                            .frame(maxWidth: .infinity, minHeight: 46)
+                                            .frame(maxWidth: .infinity, minHeight: 44)
                                             .background(PlatonGradient.primaryButton)
                                             .foregroundStyle(PlatonColor.buttonInk)
                                             .clipShape(Capsule())
@@ -264,7 +264,7 @@ struct QuickOptimizationsView: View {
                                                 recordPRDecision(workoutName: workoutName, count: completionCount, exerciseId: row.exerciseId, confirmed: false)
                                             }
                                             .font(.system(size: PlatonType.sub, weight: .bold))
-                                            .frame(maxWidth: .infinity, minHeight: 46)
+                                            .frame(maxWidth: .infinity, minHeight: 44)
                                             .background(PlatonColor.surfaceSecondary)
                                             .foregroundStyle(PlatonColor.text)
                                             .clipShape(Capsule())
@@ -310,7 +310,7 @@ struct QuickOptimizationsView: View {
                                 .overlay(RoundedRectangle(cornerRadius: PlatonLayout.radiusS).stroke(PlatonColor.line, lineWidth: 1))
                             }
                         }
-                        .padding(.top, 14)
+                        .padding(.top, 11)
                     }
                     // Building-data footer note (L38104–L38106):
                     // `.set-note`, margin-top 14. Count only —
@@ -320,7 +320,7 @@ struct QuickOptimizationsView: View {
                             .font(.system(size: PlatonType.sub, weight: .medium))
                             .lineSpacing(3)
                             .foregroundStyle(PlatonColor.muted)
-                            .padding(.top, 14)
+                            .padding(.top, 11)
                     }
                 }
                 .padding(PlatonLayout.margin)
@@ -339,7 +339,7 @@ struct QuickOptimizationsView: View {
                 }
                 .platonPrimary()
                 .padding(.horizontal, PlatonLayout.margin)
-                .padding(.top, 18)
+                .padding(.top, 15)
                 .padding(.bottom, 2)
                 .background(PlatonColor.sheetBg)
             }
