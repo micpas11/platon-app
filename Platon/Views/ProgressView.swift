@@ -187,14 +187,6 @@ struct ProgressView: View {
         currentStreak(loggedDays: loggedDays, today: Date())
     }
 
-    private var rollingMedian: Double? {
-        Platon.rollingMedian(
-            weighIns: weighIns.map { (date: $0.date, weightLbs: $0.weightLbs) },
-            endDate: Date(),
-            days: 7
-        )
-    }
-
     /// The weight the TDEE and macro math may use: the rolling
     /// median once at least 3 distinct days in the last 7 carry a
     /// weigh-in, else nil. The weight entered once at profile setup
@@ -229,42 +221,11 @@ struct ProgressView: View {
 
     // MARK: Summary-card display values (Patch 41, layout only)
 
-    /// These reformat EXISTING computed values for the three
-    /// summary-card headers only. No new data, scope, or
-    /// computation is introduced: the weight value is the
-    /// existing rolling 7-day median, the weight pill is the
-    /// existing latest weekly change from `datedWeeklyMedians`,
-    /// the nutrition value is the existing logged-food day count
-    /// (`microLoggedDaysCount`), the nutrition pill is the
-    /// existing average calories, the workouts value counts the
-    /// already-queried sessions, and the workouts pill counts
-    /// the existing personal records. The `.pg-sec-sub` SIDE
-    /// sublines label the PILL's scope (Patch 93.4): the
-    /// reference's fixed labels ("Last 14 days" / "Remaining
-    /// Today" / "This week") described scopes the values do
-    /// not have — the weight pill is the latest weekly change,
-    /// the nutrition pill is a per-logged-day average, the
-    /// workouts pill counts all-time records — so the labels
-    /// state the true scopes.
-    /// Patch 112 (F50): the big value is the number only and
-    /// the unit renders as the shared `<small>` unit
-    /// (sub/semibold muted) like Nutrition and Workouts.
-    /// The reference set `pg-wt-big` to `fmtWt` text ("143.6
-    /// lbs") with no `<small>` — the one documented
-    /// deviation, unified here per the user's "how would
-    /// Apple do it" direction (veto-flagged in the
-    /// companion). (Native "lb" spelling and the
-    /// rolling-median value are pre-existing and untouched
-    /// by the V-57 header fix; see report.)
-    /// Patch 261: the three summary-card headers computed
-    /// ONCE per body pass. Before, each value/unit/pill was a
-    /// computed property re-deriving its input: rollingMedian
-    /// twice, microLoggedDaysCount twice (a full food-history
-    /// scan each), averageCalories another scan,
-    /// finishedSessions twice. Now: median once, ONE
-    /// food-history pass for logged-days + average together,
-    /// finished count once, PR count once. Strings identical
-    /// to the old computed properties (Patch 41/112 rules).
+    /// Patch 316: weight header = latest scale reading +
+    /// "Last logged …", pill = shared 14-day overall change
+    /// ("Last 14 days"). Nutrition/workouts headers unchanged
+    /// (Patch 41/112/261: computed once per body pass, one
+    /// food-history pass for logged-days + average).
     private struct RootSummary {
         var weightValue: String = "—"
         var weightUnit: String?
@@ -280,12 +241,28 @@ struct ProgressView: View {
 
     private var rootSummary: RootSummary {
         var summary = RootSummary()
-        let median = rollingMedian
-        summary.weightValue = median.map { displayWeight($0).cleanNumber } ?? "—"
-        summary.weightUnit = median == nil ? nil : weightUnit
-        summary.weightSubline = weighIns.isEmpty ? "No weigh-ins yet" : "Rolling 7-day trend"
+        // Patch 316 (reference layout): the header is the
+        // LATEST SCALE reading ("144.0 lbs / Last logged
+        // today"), not the rolling trend — the trend lives
+        // in the chart and the Overall/Weekly boxes. The
+        // pill is the shared 14-day overall change, the
+        // same number the Overall Change box shows at the
+        // default range (was a median delta that read
+        // +0.2 lbs beside a −0.3 lb chart header).
+        let latest = weighIns.last(where: { $0.date.dayStart <= Date().dayStart })
+        summary.weightValue = latest.map { String(format: "%.1f", displayWeight($0.weightLbs)) } ?? "—"
+        summary.weightUnit = latest == nil ? nil : (isMetricWeight ? "kg" : "lbs")
+        summary.weightSubline = latest.map { entry in
+            let days = Calendar.current.dateComponents(
+                [.day], from: entry.date.dayStart, to: Date().dayStart).day ?? 0
+            switch days {
+            case 0: return "Last logged today"
+            case 1: return "Last logged yesterday"
+            default: return "Last logged \(entry.date.formatted(.dateTime.month(.abbreviated).day()))"
+            }
+        } ?? "No weigh-ins yet"
         summary.weightPill = signedWeightText(
-            fourteenDayWeightDelta(weighIns: weighIns), isMetric: isMetricWeight)
+            weightOverallChange(weighIns: weighIns, range: "14d"), isMetric: isMetricWeight)
         // One pass: past-day calorie totals (Patch 206
         // F156/W4-22 — future entries excluded, a 0-cal day is
         // not a logged day) for both the logged-day count and
@@ -470,7 +447,7 @@ struct ProgressView: View {
                         value: summary.weightValue,
                         unit: summary.weightUnit,
                         subline: summary.weightSubline,
-                        sideSubline: "last 14 days",
+                        sideSubline: "Last 14 days",
                         pillText: summary.weightPill,
                         pillSystemImage: nil,
                         isExpanded: $weightExpanded
@@ -1078,13 +1055,24 @@ struct ProgressView: View {
 
     /// Weigh-ins in the selected `.pg-range` window (D10).
     /// Days follow `pgRenderWeight` (L40176): 14d → 14,
-    /// F35: the expanded Weight card is the chart tile plus the
-    /// "See Full Weight Analysis" button only. The rolling-median
+    /// F35/Patch 316: the expanded Weight card is the
+    /// Overall/Weekly boxes, the chart tile, and the
+    /// "See Full Weight Analysis" button. The rolling-median
     /// line, weekly table, confidence card, and check-in summary
     /// moved to the Weight destination page. The chart itself is
     /// `WeightChartView` (card mode), shared with the destination.
     private var weightSection: some View {
         VStack(alignment: .leading, spacing: PlatonLayout.gap) {
+            // Patch 316: Overall/Weekly change boxes above
+            // the chart, old simple style, following the
+            // selected range — same shared numbers as the
+            // header pill (14d) and the destination page.
+            WeightMiniCardsView(
+                overallChange: weightOverallChange(weighIns: weighIns, range: weightRange),
+                weeklyDelta: weightWeeklyChange(weighIns: weighIns, range: weightRange),
+                rangeTitle: analysisRangeTitle(weightRange),
+                isMetric: isMetricWeight
+            )
             WeightChartView(
                 weighIns: weighIns,
                 range: $weightRange,

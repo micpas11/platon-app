@@ -47,11 +47,12 @@ extension View {
     /// clean-number labels; nil keeps Charts' default label.
     func platonChartYAxis(
         format: ((Double) -> String)? = nil,
-        desiredCount: Int? = nil
+        desiredCount: Int? = nil,
+        position: AxisMarkPosition = .leading
     ) -> some View {
         chartYAxis {
             AxisMarks(
-                position: .leading,
+                position: position,
                 values: desiredCount.map { .automatic(desiredCount: $0) } ?? .automatic
             ) { value in
                 AxisGridLine(stroke: StrokeStyle(lineWidth: PlatonChartStyle.gridLineWidth))
@@ -75,6 +76,26 @@ extension View {
                 AxisValueLabel()
                     .font(.system(size: PlatonType.footnote, weight: .medium))
                     .foregroundStyle(PlatonColor.muted)
+            }
+        }
+    }
+
+    /// Patch 316: X axis pinned to explicit dates (the weight
+    /// chart passes evenly spaced weigh-in dates including the
+    /// first and the latest, so the newest reading is always
+    /// labelled instead of falling between automatic ticks).
+    func platonChartXAxis(dates: [Date], longRange: Bool = false) -> some View {
+        chartXAxis {
+            AxisMarks(values: dates) { _ in
+                if longRange {
+                    AxisValueLabel(format: .dateTime.month(.abbreviated).year(.twoDigits), centered: true)
+                        .font(.system(size: PlatonType.footnote, weight: .medium))
+                        .foregroundStyle(PlatonColor.muted)
+                } else {
+                    AxisValueLabel(format: .dateTime.month(.abbreviated).day(), centered: true)
+                        .font(.system(size: PlatonType.footnote, weight: .medium))
+                        .foregroundStyle(PlatonColor.muted)
+                }
             }
         }
     }

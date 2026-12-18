@@ -128,19 +128,51 @@ func analysisRangeTitle(_ range: String) -> String {
     }
 }
 
-/// F34 (Q1, option c): recent-7-days median minus prior-7-days median,
-/// both windows anchored to today — the prototype's `weekly`
-/// value. Nil when either window has no readings ("—" on the
-/// pill). Patch 190 (F134): the Weight destination's Weekly
-/// Trend mini-card no longer shares this computation — it
-/// uses its own ranged weekly-median series; the Progress
-/// card pill in ProgressView.swift still does.
-func fourteenDayWeightDelta(weighIns: [WeighIn], today: Date = Date()) -> Double? {
-    let readings = weighIns.map { (date: $0.date, weightLbs: $0.weightLbs) }
-    guard let recent = Platon.rollingMedian(weighIns: readings, endDate: today, days: 7),
-          let priorEnd = Calendar.current.date(byAdding: .day, value: -7, to: today),
-          let prior = Platon.rollingMedian(weighIns: readings, endDate: priorEnd, days: 7) else { return nil }
-    return recent - prior
+/// Patch 316: ONE overall-change computation for every weight
+/// surface — the Progress card pill, the Overall Change box
+/// (card + destination), and the chart's trend endpoints all
+/// read this, so they can never contradict each other again
+/// (the card showed +0.2 lbs, the chart header −0.3 lb, and
+/// the reference layout +1.6 lbs for the same 14 days).
+/// First-to-last of the trend series inside the range, with
+/// the trend smoothed over ALL past weigh-ins first and only
+/// then windowed: smoothing the ranged subset alone truncated
+/// the ±3-day window at the range edge and inflated the
+/// starting trend. Nil under two readings in range ("—").
+func weightOverallChange(weighIns: [WeighIn], range: String, today: Date = Date()) -> Double? {
+    let ranged = analysisRangedWeighIns(weighIns: weighIns, range: range, today: today)
+    guard ranged.count >= 2 else { return nil }
+    let past = weighIns.filter { $0.date.dayStart <= today.dayStart }
+    let trend = trendSeries(points: past.map { (date: $0.date, weightLbs: $0.weightLbs) })
+    // `ranged` is a date-filtered subsequence of `past` in the
+    // same order, so the ranged trend values are the trend
+    // entries whose dates fall inside the range window.
+    let rangeStart: Date? = {
+        guard range != "All" else { return nil }
+        let days = range == "14d" ? 14 : range == "30d" ? 30 : 183
+        return Calendar.current.date(byAdding: .day, value: -(days - 1), to: today.dayStart)
+    }()
+    let rangedTrend = zip(past, trend)
+        .filter { rangeStart == nil || $0.0.date >= rangeStart! }
+        .map(\.1)
+    guard rangedTrend.count >= 2,
+          let first = rangedTrend.first,
+          let last = rangedTrend.last else { return nil }
+    return last - first
+}
+
+/// Patch 316: the Weekly Change box is the overall change
+/// averaged per week across the span the range actually
+/// covers (first to last reading in range, at least one
+/// week) — +1.6 lbs over 14 days reads +0.8 lbs on average,
+/// matching the reference layout and staying arithmetically
+/// tied to the Overall box beside it at every range.
+func weightWeeklyChange(weighIns: [WeighIn], range: String, today: Date = Date()) -> Double? {
+    guard let overall = weightOverallChange(weighIns: weighIns, range: range, today: today) else { return nil }
+    let ranged = analysisRangedWeighIns(weighIns: weighIns, range: range, today: today)
+    guard let first = ranged.first, let last = ranged.last else { return nil }
+    let spanDays = last.date.timeIntervalSince(first.date) / 86_400
+    return overall / max(1, spanDays / 7)
 }
 
 /// Signed one-decimal weight delta ("-2.0 lbs", "+1.5 lbs") or
@@ -612,10 +644,12 @@ enum ExerciseProgressMetric: String, CaseIterable, Hashable {
 
 // MARK: - Shared small views
 
-/// The "See Full … Analysis →" link button, shared by the three
-/// cards and the destination pages. Same geometry as the
-/// long-standing "See all" link (accent, gap 5, 8/2 padding,
-/// 36pt min-height).
+/// The "See Full … Analysis →" button, shared by the three
+/// cards and the destination pages. Patch 316: a full-width
+/// outlined button (title leading, arrow trailing) matching
+/// the reference weight card's flow, in Platón tokens — the
+/// old bare text link read as a caption under the chart.
+/// One component, so Weight/Nutrition/Workouts stay uniform.
 struct AnalysisLinkButton: View {
     var title: String
     var action: () -> Void
@@ -624,15 +658,19 @@ struct AnalysisLinkButton: View {
         Button(action: action) {
             HStack(spacing: 5) {
                 Text(title)
+                Spacer(minLength: 0)
                 Image(systemName: "arrow.right")
                     .font(.system(size: PlatonType.body, weight: .semibold))
             }
             .font(.system(size: PlatonType.sub, weight: .semibold))
             .foregroundStyle(PlatonColor.accent)
-            .padding(.vertical, 8)
-            .padding(.horizontal, 2)
-            .frame(minHeight: PlatonLayout.hitTarget)
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, PlatonLayout.cardPadH + 4)
+            .frame(maxWidth: .infinity, minHeight: PlatonLayout.hitTarget)
+            .contentShape(Rectangle())
+            .overlay(
+                RoundedRectangle(cornerRadius: PlatonLayout.radiusS, style: .continuous)
+                    .stroke(PlatonColor.accent.opacity(0.55), lineWidth: 1)
+            )
         }
         .buttonStyle(.plain)
     }
@@ -879,14 +917,15 @@ enum WeightChartMode {
 }
 
 /// The weigh-in chart, shared by the card and the destination.
-/// Patch 303 hierarchy (user: dots + a green line read ugly):
-/// summary header (current trend, range change, latest scale),
-/// thick blue accent trend line primary with soft area
-/// gradient, daily weigh-ins as one thin amber line on top
-/// (Patch 306 — was blue-grey, two blues; no dot field),
-/// latest + selection halos only, small legend, callout follows
-/// the scrub side. 6mo/All bucket to weekly medians.
-/// Card 168pt, analysis 210pt.
+/// Patch 316 (reference layout, Platón tokens): NO summary
+/// header inside the chart — the card header carries the
+/// latest scale reading and the Overall/Weekly boxes carry
+/// the change, so nothing contradicts. Grey scale-weight
+/// line + dots, blue trend line with soft area under it,
+/// Y labels on the right, date labels including the latest
+/// reading, legend centred below the chart, full-width
+/// range pill under the legend. 6mo/All bucket to weekly
+/// medians. Card 168pt, analysis 210pt.
 struct WeightChartView: View {
     var weighIns: [WeighIn]
     @Binding var range: String
@@ -936,32 +975,57 @@ struct WeightChartView: View {
     )
 
     private func points(ranged: [WeighIn]) -> [ChartPoint] {
+        // Patch 316: smooth over ALL past weigh-ins, then
+        // window — smoothing the ranged subset truncated the
+        // ±3-day window at the range edge, inflating the
+        // starting trend and making the chart disagree with
+        // the Overall Change box.
+        let past = weighIns.filter { $0.date.dayStart <= Date().dayStart }
         if isBucketed {
-            let buckets = weeklyWeightBuckets(
-                weighIns: ranged.map { (date: $0.date, weightLbs: $0.weightLbs) },
+            let allBuckets = weeklyWeightBuckets(
+                weighIns: past.map { (date: $0.date, weightLbs: $0.weightLbs) },
                 weekStart: profiles.first?.weekStart ?? .monday
             )
             let trendValues = trendSeries(
-                points: buckets.map { (date: $0.centreDate, weightLbs: $0.medianLbs) }
+                points: allBuckets.map { (date: $0.centreDate, weightLbs: $0.medianLbs) }
             )
-            return buckets.enumerated().map { index, bucket in
-                (date: bucket.centreDate,
-                 weight: displayWeight(bucket.medianLbs),
-                 trend: displayWeight(trendValues[index]),
-                 weekStart: bucket.weekStart,
-                 loggedDays: bucket.loggedDays)
+            let rangeStart = ranged.first?.date
+            return allBuckets.enumerated().compactMap { index, bucket -> ChartPoint? in
+                guard rangeStart == nil || bucket.centreDate >= rangeStart! else { return nil }
+                return (date: bucket.centreDate,
+                        weight: displayWeight(bucket.medianLbs),
+                        trend: displayWeight(trendValues[index]),
+                        weekStart: bucket.weekStart,
+                        loggedDays: bucket.loggedDays)
             }
         }
         let trendValues = trendSeries(
-            points: ranged.map { (date: $0.date, weightLbs: $0.weightLbs) }
+            points: past.map { (date: $0.date, weightLbs: $0.weightLbs) }
         )
-        return ranged.enumerated().map { index, entry in
-            (date: entry.date,
-             weight: displayWeight(entry.weightLbs),
-             trend: displayWeight(trendValues[index]),
-             weekStart: nil,
-             loggedDays: nil)
+        let rangeStart = ranged.first?.date
+        return past.enumerated().compactMap { index, entry -> ChartPoint? in
+            guard rangeStart == nil || entry.date >= rangeStart! else { return nil }
+            return (date: entry.date,
+                    weight: displayWeight(entry.weightLbs),
+                    trend: displayWeight(trendValues[index]),
+                    weekStart: nil,
+                    loggedDays: nil)
         }
+    }
+
+    /// Patch 316: up to six evenly spaced point dates for the
+    /// X axis, always including the first and the LATEST
+    /// reading (automatic ticks dropped the newest date).
+    private func axisDates(points: [ChartPoint]) -> [Date] {
+        guard points.count > 1 else { return points.map(\.date) }
+        let count = min(6, points.count)
+        var dates: [Date] = []
+        for slot in 0..<count {
+            let index = Int((Double(slot) * Double(points.count - 1) / Double(count - 1)).rounded())
+            let date = points[index].date
+            if dates.last != date { dates.append(date) }
+        }
+        return dates
     }
 
     /// Y domain padded around the plotted values (F46). Charts
@@ -1076,27 +1140,47 @@ struct WeightChartView: View {
         } else {
             PlatonCard(density: .flat, flatFill: PlatonColor.surfaceSecondary, verticalPadding: 14, horizontalPadding: 16) {
                 VStack(alignment: .leading, spacing: 0) {
-                    chartHeader(points: chartPoints)
                     ZStack(alignment: calloutOnTrailing ? .topTrailing : .topLeading) {
                         Chart {
-                            // Patch 309: ONE line only. The
-                            // shaded area (306) plus a connected
-                            // daily line read as three lines and
-                            // Michael called the graph
-                            // unreadable. Now: thick blue trend
-                            // line, daily weigh-ins as amber
-                            // dots with NO connecting line, no
-                            // area fill. Separate ForEach per
-                            // series so Charts never joins the
-                            // dots into a line.
+                            // Patch 316 (reference layout):
+                            // soft area under the blue trend,
+                            // grey scale-weight line + dots on
+                            // top of it, blue trend line
+                            // primary. Named series so Charts
+                            // never joins the two lines.
+                            ForEach(Array(chartPoints.enumerated()), id: \.offset) { _, point in
+                                AreaMark(
+                                    x: .value("Date", point.date),
+                                    yStart: .value("Floor", domain.lowerBound),
+                                    yEnd: .value("Trend", point.trend),
+                                    series: .value("Series", "Trend area")
+                                )
+                                .interpolationMethod(.catmullRom)
+                                .foregroundStyle(PlatonChartStyle.areaGradient(PlatonColor.accent))
+                            }
                             ForEach(Array(chartPoints.enumerated()), id: \.offset) { _, point in
                                 LineMark(
                                     x: .value("Date", point.date),
-                                    y: .value("Trend", point.trend)
+                                    y: .value("Scale weight", point.weight),
+                                    series: .value("Series", "Scale weight")
+                                )
+                                .interpolationMethod(.linear)
+                                .lineStyle(StrokeStyle(
+                                    lineWidth: PlatonChartStyle.secondaryLineWidth,
+                                    lineCap: .round,
+                                    lineJoin: .round
+                                ))
+                                .foregroundStyle(PlatonColor.muted.opacity(0.75))
+                            }
+                            ForEach(Array(chartPoints.enumerated()), id: \.offset) { _, point in
+                                LineMark(
+                                    x: .value("Date", point.date),
+                                    y: .value("Trend", point.trend),
+                                    series: .value("Series", "Trend")
                                 )
                                 .interpolationMethod(.catmullRom)
                                 .lineStyle(StrokeStyle(
-                                    lineWidth: 3,
+                                    lineWidth: PlatonChartStyle.primaryLineWidth,
                                     lineCap: .round,
                                     lineJoin: .round
                                 ))
@@ -1105,29 +1189,18 @@ struct WeightChartView: View {
                             ForEach(Array(chartPoints.enumerated()), id: \.offset) { _, point in
                                 PointMark(
                                     x: .value("Date", point.date),
-                                    y: .value("Weight", point.weight)
+                                    y: .value("Scale weight", point.weight)
                                 )
-                                .symbolSize(30)
-                                .foregroundStyle(PlatonColor.amber.opacity(0.85))
+                                .symbolSize(26)
+                                .foregroundStyle(PlatonColor.muted)
                                 if showPeriodMarkers, isPeriodDay(date: point.date, starts: periodStarts, averageLength: averageCycleLengthDays) {
                                     PointMark(
                                         x: .value("Date", point.date),
-                                        y: .value("Weight", point.weight)
+                                        y: .value("Scale weight", point.weight)
                                     )
                                     .symbolSize(90)
                                     .foregroundStyle(PlatonColor.cycle)
                                 }
-                            }
-                            if chartPoints.count == 1, let only = chartPoints.first {
-                                // One reading draws no line; the
-                                // halo below still marks it, and
-                                // the header carries the number.
-                                PointMark(
-                                    x: .value("Date", only.date),
-                                    y: .value("Weight", only.weight)
-                                )
-                                .symbolSize(PlatonChartStyle.endpointDotSize)
-                                .foregroundStyle(PlatonColor.amber)
                             }
                             if let last = chartPoints.last {
                                 PointMark(
@@ -1149,10 +1222,10 @@ struct WeightChartView: View {
                                     .lineStyle(StrokeStyle(lineWidth: 1, dash: [5, 4]))
                                 PointMark(
                                     x: .value("Date", callout.date),
-                                    y: .value("Weight", callout.weight)
+                                    y: .value("Scale weight", callout.weight)
                                 )
                                 .symbolSize(52)
-                                .foregroundStyle(PlatonColor.amber)
+                                .foregroundStyle(PlatonColor.muted)
                                 PointMark(
                                     x: .value("Date", callout.date),
                                     y: .value("Trend", callout.trend)
@@ -1170,8 +1243,11 @@ struct WeightChartView: View {
                         .frame(height: height)
                         .chartXSelection(value: $selectedDate)
                         .chartYScale(domain: domain)
-                        .platonChartYAxis(desiredCount: 4)
-                        .platonChartXAxis(desiredCount: 4)
+                        // Patch 316: Y labels on the right,
+                        // date labels pinned to real readings
+                        // including the latest.
+                        .platonChartYAxis(desiredCount: 4, position: .trailing)
+                        .platonChartXAxis(dates: axisDates(points: chartPoints), longRange: range == "All")
                         // Patch 262: animate the chart on range
                         // change, never the container (ghost
                         // lessons).
@@ -1188,7 +1264,7 @@ struct WeightChartView: View {
                                         value: "\(callout.trend.cleanNumber) \(weightUnit)"
                                     ),
                                     PlatonChartCalloutRow(
-                                        color: PlatonColor.amber,
+                                        color: PlatonColor.muted,
                                         label: "Scale weight",
                                         value: "\(callout.weight.cleanNumber) \(weightUnit)"
                                     )
@@ -1196,6 +1272,21 @@ struct WeightChartView: View {
                             )
                         }
                     }
+
+                    // Patch 316: legend centred BELOW the
+                    // chart (was above, under the removed
+                    // trend header), matching the marks:
+                    // blue line = Trend, grey line = scale.
+                    HStack(spacing: 18) {
+                        legendItem(color: PlatonColor.accent, label: "Trend", thickness: 3)
+                        legendItem(
+                            color: PlatonColor.muted,
+                            label: isBucketed ? "Weekly weigh-ins" : "Scale weight",
+                            thickness: 2
+                        )
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(.top, 10)
 
                     // Range pills stay below the chart, the
                     // one placement every chart now shares.
@@ -1217,80 +1308,11 @@ struct WeightChartView: View {
         }
     }
 
-    /// Patch 303: summary header so the chart opens with the
-    /// answer (where the trend sits now, how it moved across
-    /// the selected range, latest scale reading) instead of
-    /// asking the reader to decode lines first.
-    @ViewBuilder
-    private func chartHeader(points: [ChartPoint]) -> some View {
-        if let last = points.last {
-            let delta = points.count > 1 ? last.trend - (points.first?.trend ?? last.trend) : nil
-            HStack(alignment: .top, spacing: PlatonLayout.gap) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("WEIGHT TREND")
-                        .platonEyebrow()
-                    HStack(alignment: .firstTextBaseline, spacing: 5) {
-                        Text(String(format: "%.1f", last.trend))
-                            .font(.system(size: PlatonType.hero, weight: .bold))
-                            .tracking(PlatonType.trackingHero)
-                            .monospacedDigit()
-                            .lineLimit(1)
-                        Text(weightUnit)
-                            .font(.system(size: PlatonType.sub, weight: .semibold))
-                            .foregroundStyle(PlatonColor.muted)
-                    }
-                    Text("Latest scale \(String(format: "%.1f", last.weight)) \(weightUnit) · \(last.date.formatted(.dateTime.month(.abbreviated).day()))")
-                        .font(.system(size: PlatonType.footnote, weight: .medium))
-                        .foregroundStyle(PlatonColor.muted)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.8)
-                }
-                Spacer(minLength: 0)
-                if let delta {
-                    PlatonChip(
-                        text: "\(delta > 0 ? "+" : "")\(delta.cleanNumber) \(weightUnit)",
-                        color: delta == 0 ? PlatonColor.muted : delta > 0 ? PlatonColor.amber : PlatonColor.volt,
-                        systemImage: delta == 0 ? "minus" : delta > 0 ? "arrow.up.right" : "arrow.down.right"
-                    )
-                }
-            }
-            HStack(spacing: 14) {
-                legendItem(color: PlatonColor.accent, label: "Trend", thickness: 4)
-                // Patch 309: legend matches the marks —
-                // a line swatch for the trend, a dot for
-                // weigh-ins (no daily line anymore).
-                legendDotItem(
-                    color: PlatonColor.amber,
-                    label: isBucketed ? "Weekly weigh-ins" : "Daily weigh-ins"
-                )
-                Spacer(minLength: 0)
-            }
-            .padding(.top, 10)
-            .padding(.bottom, 4)
-        }
-    }
-
     private func legendItem(color: Color, label: String, thickness: CGFloat) -> some View {
         HStack(spacing: 6) {
             Capsule()
                 .fill(color)
                 .frame(width: 18, height: thickness)
-            Text(label)
-                .font(.system(size: PlatonType.footnote, weight: .semibold))
-                .foregroundStyle(PlatonColor.muted)
-                .lineLimit(1)
-        }
-    }
-
-    /// Patch 309: dot swatch for the weigh-in dots, sized
-    /// to sit on the same baseline rhythm as the line
-    /// swatch beside it.
-    private func legendDotItem(color: Color, label: String) -> some View {
-        HStack(spacing: 6) {
-            Circle()
-                .fill(color)
-                .frame(width: 7, height: 7)
-                .frame(width: 18)
             Text(label)
                 .font(.system(size: PlatonType.footnote, weight: .semibold))
                 .foregroundStyle(PlatonColor.muted)
@@ -1378,15 +1400,15 @@ struct WeightMiniCardsView: View {
                 subline: rangeTitle
             )
             AnalysisMiniCard(
-                title: "Weekly Trend",
+                // Patch 316: "Weekly Change / On Average" —
+                // the overall change averaged per week
+                // (`weightWeeklyChange`), as in the reference
+                // layout; the old "Weekly Trend" whole-range
+                // median delta read as a second, conflicting
+                // overall number.
+                title: "Weekly Change",
                 valueText: signedWeightText(weeklyDelta, isMetric: isMetric),
-                // Patch 190 (F134): the subline names the selected
-                // range, as the Overall Change card's does — the
-                // delta is no longer always the last 14 days, so
-                // the old "Last 14 days" label would be wrong on
-                // every other range. The card title is unchanged
-                // (see the companion for the naming question).
-                subline: rangeTitle
+                subline: "On Average"
             )
         }
     }
@@ -1698,76 +1720,19 @@ struct WeightAnalysisView: View {
 
     private var profile: Profile? { profiles.first }
 
-    private var ranged: [WeighIn] {
-        analysisRangedWeighIns(weighIns: weighIns, range: range)
-    }
-
-    /// Patch 190 (F134): the Overall Change number is the
-    /// first-to-last change of the SAME trend series
-    /// (`overallTrendSeries`, below) — never
-    /// the raw first-to-last scale readings, so a one-day spike
-    /// cannot make the card disagree with the trend.
-    /// With fewer than two points in that series the change is
-    /// undefined and this returns nil, which
-    /// `signedWeightText` renders "—" (the
-    /// `fourteenDayWeightDelta` precedent) — never "+0.0 lbs"
-    /// for a single reading. `trendSeries` smoothing is
-    /// unchanged. VETO-FLAGGED (Patch 190): `trendSeries` is a
-    /// centered moving average, so with only 2–3 readings in
-    /// range its endpoints collapse toward their shared mean
-    /// and the change reads near +0.0 even when the readings
-    /// differ; that is the trend series' own
-    /// flattening, not a new aggregation. A different
-    /// small-range rule needs a product call — see the
-    /// companion.
+    /// Patch 316: Overall/Weekly from the ONE shared
+    /// computation (`weightOverallChange` /
+    /// `weightWeeklyChange`) — the same numbers the Progress
+    /// card pill and boxes show, tied to the chart's trend
+    /// endpoints. Replaces the Patch 190 ranged-only trend
+    /// and weekly-median series, which disagreed with the
+    /// card (+0.2 / −0.3 / +1.6 for one 14-day window).
     private var overallChange: Double? {
-        guard overallTrendSeries.count >= 2,
-              let first = overallTrendSeries.first,
-              let last = overallTrendSeries.last else { return nil }
-        return last - first
-    }
-
-    /// Patch 190 (F134): the Weekly Trend number is the
-    /// first-to-last change of the SAME ranged weekly-median
-    /// series (`comparableWeeklyMedians`,
-    /// below), so the delta window follows the selected range
-    /// at every range instead of always being the last 14
-    /// days. With fewer than two weekly medians the change is
-    /// undefined and this returns nil ("—"). The card title is
-    /// unchanged; whether "Weekly Trend" still fits a
-    /// whole-range change is a product call — see the
-    /// companion.
-    /// Patch 206 (F191): only weeks that can fairly be compared
-    /// enter the Weekly Trend series — at least 3 logged days,
-    /// and (for a bounded range) fully inside the range, so the
-    /// range boundary no longer truncates the edge weeks into
-    /// 1–2-day medians whose centres sit ~10 days apart.
-    private var comparableWeeklyMedians: [WeeklyMedian] {
-        let rangeStart: Date? = {
-            guard range != "All" else { return nil }
-            let days = range == "14d" ? 14 : range == "30d" ? 30 : 183
-            return Calendar.current.date(byAdding: .day, value: -(days - 1), to: Date().dayStart)
-        }()
-        return datedMedians.filter { week in
-            guard week.loggedDays >= 3 else { return false }
-            if let rangeStart, week.weekStart.dayStart < rangeStart.dayStart { return false }
-            return true
-        }
+        weightOverallChange(weighIns: weighIns, range: range)
     }
 
     private var weeklyDelta: Double? {
-        guard comparableWeeklyMedians.count >= 2,
-              let first = comparableWeeklyMedians.first?.medianLbs,
-              let last = comparableWeeklyMedians.last?.medianLbs else { return nil }
-        return last - first
-    }
-
-    /// The trend series behind the Overall Change number
-    /// (Patch 190). `trendSeries` smoothing is unchanged;
-    /// Patch 303.2 removed the little line graph that plotted
-    /// it, the number itself is computed exactly as before.
-    private var overallTrendSeries: [Double] {
-        trendSeries(points: ranged.map { (date: $0.date, weightLbs: $0.weightLbs) })
+        weightWeeklyChange(weighIns: weighIns, range: range)
     }
 
     private var showPeriodMarkers: Bool {
