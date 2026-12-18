@@ -44,6 +44,56 @@
   "peak": "banded-standing-hip-abduction-peak.jpg",
   "start": "banded-standing-hip-abduction-start.jpg"
  },
+ "barbell-curl": {
+  "muscle": "Biceps",
+  "peak": "barbell-curl-start.jpg",
+  "start": null
+ },
+ "barbell-row-lat-focused": {
+  "muscle": "Lats",
+  "peak": "barbell-row-peak.jpg",
+  "start": "barbell-row-start.jpg"
+ },
+ "barbell-row-mid-upper-back-focused": {
+  "muscle": "Upper Back",
+  "peak": "barbell-row-peak.jpg",
+  "start": "barbell-row-start.jpg"
+ },
+ "barbell-shrug": {
+  "muscle": "Traps",
+  "peak": "behind-the-back-barbell-shrug-peak.jpg",
+  "start": "behind-the-back-barbell-shrug-start.jpg"
+ },
+ "barbell-wrist-curl-palms-up": {
+  "muscle": "Forearm Flexors",
+  "peak": "barbell-wrist-curl-peak.jpg",
+  "start": "barbell-wrist-curl-start.jpg"
+ },
+ "battle-rope-waves": {
+  "muscle": "Anterior Deltoid",
+  "peak": "battle-rope-double-slam-peak.jpg",
+  "start": "battle-rope-double-slam-start.jpg"
+ },
+ "bear-crawl": {
+  "muscle": "Quadriceps",
+  "peak": "bear-crawl-peak.jpg",
+  "start": "bear-crawl-start.jpg"
+ },
+ "bent-over-barbell-row": {
+  "muscle": "Lats",
+  "peak": "barbell-row-peak.jpg",
+  "start": "barbell-row-start.jpg"
+ },
+ "dumbbell-front-raise": {
+  "muscle": "Anterior Deltoid",
+  "peak": "barbell-front-raise-peak.jpg",
+  "start": "barbell-front-raise-start.jpg"
+ },
+ "dumbbell-overhead-tricep-extensions": {
+  "muscle": "Triceps",
+  "peak": "barbell-overhead-extension-peak.jpg",
+  "start": "barbell-overhead-extension-start.jpg"
+ },
  "hyperextensions-glute-focused": {
   "muscle": "Glutes",
   "peak": "back-extension-peak.jpg",
@@ -74,10 +124,25 @@
   "peak": "banded-pallof-press-peak.jpg",
   "start": "banded-pallof-press-start.jpg"
  },
+ "preacher-curl-barbell": {
+  "muscle": "Biceps",
+  "peak": "barbell-preacher-curl-peak.jpg",
+  "start": "barbell-preacher-curl-start.jpg"
+ },
+ "pull-up-bodyweight": {
+  "muscle": "Lats",
+  "peak": "behind-the-neck-pull-ups-peak.jpg",
+  "start": "behind-the-neck-pull-ups-start.jpg"
+ },
  "resistance-band-pull-apart": {
   "muscle": "Posterior Deltoid",
   "peak": "band-pull-apart-peak.jpg",
   "start": "band-pull-apart-start.jpg"
+ },
+ "reverse-lunges": {
+  "muscle": "Quadriceps",
+  "peak": "barbell-reverse-lunge-peak.jpg",
+  "start": "barbell-reverse-lunge-start.jpg"
  },
  "standing-banded-shoulder-press": {
   "muscle": "Anterior Deltoid",
@@ -89,9 +154,24 @@
   "peak": "banded-standing-curl-peak.jpg",
   "start": "banded-standing-curl-start.jpg"
  },
+ "standing-overhead-barbell-press": {
+  "muscle": "Anterior Deltoid",
+  "peak": "behind-the-neck-press-peak.jpg",
+  "start": "behind-the-neck-press-start.jpg"
+ },
  "swiss-ball-leg-curls": {
   "muscle": "Hamstrings",
   "peak": "ball-leg-curl-peak.jpg",
   "start": "ball-leg-curl-start.jpg"
+ },
+ "wide-grip-lat-pulldown": {
+  "muscle": "Lats",
+  "peak": "behind-the-neck-lat-pulldown-peak.jpg",
+  "start": "behind-the-neck-lat-pulldown-start.jpg"
+ },
+ "zercher-squat": {
+  "muscle": "Quadriceps",
+  "peak": "barbell-zercher-squat-hold-main.jpg",
+  "start": null
  }
 }
