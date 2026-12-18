@@ -104,12 +104,21 @@ struct DashboardView: View {
 
     /// Pushed destinations inside the Dashboard tab's single
     /// NavigationStack (Patch 93.3): value-based, so the tab
-    /// bar can hide whenever the stack is pushed. The four
-    /// previously typeless `NavigationLink(destination:)`s now
-    /// link by value; SettingsView's own inner pushes still
-    /// use typeless links on this same stack (they do not
-    /// record in the path, but the flag is already set by the
-    /// first push and only clears when the path empties).
+    /// bar can hide whenever the stack is pushed.
+    /// Patch 304.2: the path is a heterogeneous
+    /// `NavigationPath`, NOT `[DashboardPage]`. SettingsView's
+    /// inner pushes (Settings -> Export etc.) are typeless
+    /// destination links (Patch 38); SwiftUI records those in
+    /// the path as internal values of another type. A typed
+    /// `[DashboardPage]` binding then fatals in
+    /// NavigationColumnState (`AnyNavigationPath`
+    /// comparisonTypeMismatch) when SwiftUI compares/syncs the
+    /// path against the typeless element — the Dec 18, 2026
+    /// crash after picking saved-meals.csv, triggered when
+    /// Patch 304.1's root-onAppear self-heal cleared the path
+    /// while Export was still pushed. NavigationPath holds
+    /// both kinds, and its count now reflects typeless pushes
+    /// too.
     private enum DashboardPage: Hashable {
         case dexaDetail
         case settings
@@ -121,7 +130,7 @@ struct DashboardView: View {
         case weeklyCheckIn
     }
 
-    @State private var dashboardPath: [DashboardPage] = []
+    @State private var dashboardPath = NavigationPath()
     /// Patch 206 (W4-27): true while a pushed page is/was open,
     /// so the root `onAppear` can tell a pop (keep the viewed
     /// day) from a tab return (reset to today).
@@ -1221,7 +1230,7 @@ struct DashboardView: View {
                         // Patch 254 (user, Dec 15, 2026): open
                         // the check-in flow directly — no
                         // detour through the Progress tab.
-                        dashboardPath.append(.weeklyCheckIn)
+                        dashboardPath.append(DashboardPage.weeklyCheckIn)
                     }
                 }
             }
@@ -1408,18 +1417,19 @@ struct DashboardView: View {
                 weekOffset = 0
             }
             .onAppear {
-                // Patch 304.1: desync self-heal. The root only
-                // appears when it is actually on screen (launch,
-                // pop to root, tab return at root) — never while
-                // a page is pushed. Root visible with a non-empty
-                // path means the stack unwound without clearing
-                // the binding (the CSV-import failure, Dec 18,
-                // 2026: Dashboard shown, tab bar stranded hidden,
-                // gear dead because `.settings` was still in the
-                // path). Clear the stale path so tabs and gear
-                // recover instead of stranding until force-quit.
-                if !dashboardPath.isEmpty {
-                    dashboardPath = []
+                // Patch 304.2: Patch 304.1's desync self-heal
+                // (clear the path when root appears non-empty)
+                // is REMOVED — it caused the Dec 18, 2026
+                // crash. Root onAppear DOES fire while a page
+                // is pushed (modal picker presentation/dismissal
+                // over the stack re-appears the root), so the
+                // clear ran with Settings -> Export still on
+                // the stack, and comparing the typed path
+                // against the typeless Export element fataled
+                // (comparisonTypeMismatch). Never mutate the
+                // path from root onAppear. Only sync the tab
+                // bar when the stack is genuinely at root.
+                if dashboardPath.isEmpty {
                     DispatchQueue.main.async { tabBarHidden.wrappedValue = false }
                 }
                 // UM-1 + Patch 206 (W4-27): reset the week-view
@@ -1490,8 +1500,8 @@ struct DashboardView: View {
             // the transition's update completes, so the bar
             // still hides while a page is pushed and returns at
             // the root — one frame later at most, invisible.
-            .onChange(of: dashboardPath) { _, newPath in
-                if !newPath.isEmpty { returningFromPush = true }
+            .onChange(of: dashboardPath.count) { _, newCount in
+                if newCount > 0 { returningFromPush = true }
                 DispatchQueue.main.async { tabBarHidden.wrappedValue = !dashboardPath.isEmpty }
             }
             .onAppear {
