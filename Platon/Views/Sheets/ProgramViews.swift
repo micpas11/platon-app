@@ -2675,9 +2675,9 @@ struct ProgramDayEditorView: View {
                             RoundedRectangle(cornerRadius: PlatonLayout.radiusM, style: .continuous)
                                 .stroke(PlatonColor.line, lineWidth: 1)
                         )
-                    ExerciseThumbnailView(exerciseId: exercise.exerciseId, size: 52)
+                    ExerciseThumbnailView(exerciseId: exercise.exerciseId, size: 55)
                 }
-                .frame(width: 52, height: 52)
+                .frame(width: 55, height: 55)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(name)
                         .font(.system(size: PlatonType.body, weight: .semibold))
@@ -4036,9 +4036,9 @@ struct AddWorkoutBuilderView: View {
                             RoundedRectangle(cornerRadius: PlatonLayout.radiusM, style: .continuous)
                                 .stroke(PlatonColor.line, lineWidth: 1)
                         )
-                    ExerciseThumbnailView(exerciseId: exercise.exerciseId, size: 52)
+                    ExerciseThumbnailView(exerciseId: exercise.exerciseId, size: 55)
                 }
-                .frame(width: 52, height: 52)
+                .frame(width: 55, height: 55)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(name)
                         .font(.system(size: PlatonType.body, weight: .semibold))

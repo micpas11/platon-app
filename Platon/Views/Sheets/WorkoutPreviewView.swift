@@ -893,7 +893,7 @@ struct WorkoutPreviewView: View {
                 }
             } label: {
                 HStack(spacing: PlatonLayout.gap) {
-                    ExerciseThumbnailView(exerciseId: row.exerciseId, size: 52)
+                    ExerciseThumbnailView(exerciseId: row.exerciseId, size: 55)
                     VStack(alignment: .leading, spacing: 2) {
                         if isSupersetFirst {
                             HStack(spacing: 3) {
@@ -1382,9 +1382,9 @@ private struct EditPlanSetsSheet: View {
                                     RoundedRectangle(cornerRadius: PlatonLayout.radiusM, style: .continuous)
                                         .stroke(PlatonColor.line, lineWidth: 1)
                                 )
-                            ExerciseThumbnailView(exerciseId: exerciseId, size: 52)
+                            ExerciseThumbnailView(exerciseId: exerciseId, size: 55)
                         }
-                        .frame(width: 52, height: 52)
+                        .frame(width: 55, height: 55)
                         VStack(alignment: .leading, spacing: 2) {
                             Text(exerciseName)
                                 .font(.system(size: PlatonType.body, weight: .semibold))
@@ -1504,9 +1504,9 @@ private struct EditSessionSetsSheet: View {
                                     RoundedRectangle(cornerRadius: PlatonLayout.radiusM, style: .continuous)
                                         .stroke(PlatonColor.line, lineWidth: 1)
                                 )
-                            ExerciseThumbnailView(exerciseId: exerciseId, size: 52)
+                            ExerciseThumbnailView(exerciseId: exerciseId, size: 55)
                         }
-                        .frame(width: 52, height: 52)
+                        .frame(width: 55, height: 55)
                         VStack(alignment: .leading, spacing: 2) {
                             Text(exerciseName)
                                 .font(.system(size: PlatonType.body, weight: .semibold))
@@ -1662,7 +1662,7 @@ private struct PlanSupersetPickerSheet: View {
         let subline = muscle.map { "\($0) · \(exercise.sets) \(exercise.sets == 1 ? "set" : "sets")" } ?? "\(exercise.sets) \(exercise.sets == 1 ? "set" : "sets")"
         return PlatonCard(density: .row, minHeight: 44) {
         HStack(spacing: PlatonLayout.gap) {
-            ExerciseThumbnailView(exerciseId: exercise.exerciseId, size: 52)
+            ExerciseThumbnailView(exerciseId: exercise.exerciseId, size: 55)
             VStack(alignment: .leading, spacing: 0) {
                 Text(entry?.name ?? exercise.exerciseId)
                     .font(.system(size: PlatonType.body, weight: .semibold))
@@ -1764,7 +1764,7 @@ private struct SessionSupersetPickerSheet: View {
         let subline = muscle.map { "\($0) · \(logged.sets.count) \(logged.sets.count == 1 ? "set" : "sets")" } ?? "\(logged.sets.count) \(logged.sets.count == 1 ? "set" : "sets")"
         return PlatonCard(density: .row, minHeight: 44) {
         HStack(spacing: PlatonLayout.gap) {
-            ExerciseThumbnailView(exerciseId: logged.exerciseId, size: 52)
+            ExerciseThumbnailView(exerciseId: logged.exerciseId, size: 55)
             VStack(alignment: .leading, spacing: 0) {
                 Text(logged.exerciseName)
                     .font(.system(size: PlatonType.body, weight: .semibold))

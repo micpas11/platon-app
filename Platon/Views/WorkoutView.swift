@@ -7802,7 +7802,7 @@ struct LiveWorkoutView: View {
         let previous = previousSets(for: exercise, fingerprint: fingerprint)
         let isDone = isExerciseDone(exercise)
         return HStack(alignment: .top, spacing: PlatonLayout.gap) {
-            ExerciseThumbnailView(exerciseId: exercise.exerciseId, size: 44)
+            ExerciseThumbnailView(exerciseId: exercise.exerciseId, size: 46)
             // Patch 178.2 (H4): name/subline gap 5 → 7pt (the
             // ~6–8pt reference estimate, veto-flagged).
             VStack(alignment: .leading, spacing: 4) {
@@ -7917,7 +7917,7 @@ struct LiveWorkoutView: View {
                 object: "platon-live-exercise:\(exercise.id.uuidString)" as NSString)
         } preview: {
             HStack(spacing: PlatonLayout.gap) {
-                ExerciseThumbnailView(exerciseId: exercise.exerciseId, size: 40)
+                ExerciseThumbnailView(exerciseId: exercise.exerciseId, size: 42)
                 Text(exercise.exerciseName)
                     .font(.system(size: PlatonType.body, weight: .semibold))
                     .foregroundStyle(PlatonColor.text)
@@ -9507,7 +9507,7 @@ private struct SupersetPickerSheet: View {
         let setCount = exercise.sets.count
         let subline = muscle.map { "\($0) · \(setCount) \(setCount == 1 ? "set" : "sets")" } ?? "\(setCount) \(setCount == 1 ? "set" : "sets")"
         return HStack(spacing: 11) {
-            ExerciseThumbnailView(exerciseId: exercise.exerciseId, size: 52)
+            ExerciseThumbnailView(exerciseId: exercise.exerciseId, size: 55)
             VStack(alignment: .leading, spacing: 0) {
                 Text(exercise.exerciseName)
                     .font(.system(size: PlatonType.body, weight: .semibold))
@@ -9541,9 +9541,9 @@ private struct CreateCustomExerciseRow: View {
         Button(action: action) {
             HStack(spacing: 11) {
                 Image(systemName: "plus.circle.fill")
-                    .font(.system(size: 26))
+                    .font(.system(size: 27.5))
                     .foregroundStyle(PlatonColor.accent)
-                    .frame(width: 52, height: 52)
+                    .frame(width: 55, height: 55)
                 VStack(alignment: .leading, spacing: 0) {
                     Text("Create custom exercise")
                         .font(.system(size: PlatonType.body, weight: .semibold))
@@ -13706,9 +13706,10 @@ private struct ExRowView: View {
 
     var body: some View {
         HStack(spacing: 11) {
-            // Patch 288.1: 76pt tile (was 60); Patch 293: 64 — figure
+            // Patch 288.1: 76pt tile (was 60); Patch 293: 64;
+            // Patch 296: 67 (+5%) — figure
             // readable at library row size.
-            ExerciseThumbnailView(exerciseId: entry.id, size: 64)
+            ExerciseThumbnailView(exerciseId: entry.id, size: 67)
             VStack(alignment: .leading, spacing: 0) {
                 Text(entry.name)
                     .font(.system(size: PlatonType.body, weight: .semibold))

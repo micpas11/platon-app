@@ -661,7 +661,7 @@ struct AnalysisPRRow: View {
 
     var body: some View {
         HStack(spacing: PlatonLayout.gap) {
-            ExerciseThumbnailView(exerciseId: record.exerciseId, size: 42)
+            ExerciseThumbnailView(exerciseId: record.exerciseId, size: 44)
             VStack(alignment: .leading, spacing: 1) {
                 Text(record.name)
                     .font(.system(size: PlatonType.body, weight: .semibold))
@@ -2870,7 +2870,7 @@ struct ExerciseProgressSectionView: View {
             Button { pickerExpanded.toggle() } label: {
                 HStack(spacing: PlatonLayout.gap) {
                     if let selected {
-                        ExerciseThumbnailView(exerciseId: selected.exerciseId, size: 40)
+                        ExerciseThumbnailView(exerciseId: selected.exerciseId, size: 42)
                         Text(selected.name)
                             .font(.system(size: PlatonType.body, weight: .semibold))
                             .frame(maxWidth: .infinity, alignment: .leading)
@@ -2905,7 +2905,7 @@ struct ExerciseProgressSectionView: View {
                             pickerExpanded = false
                         } label: {
                             HStack(spacing: PlatonLayout.gap) {
-                                ExerciseThumbnailView(exerciseId: exercise.exerciseId, size: 40)
+                                ExerciseThumbnailView(exerciseId: exercise.exerciseId, size: 42)
                                 VStack(alignment: .leading, spacing: 1) {
                                     Text(exercise.name)
                                         .font(.system(size: PlatonType.body, weight: .semibold))
