@@ -1129,105 +1129,26 @@ struct WeightChartView: View {
 
 // MARK: - Weight destination sections
 
-/// A ≤12-point sparkline (prototype `sparklineSample`: ≤ 12
-/// points, stride-sampled) — of the trend series for Overall
-/// Change, of the weekly medians for Weekly Trend (Patch 153).
-struct WeightSparklineView: View {
-    var values: [Double]
-
-    private var points: [(index: Int, value: Double)] {
-        values.enumerated().map { (index: $0.offset, value: $0.element) }
-    }
-
-    var body: some View {
-        // Patch 303: same hierarchy as the main chart — soft
-        // accent area, smooth line, latest-point halo only.
-        let pts = points
-        let base = (pts.map(\.value).min() ?? 0)
-        Chart {
-            ForEach(pts, id: \.index) { point in
-                AreaMark(
-                    x: .value("Index", point.index),
-                    yStart: .value("Base", base),
-                    yEnd: .value("Weight", point.value)
-                )
-                .interpolationMethod(.catmullRom)
-                .foregroundStyle(PlatonChartStyle.areaGradient(PlatonColor.accent))
-                LineMark(
-                    x: .value("Index", point.index),
-                    y: .value("Weight", point.value)
-                )
-                .interpolationMethod(.catmullRom)
-                .lineStyle(StrokeStyle(
-                    lineWidth: 2.25,
-                    lineCap: .round,
-                    lineJoin: .round
-                ))
-                .foregroundStyle(PlatonColor.accent)
-            }
-            if let last = pts.last {
-                PointMark(
-                    x: .value("Index", last.index),
-                    y: .value("Weight", last.value)
-                )
-                .symbolSize(84)
-                .foregroundStyle(PlatonColor.accent.opacity(0.18))
-                PointMark(
-                    x: .value("Index", last.index),
-                    y: .value("Weight", last.value)
-                )
-                .symbolSize(34)
-                .foregroundStyle(PlatonColor.accent)
-            }
-        }
-        .chartXAxis(.hidden)
-        .chartYAxis(.hidden)
-    }
-}
-
-/// One mini-card: title, signed 1-decimal value, subline,
-/// sparkline. Used for Overall Change and Weekly Trend.
+/// One mini-card: title, signed 1-decimal value, subline.
+/// Used for Overall Change and Weekly Trend. Patch 303.2:
+/// back to the old simple style at Michael's call — the
+/// little line graph is gone, it showed nothing and only
+/// made the boxes bigger, so the cards shrink to just
+/// the numbers.
 struct AnalysisMiniCard: View {
     var title: String
     var valueText: String
     var subline: String
-    var sparkValues: [Double]
-    /// Patch 303: signed delta (lb) + icon so the card can show
-    /// direction at a glance; colour follows the table's
-    /// convention (down volt, up amber, flat/none muted).
-    var delta: Double? = nil
-    var systemImage: String = "chart.line.uptrend.xyaxis"
-
-    private var deltaColor: Color {
-        guard let delta, delta != 0 else { return PlatonColor.muted }
-        return delta > 0 ? PlatonColor.amber : PlatonColor.volt
-    }
 
     var body: some View {
         PlatonCard(density: .flat, flatFill: PlatonColor.surfaceSecondary, verticalPadding: 14, horizontalPadding: 16) {
-            VStack(alignment: .leading, spacing: 5) {
-                HStack(spacing: 7) {
-                    Image(systemName: systemImage)
-                        .font(.system(size: PlatonType.footnote, weight: .bold))
-                        .foregroundStyle(PlatonColor.accent)
-                        .frame(width: 26, height: 26)
-                        .background(PlatonColor.accent.opacity(0.13))
-                        .clipShape(Circle())
-                    Text(title)
-                        .font(.system(size: PlatonType.footnote, weight: .semibold))
-                        .foregroundStyle(PlatonColor.muted)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.8)
-                    Spacer(minLength: 0)
-                    if let delta {
-                        Image(systemName: delta == 0 ? "minus" : delta > 0 ? "arrow.up.right" : "arrow.down.right")
-                            .font(.system(size: PlatonType.caption, weight: .bold))
-                            .foregroundStyle(deltaColor)
-                            .frame(width: 22, height: 22)
-                            .background(deltaColor.opacity(0.14))
-                            .clipShape(Circle())
-                    }
-                }
+            VStack(alignment: .leading, spacing: 4) {
+                // Patch 295: one line each — tiles wrapped at
+                // the 293 scale and heights mismatched.
+                Text(title)
+                    .font(.system(size: PlatonType.footnote, weight: .semibold))
+                    .foregroundStyle(PlatonColor.muted)
+                    .lineLimit(1)
                 Text(valueText)
                     .font(.system(size: PlatonType.title2, weight: .bold))
                     .monospacedDigit()
@@ -1238,9 +1159,6 @@ struct AnalysisMiniCard: View {
                     .foregroundStyle(PlatonColor.muted)
                     .lineLimit(1)
                     .minimumScaleFactor(0.8)
-                WeightSparklineView(values: sparkValues)
-                    .frame(height: 38)
-                    .padding(.top, 2)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }
@@ -1267,21 +1185,13 @@ struct WeightMiniCardsView: View {
     var weeklyDelta: Double?
     var rangeTitle: String
     var isMetric: Bool = false
-    var sparkValues: [Double]
-    /// Patch 153 (F110): the Weekly Trend card's own series —
-    /// weekly medians, NOT the Overall Change trend series the
-    /// two cards previously shared.
-    var weeklySparkValues: [Double]
 
     var body: some View {
         HStack(spacing: PlatonLayout.gap) {
             AnalysisMiniCard(
                 title: "Overall Change",
                 valueText: signedWeightText(overallChange, isMetric: isMetric),
-                subline: rangeTitle,
-                sparkValues: sparkValues,
-                delta: overallChange,
-                systemImage: "scalemass"
+                subline: rangeTitle
             )
             AnalysisMiniCard(
                 title: "Weekly Trend",
@@ -1292,10 +1202,7 @@ struct WeightMiniCardsView: View {
                 // the old "Last 14 days" label would be wrong on
                 // every other range. The card title is unchanged
                 // (see the companion for the naming question).
-                subline: rangeTitle,
-                sparkValues: weeklySparkValues,
-                delta: weeklyDelta,
-                systemImage: "chart.line.uptrend.xyaxis"
+                subline: rangeTitle
             )
         }
     }
@@ -1612,10 +1519,10 @@ struct WeightAnalysisView: View {
     }
 
     /// Patch 190 (F134): the Overall Change number is the
-    /// first-to-last change of the SAME trend series its
-    /// sparkline plots (`overallTrendSeries`, below) — never
+    /// first-to-last change of the SAME trend series
+    /// (`overallTrendSeries`, below) — never
     /// the raw first-to-last scale readings, so a one-day spike
-    /// cannot make the card disagree with its own sparkline.
+    /// cannot make the card disagree with the trend.
     /// With fewer than two points in that series the change is
     /// undefined and this returns nil, which
     /// `signedWeightText` renders "—" (the
@@ -1625,7 +1532,7 @@ struct WeightAnalysisView: View {
     /// centered moving average, so with only 2–3 readings in
     /// range its endpoints collapse toward their shared mean
     /// and the change reads near +0.0 even when the readings
-    /// differ; that is the pre-existing sparkline's own
+    /// differ; that is the trend series' own
     /// flattening, not a new aggregation. A different
     /// small-range rule needs a product call — see the
     /// companion.
@@ -1638,7 +1545,7 @@ struct WeightAnalysisView: View {
 
     /// Patch 190 (F134): the Weekly Trend number is the
     /// first-to-last change of the SAME ranged weekly-median
-    /// series its sparkline plots (`comparableWeeklyMedians`,
+    /// series (`comparableWeeklyMedians`,
     /// below), so the delta window follows the selected range
     /// at every range instead of always being the last 14
     /// days. With fewer than two weekly medians the change is
@@ -1671,36 +1578,12 @@ struct WeightAnalysisView: View {
         return last - first
     }
 
-    /// The trend series plotted by the Overall Change
-    /// sparkline. Patch 190 shares this one computation
-    /// between `sparkValues` and `overallChange` so the card
-    /// number and its sparkline cannot disagree.
-    /// `trendSeries` smoothing is unchanged.
+    /// The trend series behind the Overall Change number
+    /// (Patch 190). `trendSeries` smoothing is unchanged;
+    /// Patch 303.2 removed the little line graph that plotted
+    /// it, the number itself is computed exactly as before.
     private var overallTrendSeries: [Double] {
         trendSeries(points: ranged.map { (date: $0.date, weightLbs: $0.weightLbs) })
-    }
-
-    private var sparkValues: [Double] {
-        sparklineSample(overallTrendSeries)
-    }
-
-    /// Patch 153 (F110): the Weekly Trend sparkline plots the
-    /// weekly medians — the same `datedWeeklyMedians` aggregation
-    /// the Weight Change table on this page uses (multiple
-    /// readings on one day averaged first, then the median of
-    /// the daily values per week, grouped by the profile's week
-    /// start; see `weeklyMediansDated` in WeightLogic.swift). It
-    /// aggregates the same range-filtered `ranged` weigh-ins as
-    /// the Overall Change series, so the range pills move both
-    /// sparklines together. No `trendSeries` smoothing: the table
-    /// plots these medians raw, and the sparkline must depict
-    /// them, not a smoothed copy. `sparklineSample` only caps
-    /// the series at 12 points, as for the Overall Change card.
-    /// Values are plotted only (no unit text), so no unit
-    /// conversion applies here; Patch 152's conversions elsewhere
-    /// in this file are untouched.
-    private var weeklySparkValues: [Double] {
-        sparklineSample(comparableWeeklyMedians.map(\.medianLbs))
     }
 
     private var showPeriodMarkers: Bool {
@@ -1739,9 +1622,7 @@ struct WeightAnalysisView: View {
                     overallChange: overallChange,
                     weeklyDelta: weeklyDelta,
                     rangeTitle: analysisRangeTitle(range),
-                    isMetric: profile?.unitsWeight == .kilograms,
-                    sparkValues: sparkValues,
-                    weeklySparkValues: weeklySparkValues
+                    isMetric: profile?.unitsWeight == .kilograms
                 ))
                 AnyView(WeightChartView(
                     weighIns: weighIns,
