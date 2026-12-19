@@ -154,6 +154,7 @@ struct MainTabView: View {
         .fullScreenCover(isPresented: $showCSVImport) {
             ExportView(importHost: true)
         }
+        .platonInstantTransition(value: showCSVImport) // Patch 324
         // Patch 80: re-assert on every foreground return, matching
         // the Dashboard's greeting re-check. Never prompts.
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.willEnterForegroundNotification)) { _ in
@@ -285,6 +286,9 @@ struct MainTabView: View {
     private func selectTabWithoutCrossFade(_ tag: Int) {
         var transaction = Transaction()
         transaction.animation = nil
+        // Patch 324: disablesAnimations too — animation=nil
+        // alone let the TabView cross-fade ride through.
+        transaction.disablesAnimations = true
         withTransaction(transaction) { selection = tag }
     }
 
@@ -509,6 +513,7 @@ private struct PlatonFloatingTabBar: View {
             // the bar's value-scoped animation below.
             var transaction = Transaction()
             transaction.animation = nil
+            transaction.disablesAnimations = true
             withTransaction(transaction) { selection = item.tag }
         } label: {
             VStack(spacing: 2) {

@@ -251,6 +251,7 @@ struct CycleTrackingView: View {
         .sheet(isPresented: $showLogSheet) {
             CycleLogSheet(initialDate: editingStart ?? Date(), replacingDate: editingStart)
         }
+        .platonInstantTransition(value: showLogSheet) // Patch 324
         .overlay {
             if let start = pendingDeleteStart {
                 PlatonPopDialog(title: "Delete this logged start?", onClose: { pendingDeleteStart = nil }) {

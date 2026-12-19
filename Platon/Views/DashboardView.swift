@@ -1364,6 +1364,7 @@ struct DashboardView: View {
             .sheet(isPresented: $showProfileSetup) {
                 if let profile { ProfileSetupView(profile: profile, isFirstRun: true) }
             }
+            .platonInstantTransition(value: showProfileSetup) // Patch 324
             // First-run program wizard: a SINGLE modal (one sheet
             // per flow). First-run mode is non-dismissible inside
             // the wizard itself (no Cancel, interactive-dismiss-
@@ -1371,6 +1372,7 @@ struct DashboardView: View {
             .sheet(isPresented: $showFirstRunWizard) {
                 ProgramSetupWizardView(isFirstRun: true) { _ in }
             }
+            .platonInstantTransition(value: showFirstRunWizard) // Patch 324
             // Daily Weigh-in sheet (Patch 78; day-aware Patch
             // 93.3): replaces the system `.alert` log-weight
             // form (D-14). The sheet logs the VIEWED day's
@@ -1393,6 +1395,7 @@ struct DashboardView: View {
                 .presentationDetents([.medium])
                 .presentationDragIndicator(.visible)
             }
+            .platonInstantTransition(value: showWeighIn) // Patch 324
             // Patch 253: the daily mesocycle check-in — the
             // same sheet/questions the Workout card used to
             // open. Save records today (the row then goes away
@@ -1406,6 +1409,7 @@ struct DashboardView: View {
                     mesocycleCheckInDaysRaw = recordingMesocycleCheckIn(raw: mesocycleCheckInDaysRaw, on: Date())
                 })
             }
+            .platonInstantTransition(value: showMesocycleCheckIn) // Patch 324
             // Patch 265: the greeting's own foreground
             // re-check moved into `DashboardGreetingHeader`;
             // this handler keeps the selected-day reset.
@@ -1516,6 +1520,7 @@ struct DashboardView: View {
                 DispatchQueue.main.async { tabBarHidden.wrappedValue = !dashboardPath.isEmpty }
             }
         }
+        .platonInstantTransition(value: dashboardPath.count) // Patch 324
     }
 
     /// The pushed page for a Dashboard path value (Patch 93.3).
@@ -2123,6 +2128,7 @@ private struct DailyWeighInSheet: View {
         .sheet(isPresented: $showTimePicker) {
             timePickerSheet
         }
+        .platonInstantTransition(value: showTimePicker) // Patch 324
         // Patch 295: local save-failure alert (see
         // `showSaveFailed`) + destructive confirmations.
         .alert("Couldn't save", isPresented: $showSaveFailed) {

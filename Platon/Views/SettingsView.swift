@@ -1505,12 +1505,15 @@ private struct DexaDetailContent: View {
         .sheet(isPresented: $showDexaDatePicker) {
             dexaDatePickerSheet
         }
+        .platonInstantTransition(value: showDexaDatePicker) // Patch 324
         .sheet(isPresented: $showDexaResultEntry) {
             DexaResultEntryView()
         }
+        .platonInstantTransition(value: showDexaResultEntry) // Patch 324
         .sheet(item: $editTarget) { result in
             DexaResultEntryView(editing: result)
         }
+        .platonInstantTransition(value: editTarget != nil) // Patch 324
         .confirmationDialog(
             "Delete this DEXA result?",
             isPresented: $showDeleteConfirm,

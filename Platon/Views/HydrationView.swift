@@ -1024,6 +1024,7 @@ struct HydrationView: View {
             .onChange(of: path) { _, _ in tabBarHidden.wrappedValue = !path.isEmpty }
             .onAppear { tabBarHidden.wrappedValue = !path.isEmpty }
         }
+        .platonInstantTransition(value: path.count) // Patch 324
         // Goal dialog (Patch 45): an overlay over the tab, not a
         // pushed destination — the reference shows it as a
         // centered dialog. Leaving the tab dismisses it.

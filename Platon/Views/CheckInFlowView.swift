@@ -469,7 +469,7 @@ struct CheckInFlowView: View {
             if manualTargetsSaved { dismiss() }
         }) {
             if let profile {
-                NavigationStack {
+                PlatonInstantNavigationStack {
                     CheckInManualTargetsSheet(profile: profile, onSaved: {
                         manualTargetsSaved = true
                         recordManualSaveOnce()
@@ -477,6 +477,7 @@ struct CheckInFlowView: View {
                 }
             }
         }
+        .platonInstantTransition(value: showManualTargets) // Patch 324
         .overlay {
             if showSaveFailed {
                 PlatonPopDialog(title: "Could not save", onClose: { showSaveFailed = false }) {
@@ -1100,7 +1101,7 @@ private struct CheckInManualTargetsSheet: View {
     @State private var showDiscardAlert = false
 
     var body: some View {
-        NavigationStack {
+        PlatonInstantNavigationStack {
             ScrollView {
                 NutritionTargetsDetailView(profile: profile, dirty: $dirty, onSaved: onSaved)
                     .padding(PlatonLayout.margin)

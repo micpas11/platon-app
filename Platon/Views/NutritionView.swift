@@ -399,6 +399,7 @@ struct NutritionView: View {
                     expandMeal(meal, on: request.date)
                 })
             }
+            .platonInstantTransition(value: searchRequest != nil) // Patch 324
             .navigationDestination(for: NutritionPage.self) { page in
                 switch page {
                 case .editEntry(let id):
@@ -635,6 +636,7 @@ struct NutritionView: View {
             .onChange(of: path) { _, _ in tabBarHidden.wrappedValue = !path.isEmpty }
             .onAppear { tabBarHidden.wrappedValue = !path.isEmpty }
         }
+        .platonInstantTransition(value: path.count) // Patch 324
     }
 
     // MARK: - Body sections (SH-5, Patch 31)
@@ -2982,6 +2984,7 @@ struct SavedMealEditorView: View {
         .sheet(isPresented: $showingFoodPicker) {
             FoodSearchView(meal: meal, date: date, onPickItems: appendPicked)
         }
+        .platonInstantTransition(value: showingFoodPicker) // Patch 324
         // The chrome lives here, not at the call sites (Patch
         // 93.1, G2): only the editor owns `editingItems`, so
         // only it can make back collapse-first.

@@ -720,7 +720,7 @@ struct AddFoodView: View {
         .sheet(isPresented: $showingCustomFoodEditor) {
             if let record = matchingCustomFood ?? overrideDraft {
                 PlatonSheet {
-                    NavigationStack {
+                    PlatonInstantNavigationStack {
                         CustomFoodPage(
                             meal: meal, date: date,
                             editing: record,
@@ -791,6 +791,7 @@ struct AddFoodView: View {
                 }
             }
         }
+        .platonInstantTransition(value: showingCustomFoodEditor) // Patch 324
         // No Cancel toolbar item (UM-22): this page is always
         // pushed (inside the search sheet's stack or the
         // Nutrition stack), so the chrome bar's back circle is

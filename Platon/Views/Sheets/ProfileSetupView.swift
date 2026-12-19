@@ -183,7 +183,7 @@ struct ProfileSetupView: View {
                 setupContent
             } else {
                 PlatonSheet {
-                    NavigationStack {
+                    PlatonInstantNavigationStack {
                         setupContent
                     }
                     // First run cannot be swipe-dismissed; edit mode can.

@@ -278,7 +278,7 @@ struct WorkoutView: View {
     }
 
     var body: some View {
-        NavigationStack {
+        PlatonInstantNavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: PlatonLayout.gap) {
                     // Tab header (Patch 91.12): the shared
@@ -455,6 +455,7 @@ struct WorkoutView: View {
             }) {
                 ProgramsView()
             }
+            .platonInstantTransition(value: showPrograms) // Patch 324
             // PUSHED (Patch 28): the wizard renders without its own
             // stack when `isPushed` (the Programs/Accessory
             // precedent), so it pushes onto this tab's single
@@ -482,9 +483,11 @@ struct WorkoutView: View {
             }) {
                 ProgressReviewsView()
             }
+            .platonInstantTransition(value: showReviews) // Patch 324
             .sheet(isPresented: $showEvolves, onDismiss: { expandedDay = nil }) {
                 PlanEvolvesView()
             }
+            .platonInstantTransition(value: showEvolves) // Patch 324
             .sheet(isPresented: $showAccessory, onDismiss: {
                 expandedDay = nil
                 // Patch 275: launch the picked routine live.
@@ -523,6 +526,7 @@ struct WorkoutView: View {
                     pendingAccessoryRoutine = routine
                 }
             }
+            .platonInstantTransition(value: showAccessory) // Patch 324
             // Patch 100: Add Workout menu as a partial sheet
             // (the reference partial-sheet height: the same
             // [.fraction(0.8), .large] detents as the
@@ -561,6 +565,7 @@ struct WorkoutView: View {
                     .presentationDragIndicator(.visible)
                 }
             }
+            .platonInstantTransition(value: addWorkoutMenuBinding.wrappedValue) // Patch 324
             // PUSHED (Patch 28): the day editor renders without its
             // own stack when `isPushed`, so it pushes onto this
             // tab's single NavigationStack. Its Cancel/Save
@@ -619,6 +624,7 @@ struct WorkoutView: View {
                     // during the slide (ghost round 2).
                     .presentationBackground(PlatonColor.sheetBg)
             }
+            .platonInstantTransition(value: showLiveWorkout) // Patch 324
             // Patch 183.1 (F125): the Review cover takes the
             // same resume snapshot the fresh cover takes, so a
             // Review edited and left unfinished reopens with
@@ -635,6 +641,7 @@ struct WorkoutView: View {
                         .presentationBackground(PlatonColor.sheetBg)
                 }
             }
+            .platonInstantTransition(value: reviewDestinationBinding.wrappedValue) // Patch 324
             // Patch 84 (W-56): the Start-gate check-in sheet.
             // Presented as a sheet over the schedule (the
             // reference QO is a sheet over the preview); Start
@@ -682,6 +689,7 @@ struct WorkoutView: View {
                     }
                 }
             }
+            .platonInstantTransition(value: qoCheckInBinding.wrappedValue) // Patch 324
             .onChange(of: qoCheckInDate) { _, newValue in
                 // Deferred start: the gate already marked this
                 // count shown, so re-entering
@@ -5628,6 +5636,7 @@ struct LiveWorkoutView: View {
                     .presentationDetents([.fraction(0.8)])
                 }
             }
+            .platonInstantTransition(value: swapExerciseBinding.wrappedValue) // Patch 324
             // Patch 185: the edit-time sheet for timed holds —
             // a SINGLE pinned detent (Patch 174 lesson: an
             // unbound multi-detent sheet grows with the
@@ -5653,6 +5662,7 @@ struct LiveWorkoutView: View {
                     .presentationDetents([.medium])
                 }
             }
+            .platonInstantTransition(value: editTimeBinding.wrappedValue) // Patch 324
             // Patch 248: item-based destination — content is
             // captured from the item, so clearing state on
             // pick cannot empty the page mid-pop (ghost).
@@ -5747,7 +5757,7 @@ struct LiveWorkoutView: View {
     }
 
     var body: some View {
-        NavigationStack {
+        PlatonInstantNavigationStack {
             liveOverlays
         }
         .onDisappear {
@@ -10073,6 +10083,7 @@ private struct AddExerciseSheet: View {
                 query = entry.name
             }
         }
+        .platonInstantTransition(value: showCreateCustom) // Patch 324
     }
 }
 
@@ -12019,6 +12030,7 @@ struct ExerciseBrowserView: View {
                 pendingCreatedEntry = entry
             }
         }
+        .platonInstantTransition(value: showCreateCustom) // Patch 324
         .onAppear { computeSwapSuggestions() }
     }
 
@@ -13179,6 +13191,7 @@ struct ExerciseDetailView: View {
                 editedEntry = updated
             }
         }
+        .platonInstantTransition(value: showEditCustom) // Patch 324
         .overlay {
             if showDeleteCustomConfirm {
                 PlatonPopDialog(title: "Delete this custom exercise?", onClose: { showDeleteCustomConfirm = false }) {

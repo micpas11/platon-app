@@ -485,6 +485,7 @@ struct WorkoutPreviewView: View {
             .presentationDragIndicator(.visible)
             .presentationBackgroundInteraction(.enabled)
         }
+        .platonInstantTransition(value: showDayPicker) // Patch 324
         // Patch 99.6: kebab-menu destinations. The swap sheet
         // is a partial sheet (Patch 99.11), fed the plan
         // exercise's id + name.
@@ -507,6 +508,7 @@ struct WorkoutPreviewView: View {
                     .presentationDetents([.fraction(0.8)])
             }
         }
+        .platonInstantTransition(value: swapPlanBinding.wrappedValue) // Patch 324
         // Patch 99.10: the session-row swap — the same
         // partial sheet, fed the recorded exercise's id +
         // name, so it suggests alternatives to what was
@@ -536,6 +538,7 @@ struct WorkoutPreviewView: View {
                     .presentationDetents([.fraction(0.8)])
             }
         }
+        .platonInstantTransition(value: swapSessionBinding.wrappedValue) // Patch 324
         .sheet(isPresented: editPlanBinding) {
             if let index = editPlanIndex,
                plan.exercises.indices.contains(index) {
@@ -561,6 +564,7 @@ struct WorkoutPreviewView: View {
                     .presentationDetents([.fraction(0.8)])
             }
         }
+        .platonInstantTransition(value: editPlanBinding.wrappedValue) // Patch 324
         // Patch 248: item-based sheet — content captured
         // from the item cannot empty mid-dismiss (ghost).
         .sheet(item: $supersetSourcePlan) { source in
@@ -578,6 +582,7 @@ struct WorkoutPreviewView: View {
                     .presentationDetents([.fraction(0.8)])
             }
         }
+        .platonInstantTransition(value: supersetSourcePlan != nil) // Patch 324
 
         // Patch 99.10: session-row destinations. Edit
         // resizes the recorded sets; the superset picker
@@ -606,6 +611,7 @@ struct WorkoutPreviewView: View {
                     .presentationDetents([.fraction(0.8)])
             }
         }
+        .platonInstantTransition(value: editSessionBinding.wrappedValue) // Patch 324
         .sheet(item: $supersetSourceSession) { source in
             if let session, session.exercises.indices.contains(source.index) {
                 SessionSupersetPickerSheet(sourceIndex: source.index, exercises: session.exercises) { partnerIndex in
@@ -621,6 +627,7 @@ struct WorkoutPreviewView: View {
                     .presentationDetents([.fraction(0.8)])
             }
         }
+        .platonInstantTransition(value: supersetSourceSession != nil) // Patch 324
         // Session Remove confirms first, mirroring the
         // plan remove dialog — the copy names the finished
         // workout, since the recorded row is what goes.
@@ -632,6 +639,7 @@ struct WorkoutPreviewView: View {
         // preview and in Review, and future weeks keep it).
 
         .sheet(isPresented: $showWarmup) { warmupSheet }
+        .platonInstantTransition(value: showWarmup) // Patch 324
         // Patch 295: unresolved row tap (deleted custom).
         .overlay {
             if showMissingEntry {

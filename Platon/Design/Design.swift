@@ -2141,6 +2141,47 @@ struct PlatonDayPager: View {
     }
 }
 
+/// Patch 324 (ghost, whole app): page transitions are instant
+/// cuts, never slides. Dec 19 video evidence: Hydration ->
+/// Add Beverage -> drink detail -> back, both screens visible
+/// together on every push/pop (incoming page a rounded card
+/// over the outgoing one), even though page backgrounds were
+/// already opaque (272) and shadows/translucency were ruled
+/// out by the 273 A/B. The overlap IS the system slide, so
+/// the fix removes the slide for navigation/presentation
+/// state changes only: `transaction(value:)` scoped to the
+/// path count / presentation flag, with animations disabled
+/// for that one update. In-page animation (charts, expand,
+/// pills) is untouched. Swipe-back still works; it cuts
+/// instead of sliding.
+extension View {
+    func platonInstantTransition<Value: Equatable>(value: Value) -> some View {
+        transaction(value: value) { transaction in
+            transaction.animation = nil
+            transaction.disablesAnimations = true
+        }
+    }
+}
+
+/// Patch 324: a NavigationStack whose push/pop cuts instantly
+/// (see above). Owns its path only so the count can scope the
+/// transaction; destinations/links inside behave as before.
+struct PlatonInstantNavigationStack<Content: View>: View {
+    @State private var path = NavigationPath()
+    let content: Content
+
+    init(@ViewBuilder content: () -> Content) {
+        self.content = content()
+    }
+
+    var body: some View {
+        NavigationStack(path: $path) {
+            content
+        }
+        .platonInstantTransition(value: path.count)
+    }
+}
+
 /// Opaque sheet background: full-screen sheets are a solid pale
 /// blue (Light) / deep blue (Dark), never translucent.
 struct PlatonSheet<Content: View>: View {
@@ -2152,7 +2193,11 @@ struct PlatonSheet<Content: View>: View {
 
     var body: some View {
         content
-            .background(PlatonColor.sheetBg)
+            // Patch 324: full-frame, so a short sheet page is
+            // opaque edge to edge and never a content-sized
+            // card floating over the outgoing screen.
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+            .background(PlatonColor.sheetBg.ignoresSafeArea())
             // Patch 226 (Dec 14, 2026): pushed pages inside the
             // sheet paint no field of their own and relied on
             // this background showing through — it does not:
@@ -2239,7 +2284,7 @@ struct PlatonSheetScaffold<Content: View>: View {
 
     var body: some View {
         PlatonSheet {
-            NavigationStack {
+            PlatonInstantNavigationStack {
                 VStack(spacing: 0) {
                     sheetTopRow
                     content
@@ -2395,6 +2440,12 @@ private struct PlatonSheetTopChromeModifier<Trailing: View>: ViewModifier {
             }, showsBack: showsBack) { trailing }
             content
         }
+        // Patch 324: the pushed page itself is full-frame
+        // (top-aligned) before its background paints. Without
+        // this a short page (e.g. drink detail) was a
+        // content-sized rounded card sliding over the
+        // outgoing screen — the Dec 19 ghost video.
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .background {
             if paintsField {
                 PlatonField()

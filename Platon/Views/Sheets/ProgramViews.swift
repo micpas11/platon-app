@@ -213,7 +213,7 @@ struct ProgramSetupWizardView: View {
             }
         } else {
             PlatonSheet {
-                NavigationStack {
+                PlatonInstantNavigationStack {
                     wizardContent
                         .platonSheetTopChrome(title: "Create a program", onBack: wizardBack, showsBack: !(isFirstRun && stepIndex == 0), paintsField: false) { EmptyView() }
                 }
@@ -1337,7 +1337,7 @@ struct ProgramsView: View {
 
     var body: some View {
         PlatonSheet {
-            NavigationStack {
+            PlatonInstantNavigationStack {
                 VStack(spacing: 0) {
                     ScrollView {
                         VStack(alignment: .leading, spacing: PlatonLayout.gap) {
@@ -1946,6 +1946,7 @@ struct ProgramWeekEditorView: View {
                     .presentationDragIndicator(.visible)
                 }
             }
+            .platonInstantTransition(value: pickerWeekdayBinding.wrappedValue) // Patch 324
             // Patch 295: Delete Workout confirmation.
             .overlay {
                 if let weekday = pendingDeleteWeekday,
@@ -2054,7 +2055,7 @@ struct TemplateWorkoutPickerView: View {
 
     var body: some View {
         PlatonSheet {
-            NavigationStack {
+            PlatonInstantNavigationStack {
                 VStack(spacing: 0) {
                     ScrollView {
                         VStack(alignment: .leading, spacing: 0) {
@@ -2344,7 +2345,7 @@ struct ProgramDayEditorView: View {
             }
         } else {
             PlatonSheet {
-                NavigationStack {
+                PlatonInstantNavigationStack {
                     dayEditorContent
                         .platonSheetTopChrome(title: "Edit day", paintsField: false)
                 }
@@ -2557,6 +2558,7 @@ struct ProgramDayEditorView: View {
                 }
             }, addedIds: Set(exercises.map(\.exerciseId)))
         }
+        .platonInstantTransition(value: showPicker) // Patch 324
         // Patch 100.10: the same picker in swap mode, from a
         // row's ⋯ menu. The swap rule mirrors the schedule's
         // `swapPlanExercise`: sets + rep range stay, the note
@@ -2603,6 +2605,7 @@ struct ProgramDayEditorView: View {
                 .presentationDetents([.fraction(0.8)])
             }
         }
+        .platonInstantTransition(value: showSwapPicker) // Patch 324
         // Patch 100: the warmup sheet for the footer pills (the
         // preview's warmup rows, shared via
         // `DayWarmupSheetView` — the preview's own sheet is
@@ -2613,6 +2616,7 @@ struct ProgramDayEditorView: View {
                 workoutName: workoutName
             )
         }
+        .platonInstantTransition(value: showWarmup) // Patch 324
     }
 
     /// Flips rest/training and persists immediately. Flipping a
@@ -3504,7 +3508,7 @@ struct AddWorkoutMenuView: View {
 
     var body: some View {
         PlatonSheet {
-            NavigationStack {
+            PlatonInstantNavigationStack {
                 VStack(spacing: 0) {
                     ScrollView {
                         VStack(alignment: .leading, spacing: 0) {
@@ -3858,7 +3862,7 @@ struct AddWorkoutBuilderView: View {
             }
         } else {
             PlatonSheet {
-                NavigationStack {
+                PlatonInstantNavigationStack {
                     builderContent
                         .platonSheetTopChrome(title: "New Workout", paintsField: false)
                 }
@@ -3977,12 +3981,14 @@ struct AddWorkoutBuilderView: View {
                 exercises.append(ProgramExercise(exerciseId: entry.id, sets: 3, repRangeLower: range.lowerBound, repRangeUpper: range.upperBound))
             }, addedIds: Set(exercises.map(\.exerciseId)).union(templateExerciseIds))
         }
+        .platonInstantTransition(value: showPicker) // Patch 324
         .sheet(isPresented: $showWarmup) {
             DayWarmupSheetView(
                 exerciseIds: exercises.map(\.exerciseId),
                 workoutName: workoutName
             )
         }
+        .platonInstantTransition(value: showWarmup) // Patch 324
         // Patch 295: overwrite confirmation.
         .overlay {
             if let action = pendingSaveAction, let existing = existingDayOnlyDescription {
@@ -4718,7 +4724,7 @@ struct AccessoryWorkoutsView: View {
 
     var body: some View {
         PlatonSheet {
-            NavigationStack {
+            PlatonInstantNavigationStack {
                 VStack(spacing: 0) {
                     ScrollView {
                         VStack(alignment: .leading, spacing: 0) {

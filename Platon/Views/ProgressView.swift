@@ -730,6 +730,7 @@ struct ProgressView: View {
                 if path.last != .progressEntries { path.append(.progressEntries) }
             }
         }
+        .platonInstantTransition(value: path.count) // Patch 324
     }
 
     /// Patch 301: one check-in history row as a visual
@@ -1917,6 +1918,7 @@ private struct StepGoalDetailView: View {
                 .presentationDetents([.medium])
                 .presentationDragIndicator(.visible)
         }
+        .platonInstantTransition(value: showCountSheet) // Patch 324
         .sheet(isPresented: $showGoalSheet) {
             if let profile {
                 StepGoalEditSheet(profile: profile)
@@ -1924,6 +1926,7 @@ private struct StepGoalDetailView: View {
                     .presentationDragIndicator(.visible)
             }
         }
+        .platonInstantTransition(value: showGoalSheet) // Patch 324
     }
 
     private var dayPager: some View {
@@ -3514,6 +3517,7 @@ private struct ProgressEntryFormView: View {
                 slotNewData[pickerSlot] = data
             }
         }
+        .platonInstantTransition(value: showCamera) // Patch 324
         .onChange(of: pickerItem) { _, item in
             guard let item else { return }
             let slot = pickerSlot
