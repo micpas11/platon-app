@@ -1672,6 +1672,11 @@ final class DEXAResult {
     var spineBMDPercentile: Double?
     var pelvisBMD: Double?
     var pelvisBMDPercentile: Double?
+    /// Patch 327: the user's own note for this scan — how
+    /// they prepped, what the day was like. Optional like
+    /// every marker: nil means no note, and existing stores
+    /// migrate without a custom plan.
+    var notes: String?
 
     init(date: Date = Date(), weightLbs: Double, bodyFatPct: Double? = nil,
          fatMassLbs: Double? = nil, leanMassLbs: Double? = nil,
@@ -1699,7 +1704,8 @@ final class DEXAResult {
          legsBMDPercentile: Double? = nil, ribsBMD: Double? = nil,
          ribsBMDPercentile: Double? = nil, spineBMD: Double? = nil,
          spineBMDPercentile: Double? = nil, pelvisBMD: Double? = nil,
-         pelvisBMDPercentile: Double? = nil) {
+         pelvisBMDPercentile: Double? = nil,
+         notes: String? = nil) {
         self.date = date
         self.weightLbs = weightLbs
         self.bodyFatPct = bodyFatPct
@@ -1754,6 +1760,7 @@ final class DEXAResult {
         self.spineBMDPercentile = spineBMDPercentile
         self.pelvisBMD = pelvisBMD
         self.pelvisBMDPercentile = pelvisBMDPercentile
+        self.notes = notes
     }
 }
 

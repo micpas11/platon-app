@@ -702,7 +702,7 @@ enum CSVExportService {
     /// properties, so the header and the row below stay aligned
     /// by inspection.
     static func dexaResultsCSV(_ results: [DEXAResult]) -> String {
-        var rows = ["date,weight_lbs,body_fat_pct,fat_mass_lbs,lean_mass_lbs,visceral_fat_lbs,arms_fat_pct,arms_fat_lbs,arms_fat_left_lbs,arms_fat_right_lbs,arms_lean_pct,arms_lean_lbs,arms_lean_left_lbs,arms_lean_right_lbs,trunk_fat_pct,trunk_fat_lbs,trunk_fat_left_lbs,trunk_fat_right_lbs,trunk_lean_pct,trunk_lean_lbs,trunk_lean_left_lbs,trunk_lean_right_lbs,legs_fat_pct,legs_fat_lbs,legs_fat_left_lbs,legs_fat_right_lbs,legs_lean_pct,legs_lean_lbs,legs_lean_left_lbs,legs_lean_right_lbs,almi,ffmi,ag_ratio,android_fat_pct,gynoid_fat_pct,bone_mineral_lbs,t_score,z_score,total_bmd,total_bmd_percentile,trunk_bmd,trunk_bmd_percentile,head_bmd,head_bmd_percentile,arms_bmd,arms_bmd_percentile,legs_bmd,legs_bmd_percentile,ribs_bmd,ribs_bmd_percentile,spine_bmd,spine_bmd_percentile,pelvis_bmd,pelvis_bmd_percentile"]
+        var rows = ["date,weight_lbs,body_fat_pct,fat_mass_lbs,lean_mass_lbs,visceral_fat_lbs,arms_fat_pct,arms_fat_lbs,arms_fat_left_lbs,arms_fat_right_lbs,arms_lean_pct,arms_lean_lbs,arms_lean_left_lbs,arms_lean_right_lbs,trunk_fat_pct,trunk_fat_lbs,trunk_fat_left_lbs,trunk_fat_right_lbs,trunk_lean_pct,trunk_lean_lbs,trunk_lean_left_lbs,trunk_lean_right_lbs,legs_fat_pct,legs_fat_lbs,legs_fat_left_lbs,legs_fat_right_lbs,legs_lean_pct,legs_lean_lbs,legs_lean_left_lbs,legs_lean_right_lbs,almi,ffmi,ag_ratio,android_fat_pct,gynoid_fat_pct,bone_mineral_lbs,t_score,z_score,total_bmd,total_bmd_percentile,trunk_bmd,trunk_bmd_percentile,head_bmd,head_bmd_percentile,arms_bmd,arms_bmd_percentile,legs_bmd,legs_bmd_percentile,ribs_bmd,ribs_bmd_percentile,spine_bmd,spine_bmd_percentile,pelvis_bmd,pelvis_bmd_percentile,notes"]
         for result in results.sorted(by: { $0.date < $1.date }) {
             let values: [String] = [
                 isoDate(result.date),
@@ -760,7 +760,7 @@ enum CSVExportService {
                 result.spineBMDPercentile,
                 result.pelvisBMD,
                 result.pelvisBMDPercentile,
-            ].map(optionalNumber)
+            ].map(optionalNumber) + [result.notes ?? ""]
             rows.append(values.map(escape).joined(separator: ","))
         }
         return rows.joined(separator: "\n")
@@ -3951,6 +3951,14 @@ enum CSVImportService {
         result.spineBMDPercentile = optionalDouble(row, "spine_bmd_percentile")
         result.pelvisBMD = optionalDouble(row, "pelvis_bmd")
         result.pelvisBMDPercentile = optionalDouble(row, "pelvis_bmd_percentile")
+        // Patch 327: the prep note round-trips as text. Only a
+        // present column writes — an older export without the
+        // notes column leaves a stored note untouched, and a
+        // present-but-empty cell clears it.
+        if let rawNotes = row["notes"] {
+            let trimmed = rawNotes.trimmingCharacters(in: .whitespacesAndNewlines)
+            result.notes = trimmed.isEmpty ? nil : trimmed
+        }
     }
 
     static func importDEXAResults(_ rows: [[String: String]], existing: [DEXAResult]) -> ImportOutcome<DEXAResult> {
@@ -3962,7 +3970,7 @@ enum CSVImportService {
             // and the replace-all apply erased the stored
             // marker. Empty still means not entered.
             let hasInvalidCell = row.contains { key, value in
-                key != "date" && key != "weight_lbs"
+                key != "date" && key != "weight_lbs" && key != "notes"
                     && !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
                     && parseDouble(value) == nil
             }
