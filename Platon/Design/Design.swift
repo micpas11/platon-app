@@ -3974,11 +3974,16 @@ struct PlatonTextInput: View {
     var keyboardType: UIKeyboardType = .default
     /// Patch 325 (user, Dec 19, 2026): box width follows the
     /// typed text — a long name gets a wider box, a short
-    /// name a narrower one — with the text centred. A hidden
-    /// copy of the text (same font/padding) sizes the box;
-    /// empty sizes to the placeholder. Capped so a very long
-    /// name cannot push the row label off the card; the
-    /// field itself scrolls internally past the cap.
+    /// name a narrower one — with the text centred. Empty
+    /// sizes to the placeholder. Capped so a very long name
+    /// cannot push the row label off the card; the field
+    /// itself scrolls internally past the cap.
+    /// Patch 325.1: width is measured from the text itself
+    /// and set explicitly. The 325 hidden-sizing-text ZStack
+    /// never shrank the box on device: a TextField expands
+    /// to fill the width it is offered, so the stack (and
+    /// its min/max frame) stretched to the 230pt cap beside
+    /// the row's Spacer regardless of the hidden text.
     var fitsContent: Bool = false
 
     private var field: some View {
@@ -3988,25 +3993,27 @@ struct PlatonTextInput: View {
             .keyboardType(keyboardType)
     }
 
+    /// Patch 325.1: exact fitted width — measured text at
+    /// the field's own font plus the horizontal padding on
+    /// both sides, floored at 84 and capped at 230.
+    private var fittedWidth: CGFloat {
+        let shown = text.isEmpty ? placeholder : text
+        let font = UIFont.systemFont(ofSize: PlatonType.body, weight: .semibold)
+        let textWidth = (shown as NSString).size(withAttributes: [.font: font]).width
+        return min(max(ceil(textWidth) + PlatonLayout.pillPadH * 2, 84), 230)
+    }
+
     var body: some View {
         if fitsContent {
-            ZStack {
-                Text(text.isEmpty ? placeholder : text)
-                    .font(.system(size: PlatonType.body, weight: .semibold))
-                    .lineLimit(1)
-                    .padding(.vertical, 11)
-                    .padding(.horizontal, PlatonLayout.pillPadH)
-                    .opacity(0)
-                    .accessibilityHidden(true)
-                field
-                    .multilineTextAlignment(.center)
-                    .padding(.vertical, 11)
-                    .padding(.horizontal, PlatonLayout.pillPadH)
-            }
-            .frame(minWidth: 84, maxWidth: 230, minHeight: PlatonLayout.hitTarget)
-            .background(PlatonColor.surface)
-            .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS, style: .continuous))
-            .animation(.easeInOut(duration: 0.2), value: text)
+            field
+                .multilineTextAlignment(.center)
+                .padding(.vertical, 11)
+                .padding(.horizontal, PlatonLayout.pillPadH)
+                .frame(width: fittedWidth)
+                .frame(minHeight: PlatonLayout.hitTarget)
+                .background(PlatonColor.surface)
+                .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS, style: .continuous))
+                .animation(.easeInOut(duration: 0.2), value: text)
         } else {
             field
                 .padding(.vertical, 11)

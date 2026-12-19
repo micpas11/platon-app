@@ -700,10 +700,10 @@ struct ProfileSetupView: View {
                             Text("Age")
                                 .font(.system(size: PlatonType.body, weight: .semibold))
                             Spacer()
-                            // Patch 59 (F-03/F-04): `.pinput`,
-                            // 84pt, + `.punit` pill.
+                            // Patch 59 (F-03/F-04): `.pinput`, 84pt.
+                            // Patch 325.1 (user, Dec 19, 2026):
+                            // no "years" pill — Age says it.
                             PlatonPInput(text: $ageText, keyboardType: .numberPad, fontWeight: .semibold)
-                            PlatonUnitPill(text: "years", fontWeight: .semibold)
                         }
                         if let ageError {
                             Text(ageError)
