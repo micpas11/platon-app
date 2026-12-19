@@ -776,9 +776,9 @@ struct DashboardView: View {
 
     /// Overdue DEXA tile (Patch 78, D-01): the SAME `.stat`
     /// shape as the upcoming tile — 28pt icon circle, number +
-    /// "day(s) ago" unit, label block "to next Dexa" /
-    /// "Passed {date}" (the bold line is static HTML the
-    /// reference JS never rewrites; only `whenEl` changes).
+    /// "day(s) ago" unit, label block "DEXA date passed" /
+    /// "{date}" (Patch 319: "to next DEXA" under a passed
+    /// countdown read as nonsense).
     /// Tap-to-detail (D-22, decided Dec 1, 2026): the tile opens
     /// the DEXA detail page directly (`DexaDetailView`, the exact
     /// destination the Settings DEXA row opens).
@@ -805,10 +805,10 @@ struct DashboardView: View {
                                 .foregroundStyle(PlatonColor.muted)
                         }
                         VStack(alignment: .leading, spacing: 0) {
-                            Text("to next DEXA")
+                            Text("DEXA date passed")
                                 .font(.system(size: PlatonType.footnote, weight: .semibold))
                                 .foregroundStyle(PlatonColor.text)
-                            Text("Passed \(date.formatted(date: .abbreviated, time: .omitted))")
+                            Text(date.formatted(date: .abbreviated, time: .omitted))
                                 .font(.system(size: PlatonType.footnote, weight: .medium))
                                 .foregroundStyle(PlatonColor.muted)
                                 .lineLimit(2, reservesSpace: true)
@@ -820,16 +820,19 @@ struct DashboardView: View {
             .frame(maxHeight: .infinity)
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("DEXA date passed \(abs(days)) days ago — set a new date in Settings")
+        .accessibilityLabel("DEXA date passed \(abs(days)) \(days == -1 ? "day" : "days") ago — set a new date in Settings")
     }
 
     /// Reference `.stat` tile (v.126 L409-431 + static HTML
     /// L3099-3110, filled by renderDexaTile): 28pt icon
     /// circle (volt 15% bg, 20pt calendar, volt), number
     /// line (title3 18/700, -0.02em, tabular + caption
-    /// 11/600 muted unit), label block (footnote 12: "to
-    /// next Dexa" semibold text + the DEXA date, muted).
-    /// "0 days" reads as "Today" with no unit. The tile is
+    /// 11/600 muted unit), label block (footnote 12, semibold
+    /// text + the DEXA date, muted). Patch 319 wording:
+    /// 0 days reads "Today" / "DEXA day", 1 day reads
+    /// "Tomorrow" / "next DEXA", 2+ reads "N days" /
+    /// "to next DEXA" — "Today / to next DEXA" was the
+    /// awkward stack Michael flagged. The tile is
     /// tappable into the DEXA detail (D-22, decided), where the
     /// date is set.
     private func dexaUpcomingTile(days: Int, date: Date, profile: Profile) -> some View {
@@ -849,18 +852,18 @@ struct DashboardView: View {
                     }
                     VStack(alignment: .leading, spacing: 4) {
                         HStack(alignment: .firstTextBaseline, spacing: 4) {
-                            Text(days == 0 ? "Today" : "\(days)")
+                            Text(days == 0 ? "Today" : days == 1 ? "Tomorrow" : "\(days)")
                                 .font(.system(size: PlatonType.title3, weight: .bold))
                                 .tracking(PlatonType.trackingCardTitle)
                                 .monospacedDigit()
-                            if days != 0 {
-                                Text(days == 1 ? "day" : "days")
+                            if days >= 2 {
+                                Text("days")
                                     .font(.system(size: PlatonType.caption, weight: .semibold))
                                     .foregroundStyle(PlatonColor.muted)
                             }
                         }
                         VStack(alignment: .leading, spacing: 0) {
-                            Text("to next DEXA")
+                            Text(days == 0 ? "DEXA day" : days == 1 ? "next DEXA" : "to next DEXA")
                                 .font(.system(size: PlatonType.footnote, weight: .semibold))
                                 .foregroundStyle(PlatonColor.text)
                             Text(date.formatted(date: .abbreviated, time: .omitted))
@@ -875,7 +878,7 @@ struct DashboardView: View {
             .frame(maxHeight: .infinity)
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(days == 0 ? "DEXA is today — open Settings" : "\(days) \(days == 1 ? "day" : "days") to next DEXA, \(date.formatted(date: .abbreviated, time: .omitted)) — open Settings")
+        .accessibilityLabel(days == 0 ? "DEXA is today — open Settings" : days == 1 ? "DEXA is tomorrow, \(date.formatted(date: .abbreviated, time: .omitted)) — open Settings" : "\(days) days to next DEXA, \(date.formatted(date: .abbreviated, time: .omitted)) — open Settings")
     }
 
     // Patch 31 (SH-4): body sections extracted into @ViewBuilder

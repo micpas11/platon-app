@@ -1153,13 +1153,21 @@ struct SettingsView: View {
 
     /// Settings DEXA row subtitle: no "Countdown to No date set",
     /// and a past date reads as passed (matching the Dashboard
-    /// tile), never as a countdown.
+    /// tile), never as a countdown. Patch 319: today/tomorrow
+    /// read as words, matching the Dashboard tile.
     private func dexaSubtitle(_ profile: Profile) -> String {
         guard let date = profile.dexaDate else {
             return "On — no date set yet"
         }
-        if daysUntil(from: Date(), to: date) < 0 {
+        let days = daysUntil(from: Date(), to: date)
+        if days < 0 {
             return "DEXA date passed — set a new date"
+        }
+        if days == 0 {
+            return "DEXA today — \(dexaDateText(profile))"
+        }
+        if days == 1 {
+            return "DEXA tomorrow — \(dexaDateText(profile))"
         }
         return "Countdown to \(dexaDateText(profile))"
     }
