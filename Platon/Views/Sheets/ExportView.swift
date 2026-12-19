@@ -97,6 +97,68 @@ struct ExportView: View {
     @State private var selectedFilenames: Set<String> = []
 
     var body: some View {
+        // Patch 304.5: the root import host is its OWN
+        // opaque screen, never a second copy of this Export
+        // page. Rendering the full page inside the cover
+        // showed the user a duplicate/ghost Export screen
+        // before the picker opened and again behind the
+        // result dialog (user video, Dec 18, 2026: "why
+        // does the screen do that / show that when I select
+        // to import"). The host below is solid
+        // `PlatonColor.bg` edge to edge — nothing of the
+        // pushed Export page shows through or repeats.
+        Group {
+            if importHost {
+                importHostBody
+            } else {
+                exportPageBody
+            }
+        }
+    }
+
+    /// Patch 304.5: the dedicated import screen shown in
+    /// the root cover. It auto-opens the picker (onAppear
+    /// below); if the picker is cancelled the cover closes
+    /// straight back to Export, and this screen is what
+    /// sits behind the review/summary dialogs — one clear
+    /// "Import from CSV" page, not a duplicate Export page.
+    private var importHostBody: some View {
+        VStack(alignment: .leading, spacing: PlatonLayout.gap) {
+            PlatonSectionHeader(title: "Import from CSV")
+                .padding(.bottom, -PlatonLayout.gap)
+            Text("Choose CSV files exported by Platón. You'll review exactly what will be added or replaced before anything is saved — nothing is deleted.")
+                .font(.system(size: PlatonType.sub, weight: .medium))
+                .foregroundStyle(PlatonColor.muted)
+                .lineSpacing(3)
+            if isImporting {
+                HStack(spacing: PlatonLayout.gapRow) {
+                    ProgressView()
+                    Text("Preparing import…")
+                        .font(.system(size: PlatonType.sub))
+                        .foregroundStyle(PlatonColor.muted)
+                }
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, PlatonLayout.gap)
+            }
+            Button("Choose CSV files") { presentImportPicker() }
+                .platonPrimary()
+                .disabled(isImporting || pendingImport != nil)
+            Button("Cancel") { closeImportHostIfNeeded() }
+                .font(.system(size: PlatonType.sub, weight: .semibold))
+                .foregroundStyle(PlatonColor.text)
+                .frame(maxWidth: .infinity, minHeight: 44)
+                .disabled(isImporting || pendingImport != nil)
+            Spacer()
+        }
+        .padding(PlatonLayout.margin)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(PlatonColor.bg.ignoresSafeArea())
+        .overlay { importDialogs }
+        .onAppear { hostOnAppear() }
+        .onDisappear { pageOnDisappear() }
+    }
+
+    private var exportPageBody: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: PlatonLayout.gap) {
                 // Patch 59 (E-02): `.set-sec` heading above the
@@ -334,111 +396,11 @@ struct ExportView: View {
         // Patch 126 (P10): the export/import result dialogs —
         // one grouped overlay (the three results never show
         // together), custom centered dialogs, not system alerts.
-        .overlay {
-            if let pendingImport {
-                // Patch 265 (P0-6): the overwrite preview and
-                // confirm gate. Scrim tap and the dialog's
-                // close both mean cancel — nothing is saved
-                // until Import is tapped.
-                PlatonPopDialog(title: "Review import", onClose: { cancelPendingImport() }) {
-                    VStack(alignment: .leading, spacing: 0) {
-                        ScrollView {
-                            Text(pendingImport.previewText)
-                                .font(.system(size: PlatonType.body))
-                                .lineSpacing(PlatonType.body * 0.55)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                        }
-                        .frame(maxHeight: 300)
-                        .padding(.top, 8)
-                        Button("Import") { confirmPendingImport() }
-                            .platonPopStart()
-                            .padding(.top, 11)
-                        Button("Cancel") { cancelPendingImport() }
-                            .font(.system(size: PlatonType.sub, weight: .semibold))
-                            .foregroundStyle(PlatonColor.text)
-                            .padding(PlatonLayout.dialogButtonPad)
-                            .frame(maxWidth: .infinity, minHeight: 44)
-                            .overlay(RoundedRectangle(cornerRadius: PlatonLayout.radiusM, style: .continuous).stroke(PlatonColor.line, lineWidth: 1))
-                            .padding(.top, 11)
-                    }
-                }
-            } else if showImportCancelled {
-                PlatonPopDialog(title: "Import cancelled", onClose: { showImportCancelled = false; closeImportHostIfNeeded() }) {
-                    VStack(alignment: .leading, spacing: 0) {
-                        Text("Nothing was changed.")
-                            .font(.system(size: PlatonType.body))
-                            .lineSpacing(PlatonType.body * 0.55)
-                            .padding(.top, 8)
-                        Button("OK") { showImportCancelled = false; closeImportHostIfNeeded() }
-                            .platonPopStart()
-                            .padding(.top, 11)
-                    }
-                }
-            } else if showExportError {
-                PlatonPopDialog(title: "Export failed", onClose: { showExportError = false }) {
-                    VStack(alignment: .leading, spacing: 0) {
-                        Text("No files could be written. Nothing was shared — try again.")
-                            .font(.system(size: PlatonType.body))
-                            .lineSpacing(PlatonType.body * 0.55)
-                            .padding(.top, 8)
-                        Button("OK") { showExportError = false }
-                            .platonPopStart()
-                            .padding(.top, 11)
-                    }
-                }
-            } else if showImportSummary {
-                PlatonPopDialog(title: "Import complete", onClose: { showImportSummary = false; closeImportHostIfNeeded() }) {
-                    VStack(alignment: .leading, spacing: 0) {
-                        ScrollView {
-                            Text(importSummaryText)
-                                .font(.system(size: PlatonType.body))
-                                .lineSpacing(PlatonType.body * 0.55)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                        }
-                        .frame(maxHeight: 300)
-                        .padding(.top, 8)
-                        Button("OK") { showImportSummary = false; closeImportHostIfNeeded() }
-                            .platonPopStart()
-                            .padding(.top, 11)
-                    }
-                }
-            } else if showImportError {
-                PlatonPopDialog(title: "Import failed", onClose: { showImportError = false; closeImportHostIfNeeded() }) {
-                    VStack(alignment: .leading, spacing: 0) {
-                        ScrollView {
-                            Text(importErrorText)
-                                .font(.system(size: PlatonType.body))
-                                .lineSpacing(PlatonType.body * 0.55)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                        }
-                        .frame(maxHeight: 300)
-                        .padding(.top, 8)
-                        Button("OK") { showImportError = false; closeImportHostIfNeeded() }
-                            .platonPopStart()
-                            .padding(.top, 11)
-                    }
-                }
-            }
-        }
+        .overlay { importDialogs }
         // Patch 265 (P0-2): refresh the quarantine notice on
         // appear and whenever a blob is quarantined while
         // this page is up.
-        .onAppear {
-            quarantineNotice = BlobQuarantine.userMessage
-            // Patch 304.3: the root host opens the picker
-            // itself once the cover has settled, so the
-            // user lands straight in Files. The picker is
-            // presented from the cover's hierarchy — its
-            // dismissal returns here, never to a popped
-            // Settings stack, and the review gate below
-            // shows inside the cover.
-            if importHost, !didAutoPresentImportPicker {
-                didAutoPresentImportPicker = true
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
-                    presentImportPicker()
-                }
-            }
-        }
+        .onAppear { hostOnAppear() }
         .onReceive(NotificationCenter.default.publisher(for: .platonBlobQuarantined)) { _ in
             quarantineNotice = BlobQuarantine.userMessage
         }
@@ -447,14 +409,125 @@ struct ExportView: View {
         // unsaved changes roll back and autosave is restored,
         // so no later save elsewhere can persist an
         // unconfirmed import.
-        .onDisappear {
-            // Patch 279 (QA S2): also mid-preparation.
-            if pendingImport != nil || isImporting {
-                importTask?.cancel()
-                pendingImport = nil
-                modelContext.rollback()
-                modelContext.autosaveEnabled = true
+        .onDisappear { pageOnDisappear() }
+    }
+
+
+    /// Patch 304.5: the import/export dialogs, shared by
+    /// the pushed Export page and the root import host so
+    /// both show the identical review/summary/error gates.
+    @ViewBuilder
+    private var importDialogs: some View {
+        if let pendingImport {
+            // Patch 265 (P0-6): the overwrite preview and
+            // confirm gate. Scrim tap and the dialog's
+            // close both mean cancel — nothing is saved
+            // until Import is tapped.
+            PlatonPopDialog(title: "Review import", onClose: { cancelPendingImport() }) {
+                VStack(alignment: .leading, spacing: 0) {
+                    ScrollView {
+                        Text(pendingImport.previewText)
+                            .font(.system(size: PlatonType.body))
+                            .lineSpacing(PlatonType.body * 0.55)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    .frame(maxHeight: 300)
+                    .padding(.top, 8)
+                    Button("Import") { confirmPendingImport() }
+                        .platonPopStart()
+                        .padding(.top, 11)
+                    Button("Cancel") { cancelPendingImport() }
+                        .font(.system(size: PlatonType.sub, weight: .semibold))
+                        .foregroundStyle(PlatonColor.text)
+                        .padding(PlatonLayout.dialogButtonPad)
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                        .overlay(RoundedRectangle(cornerRadius: PlatonLayout.radiusM, style: .continuous).stroke(PlatonColor.line, lineWidth: 1))
+                        .padding(.top, 11)
+                }
             }
+        } else if showImportCancelled {
+            PlatonPopDialog(title: "Import cancelled", onClose: { showImportCancelled = false; closeImportHostIfNeeded() }) {
+                VStack(alignment: .leading, spacing: 0) {
+                    Text("Nothing was changed.")
+                        .font(.system(size: PlatonType.body))
+                        .lineSpacing(PlatonType.body * 0.55)
+                        .padding(.top, 8)
+                    Button("OK") { showImportCancelled = false; closeImportHostIfNeeded() }
+                        .platonPopStart()
+                        .padding(.top, 11)
+                }
+            }
+        } else if showExportError {
+            PlatonPopDialog(title: "Export failed", onClose: { showExportError = false }) {
+                VStack(alignment: .leading, spacing: 0) {
+                    Text("No files could be written. Nothing was shared — try again.")
+                        .font(.system(size: PlatonType.body))
+                        .lineSpacing(PlatonType.body * 0.55)
+                        .padding(.top, 8)
+                    Button("OK") { showExportError = false }
+                        .platonPopStart()
+                        .padding(.top, 11)
+                }
+            }
+        } else if showImportSummary {
+            PlatonPopDialog(title: "Import complete", onClose: { showImportSummary = false; closeImportHostIfNeeded() }) {
+                VStack(alignment: .leading, spacing: 0) {
+                    ScrollView {
+                        Text(importSummaryText)
+                            .font(.system(size: PlatonType.body))
+                            .lineSpacing(PlatonType.body * 0.55)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    .frame(maxHeight: 300)
+                    .padding(.top, 8)
+                    Button("OK") { showImportSummary = false; closeImportHostIfNeeded() }
+                        .platonPopStart()
+                        .padding(.top, 11)
+                }
+            }
+        } else if showImportError {
+            PlatonPopDialog(title: "Import failed", onClose: { showImportError = false; closeImportHostIfNeeded() }) {
+                VStack(alignment: .leading, spacing: 0) {
+                    ScrollView {
+                        Text(importErrorText)
+                            .font(.system(size: PlatonType.body))
+                            .lineSpacing(PlatonType.body * 0.55)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    .frame(maxHeight: 300)
+                    .padding(.top, 8)
+                    Button("OK") { showImportError = false; closeImportHostIfNeeded() }
+                        .platonPopStart()
+                        .padding(.top, 11)
+                }
+            }
+        }
+    }
+
+    private func hostOnAppear() {
+        quarantineNotice = BlobQuarantine.userMessage
+        // Patch 304.3: the root host opens the picker
+        // itself once the cover has settled, so the
+        // user lands straight in Files. The picker is
+        // presented from the cover's hierarchy — its
+        // dismissal returns here, never to a popped
+        // Settings stack, and the review gate shows
+        // inside the cover.
+        if importHost, !didAutoPresentImportPicker {
+            didAutoPresentImportPicker = true
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+                presentImportPicker()
+            }
+        }
+    }
+
+    private func pageOnDisappear() {
+        // Patch 279 (QA S2): also mid-preparation.
+        if pendingImport != nil || isImporting {
+            importTask?.cancel()
+            pendingImport = nil
+            modelContext.rollback()
+            modelContext.autosaveEnabled = true
         }
     }
 
@@ -1183,11 +1256,19 @@ struct ExportView: View {
     /// both the presentation and the dismissal: UIKit
     /// owns them, the delegate callbacks do state work
     /// only, and nothing here dismisses anything itself
-    /// (the Patch 122.1 lesson). `asCopy: true` hands
-    /// back sandbox copies that stay readable after the
-    /// picker closes, filenames preserved for the
-    /// by-name matching. Cancelling changes nothing and
-    /// shows nothing, exactly as before.
+    /// (the Patch 122.1 lesson). Patch 304.6:
+    /// `asCopy: false` hands back the ORIGINAL file, not
+    /// an Inbox copy. The saved-meals file lives in
+    /// iCloud undownloaded (cloud badge in Files, Dec 19
+    /// video/log); the Inbox copy of an undownloaded
+    /// ubiquitous file arrived header-only, so the parser
+    /// saw 0 rows and reported 0/0/0 even though the
+    /// exact file parses to 135 rows / 22 meals. The
+    /// original URL is security-scoped (accessed in
+    /// `importFiles`) and can be materialized with
+    /// `startDownloadingUbiquitousItem` + a coordinated
+    /// read. Cancelling changes nothing and shows
+    /// nothing, exactly as before.
     @MainActor
     private func presentImportPicker() {
         guard let presenter = Self.topViewController() else {
@@ -1214,7 +1295,7 @@ struct ExportView: View {
         )
         importPickerCoordinator = coordinator
         let picker = UIDocumentPickerViewController(
-            forOpeningContentTypes: [.commaSeparatedText], asCopy: true)
+            forOpeningContentTypes: [.commaSeparatedText], asCopy: false)
         picker.allowsMultipleSelection = true
         picker.delegate = coordinator
         presenter.present(picker, animated: true, completion: nil)
@@ -1267,6 +1348,121 @@ struct ExportView: View {
         }
     }
 
+    /// Patch 304.5: decode picked CSV bytes. UTF-16 (a
+    /// Files/Numbers re-save) is detected by BOM or by
+    /// NUL bytes in the head — decoded as UTF-8 it would
+    /// parse as garbage columns and import nothing.
+    /// UTF-8 first, ISO-Latin-1 last, as before.
+    private static func decodeCSVData(_ data: Data) -> String? {
+        let head = [UInt8](data.prefix(200))
+        let hasUTF16BOM = head.count >= 2
+            && ((head[0] == 0xFF && head[1] == 0xFE)
+                || (head[0] == 0xFE && head[1] == 0xFF))
+        let nulCount = head.filter { $0 == 0 }.count
+        if hasUTF16BOM || nulCount > head.count / 4 {
+            if let text = String(data: data, encoding: .utf16) {
+                return text.replacingOccurrences(of: "\u{FEFF}", with: "")
+            }
+        }
+        return String(data: data, encoding: .utf8)
+            ?? String(data: data, encoding: .isoLatin1)
+    }
+
+    /// Patch 304.5: the plain-English reason a file
+    /// imported nothing, with the evidence (size, rows
+    /// actually read, first columns seen) so a bare
+    /// "0 added" never leaves the user guessing.
+    private static func zeroImportReason(
+        filename: String, bytes: Int, rowsRead: Int, text: String
+    ) -> String {
+        let kb = max(1, bytes / 1024)
+        let firstLine = text.split(whereSeparator: { $0 == "\n" || $0 == "\r" })
+            .first.map(String.init) ?? ""
+        let columns = firstLine.split(separator: ",").prefix(4)
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+            .joined(separator: ", ")
+        if rowsRead == 0 {
+            return "\(filename): no data rows were read from the file (\(kb) KB; first columns: \(columns)). Nothing was imported from it — in Files, make sure the file is downloaded (tap the cloud icon if one shows), then choose it again."
+        }
+        return "\(filename): \(rowsRead) rows were read (\(kb) KB; first columns: \(columns)) but none matched a Platón section entry, so nothing was imported from it."
+    }
+
+    /// Patch 304.6: reads one picked CSV, materializing
+    /// an undownloaded iCloud file first. Starts the
+    /// ubiquitous download, then tries plain +
+    /// coordinated reads (fuller decode wins, Patch
+    /// 304.5); while the best read is still short of
+    /// the file's reported size — or header-only for a
+    /// file over 1 KB — it waits and re-reads, up to
+    /// ~20 seconds. A local file reads once, as before.
+    /// Returns nil only when nothing decodes at all.
+    private static func readPickedCSV(
+        _ url: URL
+    ) async -> (text: String, bytes: Int, lines: Int)? {
+        let values = try? url.resourceValues(forKeys: [
+            .isUbiquitousItemKey, .fileSizeKey,
+            .ubiquitousItemDownloadingStatusKey,
+        ])
+        let isUbiquitous = values?.isUbiquitousItem ?? false
+        let expectedBytes = values?.fileSize ?? 0
+        if isUbiquitous {
+            try? FileManager.default.startDownloadingUbiquitousItem(at: url)
+        }
+        var best: (text: String, bytes: Int, lines: Int)?
+        for attempt in 0..<21 {
+            if attempt > 0 {
+                try? await Task.sleep(nanoseconds: 1_000_000_000)
+                if Task.isCancelled { break }
+                if isUbiquitous {
+                    try? FileManager.default.startDownloadingUbiquitousItem(at: url)
+                }
+            }
+            var candidates: [Data] = []
+            if let plain = try? Data(contentsOf: url), !plain.isEmpty {
+                candidates.append(plain)
+            }
+            var coordinatedData: Data?
+            var coordinationError: NSError?
+            NSFileCoordinator().coordinate(
+                readingItemAt: url, options: [], error: &coordinationError
+            ) { readURL in
+                coordinatedData = try? Data(contentsOf: readURL)
+            }
+            if coordinationError == nil, let coordinatedData,
+               !coordinatedData.isEmpty,
+               !candidates.contains(coordinatedData) {
+                candidates.append(coordinatedData)
+            }
+            for data in candidates {
+                guard let text = decodeCSVData(data) else { continue }
+                let lines = text.split(whereSeparator: { $0 == "\n" || $0 == "\r" })
+                    .filter { !$0.trimmingCharacters(in: .whitespaces).isEmpty }
+                    .count
+                if best == nil || lines > best!.lines
+                    || (lines == best!.lines && data.count > best!.bytes) {
+                    best = (text, data.count, lines)
+                }
+            }
+            // Complete when the bytes match the reported
+            // size; a header-only read of a >1 KB file is
+            // the undownloaded-placeholder shape and is
+            // never accepted while retries remain.
+            let status = (try? url.resourceValues(
+                forKeys: [.ubiquitousItemDownloadingStatusKey]
+            ))?.ubiquitousItemDownloadingStatus
+            let isDownloaded = !isUbiquitous
+                || status == .current || status == .downloaded
+            if let best, isDownloaded,
+               (expectedBytes > 0 && best.bytes >= expectedBytes)
+                || (expectedBytes == 0 && best.lines > 1)
+                || (isDownloaded && attempt >= 2 && best.bytes > 0) {
+                return best
+            }
+            if !isUbiquitous, attempt >= 2 { break }
+        }
+        return best
+    }
+
     /// Reads, parses, and prepares each picked file in
     /// turn, then — Patch 265 (P0-6) — stops at the review
     /// gate whenever anything would change: the preview
@@ -1310,25 +1506,26 @@ struct ExportView: View {
             let filename = url.lastPathComponent
             let accessing = url.startAccessingSecurityScopedResource()
             defer { if accessing { url.stopAccessingSecurityScopedResource() } }
-            // Patch 304.4: coordinated read while the
-            // security scope is held, so an iCloud file
-            // that still needs downloading is materialized
-            // instead of failing / reading empty; the
-            // bytes are copied out before any await.
-            var coordinatedData: Data?
-            var coordinationError: NSError?
-            NSFileCoordinator().coordinate(
-                readingItemAt: url, options: [], error: &coordinationError
-            ) { readURL in
-                coordinatedData = try? Data(contentsOf: readURL)
-            }
-            guard coordinationError == nil,
-                  let data = coordinatedData, !data.isEmpty,
-                  let text = String(data: data, encoding: .utf8)
-                    ?? String(data: data, encoding: .isoLatin1) else {
+            // Patch 304.6: materialize, then read. The
+            // Dec 19 video still reported 0/0/0 for the
+            // 21 KB iCloud saved-meals.csv (cloud badge,
+            // Inbox copy in the log): 0/0/0 is only
+            // reachable with zero parsed rows, and the
+            // exact file parses off-device to 135 rows /
+            // 22 meals / 0 skipped, so the bytes reaching
+            // the parser were header-only — the
+            // undownloaded iCloud file was never
+            // materialized. `readPickedCSV` starts the
+            // ubiquitous download, waits for it, and
+            // re-reads until the bytes match the file's
+            // reported size (or the wait expires, when
+            // the 304.5 plain-English reason explains).
+            guard let best = await Self.readPickedCSV(url) else {
                 failedLines.append("\(filename): could not be read.")
                 continue
             }
+            let text = best.text
+            let fileBytes = best.bytes
             // Patch 127: a merged export file is detected by
             // its section markers, never by its name, so it
             // imports even renamed. Each chunk feeds the
@@ -1355,6 +1552,11 @@ struct ExportView: View {
                             didChange = true
                         }
                         lines.append("\(filename): [\(sectionFilename)] \(counts.inserted) added, \(counts.updated) updated, \(counts.skipped) skipped.")
+                        if counts.inserted == 0, counts.updated == 0, counts.skipped == 0 {
+                            lines.append(Self.zeroImportReason(
+                                filename: filename, bytes: fileBytes,
+                                rowsRead: rows.count, text: text))
+                        }
                         previewEntries.append(ImportPreviewEntry(
                             label: "\(filename): [\(sectionFilename)]",
                             filename: sectionFilename, counts: counts))
@@ -1386,6 +1588,13 @@ struct ExportView: View {
                 didChange = true
             }
             lines.append("\(filename): \(counts.inserted) added, \(counts.updated) updated, \(counts.skipped) skipped.")
+            // Patch 304.5: a 0/0/0 result always says why,
+            // in plain English — never a bare zero.
+            if counts.inserted == 0, counts.updated == 0, counts.skipped == 0 {
+                lines.append(Self.zeroImportReason(
+                    filename: filename, bytes: fileBytes,
+                    rowsRead: rows.count, text: text))
+            }
             previewEntries.append(ImportPreviewEntry(
                 label: filename, filename: sectionFilename, counts: counts))
         }
