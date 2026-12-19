@@ -3477,11 +3477,16 @@ struct CustomFoodPage: View {
                 // Serving: one `.prow` row — the amount field
                 // plus the unit Menu (`.punit` pill label, as in
                 // Add Food), not two separate rows.
+                // Patch 318: balanced three columns as in
+                // Add Food (equal flexible label/unit
+                // containers, amount box dead centre, unit
+                // pill trailing) — this row carried the same
+                // bare `.frame(maxWidth: 130)` phantom gap.
                 HStack(spacing: PlatonLayout.gap) {
                     Text("Serving")
                         .font(.system(size: PlatonType.body, weight: .semibold))
                         .foregroundStyle(PlatonColor.text)
-                    Spacer()
+                        .frame(maxWidth: .infinity, alignment: .leading)
                     // Patch 206 (F227): shared numeric field,
                     // paired with the unit pill as in Add Food.
                     PlatonPInput(text: $servingAmount)
@@ -3491,10 +3496,11 @@ struct CustomFoodPage: View {
                             Button(unit) { servingUnit = unit }
                         }
                     } label: {
-                        PlatonUnitPill(text: servingUnit)
+                        PlatonUnitPill(text: servingUnit, minWidth: 56)
                             .lineLimit(1)
                             .minimumScaleFactor(0.8)
                             .frame(maxWidth: 130)
+                            .frame(maxWidth: .infinity, alignment: .trailing)
                     }
                 }
                 .padding(.horizontal, PlatonLayout.cardPadH)

@@ -2723,16 +2723,23 @@ struct PlatonLabeledRow<Trailing: View>: View {
 struct PlatonUnitPill: View {
     var text: String
     var horizontalPadding: CGFloat = 12
+    /// Patch 318: optional floor so a one-letter unit ("g")
+    /// still reads as a balanced box beside the 84pt amount
+    /// field instead of a narrow chip. Nil (the default)
+    /// keeps every existing call site content-sized; the
+    /// unit text stays centred inside the wider box.
+    var minWidth: CGFloat? = nil
 
     var body: some View {
         Text(text)
             .font(.system(size: PlatonType.body, weight: .bold))
+            .multilineTextAlignment(.center)
             .padding(.horizontal, horizontalPadding)
             .padding(.vertical, 10)
             // Patch 206 (F227): 44pt floor, matching
             // `PlatonPInput`, so field + unit pill align in a
             // row (previously ~41 vs ~39).
-            .frame(minHeight: 44)
+            .frame(minWidth: minWidth, minHeight: 44)
             .background(PlatonColor.surfaceSecondary)
             .foregroundStyle(PlatonColor.accent)
             .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusXS, style: .continuous))

@@ -2491,41 +2491,46 @@ struct PortionEditorRow: View {
     var scaleUnitWeightsGrams: [String: Double]? = nil
 
     var body: some View {
+        // Patch 318: same balanced three columns as Add
+        // Food — equal flexible label/unit containers keep
+        // the amount box dead centre; the old bare
+        // `.frame(maxWidth: 130)` centred a short unit pill
+        // in a 130pt column and pushed the amount left.
         HStack(spacing: PlatonLayout.gap) {
             Text("Portion")
                 .font(.system(size: PlatonType.body, weight: .semibold))
                 .foregroundStyle(PlatonColor.text)
-            Spacer()
-            HStack(spacing: 7) {
-                PlatonPInput(text: $amountText)
-                Menu {
-                    ForEach(units, id: \.self) { unitOption in
-                        Button(unitOption) {
-                            if let serving = scaleServing,
-                               let servingUnit = scaleServingUnit,
-                               let amount = Double(amountText.trimmingCharacters(in: .whitespacesAndNewlines)),
-                               let converted = reconvertedAmount(
-                                   amount: amount,
-                                   fromUnit: unit,
-                                   toUnit: unitOption,
-                                   serving: serving,
-                                   servingUnit: servingUnit,
-                                   servingWeightGrams: scaleServingWeightGrams,
-                                   unitWeightsGrams: scaleUnitWeightsGrams
-                               ) {
-                                amountText = trim2String(converted)
-                            }
-                            unit = unitOption
+                .frame(maxWidth: .infinity, alignment: .leading)
+            PlatonPInput(text: $amountText)
+            Menu {
+                ForEach(units, id: \.self) { unitOption in
+                    Button(unitOption) {
+                        if let serving = scaleServing,
+                           let servingUnit = scaleServingUnit,
+                           let amount = Double(amountText.trimmingCharacters(in: .whitespacesAndNewlines)),
+                           let converted = reconvertedAmount(
+                               amount: amount,
+                               fromUnit: unit,
+                               toUnit: unitOption,
+                               serving: serving,
+                               servingUnit: servingUnit,
+                               servingWeightGrams: scaleServingWeightGrams,
+                               unitWeightsGrams: scaleUnitWeightsGrams
+                           ) {
+                            amountText = trim2String(converted)
                         }
+                        unit = unitOption
                     }
-                } label: {
-                    // Patch 295: long custom unit truncates in
-                    // the pill, row keeps its shape.
-                    PlatonUnitPill(text: unit)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.8)
-                        .frame(maxWidth: 130)
                 }
+            } label: {
+                // Patch 295: long custom unit truncates in
+                // the pill, row keeps its shape. Patch
+                // 318: pill pinned trailing in its column.
+                PlatonUnitPill(text: unit, minWidth: 56)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+                    .frame(maxWidth: 130)
+                    .frame(maxWidth: .infinity, alignment: .trailing)
             }
         }
         .padding(.horizontal, PlatonLayout.cardPadH)
