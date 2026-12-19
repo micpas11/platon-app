@@ -376,7 +376,7 @@ struct WorkoutView: View {
                         // Patch 206 (F165/F235): the shared
                         // row-density card, standard icon
                         // tile, faint chevron glyph.
-                        PlatonCard(density: .row, minHeight: 44) {
+                        PlatonCard(density: .row, minHeight: PlatonLayout.rowCardHeight) {
                             HStack(spacing: PlatonLayout.gap) {
                                 ZStack {
                                     RoundedRectangle(cornerRadius: PlatonLayout.radiusM, style: .continuous)
@@ -2293,7 +2293,7 @@ struct WorkoutView: View {
                                         Text(statusText.uppercased())
                                         if isCompleted {
                                             Image(systemName: "checkmark.circle")
-                                                .font(.system(size: PlatonType.sub))
+                                                .font(.system(size: PlatonType.sub, weight: .medium))
                                         }
                                     }
                                     .font(.system(size: PlatonType.footnote, weight: .bold))
@@ -2378,7 +2378,7 @@ struct WorkoutView: View {
                             Text(isCompleted
                                 ? "Rest day — nothing was scheduled, but what you logged still counts."
                                 : "Rest day — nothing scheduled. Recovery matters, but you can still add a workout or log an activity below; anything you log counts.")
-                                .font(.system(size: PlatonType.sub))
+                                .font(.system(size: PlatonType.sub, weight: .medium))
                                 .foregroundStyle(PlatonColor.muted)
                                 .lineSpacing(3)
                                 .padding(.top, 15)
@@ -2425,7 +2425,7 @@ struct WorkoutView: View {
                                                 // padding is the 2pt note gap
                                                 // (2pt also when no subline).
                                                 Text(note)
-                                                    .font(.system(size: PlatonType.sub))
+                                                    .font(.system(size: PlatonType.sub, weight: .medium))
                                                     .italic()
                                                     .foregroundStyle(PlatonColor.muted)
                                                     .lineLimit(2)
@@ -2563,7 +2563,7 @@ struct WorkoutView: View {
                                                 .foregroundStyle(PlatonColor.volt)
                                             if isCompleted {
                                                 Image(systemName: "checkmark.circle")
-                                                    .font(.system(size: PlatonType.sub))
+                                                    .font(.system(size: PlatonType.sub, weight: .medium))
                                                     .foregroundStyle(PlatonColor.volt)
                                             }
                                         }
@@ -7085,7 +7085,7 @@ struct LiveWorkoutView: View {
                     VStack(spacing: 0) {
                         HStack(spacing: 4) {
                             Text("Rest")
-                                .font(.system(size: PlatonType.title2, weight: .semibold))
+                                .font(.system(size: PlatonType.title2, weight: .bold))
                                 .tracking(PlatonType.trackingSection)
                                 .foregroundStyle(PlatonColor.text)
                             Spacer()
@@ -7551,7 +7551,7 @@ struct LiveWorkoutView: View {
                             // `linkLight`), so the pill reads
                             // uniform blue. Padding 4/9 → 6/12
                             // (~30–32pt tall, veto-flagged).
-                            .font(.system(size: PlatonType.sub, weight: .heavy))
+                            .font(.system(size: PlatonType.sub, weight: .bold))
                             .tracking(PlatonType.trackingEyebrow)
                             .foregroundStyle(PlatonColor.accent)
                     }
@@ -8413,7 +8413,7 @@ struct LiveWorkoutView: View {
                 }
             }
             .multilineTextAlignment(.center)
-            .frame(maxWidth: .infinity, minHeight: 36)
+            .frame(maxWidth: .infinity, minHeight: PlatonLayout.hitTarget)
             .background(PlatonColor.well)
             .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusXS, style: .continuous))
             // Patch 178.2 (T1): no stroke — the TIME cell is
@@ -9599,7 +9599,7 @@ private struct CreateCustomExerciseRow: View {
         Button(action: action) {
             HStack(spacing: 11) {
                 Image(systemName: "plus.circle.fill")
-                    .font(.system(size: 27.5))
+                    .font(.system(size: PlatonType.hero))
                     .foregroundStyle(PlatonColor.accent)
                     .frame(width: 55, height: 55)
                 VStack(alignment: .leading, spacing: 0) {
@@ -9813,7 +9813,7 @@ private struct CreateCustomExerciseView: View {
 
     private func fieldLabel(_ text: String) -> some View {
         Text(text)
-            .font(.system(size: PlatonType.body, weight: .bold))
+            .font(.system(size: PlatonType.body, weight: .semibold))
             .tracking(PlatonType.trackingRow)
             .foregroundStyle(PlatonColor.text)
             .padding(.top, 6)
@@ -10221,7 +10221,7 @@ private struct NotesHistoryView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: PlatonLayout.gap) {
                 Text("Notes for \(exercise.exerciseName)")
-                    .font(.system(size: PlatonType.title3, weight: .semibold))
+                    .font(.system(size: PlatonType.title3, weight: .bold))
                 // `.notes-add` (W-44): input + link-bg button
                 // row at the top, after the title. The input is
                 // surface with a line border, r12, 16, 12/14
@@ -11376,10 +11376,10 @@ struct TargetMusclesView: View {
                     PlatonChip(text: row.isPrimary ? "PRIMARY" : "SECONDARY", color: row.isPrimary ? PlatonColor.accent : PlatonColor.muted)
                         .frame(width: 96, alignment: .leading)
                     Text(row.name)
-                        .font(.system(size: PlatonType.sub))
+                        .font(.system(size: PlatonType.sub, weight: .medium))
                     Spacer()
                     Text("\(row.percent)% of the work")
-                        .font(.system(size: PlatonType.sub))
+                        .font(.system(size: PlatonType.sub, weight: .medium))
                         .foregroundStyle(PlatonColor.muted)
                 }
             }
@@ -11472,7 +11472,7 @@ private struct LibraryDayChooserView: View {
                                     .font(.system(size: PlatonType.body, weight: .semibold))
                                     .foregroundStyle(PlatonColor.text)
                                 Text(day.subtitle)
-                                    .font(.system(size: PlatonType.sub))
+                                    .font(.system(size: PlatonType.sub, weight: .medium))
                                     .foregroundStyle(PlatonColor.muted)
                             }
                             Spacer()
@@ -13029,7 +13029,7 @@ struct ExerciseDetailView: View {
                                     Text("No verified video yet")
                                         .font(.system(size: PlatonType.body, weight: .semibold))
                                     Text("Platón only links videos it has verified, and this exercise does not have one yet. The instructions below are the guide.")
-                                        .font(.system(size: PlatonType.sub))
+                                        .font(.system(size: PlatonType.sub, weight: .medium))
                                         .foregroundStyle(PlatonColor.muted)
                                 }
                             }
@@ -13060,7 +13060,7 @@ struct ExerciseDetailView: View {
                         sectionHeading("Exercise Instructions")
                         if displayEntry.instructions.isEmpty {
                             Text("No written instructions listed for this exercise.")
-                                .font(.system(size: PlatonType.sub))
+                                .font(.system(size: PlatonType.sub, weight: .medium))
                                 .foregroundStyle(PlatonColor.muted)
                         } else {
                             // `.steps` (W-25): gap 14, 13px vertical
@@ -13282,7 +13282,7 @@ struct ExerciseDetailView: View {
                 .foregroundStyle(PlatonColor.amber)
             VStack(alignment: .leading, spacing: 2) {
                 Text(kind)
-                    .font(.system(size: PlatonType.footnote, weight: .heavy))
+                    .font(.system(size: PlatonType.footnote, weight: .bold))
                     .tracking(PlatonType.trackingEyebrow)
                     .foregroundStyle(PlatonColor.amber)
                 HStack(alignment: .firstTextBaseline, spacing: 4) {
@@ -13385,7 +13385,7 @@ struct ExerciseDetailView: View {
                             .tracking(PlatonType.trackingEyebrow)
                             .foregroundStyle(PlatonColor.accent)
                     }
-                    .font(.system(size: PlatonType.sub))
+                    .font(.system(size: PlatonType.sub, weight: .medium))
                     .foregroundStyle(PlatonColor.muted)
                     .padding(.top, 11)
                 }
@@ -13427,7 +13427,7 @@ struct ExerciseDetailView: View {
                                             .foregroundStyle(PlatonColor.text)
                                     } else {
                                         Text(row.badge)
-                                            .font(.system(size: PlatonType.footnote, weight: .heavy))
+                                            .font(.system(size: PlatonType.footnote, weight: .bold))
                                             .foregroundStyle(row.badgeColor)
                                             .frame(width: 26, height: 26)
                                             .background(row.badgeColor.opacity(0.18))
@@ -13750,10 +13750,10 @@ private struct EffOptRow: View {
                 .frame(width: 18, height: 18)
                 VStack(alignment: .leading, spacing: 1) {
                     Text(menuLabel)
-                        .font(.system(size: PlatonType.body, weight: .heavy))
-                        .tracking(0.64)
+                        .font(.system(size: PlatonType.body, weight: .semibold))
+                        .tracking(PlatonType.trackingRow)
                     Text(desc)
-                        .font(.system(size: PlatonType.sub))
+                        .font(.system(size: PlatonType.sub, weight: .medium))
                         .foregroundStyle(PlatonColor.muted)
                 }
                 Spacer()

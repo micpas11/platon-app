@@ -190,7 +190,7 @@ struct WrapUpView: View {
                 // Hero volume: the real total, formatted as
                 // the old stat tile did ("—" at zero volume).
                 Text(workingVolume > 0 ? wrapVolumeText(workingVolume) : "—")
-                    .font(.system(size: PlatonType.hero, weight: .heavy))
+                    .font(.system(size: PlatonType.hero, weight: .bold))
                     .tracking(PlatonType.trackingHero)
                     .monospacedDigit()
                     .padding(.top, 13)
@@ -276,7 +276,7 @@ struct WrapUpView: View {
                                         VStack(alignment: .leading, spacing: 4) {
                                             if row.isNew && hasPreviousCompletion {
                                                 Text("+ ADDED")
-                                                    .font(.system(size: PlatonType.caption, weight: .heavy))
+                                                    .font(.system(size: PlatonType.caption, weight: .bold))
                                                     .tracking(PlatonType.trackingCaption)
                                                     .foregroundStyle(PlatonColor.linkLight)
                                             }
@@ -364,7 +364,7 @@ struct WrapUpView: View {
                 Image(systemName: "square.and.arrow.up")
                     .font(.system(size: PlatonLayout.glyphIconButton, weight: .semibold))
                     .foregroundStyle(PlatonColor.accent)
-                    .frame(minWidth: 36, minHeight: 36)
+                    .frame(minWidth: PlatonLayout.hitTarget, minHeight: PlatonLayout.hitTarget)
             }
             .accessibilityLabel("Share workout summary")
         }
@@ -756,7 +756,7 @@ struct WrapUpView: View {
                         .lineLimit(1)
                 } else {
                     Text((pct > 0 ? "+" : "−") + "\(abs(pct))%")
-                        .font(.system(size: PlatonType.sub, weight: .heavy))
+                        .font(.system(size: PlatonType.sub, weight: .bold))
                         .monospacedDigit()
                         .padding(.vertical, 3)
                         .padding(.horizontal, PlatonLayout.compactPadH)
@@ -793,7 +793,7 @@ struct WrapUpView: View {
     /// "Personal records" section in the reference.
     private var wrapPRBadge: some View {
         Text("PR")
-            .font(.system(size: PlatonType.caption, weight: .heavy))
+            .font(.system(size: PlatonType.caption, weight: .bold))
             .tracking(PlatonType.trackingCaption)
             .foregroundStyle(PlatonColor.amber)
             .padding(.vertical, 3)

@@ -1205,7 +1205,7 @@ private struct HydrationRow: View {
             HStack {
                 VStack(alignment: .leading, spacing: 1) {
                     Text(entry.drinkName)
-                        .font(.system(size: PlatonType.body, weight: .medium))
+                        .font(.system(size: PlatonType.body, weight: .semibold))
                         .foregroundStyle(PlatonColor.text)
                         .lineLimit(1)
                     // Log time (user preference, Nov 30, 2026 — keep):
@@ -1393,7 +1393,7 @@ private struct HydrationAmountUnitRow: View {
             }
         } label: {
             Text(unit)
-                .font(.system(size: PlatonType.body, weight: .bold))
+                .font(.system(size: PlatonType.body, weight: .semibold))
                 .foregroundStyle(PlatonColor.accent)
                 .padding(.horizontal, PlatonLayout.gap)
                 .padding(.vertical, 10)
@@ -1645,7 +1645,7 @@ private struct BeverageDetailPage: View {
                         .padding(.top, 15)
                     if let subtitleText {
                         Text(subtitleText)
-                            .font(.system(size: PlatonType.body, weight: .medium))
+                            .font(.system(size: PlatonType.sub, weight: .medium))
                             .foregroundStyle(PlatonColor.muted)
                     }
                 }
@@ -1663,13 +1663,13 @@ private struct BeverageDetailPage: View {
                             .tracking(PlatonType.trackingHero)
                             .foregroundStyle(PlatonColor.text)
                         Text(totalUnitText)
-                            .font(.system(size: PlatonType.body, weight: .semibold))
+                            .font(.system(size: PlatonType.sub, weight: .semibold))
                             .foregroundStyle(PlatonColor.muted)
                     }
                     .padding(.top, 6)
                 } else {
                     Text("Enter an amount")
-                        .font(.system(size: PlatonType.title, weight: .bold))
+                        .font(.system(size: PlatonType.title3, weight: .bold))
                         .foregroundStyle(PlatonColor.muted)
                 }
                 // Amount row (Patch 59, D-14; Patch 76, H-15/H-16/
@@ -1721,7 +1721,7 @@ private struct BeverageDetailPage: View {
                         // No chevron (Patch 76, H-20): the
                         // reference `.punit` select renders none.
                         Text(unit)
-                            .font(.system(size: PlatonType.body, weight: .bold))
+                            .font(.system(size: PlatonType.body, weight: .semibold))
                             .foregroundStyle(PlatonColor.accent)
                             .padding(.horizontal, PlatonLayout.gap)
                             .padding(.vertical, 10)
@@ -2812,7 +2812,7 @@ private struct BeverageSearchView: View {
                         .foregroundStyle(PlatonColor.buttonInk)
                 }
                 Text("Create custom drink")
-                    .font(.system(size: PlatonType.body, weight: .bold))
+                    .font(.system(size: PlatonType.body, weight: .semibold))
                     .foregroundStyle(PlatonColor.accent)
                 Spacer()
             }
@@ -3415,7 +3415,7 @@ private struct DrinkRowView: View {
                 // opens the detail page, where typing an amount
                 // logs it. Only the default is unusable.
                 Text("This drink has no usable default amount. Tap it and type an amount to log it, or delete it and create it again with an amount greater than 0.")
-                    .font(.system(size: PlatonType.sub))
+                    .font(.system(size: PlatonType.sub, weight: .medium))
                     .foregroundStyle(PlatonColor.danger)
             }
         }
@@ -3553,7 +3553,7 @@ private struct HydrationGoalDialog: View {
                     // the file's other inline message.
                     if showsGoalRangeError {
                         Text("Enter a goal between 1 and 1000 oz")
-                            .font(.system(size: PlatonType.sub))
+                            .font(.system(size: PlatonType.sub, weight: .medium))
                             .foregroundStyle(PlatonColor.danger)
                             .frame(maxWidth: .infinity)
                             .multilineTextAlignment(.center)
@@ -3675,7 +3675,7 @@ private struct RenameDrinkEntryPage: View {
             // `platonField()` now carries the same geometry).
             PlatonTextInput(placeholder: "Drink name", text: $nameText)
             Text("Only this logged entry is renamed. Other entries with the old name keep it, and no drink definition is changed.")
-                .font(.system(size: PlatonType.sub))
+                .font(.system(size: PlatonType.sub, weight: .medium))
                 .foregroundStyle(PlatonColor.muted)
             if nameText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 // Patch 295: say why Save is disabled.
@@ -3820,7 +3820,7 @@ private struct NewDrinkPage: View {
                             .tracking(PlatonType.trackingValue)
                             .foregroundStyle(PlatonColor.text)
                         Text(validationMessage ?? (isEditing ? "Update the name, amount, or brand for this drink." : "It joins your beverage list for quick logging."))
-                            .font(.system(size: PlatonType.body, weight: .medium))
+                            .font(.system(size: PlatonType.sub, weight: .medium))
                             .foregroundStyle(PlatonColor.muted)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)

@@ -348,7 +348,7 @@ struct AddFoodView: View {
                             .foregroundStyle(PlatonColor.text)
                         if let brand = effectiveFood.brand {
                             Text(brand)
-                                .font(.system(size: PlatonType.body, weight: .medium))
+                                .font(.system(size: PlatonType.sub, weight: .medium))
                                 .foregroundStyle(PlatonColor.muted)
                                 .padding(.top, 4)
                         }
@@ -444,7 +444,7 @@ struct AddFoodView: View {
                 // foods carry the serving in the facts below.
                 if effectiveFood.source == "Custom food" {
                     Text(listedServingText)
-                        .font(.system(size: PlatonType.sub)).foregroundStyle(PlatonColor.muted)
+                        .font(.system(size: PlatonType.sub, weight: .medium)).foregroundStyle(PlatonColor.muted)
                 }
                 // Patch 227: own foods are editable — values,
                 // serving, and serving weight (1 serving =
@@ -553,18 +553,18 @@ struct AddFoodView: View {
                         }
                         if customUnitNameIsReserved {
                             Text("That name is already a unit — pick another.")
-                                .font(.system(size: PlatonType.footnote, weight: .medium))
-                                .foregroundStyle(PlatonColor.muted)
+                                .font(.system(size: PlatonType.sub, weight: .semibold))
+                                .foregroundStyle(PlatonColor.danger)
                         } else if customUnitNameIsServingUnit {
                             Text("That name is this food's serving unit — pick another.")
-                                .font(.system(size: PlatonType.footnote, weight: .medium))
-                                .foregroundStyle(PlatonColor.muted)
+                                .font(.system(size: PlatonType.sub, weight: .semibold))
+                                .foregroundStyle(PlatonColor.danger)
                         } else {
                             // Patch 206 (F152): grams start blank;
                             // the weight comes from the user, never
                             // from the listed serving.
                             Text("Enter the grams in one unit — from the label or a scale.")
-                                .font(.system(size: PlatonType.footnote, weight: .medium))
+                                .font(.system(size: PlatonType.sub, weight: .medium))
                                 .foregroundStyle(PlatonColor.muted)
                         }
                     }
@@ -634,7 +634,7 @@ struct AddFoodView: View {
                         } label: {
                             HStack(spacing: 7) {
                                 Text(selectedMeal.label)
-                                    .font(.system(size: PlatonType.body, weight: .bold))
+                                    .font(.system(size: PlatonType.body, weight: .semibold))
                                     .foregroundStyle(PlatonColor.accent)
                                 Image(systemName: "chevron.down")
                                     .font(.system(size: PlatonType.micro, weight: .semibold))

@@ -538,7 +538,7 @@ struct ProfileSetupView: View {
             // profile, so the text must not appear there.
             if isFirstRun {
                 Text("Nothing is prefilled — sex, age, height, current weight and activity level are yours to enter.")
-                    .font(.system(size: PlatonType.sub))
+                    .font(.system(size: PlatonType.sub, weight: .medium))
                     .foregroundStyle(PlatonColor.muted)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
@@ -561,7 +561,7 @@ struct ProfileSetupView: View {
                         .font(.system(size: PlatonType.sub, weight: .semibold))
                         .foregroundStyle(PlatonColor.muted)
                     Text("These decide how you enter the measurements below.")
-                        .font(.system(size: PlatonType.sub))
+                        .font(.system(size: PlatonType.sub, weight: .medium))
                         .foregroundStyle(PlatonColor.muted)
                     VStack(alignment: .leading, spacing: PlatonLayout.gapRow) {
                         Text("Weight")
@@ -684,7 +684,7 @@ struct ProfileSetupView: View {
                     }
                     if showSexRequired {
                         Text("Sex is required for the calculations.")
-                            .font(.system(size: PlatonType.sub))
+                            .font(.system(size: PlatonType.sub, weight: .medium))
                             .foregroundStyle(PlatonColor.danger)
                     }
                 }
@@ -707,7 +707,7 @@ struct ProfileSetupView: View {
                         }
                         if let ageError {
                             Text(ageError)
-                                .font(.system(size: PlatonType.sub))
+                                .font(.system(size: PlatonType.sub, weight: .medium))
                                 .foregroundStyle(PlatonColor.danger)
                         }
                     }
@@ -735,7 +735,7 @@ struct ProfileSetupView: View {
                         }
                         if let heightError {
                             Text(heightError)
-                                .font(.system(size: PlatonType.sub))
+                                .font(.system(size: PlatonType.sub, weight: .medium))
                                 .foregroundStyle(PlatonColor.danger)
                         }
                     }
@@ -759,7 +759,7 @@ struct ProfileSetupView: View {
                             }
                             if let weightError {
                                 Text(weightError)
-                                    .font(.system(size: PlatonType.sub))
+                                    .font(.system(size: PlatonType.sub, weight: .medium))
                                     .foregroundStyle(PlatonColor.danger)
                             }
                         }
@@ -790,7 +790,7 @@ struct ProfileSetupView: View {
                 Text(displayTrendWeight == nil
                      ? "Your weight comes from your logged weigh-ins. Log your weight for a few days to see your 7-day trend here."
                      : "Your 7-day trend from your logged weigh-ins. Log weigh-ins to update it.")
-                    .font(.system(size: PlatonType.sub))
+                    .font(.system(size: PlatonType.sub, weight: .medium))
                     .foregroundStyle(PlatonColor.muted)
             }
 
@@ -959,7 +959,7 @@ struct ProfileSetupView: View {
                     }
                     if goal == .maintain {
                         Text("Maintain has no weekly pace — your calorie target is your estimated daily burn.")
-                            .font(.system(size: PlatonType.sub))
+                            .font(.system(size: PlatonType.sub, weight: .medium))
                             .foregroundStyle(PlatonColor.muted)
                     }
                 }
@@ -999,12 +999,12 @@ struct ProfileSetupView: View {
                         .onAppear { syncCustomPaceText() }
                         if let paceError {
                             Text(paceError)
-                                .font(.system(size: PlatonType.sub))
+                                .font(.system(size: PlatonType.sub, weight: .medium))
                                 .foregroundStyle(PlatonColor.danger)
                         }
                         if let paceClampMessage {
                             Text(paceClampMessage)
-                                .font(.system(size: PlatonType.sub))
+                                .font(.system(size: PlatonType.sub, weight: .medium))
                                 .foregroundStyle(PlatonColor.amber)
                         }
                     }
@@ -1015,7 +1015,7 @@ struct ProfileSetupView: View {
                     Text("Activity level")
                         .font(.system(size: PlatonType.sub, weight: .semibold))
                     Text("How active you are outside of workouts. This sets your calorie burn estimate.")
-                        .font(.system(size: PlatonType.sub))
+                        .font(.system(size: PlatonType.sub, weight: .medium))
                         .foregroundStyle(PlatonColor.muted)
                     ForEach(ActivityLevel.allCases, id: \.self) { option in
                         // Patch 67 (F-07): shared `PlatonOptionRow`
@@ -1037,7 +1037,7 @@ struct ProfileSetupView: View {
                     }
                     if let activityError {
                         Text(activityError)
-                            .font(.system(size: PlatonType.sub))
+                            .font(.system(size: PlatonType.sub, weight: .medium))
                             .foregroundStyle(PlatonColor.danger)
                     }
                 }
@@ -1114,14 +1114,14 @@ struct ProfileSetupView: View {
             // clamp, so a step-2-only message would never be seen.
             if let paceClampMessage {
                 Text(paceClampMessage)
-                    .font(.system(size: PlatonType.sub))
+                    .font(.system(size: PlatonType.sub, weight: .medium))
                     .foregroundStyle(PlatonColor.amber)
             }
             if let rec = recommendation {
                 PlatonCard {
                 VStack(alignment: .leading, spacing: PlatonLayout.gap) {
                     Text("Based on your profile, here is what we recommend.")
-                        .font(.system(size: PlatonType.sub))
+                        .font(.system(size: PlatonType.sub, weight: .medium))
                         .foregroundStyle(PlatonColor.muted)
                     // Picker-only: computed from the entered drafts
                     // and the activity-level picker alone, with no
@@ -1130,7 +1130,7 @@ struct ProfileSetupView: View {
                     // the same profile — this number is labelled as
                     // the picker-only one.
                     Text("Estimated daily burn is picker-only — before any logged cardio activity.")
-                        .font(.system(size: PlatonType.sub))
+                        .font(.system(size: PlatonType.sub, weight: .medium))
                         .foregroundStyle(PlatonColor.muted)
                     PlatonLabeledRow(label: "Estimated daily burn (TDEE)") {
                         Text("\(cappedInt(rec.tdee)) cal")
@@ -1153,7 +1153,7 @@ struct ProfileSetupView: View {
                             .font(.system(size: PlatonType.body, weight: .semibold))
                     }
                     Text("Protein 0.7–1.0 g and fat 0.3–0.45 g per lb of body weight; carbs fill the remaining calories.")
-                        .font(.system(size: PlatonType.sub))
+                        .font(.system(size: PlatonType.sub, weight: .medium))
                         .foregroundStyle(PlatonColor.muted)
 
                     if useCustomMacros {
@@ -1205,7 +1205,7 @@ struct ProfileSetupView: View {
             } else {
                 PlatonCard {
                     Text(stepThreeEmptyText)
-                        .font(.system(size: PlatonType.sub))
+                        .font(.system(size: PlatonType.sub, weight: .medium))
                         .foregroundStyle(PlatonColor.muted)
                 }
                 // Patch 106 (F12): the manual path — without it
@@ -1219,7 +1219,7 @@ struct ProfileSetupView: View {
                 PlatonCard {
                     VStack(alignment: .leading, spacing: PlatonLayout.gap) {
                         Text("Enter your calories — protein, carbs and fat follow your goal split automatically.")
-                            .font(.system(size: PlatonType.sub))
+                            .font(.system(size: PlatonType.sub, weight: .medium))
                             .foregroundStyle(PlatonColor.muted)
                         customMacroRow(label: "Calories", text: $customCaloriesText, unit: "cal")
                         customLockedMacroRow(label: "Protein", text: customProteinText, unit: "g")

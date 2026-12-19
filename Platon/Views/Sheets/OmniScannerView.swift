@@ -200,14 +200,14 @@ struct OmniScannerPage: View {
                     HStack(spacing: PlatonLayout.gapRow) {
                         ProgressView()
                         Text(phase == .checking ? "Looking up…" : "Reading photo…")
-                            .font(.system(size: PlatonType.sub))
+                            .font(.system(size: PlatonType.sub, weight: .medium))
                             .foregroundStyle(PlatonColor.muted)
                     }
                 }
 
                 if let message, !cameraDenied {
                     Text(message)
-                        .font(.system(size: PlatonType.sub))
+                        .font(.system(size: PlatonType.sub, weight: .medium))
                         .foregroundStyle(PlatonColor.muted)
                 }
 

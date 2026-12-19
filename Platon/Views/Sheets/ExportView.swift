@@ -133,7 +133,7 @@ struct ExportView: View {
             HStack(spacing: PlatonLayout.gapRow) {
                 ProgressView()
                 Text(isImporting ? "Importing…" : "Opening Files…")
-                    .font(.system(size: PlatonType.sub))
+                    .font(.system(size: PlatonType.sub, weight: .medium))
                     .foregroundStyle(PlatonColor.muted)
             }
             .frame(maxWidth: .infinity)
@@ -177,7 +177,7 @@ struct ExportView: View {
                             .font(.system(size: PlatonType.body, weight: .semibold))
                             .foregroundStyle(PlatonColor.amber)
                         Text(quarantineNotice)
-                            .font(.system(size: PlatonType.sub))
+                            .font(.system(size: PlatonType.sub, weight: .medium))
                             .foregroundStyle(PlatonColor.text)
                             .multilineTextAlignment(.leading)
                     }
@@ -195,7 +195,7 @@ struct ExportView: View {
                             .font(.system(size: PlatonType.body, weight: .semibold))
                             .foregroundStyle(PlatonColor.amber)
                         Text("Your progress photos themselves are not included in any CSV export — only their filenames, dates, and tape measurements. Restoring this file on a new phone will not bring the photo files back.")
-                            .font(.system(size: PlatonType.sub))
+                            .font(.system(size: PlatonType.sub, weight: .medium))
                             .foregroundStyle(PlatonColor.text)
                             .multilineTextAlignment(.leading)
                     }
@@ -221,7 +221,7 @@ struct ExportView: View {
                     HStack(spacing: PlatonLayout.gapRow) {
                         ProgressView()
                         Text(isExporting ? "Preparing export…" : "Importing…")
-                            .font(.system(size: PlatonType.sub))
+                            .font(.system(size: PlatonType.sub, weight: .medium))
                             .foregroundStyle(PlatonColor.muted)
                     }
                     .frame(maxWidth: .infinity)
@@ -261,7 +261,7 @@ struct ExportView: View {
                             }
                             VStack(alignment: .leading, spacing: 1) {
                                 Text(section.name)
-                                    .font(.system(size: PlatonType.body, weight: .bold))
+                                    .font(.system(size: PlatonType.body, weight: .semibold))
                                     .tracking(PlatonType.trackingRow)
                                     .foregroundStyle(PlatonColor.text)
                                 Text(sectionDetail(for: section))

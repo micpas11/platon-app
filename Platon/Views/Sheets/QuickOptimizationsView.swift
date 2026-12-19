@@ -204,7 +204,7 @@ struct QuickOptimizationsView: View {
                                 // 1.5 line-height, 10pt top margin.
                                 VStack(alignment: .leading, spacing: 0) {
                                     Text(row.exerciseName)
-                                        .font(.system(size: PlatonType.body, weight: .bold))
+                                        .font(.system(size: PlatonType.body, weight: .semibold))
                                         .tracking(PlatonType.trackingRow)
                                         .foregroundStyle(PlatonColor.text)
                                     if let best = bestLine(for: row) {
@@ -281,7 +281,7 @@ struct QuickOptimizationsView: View {
                                     }
                                     if failedDecisions.contains(row.decisionKey) {
                                         Text("Couldn't apply this change — it is not in your plan. The exercise may no longer be in your active program.")
-                                            .font(.system(size: PlatonType.sub, weight: .bold))
+                                            .font(.system(size: PlatonType.sub, weight: .semibold))
                                             .foregroundStyle(PlatonColor.danger)
                                             .padding(.top, 12)
                                     }
@@ -306,8 +306,8 @@ struct QuickOptimizationsView: View {
                                 .padding(.horizontal, PlatonLayout.cardPadH)
                                 .frame(maxWidth: .infinity, alignment: .leading)
                                 .background(PlatonColor.surface)
-                                .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS))
-                                .overlay(RoundedRectangle(cornerRadius: PlatonLayout.radiusS).stroke(PlatonColor.line, lineWidth: 1))
+                                .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS, style: .continuous))
+                                .overlay(RoundedRectangle(cornerRadius: PlatonLayout.radiusS, style: .continuous).stroke(PlatonColor.line, lineWidth: 1))
                             }
                         }
                         .padding(.top, 11)

@@ -1642,7 +1642,7 @@ struct WeightConfidenceCardView: View {
                 }
                 .padding(.top, 13)
                 Text("Score \(Int(result.score.rounded()))/100 · \(loggedDays) of the last 30 days logged · \(gapText) · \(recency)")
-                    .font(.system(size: PlatonType.sub))
+                    .font(.system(size: PlatonType.sub, weight: .medium))
                     .lineSpacing(14 * 0.55)
                     .foregroundStyle(PlatonColor.muted)
                     .padding(.top, 15)
@@ -1785,7 +1785,7 @@ struct WeightAnalysisView: View {
                 if showPeriodMarkers, !periodStarts.isEmpty {
                     AnyView(
                         Text("Pink dots mark logged period days. Values are never changed or dropped.")
-                            .font(.system(size: PlatonType.sub))
+                            .font(.system(size: PlatonType.sub, weight: .medium))
                             .foregroundStyle(PlatonColor.muted)
                     )
                 }
@@ -2505,7 +2505,7 @@ struct AdherenceCalendarView: View {
             .padding(.top, 2)
             if calorieBand == nil {
                 Text("Targets need at least 3 days of weigh-ins before adherence can be judged.")
-                    .font(.system(size: PlatonType.footnote))
+                    .font(.system(size: PlatonType.footnote, weight: .medium))
                     .foregroundStyle(PlatonColor.muted)
             }
             selectedDetail(sums: sums, calorieBand: calorieBand, proteinBand: proteinBand, carbsBand: carbsBand, fatBand: fatBand)
@@ -3510,7 +3510,7 @@ struct MuscleFigureBlockView: View {
             .padding(.bottom, 4)
             HStack(spacing: PlatonLayout.gapRow) {
                 (Text("\(blockCoverage.pct)%")
-                    .font(.system(size: PlatonType.sub, weight: .heavy))
+                    .font(.system(size: PlatonType.sub, weight: .bold))
                     + Text(" complete")
                         .font(.system(size: PlatonType.sub, weight: .semibold)))
                     .padding(.horizontal, PlatonLayout.margin)
@@ -3588,7 +3588,7 @@ struct MuscleFigureBlockView: View {
                 VStack(alignment: .leading, spacing: 2) {
                     HStack(alignment: .firstTextBaseline, spacing: 10) {
                         Text(row.workoutName)
-                            .font(.system(size: PlatonType.sub, weight: .bold))
+                            .font(.system(size: PlatonType.body, weight: .semibold))
                         Spacer()
                         Text(metricValue(for: row))
                             .font(.system(size: PlatonType.sub, weight: .semibold))
@@ -3596,7 +3596,7 @@ struct MuscleFigureBlockView: View {
                             .foregroundStyle(PlatonColor.muted)
                     }
                     Text("Latest · \(row.latestDate, style: .date)")
-                        .font(.system(size: PlatonType.sub, weight: .medium))
+                        .font(.system(size: PlatonType.footnote, weight: .medium))
                         .foregroundStyle(PlatonColor.muted)
                 }
                 .padding(.vertical, PlatonLayout.gap)
@@ -3763,7 +3763,7 @@ private struct VolumeTrendRowView: View {
         VStack(alignment: .leading, spacing: 2) {
             HStack(alignment: .firstTextBaseline, spacing: PlatonLayout.gapRow) {
                 Text(workoutName)
-                    .font(.system(size: PlatonType.body, weight: .bold))
+                    .font(.system(size: PlatonType.body, weight: .semibold))
                     .lineLimit(1)
                     .minimumScaleFactor(0.85)
                 Spacer(minLength: 0)
@@ -3993,7 +3993,7 @@ struct ExerciseHistoryView: View {
                                 HStack(alignment: .firstTextBaseline, spacing: 10) {
                                     VStack(alignment: .leading, spacing: 2) {
                                         Text(session.workoutName)
-                                            .font(.system(size: PlatonType.body, weight: .bold))
+                                            .font(.system(size: PlatonType.body, weight: .semibold))
                                         Text(session.date, style: .date)
                                             .font(.system(size: PlatonType.footnote, weight: .medium))
                                             .foregroundStyle(PlatonColor.muted)

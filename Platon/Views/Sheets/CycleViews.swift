@@ -323,11 +323,11 @@ struct CycleTrackingView: View {
         let next = predictedNextStart(starts: starts)
         return VStack(alignment: .leading, spacing: 0) {
             Text(result.map { cyclePhaseDisplayName($0.phase) } ?? "—")
-                .font(.system(size: PlatonType.title2, weight: .heavy))
+                .font(.system(size: PlatonType.title2, weight: .bold))
                 .foregroundStyle(PlatonColor.cycle)
             if let result {
                 Text("Day \(result.cycleDay) of your cycle")
-                    .font(.system(size: PlatonType.body, weight: .bold))
+                    .font(.system(size: PlatonType.body, weight: .semibold))
                     .foregroundStyle(PlatonColor.text)
                     .padding(.top, 2)
             }
@@ -371,7 +371,7 @@ struct CycleTrackingView: View {
             HStack(spacing: PlatonLayout.gap) {
                 VStack(alignment: .leading, spacing: 0) {
                     Text("Calendar & history")
-                        .font(.system(size: PlatonType.body, weight: .bold))
+                        .font(.system(size: PlatonType.body, weight: .semibold))
                         .tracking(PlatonType.trackingRow)
                         .foregroundStyle(PlatonColor.text)
                     Text(starts.count == 1 ? "1 period logged" : "\(starts.count) periods logged")
@@ -449,6 +449,7 @@ struct CycleTrackingView: View {
         return VStack(alignment: .leading, spacing: 0) {
             Text(title)
                 .font(.system(size: PlatonType.body, weight: .bold))
+                .tracking(PlatonType.trackingSection)
                 .foregroundStyle(PlatonColor.text)
             Text(body)
                 .font(.system(size: PlatonType.sub, weight: .medium))
@@ -774,11 +775,11 @@ struct CycleTrackingView: View {
                 // vertical padding is removed below so the
                 // 44pt target does not stack on top of it.
                 .frame(minWidth: 44, minHeight: 44)
-                .font(.system(size: PlatonType.sub))
+                .font(.system(size: PlatonType.sub, weight: .medium))
                 .foregroundStyle(PlatonColor.accent)
                 Button("Delete") { pendingDeleteStart = start }
                     .frame(minWidth: 44, minHeight: 44)
-                    .font(.system(size: PlatonType.sub))
+                    .font(.system(size: PlatonType.sub, weight: .medium))
                     .foregroundStyle(PlatonColor.danger)
             }
             .padding(.vertical, 0)
@@ -859,7 +860,7 @@ struct CyclePhasePill: View {
             // instead of the bespoke pill (own shadow/highlight
             // deleted). Full-width row, cycle dot, phase label,
             // "Your Cycle" chip trailing.
-            PlatonCard(density: .flat, verticalPadding: PlatonLayout.gap, minHeight: 44) {
+            PlatonCard(density: .flat, verticalPadding: PlatonLayout.gap, minHeight: PlatonLayout.rowCardHeight) {
                 HStack(spacing: 10) {
                     Circle()
                         .fill(PlatonColor.cycle)
@@ -870,7 +871,7 @@ struct CyclePhasePill: View {
                         // below 2 starts.
                         averageCycleLengthDays: starts.count >= 2 ? cycleState?.averageCycleLengthDays : nil
                     ))
-                    .font(.system(size: PlatonType.body, weight: .bold))
+                    .font(.system(size: PlatonType.body, weight: .semibold))
                     .tracking(PlatonType.trackingRow)
                     .foregroundStyle(PlatonColor.text)
                     Spacer()
@@ -939,7 +940,7 @@ private struct CycleLogSheet: View {
                         .datePickerStyle(.graphical)
                     if let futureError {
                         Text(futureError)
-                            .font(.system(size: PlatonType.sub))
+                            .font(.system(size: PlatonType.sub, weight: .medium))
                             .foregroundStyle(PlatonColor.danger)
                     }
                     Button("Save") {

@@ -21,6 +21,10 @@ import WidgetKit
 /// divider, rest row Rest / -15 / countdown / +15 / SKIP.
 /// The -15/+15/SKIP controls are `LiveActivityIntent`
 /// buttons (shared file) that adjust/end the rest without
+/// Patch 326: type sizes match the app tokens (caption 10,
+/// sub 12.6, body 14.7, title3 16, timer 29.5) as literals —
+/// the extension still cannot import Design.swift, so the
+/// values are mirrored here and must move with PlatonType.
 /// opening the app. Tapping anywhere else opens
 /// `platon://rest`, which `PlatonApp` answers by posting
 /// `.platonOpenRestWorkout` for `WorkoutView` to resume from.
@@ -38,25 +42,25 @@ struct RestLiveActivityWidget: Widget {
             VStack(spacing: 10) {
                 HStack(spacing: 6) {
                     Image(systemName: "figure.strengthtraining.traditional")
-                        .font(.caption)
+                        .font(.system(size: 10, weight: .semibold))
                         .foregroundStyle(.secondary)
                     Text(context.state.workoutName)
-                        .font(.subheadline)
+                        .font(.system(size: 12.6, weight: .medium))
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
                     Spacer()
                     Text(context.state.workoutStart, style: .timer)
-                        .font(.subheadline)
+                        .font(.system(size: 12.6, weight: .medium))
                         .monospacedDigit()
                 }
                 HStack(spacing: 12) {
                     thumbnail(context.state.thumbnailData, size: 52)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(context.state.exerciseTitle)
-                            .font(.headline)
+                            .font(.system(size: 14.7, weight: .semibold))
                             .lineLimit(1)
                         Text(context.state.nextSetText)
-                            .font(.subheadline)
+                            .font(.system(size: 12.6, weight: .medium))
                             .foregroundStyle(.secondary)
                             .lineLimit(1)
                     }
@@ -76,10 +80,10 @@ struct RestLiveActivityWidget: Widget {
                         thumbnail(context.state.thumbnailData, size: 40)
                         VStack(alignment: .leading, spacing: 2) {
                             Text(context.state.exerciseTitle)
-                                .font(.subheadline.weight(.semibold))
+                                .font(.system(size: 12.6, weight: .semibold))
                                 .lineLimit(1)
                             Text(context.state.nextSetText)
-                                .font(.caption)
+                                .font(.system(size: 10, weight: .semibold))
                                 .foregroundStyle(.secondary)
                                 .lineLimit(1)
                         }
@@ -89,11 +93,11 @@ struct RestLiveActivityWidget: Widget {
                 DynamicIslandExpandedRegion(.trailing) {
                     VStack(alignment: .trailing, spacing: 2) {
                         Text(context.state.workoutStart, style: .timer)
-                            .font(.caption)
+                            .font(.system(size: 10, weight: .semibold))
                             .foregroundStyle(.secondary)
                             .monospacedDigit()
                         Text(context.state.deadline, style: .timer)
-                            .font(.title3.weight(.bold))
+                            .font(.system(size: 16, weight: .bold))
                             .monospacedDigit()
                     }
                     .widgetURL(Self.restURL)
@@ -125,30 +129,30 @@ struct RestLiveActivityWidget: Widget {
     private func restRow(_ deadline: Date) -> some View {
         HStack(spacing: 4) {
             Text("Rest")
-                .font(.headline)
+                .font(.system(size: 14.7, weight: .semibold))
             Spacer()
             Button(intent: RestAdjustIntent(deltaSeconds: -15)) {
                 Text("-15")
-                    .font(.headline)
+                    .font(.system(size: 14.7, weight: .semibold))
                     .frame(minWidth: 44, minHeight: 32)
             }
             .buttonStyle(.plain)
             .foregroundStyle(.blue)
             Text(deadline, style: .timer)
-                .font(.system(size: 30, weight: .bold))
+                .font(.system(size: 29.5, weight: .bold))
                 .monospacedDigit()
                 .frame(minWidth: 84)
             Spacer()
             Button(intent: RestAdjustIntent(deltaSeconds: 15)) {
                 Text("+15")
-                    .font(.headline)
+                    .font(.system(size: 14.7, weight: .semibold))
                     .frame(minWidth: 44, minHeight: 32)
             }
             .buttonStyle(.plain)
             .foregroundStyle(.blue)
             Button(intent: RestSkipIntent()) {
                 Text("SKIP")
-                    .font(.subheadline.weight(.semibold))
+                    .font(.system(size: 12.6, weight: .semibold))
                     .frame(minHeight: 32)
             }
             .buttonStyle(.plain)

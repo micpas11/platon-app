@@ -421,7 +421,7 @@ struct ProgressView: View {
                                 HStack(spacing: PlatonLayout.gap) {
                                     HStack(spacing: 6) {
                                         Image(systemName: "calendar")
-                                            .font(.system(size: PlatonType.sub))
+                                            .font(.system(size: PlatonType.sub, weight: .medium))
                                             .foregroundStyle(PlatonColor.faint)
                                         Text("Starts with your first logged day")
                                             .font(.system(size: PlatonType.sub, weight: .medium))
@@ -431,7 +431,7 @@ struct ProgressView: View {
                                 .padding(.top, 4)
                             } else {
                                 Text("No goal set yet.")
-                                    .font(.system(size: PlatonType.sub))
+                                    .font(.system(size: PlatonType.sub, weight: .medium))
                                     .foregroundStyle(PlatonColor.muted)
                             }
                         }
@@ -811,7 +811,7 @@ struct ProgressView: View {
                         Spacer()
                         Button { editingCheckInRecord = record; path.append(.checkIn) } label: {
                             Image(systemName: "pencil")
-                                .font(.system(size: PlatonType.sub))
+                                .font(.system(size: PlatonType.sub, weight: .medium))
                                 .foregroundStyle(PlatonColor.muted)
                                 .frame(width: 44, height: 44)
                                 .contentShape(Rectangle())
@@ -820,7 +820,7 @@ struct ProgressView: View {
                         .accessibilityLabel("Open check-in")
                         Button { checkInRecordToDelete = record } label: {
                             Image(systemName: "trash")
-                                .font(.system(size: PlatonType.sub))
+                                .font(.system(size: PlatonType.sub, weight: .medium))
                                 .foregroundStyle(PlatonColor.muted)
                                 .frame(width: 44, height: 44)
                                 .contentShape(Rectangle())
@@ -888,7 +888,7 @@ struct ProgressView: View {
                             .minimumScaleFactor(0.8)
                         if let detail = tile.detail {
                             Text(detail)
-                                .font(.system(size: PlatonType.caption, weight: .medium))
+                                .font(.system(size: PlatonType.footnote, weight: .medium))
                                 .foregroundStyle(PlatonColor.muted)
                                 .lineLimit(1)
                         }
@@ -1085,7 +1085,7 @@ struct ProgressView: View {
             )
             if showPeriodMarkers, !periodStarts.isEmpty {
                 Text("Pink dots mark logged period days. Values are never changed or dropped.")
-                    .font(.system(size: PlatonType.sub))
+                    .font(.system(size: PlatonType.sub, weight: .medium))
                     .foregroundStyle(PlatonColor.muted)
             }
             AnalysisLinkButton(title: "See Full Weight Analysis") {
@@ -1299,7 +1299,7 @@ struct ProgressView: View {
                         .lineLimit(1)
                     Spacer(minLength: 0)
                     Image(systemName: "info.circle")
-                        .font(.system(size: PlatonType.sub))
+                        .font(.system(size: PlatonType.sub, weight: .medium))
                         .foregroundStyle(PlatonColor.faint)
                         .frame(width: 14, height: 14)
                 }
@@ -1399,23 +1399,23 @@ struct ProgressView: View {
                     breakdownRow("Measured activity — logged cardio only (28 days, recency-weighted, active days only)", "\(measured.macroWholeNumber) cal/day")
                 } else {
                     Text("Fewer than 7 active days logged, so the picker value is used on its own.")
-                        .font(.system(size: PlatonType.sub)).foregroundStyle(PlatonColor.muted)
+                        .font(.system(size: PlatonType.sub, weight: .medium)).foregroundStyle(PlatonColor.muted)
                 }
                 breakdownRow("Estimated TDEE\(breakdown.usedBlend ? " (blended)" : " (picker-only)")", "\(breakdown.blended.macroWholeNumber) cal")
                 Text(breakdown.usedBlend
                     ? "Blended estimate: Mifflin-St Jeor BMR × activity picker, blended 50/50 with measured activity — logged cardio calories only, recency-weighted over the last 28 days, active days only — and capped at ±15% of the picker value. No step data in this build."
                     : "Picker-only estimate: Mifflin-St Jeor BMR × activity picker, from what you entered in your profile. No step data in this build. With 7 or more active days of logged cardio in the last 28 days, the live estimate blends in measured activity instead.")
-                    .font(.system(size: PlatonType.caption)).foregroundStyle(PlatonColor.muted)
+                    .font(.system(size: PlatonType.sub, weight: .medium)).foregroundStyle(PlatonColor.muted)
             } else {
                 Text("Set up your profile (sex, age, height, weight) to see an estimated TDEE.")
-                    .font(.system(size: PlatonType.sub))
+                    .font(.system(size: PlatonType.sub, weight: .medium))
             }
         }
     }
 
     private func breakdownRow(_ label: String, _ value: String) -> some View {
         HStack {
-            Text(label).font(.system(size: PlatonType.sub))
+            Text(label).font(.system(size: PlatonType.sub, weight: .medium))
             Spacer()
             // Patch 100: tabular numbers (beauty item 8) — calorie values.
             Text(value).font(.system(size: PlatonType.sub, weight: .semibold)).monospacedDigit()
@@ -1970,7 +1970,7 @@ private struct StepGoalDetailView: View {
                     .foregroundStyle(PlatonColor.muted)
                 Button { showCountSheet = true } label: {
                     Image(systemName: "pencil")
-                        .font(.system(size: PlatonType.sub))
+                        .font(.system(size: PlatonType.sub, weight: .medium))
                         .foregroundStyle(PlatonColor.muted)
                         .frame(width: 44, height: 44)
                         .contentShape(Rectangle())
@@ -2007,7 +2007,7 @@ private struct StepGoalDetailView: View {
                 if profile != nil {
                     Button { showGoalSheet = true } label: {
                         Image(systemName: "pencil")
-                            .font(.system(size: PlatonType.sub))
+                            .font(.system(size: PlatonType.sub, weight: .medium))
                             .foregroundStyle(PlatonColor.muted)
                             .frame(width: 44, height: 44)
                             .contentShape(Rectangle())
@@ -2036,7 +2036,7 @@ private struct StepGoalDetailView: View {
             Text("STEP TREND")
                 .platonEyebrow()
             Text("Last 14 Days")
-                .font(.system(size: PlatonType.title3, weight: .semibold))
+                .font(.system(size: PlatonType.title3, weight: .bold))
             if trendHasEntries {
                 ZStack(alignment: (scrubIndex ?? 0) < 7 ? .topTrailing : .topLeading) {
                     Chart {
@@ -2266,7 +2266,7 @@ private struct StepCountEditSheet: View {
         ScrollView {
             VStack(alignment: .leading, spacing: PlatonLayout.gap) {
                 Text("Steps for \(day.formatted(.dateTime.month(.abbreviated).day().year()))")
-                    .font(.system(size: PlatonType.title3, weight: .semibold))
+                    .font(.system(size: PlatonType.title3, weight: .bold))
                 PlatonTextInput(placeholder: "Steps", text: $text, keyboardType: .numberPad)
                     .focused($fieldFocused)
                 if parsedValue == nil {
@@ -2371,7 +2371,7 @@ private struct StepGoalEditSheet: View {
         ScrollView {
             VStack(alignment: .leading, spacing: PlatonLayout.gap) {
                 Text("Daily step goal")
-                    .font(.system(size: PlatonType.title3, weight: .semibold))
+                    .font(.system(size: PlatonType.title3, weight: .bold))
                 Text("Applies to today and going forward")
                     .font(.system(size: PlatonType.sub, weight: .medium))
                     .foregroundStyle(PlatonColor.muted)
@@ -2460,14 +2460,14 @@ private struct MicroSettingsPage: View {
         // toggles save on change; back chevron is the exit.
             VStack(alignment: .leading, spacing: PlatonLayout.gap) {
                     Text("Pick up to 4")
-                        .font(.system(size: PlatonType.sub))
+                        .font(.system(size: PlatonType.sub, weight: .medium))
                         .foregroundStyle(PlatonColor.muted)
                     if capMessageShown {
                         Text("Pick up to 4 — turn one off first.")
                             .font(.system(size: PlatonType.sub, weight: .semibold))
                     }
                     Text("Values show only what was listed for logged foods. A nutrient no logged food listed reads 'not listed'.")
-                        .font(.system(size: PlatonType.sub))
+                        .font(.system(size: PlatonType.sub, weight: .medium))
                         .foregroundStyle(PlatonColor.muted)
                     ForEach(allMicros, id: \.self) { micro in
                         Toggle(micro, isOn: microBinding(micro))
@@ -2644,17 +2644,17 @@ private struct CheckInPage: View {
                     // current week's data.
                     if editingRecord == nil, hasGapWeek {
                         Text("Not enough weigh-ins in the last 14 days — rate cannot be computed.")
-                            .font(.system(size: PlatonType.title3, weight: .semibold))
+                            .font(.system(size: PlatonType.title3, weight: .bold))
                         Text("Log weigh-ins on at least 3 days in each 7-day window, then check in again.")
                             .font(.system(size: PlatonType.body))
                     } else if editingRecord == nil, isStale {
                         Text("Recent weigh-ins are missing for a check-in verdict.")
-                            .font(.system(size: PlatonType.title3, weight: .semibold))
+                            .font(.system(size: PlatonType.title3, weight: .bold))
                         Text("Log weigh-ins over the next few days, then check in again.")
                             .font(.system(size: PlatonType.body))
                     } else if editingRecord == nil, isPartial {
                         Text("Not enough weigh-ins in the last 7 days for a verdict.")
-                            .font(.system(size: PlatonType.title3, weight: .semibold))
+                            .font(.system(size: PlatonType.title3, weight: .bold))
                         Text("Only \(partialDays) day\(partialDays == 1 ? "" : "s") with weigh-ins in the \(partialIsPriorWeek ? "prior 7 days" : "last 7 days"). Log weigh-ins on at least 3 days in each 7-day window, then check in again.")
                             .font(.system(size: PlatonType.body))
                     } else if let displayVerdict = displayVerdictText {
@@ -2764,7 +2764,7 @@ private struct CheckInPage: View {
                     // stored verdict.
                     if editingRecord == nil, verdictText == nil {
                         Text("No verdict can be computed from the evidence above. Saving records this check-in as 'No verdict yet' — advisory only, nothing changes automatically.")
-                            .font(.system(size: PlatonType.sub))
+                            .font(.system(size: PlatonType.sub, weight: .medium))
                             .foregroundStyle(PlatonColor.muted)
                     }
                     PlatonTextInput(placeholder: "Suggested calorie change (optional)", text: $suggestedChangeText, keyboardType: .numbersAndPunctuation)
@@ -2981,7 +2981,7 @@ private struct ProgressEntriesListView: View {
                             .foregroundStyle(PlatonColor.buttonInk)
                     }
                     Text("Create New Progress Entry")
-                        .font(.system(size: PlatonType.body, weight: .bold))
+                        .font(.system(size: PlatonType.body, weight: .semibold))
                         .foregroundStyle(PlatonColor.linkLight)
                 }
                 .frame(maxWidth: .infinity)
@@ -3035,7 +3035,7 @@ private struct ProgressEntriesListView: View {
                                 Spacer(minLength: 0)
                                 Button { onOpenForm(set.persistentModelID) } label: {
                                     Image(systemName: "square.and.pencil")
-                                        .font(.system(size: PlatonType.sub))
+                                        .font(.system(size: PlatonType.sub, weight: .medium))
                                         .foregroundStyle(PlatonColor.muted)
                                         .frame(width: 44, height: 44)
                                         .contentShape(Rectangle())
@@ -3392,8 +3392,7 @@ private struct ProgressEntryFormView: View {
                 Text("Entry date")
                     .font(.system(size: PlatonType.body, weight: .semibold))
                 Spacer()
-                DatePicker("", selection: $entryDate, in: ...Date(), displayedComponents: .date)
-                    .labelsHidden()
+                PlatonDateField(date: $entryDate, range: Date.distantPast...Date())
             }
             if !extraFilenames.isEmpty {
                 Text("This entry has \(extraFilenames.count) more photo\(extraFilenames.count == 1 ? "" : "s") beyond the 3 slots — \(extraFilenames.count == 1 ? "it is" : "they are") kept as-is when you save.")

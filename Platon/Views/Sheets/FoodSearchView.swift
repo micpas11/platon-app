@@ -703,7 +703,7 @@ struct FoodSearchView: View {
             Text("You can also scan the barcode with the Barcode tile above.")
             Text("Still can't find it? Add it as a custom food below.")
         }
-        .font(.system(size: PlatonType.sub))
+        .font(.system(size: PlatonType.sub, weight: .medium))
         .foregroundStyle(PlatonColor.muted)
         .frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -1324,7 +1324,7 @@ struct FoodSearchView: View {
                                     ? "Search the built-in food database, or use a tile above."
                                     : "The built-in food database couldn't load. Your custom foods and live search still work — try searching, or add a custom food.")
 
-                                    .font(.system(size: PlatonType.sub))
+                                    .font(.system(size: PlatonType.sub, weight: .medium))
                                     .foregroundStyle(PlatonColor.muted)
                                 // Patch 99: pin the hint to the top
                                 // (Meals-tab precedent) — without an
@@ -1702,7 +1702,7 @@ struct FoodSearchView: View {
                         .foregroundStyle(PlatonColor.buttonInk)
                 }
                 Text("Create custom food")
-                    .font(.system(size: PlatonType.body, weight: .bold))
+                    .font(.system(size: PlatonType.body, weight: .semibold))
                     .foregroundStyle(PlatonColor.accent)
                 Spacer()
             }
@@ -2063,7 +2063,7 @@ struct FoodSearchView: View {
                     .padding(.bottom, -8)
                 if filteredRecentItems.isEmpty {
                     Text(filterEmptyBrowseNote)
-                        .font(.system(size: PlatonType.sub))
+                        .font(.system(size: PlatonType.sub, weight: .medium))
                         .foregroundStyle(PlatonColor.muted)
                 }
                 ForEach(filteredRecentItems, id: \.id) { item in
@@ -2511,7 +2511,7 @@ private struct SearchResultRow: View {
             .overlay(alignment: .topLeading) {
                 Button(action: onToggleFavorite) {
                     Image(systemName: "star.fill")
-                        .font(.system(size: PlatonType.sub))
+                        .font(.system(size: PlatonType.sub, weight: .medium))
                         .foregroundStyle(isFavorite ? PlatonColor.accent : PlatonColor.muted)
                         .frame(width: 24, height: 24)
                         .background(Circle().fill(PlatonColor.surface))
@@ -2705,7 +2705,7 @@ private struct ItemLogSummaryView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: PlatonLayout.gap) {
                 Text(pickMode ? "Adding to this meal" : "Logging to \(selectedMeal.label) · \(date, style: .date)")
-                    .font(.system(size: PlatonType.sub))
+                    .font(.system(size: PlatonType.sub, weight: .medium))
                     .foregroundStyle(PlatonColor.muted)
                 NutritionTotalsRow(
                     calories: totals.calories,
@@ -2758,7 +2758,7 @@ private struct ItemLogSummaryView: View {
                     } label: {
                         HStack(spacing: 7) {
                             Text(selectedMeal.label)
-                                .font(.system(size: PlatonType.body, weight: .bold))
+                                .font(.system(size: PlatonType.body, weight: .semibold))
                                 .foregroundStyle(PlatonColor.accent)
                             Image(systemName: "chevron.down")
                                 .font(.system(size: PlatonType.micro, weight: .semibold))
@@ -2891,8 +2891,8 @@ private struct AddSavedMealView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: PlatonLayout.gap) {
                 Text(savedMeal.name)
-                    .font(.system(size: PlatonType.title, weight: .bold))
-                    .tracking(PlatonType.trackingPageTitle)
+                    .font(.system(size: PlatonType.title2, weight: .bold))
+                    .tracking(PlatonType.trackingCardTitle)
                     .foregroundStyle(PlatonColor.text)
                 Rectangle().fill(PlatonColor.line).frame(height: 1)
                 NutritionTotalsRow(
@@ -2915,7 +2915,7 @@ private struct AddSavedMealView: View {
                     } label: {
                         HStack(spacing: 7) {
                             Text(targetMeal.label)
-                                .font(.system(size: PlatonType.body, weight: .bold))
+                                .font(.system(size: PlatonType.body, weight: .semibold))
                                 .foregroundStyle(PlatonColor.accent)
                             Image(systemName: "chevron.down")
                                 .font(.system(size: PlatonType.micro, weight: .semibold))

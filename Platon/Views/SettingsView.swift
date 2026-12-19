@@ -4,6 +4,8 @@ import Charts
 import UIKit
 import CoreLocation
 import EventKit
+// Patch 327: UTType.pdf for the DEXA report picker.
+import UniformTypeIdentifiers
 
 /// Settings is a list of rows. Each row summarizes its current state;
 /// tapping it PUSHES its detail page in the single NavigationStack
@@ -844,7 +846,7 @@ struct SettingsView: View {
                         // until the paid-account switch (see
                         // HealthKitService.swift header).
                         Text(HealthKitService.dormantReason ?? "Apple Health sync reads steps, sleep, resting heart rate, and HRV, and can write your weigh-ins. Platón never writes steps back, so your step count cannot double up.")
-                            .font(.system(size: PlatonType.sub))
+                            .font(.system(size: PlatonType.sub, weight: .medium))
                             .foregroundStyle(PlatonColor.muted)
                     }
                 }
@@ -894,10 +896,7 @@ struct SettingsView: View {
                                 // Patch 206 (W5-18): no future
                                 // dates, none before the previous
                                 // logged start.
-                                DatePicker("", selection: cycleDateBinding(latestStart: latestStart), in: cycleDateRange(latestStart: latestStart), displayedComponents: .date)
-                                .labelsHidden()
-                                .datePickerStyle(.compact)
-                                .font(.system(size: PlatonType.body, weight: .semibold))
+                                PlatonDateField(date: cycleDateBinding(latestStart: latestStart), range: cycleDateRange(latestStart: latestStart))
                             } else {
                                 Button {
                                     logCycleStartToday()
@@ -1248,6 +1247,7 @@ private struct DexaTrendChartView: View {
                 VStack(alignment: .leading, spacing: 8) {
                     Text("Lean vs fat mass")
                         .font(.system(size: PlatonType.body, weight: .bold))
+                        .tracking(PlatonType.trackingSection)
                     ZStack(alignment: .topTrailing) {
                         Chart {
                             ForEach(Array(lean.enumerated()), id: \.offset) { _, point in
@@ -1371,6 +1371,16 @@ private struct DexaDetailContent: View {
     @State private var editTarget: DEXAResult?
     @State private var deleteTarget: DEXAResult?
     @State private var showDeleteConfirm = false
+    // Patch 327: DEXA PDF upload. The picker is UIKit (the
+    // Patch 304 lesson: SwiftUI's fileImporter on a pushed page
+    // unwinds the stack); the coordinator is retained here for
+    // the picker's lifetime. A successful read opens the entry
+    // form prefilled as a preview — nothing saves until the
+    // numbers are checked there and Save is tapped.
+    @State private var pdfPickerCoordinator: DexaPDFPickerCoordinator?
+    @State private var isReadingDexaPDF = false
+    @State private var pdfPrefill: DexaPDFParseResult?
+    @State private var pdfErrorText: String?
 
     /// Patch 206 (F147): hoisted typed bindings.
     private var dexaEnabledBinding: Binding<Bool> {
@@ -1412,9 +1422,7 @@ private struct DexaDetailContent: View {
                             Button {
                                 openDexaDatePicker()
                             } label: {
-                                Text((profile.dexaDate ?? Date()).formatted(date: .abbreviated, time: .omitted))
-                                    .font(.system(size: PlatonType.body))
-                                    .foregroundStyle(PlatonColor.text)
+                                mesoDateField((profile.dexaDate ?? Date()).formatted(date: .abbreviated, time: .omitted))
                             }
                             .buttonStyle(.plain)
                         } else {
@@ -1440,14 +1448,14 @@ private struct DexaDetailContent: View {
                                 // date text is invented.
                                 RoundedRectangle(cornerRadius: PlatonLayout.radiusXS, style: .continuous)
                                     .fill(PlatonColor.surface2)
-                                    .frame(width: 148, height: 36)
+                                    .frame(width: 148, height: PlatonLayout.hitTarget)
                                     .overlay(
                                         RoundedRectangle(cornerRadius: PlatonLayout.radiusXS, style: .continuous)
                                             .stroke(PlatonColor.line, lineWidth: 1)
                                     )
                                     .overlay(
                                         Text("Set date")
-                                            .font(.system(size: PlatonType.body))
+                                            .font(.system(size: PlatonType.body, weight: .semibold))
                                             .foregroundStyle(PlatonColor.muted)
                                     )
                             }
@@ -1458,7 +1466,7 @@ private struct DexaDetailContent: View {
                 }
                 if let dexaDate = profile.dexaDate, daysUntil(from: Date(), to: dexaDate) < 0 {
                     Text("This DEXA date has passed. Set a new date — the Dashboard shows 'DEXA date passed' until you do.")
-                        .font(.system(size: PlatonType.sub))
+                        .font(.system(size: PlatonType.sub, weight: .medium))
                         .foregroundStyle(PlatonColor.danger)
                         .padding(.top, 4)
                 } else if profile.dexaDate == nil {
@@ -1501,6 +1509,21 @@ private struct DexaDetailContent: View {
                 // Patch 106.7 (F45): same content-shape fix as
                 // the calendar Done button below — identical
                 // structure, same text-only hit-area risk.
+            // Patch 327: upload the report PDF instead of
+            // typing it. The app reads the numbers on-device
+            // and opens the same entry form prefilled, so every
+            // value is checked before anything saves.
+            Button(isReadingDexaPDF ? "Reading PDF…" : "Upload DEXA PDF") {
+                presentDexaPDFPicker()
+            }
+            .font(.system(size: PlatonType.body, weight: .semibold))
+            .frame(maxWidth: .infinity, minHeight: 44)
+            .background(PlatonColor.surface2)
+            .foregroundStyle(PlatonColor.accent)
+            .clipShape(Capsule())
+            .contentShape(Capsule())
+            .disabled(isReadingDexaPDF)
+            .opacity(isReadingDexaPDF ? PlatonOpacity.disabled : 1)
         }
         .sheet(isPresented: $showDexaDatePicker) {
             dexaDatePickerSheet
@@ -1514,6 +1537,28 @@ private struct DexaDetailContent: View {
             DexaResultEntryView(editing: result)
         }
         .platonInstantTransition(value: editTarget != nil) // Patch 324
+        // Patch 327: the PDF preview is the entry form itself,
+        // prefilled — check, fix, then Save (or Cancel and
+        // nothing is stored).
+        .sheet(item: $pdfPrefill) { prefill in
+            DexaResultEntryView(prefill: prefill)
+        }
+        .platonInstantTransition(value: pdfPrefill != nil) // Patch 324
+        .overlay {
+            if let pdfErrorText {
+                PlatonPopDialog(title: "Couldn't read that PDF", onClose: { self.pdfErrorText = nil }) {
+                    VStack(alignment: .leading, spacing: 0) {
+                        Text(pdfErrorText)
+                            .font(.system(size: PlatonType.body))
+                            .lineSpacing(PlatonType.body * 0.55)
+                            .padding(.top, 8)
+                        Button("OK") { self.pdfErrorText = nil }
+                            .platonPopStart()
+                            .padding(.top, 11)
+                    }
+                }
+            }
+        }
         .confirmationDialog(
             "Delete this DEXA result?",
             isPresented: $showDeleteConfirm,
@@ -1572,7 +1617,7 @@ private struct DexaDetailContent: View {
             }
             .platonSecondary()
             Button("Done") { commitDexaDatePicker() }
-                .font(.system(size: PlatonType.body, weight: .semibold))
+                .font(.system(size: PlatonType.body, weight: .bold))
                 .frame(maxWidth: .infinity, minHeight: 44)
                 .background(PlatonGradient.primaryButton)
                 .foregroundStyle(PlatonColor.buttonInk)
@@ -1608,6 +1653,153 @@ private struct DexaDetailContent: View {
             modelContext.platonSaveChecked()
         }
         showDexaDatePicker = false
+    }
+
+    // MARK: - Patch 327: DEXA PDF upload
+
+    /// Presents the PDF picker from UIKit, the Patch 304
+    /// pattern: `asCopy: false` hands back the original file
+    /// (security-scoped), so an undownloaded iCloud report can
+    /// be materialized before reading instead of arriving as
+    /// a placeholder. UIKit owns presentation and dismissal;
+    /// the delegate waits for the dismissal to finish before
+    /// any state work (Patch 304.1).
+    @MainActor
+    private func presentDexaPDFPicker() {
+        guard !isReadingDexaPDF else { return }
+        guard let presenter = Self.dexaTopViewController() else {
+            pdfErrorText = "The file picker could not be opened. Try again, or log the result by hand."
+            return
+        }
+        let coordinator = DexaPDFPickerCoordinator(
+            onPick: { url in
+                Task { @MainActor in
+                    self.pdfPickerCoordinator = nil
+                    await self.readDexaPDF(url)
+                }
+            },
+            onCancel: {
+                Task { @MainActor in
+                    self.pdfPickerCoordinator = nil
+                }
+            }
+        )
+        pdfPickerCoordinator = coordinator
+        let picker = UIDocumentPickerViewController(
+            forOpeningContentTypes: [.pdf], asCopy: false)
+        picker.allowsMultipleSelection = false
+        picker.delegate = coordinator
+        presenter.present(picker, animated: true, completion: nil)
+    }
+
+    /// Reads the picked PDF (materializing an undownloaded
+    /// iCloud file first, Patch 304.6) and parses it
+    /// on-device. A read that finds no numbers says so
+    /// plainly and stores nothing; a successful read opens
+    /// the entry form prefilled as the preview.
+    @MainActor
+    private func readDexaPDF(_ url: URL) async {
+        isReadingDexaPDF = true
+        defer { isReadingDexaPDF = false }
+        let accessing = url.startAccessingSecurityScopedResource()
+        defer { if accessing { url.stopAccessingSecurityScopedResource() } }
+        let data = await Self.readPickedPDFData(url)
+        guard let data, !data.isEmpty else {
+            pdfErrorText = "That file could not be read. If it lives in iCloud, tap its cloud icon in Files to download it first, then choose it again — or log the result by hand."
+            return
+        }
+        let parsed = await DexaPDFParser.parse(
+            data: data, sourceName: url.lastPathComponent)
+        guard parsed.foundCount > 0 else {
+            pdfErrorText = "No DEXA numbers were found in \(url.lastPathComponent). Nothing was saved — check that this is the scan report PDF, or log the result by hand."
+            return
+        }
+        pdfPrefill = parsed
+    }
+
+    /// Patch 304.6's materialize-then-read, for one PDF:
+    /// start the ubiquitous download, then re-read until the
+    /// bytes match the reported size (or the download reports
+    /// current), up to ~20 seconds. A local file reads once.
+    private static func readPickedPDFData(_ url: URL) async -> Data? {
+        let values = try? url.resourceValues(forKeys: [
+            .isUbiquitousItemKey, .fileSizeKey,
+            .ubiquitousItemDownloadingStatusKey,
+        ])
+        let isUbiquitous = values?.isUbiquitousItem ?? false
+        let expectedBytes = values?.fileSize ?? 0
+        if isUbiquitous {
+            try? FileManager.default.startDownloadingUbiquitousItem(at: url)
+        }
+        var best: Data?
+        for attempt in 0..<21 {
+            if attempt > 0 {
+                try? await Task.sleep(nanoseconds: 1_000_000_000)
+                if Task.isCancelled { break }
+                if isUbiquitous {
+                    try? FileManager.default.startDownloadingUbiquitousItem(at: url)
+                }
+            }
+            var candidates: [Data] = []
+            if let plain = try? Data(contentsOf: url), !plain.isEmpty {
+                candidates.append(plain)
+            }
+            var coordinatedData: Data?
+            var coordinationError: NSError?
+            NSFileCoordinator().coordinate(
+                readingItemAt: url, options: [], error: &coordinationError
+            ) { readURL in
+                coordinatedData = try? Data(contentsOf: readURL)
+            }
+            if coordinationError == nil, let coordinatedData,
+               !coordinatedData.isEmpty,
+               !candidates.contains(coordinatedData) {
+                candidates.append(coordinatedData)
+            }
+            for data in candidates where best == nil || data.count > best!.count {
+                best = data
+            }
+            let status = (try? url.resourceValues(
+                forKeys: [.ubiquitousItemDownloadingStatusKey]
+            ))?.ubiquitousItemDownloadingStatus
+            let isDownloaded = !isUbiquitous
+                || status == .current || status == .downloaded
+            if let best, isDownloaded,
+               (expectedBytes > 0 && best.count >= expectedBytes)
+                || (expectedBytes == 0 && attempt >= 1)
+                || (isDownloaded && attempt >= 2) {
+                return best
+            }
+            if !isUbiquitous, attempt >= 2 { break }
+        }
+        return best
+    }
+
+    /// The visible view controller to present from (Patch 304
+    /// pattern, mirrored from ExportView).
+    @MainActor
+    private static func dexaTopViewController() -> UIViewController? {
+        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+        guard let window = scenes.flatMap(\.windows).first(where: \.isKeyWindow) else { return nil }
+        var top = window.rootViewController
+        while let current = top {
+            if let presented = current.presentedViewController {
+                top = presented
+            } else if let navigation = current as? UINavigationController,
+                      let visible = navigation.visibleViewController {
+                top = visible
+            } else if let tab = current as? UITabBarController,
+                      let selected = tab.selectedViewController {
+                top = selected
+            } else if let child = current.children.last(where: {
+                $0.view.window != nil && !$0.view.isHidden && $0.view.alpha > 0.01
+            }) {
+                top = child
+            } else {
+                break
+            }
+        }
+        return top
     }
 
     // MARK: - Patch 100: past DEXA results
@@ -1822,7 +2014,7 @@ private struct DexaDetailContent: View {
                                 .foregroundStyle(PlatonColor.faint)
                         }
                         Text(dexaScanSummary(result))
-                            .font(.system(size: PlatonType.sub))
+                            .font(.system(size: PlatonType.sub, weight: .medium))
                             .foregroundStyle(PlatonColor.muted)
                             .monospacedDigit()
                     }
@@ -1869,6 +2061,17 @@ private struct DexaDetailContent: View {
                           decimals: decimals, unit: unit, isBaseline: isBaseline)
         }
         return VStack(alignment: .leading, spacing: PlatonLayout.gapRow) {
+            // Patch 327: the prep note leads the detail — it is
+            // the context for every number below it.
+            if let notes = result.notes,
+               !notes.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                dexaDetailGroup(title: "Notes") {
+                    Text(notes)
+                        .font(.system(size: PlatonType.sub, weight: .medium))
+                        .foregroundStyle(PlatonColor.text)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+            }
             dexaDetailGroup(title: "Core") {
                 dexaDetailRow(
                     label: "Weight", value: dexaDisplayMass(result.weightLbs), decimals: 1, unit: dexaMassUnit,
@@ -1945,8 +2148,9 @@ private struct DexaDetailContent: View {
     private func dexaDetailGroup<Content: View>(title: String, @ViewBuilder rows: () -> Content) -> some View {
         VStack(alignment: .leading, spacing: PlatonLayout.gapRow) {
             Text(title)
-                .font(.system(size: PlatonType.sub, weight: .bold))
-                .foregroundStyle(PlatonColor.muted)
+                .font(.system(size: PlatonType.body, weight: .bold))
+                .tracking(PlatonType.trackingSection)
+                .foregroundStyle(PlatonColor.text)
                 .padding(.top, 10)
             rows()
         }
@@ -1974,7 +2178,7 @@ private struct DexaDetailContent: View {
     private func dexaDetailRow(label: String, value: Double?, decimals: Int, unit: String, delta: String? = nil) -> some View {
         HStack(alignment: .top, spacing: PlatonLayout.gap) {
             Text(label)
-                .font(.system(size: PlatonType.sub))
+                .font(.system(size: PlatonType.sub, weight: .medium))
                 .foregroundStyle(PlatonColor.text)
             Spacer()
             VStack(alignment: .trailing, spacing: 2) {
@@ -1984,12 +2188,55 @@ private struct DexaDetailContent: View {
                     .monospacedDigit()
                 if let delta {
                     Text(delta)
-                        .font(.system(size: PlatonType.footnote))
+                        .font(.system(size: PlatonType.footnote, weight: .medium))
                         .foregroundStyle(PlatonColor.muted)
                         .monospacedDigit()
                         .multilineTextAlignment(.trailing)
                 }
             }
+        }
+    }
+}
+
+/// Patch 327: the DEXA PDF picker's delegate, retained by
+/// `DexaDetailContent` state for the picker's lifetime and
+/// released in either callback. Mirrors ExportView's
+/// `ImportPickerCoordinator` (Patch 304/304.1): callbacks wait
+/// for the dismissal transition, UIKit dismisses the picker
+/// itself, and nothing here dismisses anything.
+private final class DexaPDFPickerCoordinator: NSObject, UIDocumentPickerDelegate {
+    private let onPick: (URL) -> Void
+    private let onCancel: () -> Void
+
+    init(onPick: @escaping (URL) -> Void, onCancel: @escaping () -> Void) {
+        self.onPick = onPick
+        self.onCancel = onCancel
+    }
+
+    func documentPicker(
+        _ controller: UIDocumentPickerViewController,
+        didPickDocumentsAt urls: [URL]
+    ) {
+        guard let url = urls.first else {
+            documentPickerWasCancelled(controller)
+            return
+        }
+        if let coordinator = controller.transitionCoordinator {
+            coordinator.animate(alongsideTransition: nil) { [onPick] _ in
+                onPick(url)
+            }
+        } else {
+            DispatchQueue.main.async { [onPick] in onPick(url) }
+        }
+    }
+
+    func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) {
+        if let coordinator = controller.transitionCoordinator {
+            coordinator.animate(alongsideTransition: nil) { [onCancel] _ in
+                onCancel()
+            }
+        } else {
+            DispatchQueue.main.async { [onCancel] in onCancel() }
         }
     }
 }
@@ -2027,6 +2274,11 @@ private struct DexaResultEntryView: View {
     /// new one. Edit prefills every field; blanking a field
     /// clears it back to not entered.
     var editing: DEXAResult? = nil
+    /// Patch 327: numbers read from an uploaded report PDF,
+    /// previewed in this same form. Nothing is stored until
+    /// Save — the form IS the preview, so every read value
+    /// can be checked and fixed first.
+    var prefill: DexaPDFParseResult? = nil
     @Environment(\.modelContext) private var modelContext
     @Environment(\.dismiss) private var dismiss
 
@@ -2050,6 +2302,8 @@ private struct DexaResultEntryView: View {
     @State private var entryDate = Date()
     @State private var weightText = ""
     @State private var fieldTexts: [String: String] = [:]
+    /// Patch 327: the per-scan note (prep, how the day went).
+    @State private var notesText = ""
     @State private var didPrefill = false
     @State private var initialSnapshot = ""
 
@@ -2168,7 +2422,8 @@ private struct DexaResultEntryView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: PlatonLayout.gap) {
                 HStack {
-                    Text(editing == nil ? "Log a past result" : "Edit result")
+                    Text(editing != nil ? "Edit result"
+                         : (prefill != nil ? "Check the numbers" : "Log a past result"))
                         .font(.system(size: PlatonType.title3, weight: .bold))
                         .foregroundStyle(PlatonColor.text)
                     Spacer()
@@ -2177,11 +2432,18 @@ private struct DexaResultEntryView: View {
                         .foregroundStyle(PlatonColor.accent)
                         .frame(minHeight: 44)
                 }
-                setNoteText("Date and weight are required. Leave any other field blank if it was not recorded — it will show as 'not entered'.")
-                DatePicker("Scan date", selection: $entryDate, in: ...Date(), displayedComponents: .date)
-                    .font(.system(size: PlatonType.body, weight: .semibold))
-                    .foregroundStyle(PlatonColor.text)
-                    .frame(maxWidth: .infinity, minHeight: 44)
+                if let prefill {
+                    // Patch 327: the preview banner — what was
+                    // read, from where, and that nothing saves
+                    // until checked. Blank fields were not found
+                    // in the report, never guessed.
+                    setNoteText("Read \(prefill.foundCount) number\(prefill.foundCount == 1 ? "" : "s") from \(prefill.sourceName) on this phone. Check every value against the report and fix anything misread — nothing is saved until you tap Save result. Blank fields were not found in the PDF.")
+                } else {
+                    setNoteText("Date and weight are required. Leave any other field blank if it was not recorded — it will show as 'not entered'.")
+                }
+                PlatonLabeledRow(label: "Scan date") {
+                    PlatonDateField(date: $entryDate, range: Date.distantPast...Date())
+                }
                 entryFieldRow(label: "Weight (\(entryMassUnit))", placeholder: "Required", text: $weightText)
                 if !weightText.trimmingCharacters(in: .whitespaces).isEmpty, parsedWeight == nil {
                     Text("Enter a weight between \(entryIsMetric ? lbsToKg(50).cleanNumber : "50") and \(entryIsMetric ? lbsToKg(600).cleanNumber : "600") \(entryMassUnit).")
@@ -2195,6 +2457,34 @@ private struct DexaResultEntryView: View {
                 entrySection(title: "Indices", fields: indicesFields)
                 entrySection(title: "Android–Gynoid", fields: distributionFields)
                 entrySection(title: "Bone", fields: boneFields)
+                // Patch 327: per-scan notes — how he prepped,
+                // what the day was like. Optional; blank saves
+                // as no note.
+                VStack(alignment: .leading, spacing: PlatonLayout.gapRow) {
+                    Text("Notes")
+                        .font(.system(size: PlatonType.body, weight: .bold))
+                        .tracking(PlatonType.trackingSection)
+                        .foregroundStyle(PlatonColor.text)
+                        .padding(.top, 8)
+                    TextEditor(text: $notesText)
+                        .font(.system(size: PlatonType.body))
+                        .foregroundStyle(PlatonColor.text)
+                        .scrollContentBackground(.hidden)
+                        .padding(PlatonLayout.gapRow)
+                        .frame(minHeight: 88)
+                        .background(PlatonColor.surface2)
+                        .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS, style: .continuous))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: PlatonLayout.radiusS, style: .continuous)
+                                .stroke(PlatonColor.line, lineWidth: 1)
+                        )
+                        .accessibilityLabel("Notes for this scan, such as how you prepped")
+                    if notesText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                        Text("Optional — for example, how you prepped for this scan.")
+                            .font(.system(size: PlatonType.sub, weight: .medium))
+                            .foregroundStyle(PlatonColor.muted)
+                    }
+                }
                 Button(editing == nil ? "Save result" : "Save changes") { saveResult() }
                     .font(.system(size: PlatonType.body, weight: .semibold))
                     .frame(maxWidth: .infinity, minHeight: 44)
@@ -2308,15 +2598,20 @@ private struct DexaResultEntryView: View {
     /// field holds text; an untouched form dismisses at once.
     /// The scan date alone does not count — it is not typed.
     private var dexaHasUnsavedEntry: Bool {
-        if editing != nil {
+        // Patch 327: a PDF preview is discardable untouched
+        // (re-uploading restores it); once anything is edited
+        // — numbers or the note — Cancel asks first, exactly
+        // like an edit.
+        if editing != nil || prefill != nil {
             return didPrefill && currentSnapshot != initialSnapshot
         }
         if !weightText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return true }
+        if !notesText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return true }
         return fieldTexts.values.contains { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
     }
 
     private var currentSnapshot: String {
-        ([entryDate.dayStart.description, weightText]
+        ([entryDate.dayStart.description, weightText, notesText]
             + fieldTexts.keys.sorted().map { "\($0)=\(fieldTexts[$0] ?? "")" })
             .joined(separator: "|")
     }
@@ -2324,9 +2619,7 @@ private struct DexaResultEntryView: View {
     /// Patch 295: seed the form from the stored result,
     /// masses converted to the display unit.
     private func prefillFromEditing() {
-        guard let editing, !didPrefill else { return }
-        didPrefill = true
-        entryDate = editing.date
+        guard !didPrefill else { return }
         // Full precision, never cleanNumber (1 decimal would
         // truncate BMD/visceral values on an untouched save).
         func precise(_ value: Double) -> String {
@@ -2335,6 +2628,28 @@ private struct DexaResultEntryView: View {
             if text.hasSuffix(".") { text.removeLast() }
             return text
         }
+        // Patch 327: PDF preview prefill — same display-unit
+        // conversion as an edit, so a metric user sees kg.
+        // The scan date comes from the report when read;
+        // otherwise today stands and he picks the real date.
+        if let prefill {
+            didPrefill = true
+            if let date = prefill.date { entryDate = date }
+            if let weight = prefill.weightLbs {
+                weightText = precise(entryIsMetric ? lbsToKg(weight) : weight)
+            }
+            for (key, value) in prefill.values {
+                let shown = (entryIsMetric && Self.dexaMassKeys.contains(key))
+                    ? lbsToKg(value) : value
+                fieldTexts[key] = precise(shown)
+            }
+            initialSnapshot = currentSnapshot
+            return
+        }
+        guard let editing else { return }
+        didPrefill = true
+        entryDate = editing.date
+        notesText = editing.notes ?? ""
         weightText = precise(entryIsMetric ? lbsToKg(editing.weightLbs) : editing.weightLbs)
         let values: [String: Double?] = [
             "bodyFatPct": editing.bodyFatPct, "fatMassLbs": editing.fatMassLbs,
@@ -2409,8 +2724,9 @@ private struct DexaResultEntryView: View {
     private func entrySection(title: String, fields: [DexaEntryField]) -> some View {
         VStack(alignment: .leading, spacing: PlatonLayout.gapRow) {
             Text(title)
-                .font(.system(size: PlatonType.sub, weight: .bold))
-                .foregroundStyle(PlatonColor.muted)
+                .font(.system(size: PlatonType.body, weight: .bold))
+                .tracking(PlatonType.trackingSection)
+                .foregroundStyle(PlatonColor.text)
                 .padding(.top, 8)
             ForEach(fields, id: \.key) { field in
                 entryFieldRow(
@@ -2683,6 +2999,9 @@ private struct DexaResultEntryView: View {
         result.spineBMDPercentile = parsedValue(for: "spineBMDPercentile")
         result.pelvisBMD = parsedValue(for: "pelvisBMD")
         result.pelvisBMDPercentile = parsedValue(for: "pelvisBMDPercentile")
+        // Patch 327: blank note saves as no note, never "".
+        let trimmedNotes = notesText.trimmingCharacters(in: .whitespacesAndNewlines)
+        result.notes = trimmedNotes.isEmpty ? nil : trimmedNotes
         if editing == nil { modelContext.insert(result) }
         // Patch 295: stay open on a failed save.
         if modelContext.platonSaveChecked() { dismiss() }
@@ -2719,7 +3038,7 @@ private func setNoteText(_ text: String) -> some View {
 private func prowRow<Content: View>(@ViewBuilder content: () -> Content) -> some View {
     // Patch 206 (F236): shared flat card geometry (surface,
     // radiusS, cardPadV/cardPadH) instead of a local copy.
-    PlatonCard(density: .flat) { content() }
+    PlatonCard(density: .flat, minHeight: PlatonLayout.rowCardHeight) { content() }
 }
 
 /// `.meso-toggle-row`: a `.prow` whose control is the shared
@@ -2748,6 +3067,7 @@ private func mesoDateField(_ text: String) -> some View {
         .foregroundStyle(PlatonColor.text)
         .padding(.vertical, 10)
         .padding(.horizontal, PlatonLayout.margin)
+        .frame(minHeight: PlatonLayout.hitTarget)
         .background(PlatonColor.surface2)
         .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusXS, style: .continuous))
         .overlay(
@@ -2781,7 +3101,7 @@ func mesoPctRow(labels: [String], selectedIndex: Int?, onSelect: @escaping (Int)
                 onSelect(index)
             } label: {
                 Text(labels[index])
-                    .font(.system(size: PlatonType.body, weight: .bold))
+                    .font(.system(size: PlatonType.body, weight: .semibold))
                     .foregroundStyle(isSelected ? PlatonColor.accent : PlatonColor.muted)
                     .lineLimit(1)
                     // Padding sits INSIDE the 52pt min-height
@@ -3370,10 +3690,7 @@ struct MesocycleDetailView: View {
                     // fell back to Date() and read as set.
                     PlatonLabeledRow(label: "Cycle start") {
                         if profile.mesocycleStartDate != nil {
-                            DatePicker("", selection: startDateBinding, displayedComponents: .date)
-                                .labelsHidden()
-                                .datePickerStyle(.compact)
-                                .font(.system(size: PlatonType.body, weight: .semibold))
+                            PlatonDateField(date: startDateBinding)
                         } else {
                             Button("Set start date") {
                                 profile.mesocycleStartDate = Date().dayStart
@@ -3909,12 +4226,12 @@ struct NutritionTargetsDetailView: View {
             // N-05/N-07 EXCLUDED (unavailable): hint-text styling
             // is left exactly as it was — do not restyle.
             Text("Only calories can be changed — protein, carbs and fat follow your goal split automatically. Leave calories blank to return to the recommendation.")
-                .font(.system(size: PlatonType.sub))
+                .font(.system(size: PlatonType.sub, weight: .medium))
                 .foregroundStyle(PlatonColor.muted)
 
             if let hint = saveHint {
                 Text(hint)
-                    .font(.system(size: PlatonType.sub))
+                    .font(.system(size: PlatonType.sub, weight: .medium))
                     .foregroundStyle(PlatonColor.muted)
             }
 
@@ -3933,7 +4250,7 @@ struct NutritionTargetsDetailView: View {
                 .opacity(isFloatingTargetsPillsVisible ? 0 : 1)
                 .accessibilityHidden(isFloatingTargetsPillsVisible)
             Text("Press and hold to save, or tap and then confirm, so an accidental tap cannot change your targets.")
-                .font(.system(size: PlatonType.sub))
+                .font(.system(size: PlatonType.sub, weight: .medium))
                 .foregroundStyle(PlatonColor.muted)
                 // Patch 114.1: hidden with the pills it sits
                 // between while the floating stack is live — the
@@ -3973,7 +4290,7 @@ struct NutritionTargetsDetailView: View {
 
             if let savedMessage {
                 Text(savedMessage)
-                    .font(.system(size: PlatonType.sub))
+                    .font(.system(size: PlatonType.sub, weight: .medium))
                     .foregroundStyle(PlatonColor.volt)
             }
         }
@@ -4425,9 +4742,9 @@ private struct WorkoutCalendarDetailView: View {
                 mesoPctRow(labels: ["4 weeks", "8 weeks", "12 weeks"],
                            selectedIndex: [4, 8, 12].firstIndex(of: weeks),
                            onSelect: { weeks = [4, 8, 12][$0] })
-                DatePicker("Workout start time", selection: $startTime,
-                           displayedComponents: .hourAndMinute)
-                    .font(.system(size: PlatonType.body, weight: .semibold))
+                PlatonLabeledRow(label: "Workout start time") {
+                    PlatonDateField(date: $startTime, components: .hourAndMinute)
+                }
                 Text("Length")
                     .font(.system(size: PlatonType.sub, weight: .semibold))
                     .foregroundStyle(PlatonColor.muted)

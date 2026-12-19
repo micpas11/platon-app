@@ -194,11 +194,11 @@ struct PlatonApp: App {
                             .foregroundStyle(PlatonColor.amber)
                         VStack(alignment: .leading, spacing: PlatonLayout.gap) {
                             Text("Storage warning: Platón could not open its saved data, so anything you enter now is kept in memory only and will be lost when the app closes or when opening succeeds. Your previously saved data was left untouched — nothing was deleted or reset. Please do not rely on Export in this state: it would export only this empty session. If you see this message, please report it with the detail below.")
-                                .font(.system(size: PlatonType.sub))
+                                .font(.system(size: PlatonType.sub, weight: .medium))
                                 .multilineTextAlignment(.leading)
                             if let storeError = modelStore.storeError {
                                 Text(storeError)
-                                    .font(.system(size: PlatonType.sub))
+                                    .font(.system(size: PlatonType.sub, weight: .medium))
                                     .foregroundStyle(PlatonColor.muted)
                                     .multilineTextAlignment(.leading)
                                     .textSelection(.enabled)

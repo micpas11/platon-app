@@ -2172,7 +2172,7 @@ private struct DailyWeighInSheet: View {
                     .font(.system(size: PlatonType.title3, weight: .bold))
                     .foregroundStyle(PlatonColor.text)
                 Text(lastLine)
-                    .font(.system(size: PlatonType.sub))
+                    .font(.system(size: PlatonType.sub, weight: .medium))
                     .foregroundStyle(PlatonColor.muted)
             }
             Spacer()
@@ -2248,7 +2248,7 @@ private struct DailyWeighInSheet: View {
                             .animation(PlatonMotion.spring, value: weightText)
                             .foregroundStyle(PlatonColor.text)
                         Text(unitLabel)
-                            .font(.system(size: PlatonType.sub))
+                            .font(.system(size: PlatonType.sub, weight: .medium))
                             .foregroundStyle(PlatonColor.muted)
                     }
                     .frame(minHeight: 44)
@@ -2278,10 +2278,10 @@ private struct DailyWeighInSheet: View {
     private var remindersRow: some View {
         HStack(spacing: 4) {
             Text("Daily Reminders • \(reminderTimeString)")
-                .font(.system(size: PlatonType.body))
+                .font(.system(size: PlatonType.body, weight: .semibold))
                 .foregroundStyle(PlatonColor.text)
             Button("Edit") { showTimePicker = true }
-                .font(.system(size: PlatonType.body, weight: .medium))
+                .font(.system(size: PlatonType.sub, weight: .semibold))
                 .foregroundStyle(PlatonColor.accent)
                 .frame(minWidth: 44, minHeight: 44)
                 .contentShape(Rectangle())
@@ -2321,7 +2321,7 @@ private struct DailyWeighInSheet: View {
 
     private var saveButton: some View {
         Button("Save Weight") { saveWeight() }
-            .font(.system(size: PlatonType.body, weight: .semibold))
+            .font(.system(size: PlatonType.body, weight: .bold))
             .frame(maxWidth: .infinity, minHeight: 44)
             .background(PlatonGradient.primaryButton)
             .foregroundStyle(PlatonColor.buttonInk)
@@ -2355,7 +2355,7 @@ private struct DailyWeighInSheet: View {
                 .datePickerStyle(.wheel)
                 .labelsHidden()
             Button("Done") { showTimePicker = false }
-                .font(.system(size: PlatonType.body, weight: .semibold))
+                .font(.system(size: PlatonType.body, weight: .bold))
                 .frame(maxWidth: .infinity, minHeight: 44)
                 .background(PlatonGradient.primaryButton)
                 .foregroundStyle(PlatonColor.buttonInk)

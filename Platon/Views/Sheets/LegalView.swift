@@ -229,7 +229,7 @@ struct LegalView: View {
         case .heading(let raw, _):
             Text(inlineText(raw))
                 .font(.system(size: PlatonType.body, weight: .bold))
-                .tracking(PlatonType.trackingRow)
+                .tracking(PlatonType.trackingSection)
                 .foregroundStyle(PlatonColor.text)
                 .padding(.top, PlatonLayout.gapRow)
                 .textSelection(.enabled)

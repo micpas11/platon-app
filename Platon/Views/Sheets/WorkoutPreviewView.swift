@@ -950,7 +950,7 @@ struct WorkoutPreviewView: View {
         }
         .padding(.vertical, PlatonLayout.rowPadV)
         .padding(.horizontal, PlatonLayout.cardPadH)
-        .frame(maxWidth: .infinity, minHeight: 68, alignment: .leading)
+        .frame(maxWidth: .infinity, minHeight: PlatonLayout.rowCardHeight, alignment: .leading)
         // Patch 99.9: report the row's bounds for the kebab
         // popover, keyed by the menu's target index — the
         // plan index when mapped, else the session index
@@ -1380,7 +1380,7 @@ private struct EditPlanSetsSheet: View {
             onDone: { onSave(sets, repLower, repUpper) }
         ) {
             VStack(alignment: .leading, spacing: PlatonLayout.gap) {
-                PlatonCard(density: .row, minHeight: 68) {
+                PlatonCard(density: .row, minHeight: PlatonLayout.rowCardHeight) {
                 VStack(alignment: .leading, spacing: PlatonLayout.gapRow) {
                     HStack(spacing: PlatonLayout.gap) {
                         ZStack {
@@ -1407,7 +1407,7 @@ private struct EditPlanSetsSheet: View {
                         Spacer()
                     }
                     Stepper("Sets: \(sets)", value: $sets, in: 1...8)
-                        .font(.system(size: PlatonType.sub))
+                        .font(.system(size: PlatonType.body, weight: .semibold))
                     VStack(spacing: 4) {
                         Stepper("From: \(repLower)", value: Binding(
                             get: { repLower },
@@ -1420,7 +1420,7 @@ private struct EditPlanSetsSheet: View {
                         ), in: 1...30)
                         .frame(maxWidth: .infinity, alignment: .leading)
                     }
-                    .font(.system(size: PlatonType.sub))
+                    .font(.system(size: PlatonType.body, weight: .semibold))
                 }
                 }
                 Spacer()
@@ -1502,7 +1502,7 @@ private struct EditSessionSetsSheet: View {
             }
         ) {
             VStack(alignment: .leading, spacing: PlatonLayout.gap) {
-                PlatonCard(density: .row, minHeight: 68) {
+                PlatonCard(density: .row, minHeight: PlatonLayout.rowCardHeight) {
                 VStack(alignment: .leading, spacing: PlatonLayout.gapRow) {
                     HStack(spacing: PlatonLayout.gap) {
                         ZStack {
@@ -1529,11 +1529,11 @@ private struct EditSessionSetsSheet: View {
                         Spacer()
                     }
                     Stepper("Sets: \(sets)", value: $sets, in: 1...8)
-                        .font(.system(size: PlatonType.sub))
+                        .font(.system(size: PlatonType.body, weight: .semibold))
                     Stepper("Reps: \(reps)", value: $reps, in: 1...30)
-                        .font(.system(size: PlatonType.sub))
+                        .font(.system(size: PlatonType.body, weight: .semibold))
                     Text("This edits the recorded workout itself, not your plan for next time.")
-                        .font(.system(size: PlatonType.sub, weight: .medium))
+                        .font(.system(size: PlatonType.body, weight: .semibold))
                         .foregroundStyle(PlatonColor.muted)
                         .lineSpacing(3)
                 }
@@ -1668,7 +1668,7 @@ private struct PlanSupersetPickerSheet: View {
         let entry = ExerciseLibrary.loadAll().first { $0.id == exercise.exerciseId }
         let muscle = entry?.primaryMuscles.first ?? entry?.group
         let subline = muscle.map { "\($0) · \(exercise.sets) \(exercise.sets == 1 ? "set" : "sets")" } ?? "\(exercise.sets) \(exercise.sets == 1 ? "set" : "sets")"
-        return PlatonCard(density: .row, minHeight: 44) {
+        return PlatonCard(density: .row, minHeight: PlatonLayout.rowCardHeight) {
         HStack(spacing: PlatonLayout.gap) {
             ExerciseThumbnailView(exerciseId: exercise.exerciseId, size: 55)
             VStack(alignment: .leading, spacing: 0) {
@@ -1770,7 +1770,7 @@ private struct SessionSupersetPickerSheet: View {
         let entry = ExerciseLibrary.loadAll().first { $0.id == logged.exerciseId }
         let muscle = entry?.primaryMuscles.first ?? entry?.group
         let subline = muscle.map { "\($0) · \(logged.sets.count) \(logged.sets.count == 1 ? "set" : "sets")" } ?? "\(logged.sets.count) \(logged.sets.count == 1 ? "set" : "sets")"
-        return PlatonCard(density: .row, minHeight: 44) {
+        return PlatonCard(density: .row, minHeight: PlatonLayout.rowCardHeight) {
         HStack(spacing: PlatonLayout.gap) {
             ExerciseThumbnailView(exerciseId: logged.exerciseId, size: 55)
             VStack(alignment: .leading, spacing: 0) {

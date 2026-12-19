@@ -591,7 +591,7 @@ struct NutritionView: View {
                         VStack(alignment: .leading, spacing: PlatonLayout.gap) {
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(entry.foodName)
-                                    .font(.system(size: PlatonType.body, weight: .bold))
+                                    .font(.system(size: PlatonType.body, weight: .semibold))
                                     .foregroundStyle(PlatonColor.text)
                                 if let brand = entry.brand, !brand.isEmpty {
                                     Text(brand)
@@ -607,16 +607,16 @@ struct NutritionView: View {
                                     Button { copyEntryToMeal(meal) } label: {
                                         HStack {
                                             Text(meal.label)
-                                                .font(.system(size: PlatonType.body, weight: .bold))
+                                                .font(.system(size: PlatonType.body, weight: .semibold))
                                                 .foregroundStyle(PlatonColor.text)
                                             Spacer()
                                             Image(systemName: "chevron.right")
-                                                .font(.system(size: PlatonType.sub, weight: .semibold))
+                                                .font(.system(size: PlatonLayout.glyphChevron, weight: .semibold))
                                                 .foregroundStyle(PlatonColor.muted)
                                         }
                                         .padding(.horizontal, PlatonLayout.cardPadH)
                                         .padding(.vertical, PlatonLayout.cardPadV)
-                                        .frame(minHeight: 44)
+                                        .frame(minHeight: PlatonLayout.rowCardHeight)
                                         .background(PlatonColor.surface)
                                         .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS, style: .continuous))
                                     }
@@ -726,7 +726,7 @@ struct NutritionView: View {
                         // honest about it instead of showing
                         // remaining/over text against it.
                         Text("Calorie target unavailable — check your targets.")
-                            .font(.system(size: PlatonType.sub))
+                            .font(.system(size: PlatonType.sub, weight: .medium))
                             .foregroundStyle(PlatonColor.muted)
                     } else if profile == nil {
                         // No profile, Remaining mode: the reference
@@ -736,11 +736,11 @@ struct NutritionView: View {
                         // below the macro columns instead (see below),
                         // so it is never shown twice.
                         Text("Set up your profile (Settings → Profile) to get calorie and macro targets for the day.")
-                            .font(.system(size: PlatonType.sub))
+                            .font(.system(size: PlatonType.sub, weight: .medium))
                             .foregroundStyle(PlatonColor.muted)
                     } else {
                         Text("Set up your profile to see a calorie target.")
-                            .font(.system(size: PlatonType.sub))
+                            .font(.system(size: PlatonType.sub, weight: .medium))
                             .foregroundStyle(PlatonColor.muted)
                     }
                 }
@@ -803,7 +803,7 @@ struct NutritionView: View {
                     // in Remaining mode it is the headline above).
                     // Shown only when no profile exists.
                     Text("Set up your profile (Settings → Profile) to get calorie and macro targets for the day.")
-                        .font(.system(size: PlatonType.sub))
+                        .font(.system(size: PlatonType.sub, weight: .medium))
                         .foregroundStyle(PlatonColor.muted)
                 }
             }
@@ -2938,7 +2938,7 @@ struct SavedMealEditorView: View {
                 .accessibilityLabel("Add foods to this meal")
                 if items.isEmpty {
                     Text("This meal has no items.")
-                        .font(.system(size: PlatonType.sub))
+                        .font(.system(size: PlatonType.sub, weight: .medium))
                         .foregroundStyle(PlatonColor.muted)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
@@ -3232,11 +3232,11 @@ private struct SavedMealsManagePage: View {
                             HStack(spacing: PlatonLayout.gap) {
                                 Spacer()
                                 Button("Rename") { onRenameRequest(meal) }
-                                    .font(.system(size: PlatonType.sub))
+                                    .font(.system(size: PlatonType.sub, weight: .semibold))
                                     .frame(minHeight: PlatonLayout.hitTarget)
                                     .contentShape(Rectangle())
                                 Button("Delete", role: .destructive) { mealPendingDelete = meal }
-                                    .font(.system(size: PlatonType.sub))
+                                    .font(.system(size: PlatonType.sub, weight: .semibold))
                                     .frame(minHeight: PlatonLayout.hitTarget)
                                     .contentShape(Rectangle())
                             }
@@ -3838,7 +3838,7 @@ private struct FoodDragPreview: View {
         HStack(alignment: .top, spacing: PlatonLayout.gap) {
             VStack(alignment: .leading, spacing: 1) {
                 Text(entry.foodName)
-                    .font(.system(size: PlatonType.body, weight: .medium))
+                    .font(.system(size: PlatonType.body, weight: .semibold))
                     .foregroundStyle(PlatonColor.text)
                 if let brand = entry.brand, !brand.isEmpty {
                     Text(brand)
@@ -3985,7 +3985,7 @@ private struct FoodRow: View {
         HStack(alignment: .top, spacing: PlatonLayout.gap) {
             VStack(alignment: .leading, spacing: 1) {
                 Text(entry.foodName)
-                    .font(.system(size: PlatonType.body, weight: .medium))
+                    .font(.system(size: PlatonType.body, weight: .semibold))
                     .foregroundStyle(PlatonColor.text)
                 if let brand = entry.brand, !brand.isEmpty {
                     Text(brand)

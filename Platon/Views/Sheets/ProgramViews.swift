@@ -949,7 +949,7 @@ struct ProgramSetupWizardView: View {
             if let generation {
                 ForEach(generation.notes, id: \.self) { note in
                     Text(note)
-                        .font(.system(size: PlatonType.sub))
+                        .font(.system(size: PlatonType.sub, weight: .medium))
                         .foregroundStyle(PlatonColor.muted)
                         .padding(.top, 12)
                 }
@@ -970,7 +970,7 @@ struct ProgramSetupWizardView: View {
                                     .monospacedDigit()
                                 if day.isRest {
                                     Text("rest")
-                                        .font(.system(size: PlatonType.caption))
+                                        .font(.system(size: PlatonType.caption, weight: .semibold))
                                         .foregroundStyle(selected ? PlatonColor.linkLight : PlatonColor.muted)
                                 }
                             }
@@ -1025,7 +1025,7 @@ struct ProgramSetupWizardView: View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .firstTextBaseline, spacing: 4) {
                 Text(day.workoutName)
-                    .font(.system(size: PlatonType.body, weight: .bold))
+                    .font(.system(size: PlatonType.body, weight: .semibold))
                     .foregroundStyle(PlatonColor.text)
                 Spacer()
                 Text("\(Calendar.current.shortWeekdaySymbols[day.weekday - 1]) · \(day.exercises.count) exercise\(day.exercises.count == 1 ? "" : "s")")
@@ -1048,7 +1048,7 @@ struct ProgramSetupWizardView: View {
                     .frame(width: PlatonLayout.tileStandard, height: PlatonLayout.tileStandard)
                     .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusM, style: .continuous))
                     Text(name)
-                        .font(.system(size: PlatonType.sub))
+                        .font(.system(size: PlatonType.sub, weight: .medium))
                         .foregroundStyle(PlatonColor.text)
                     Spacer()
                     Text("\(exercise.sets) × \(exercise.repRangeLower)–\(exercise.repRangeUpper)")
@@ -1093,7 +1093,7 @@ struct ProgramSetupWizardView: View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .firstTextBaseline, spacing: 4) {
                 Text("Rest day")
-                    .font(.system(size: PlatonType.body, weight: .bold))
+                    .font(.system(size: PlatonType.body, weight: .semibold))
                     .foregroundStyle(PlatonColor.text)
                 Spacer()
                 Text(Calendar.current.shortWeekdaySymbols[day.weekday - 1])
@@ -1102,7 +1102,7 @@ struct ProgramSetupWizardView: View {
                     .foregroundStyle(PlatonColor.muted)
             }
             Text("No workout scheduled.")
-                .font(.system(size: PlatonType.sub))
+                .font(.system(size: PlatonType.sub, weight: .medium))
                 .foregroundStyle(PlatonColor.muted)
                 .padding(.top, 8)
         }
@@ -1419,7 +1419,7 @@ struct ProgramsView: View {
                     Button("Done") { dismiss() }
                         .font(.system(size: PlatonType.body, weight: .semibold))
                         .foregroundStyle(PlatonColor.accent)
-                        .frame(minHeight: 36)
+                        .frame(minHeight: PlatonLayout.hitTarget)
                 }
                 // Patch 126 (P10): the delete confirm is a custom
                 // centered dialog, not a system alert.
@@ -1507,7 +1507,7 @@ struct ProgramsView: View {
                     VStack(alignment: .leading, spacing: 0) {
                         HStack(spacing: PlatonLayout.gapRow) {
                             Text(program.name)
-                                .font(.system(size: PlatonType.body, weight: .bold))
+                                .font(.system(size: PlatonType.body, weight: .semibold))
                                 .foregroundStyle(PlatonColor.text)
                             if program.isActive {
                                 PlatonChip(text: "Active", kind: .solid)
@@ -2178,7 +2178,7 @@ struct TemplateWorkoutPickerView: View {
                         .foregroundStyle(PlatonColor.faint)
                         .frame(width: 20)
                     Text(source.name)
-                        .font(.system(size: PlatonType.body, weight: .bold))
+                        .font(.system(size: PlatonType.body, weight: .semibold))
                         .foregroundStyle(PlatonColor.text)
                     Spacer()
                     Text("\(workouts.count) workout\(workouts.count == 1 ? "" : "s")")
@@ -2368,7 +2368,7 @@ struct ProgramDayEditorView: View {
                     // kebab → Delete Workout).
                     HStack {
                         Text(Calendar.current.weekdaySymbols[weekday - 1])
-                            .font(.system(size: PlatonType.title2, weight: .semibold))
+                            .font(.system(size: PlatonType.title3, weight: .bold))
                         Spacer()
                         if isRest {
                             // Patch 206 (F228): shared chip in
@@ -2421,7 +2421,7 @@ struct ProgramDayEditorView: View {
                                     .foregroundStyle(PlatonColor.muted)
                                 Spacer()
                                 Button("Done") { isReordering = false }
-                                    .font(.system(size: PlatonType.sub, weight: .bold))
+                                    .font(.system(size: PlatonType.sub, weight: .semibold))
                                     .foregroundStyle(PlatonColor.accent)
                                     .frame(minHeight: 44)
                                     .padding(.horizontal, PlatonLayout.margin)
@@ -2669,7 +2669,7 @@ struct ProgramDayEditorView: View {
             let muscle = entry.group.capitalized
             return entry.equipment.isEmpty ? muscle : "\(muscle) · \(entry.equipment)"
         }()
-        return PlatonCard(density: .row, minHeight: 68) {
+        return PlatonCard(density: .row, minHeight: PlatonLayout.rowCardHeight) {
         VStack(alignment: .leading, spacing: PlatonLayout.gapRow) {
             HStack(spacing: PlatonLayout.gap) {
                 ZStack {
@@ -2772,7 +2772,7 @@ struct ProgramDayEditorView: View {
                     if !persist() { exercises = before }
                 }
             ), in: 1...8)
-            .font(.system(size: PlatonType.sub))
+            .font(.system(size: PlatonType.body, weight: .semibold))
             // Vertical full-width stepper rows (UM-26):
             // side-by-side steppers truncated each other's
             // labels/buttons at larger Dynamic Type.
@@ -2796,7 +2796,7 @@ struct ProgramDayEditorView: View {
                 ), in: 1...30)
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .font(.system(size: PlatonType.sub))
+            .font(.system(size: PlatonType.body, weight: .semibold))
         }
         }
     }
@@ -3629,7 +3629,7 @@ struct AddWorkoutMenuView: View {
                         .foregroundStyle(PlatonColor.faint)
                         .frame(width: 20)
                     Text(program.name)
-                        .font(.system(size: PlatonType.body, weight: .bold))
+                        .font(.system(size: PlatonType.body, weight: .semibold))
                         .foregroundStyle(PlatonColor.text)
                     Spacer()
                     Text("\(workouts.count) workout\(workouts.count == 1 ? "" : "s")")
@@ -4032,7 +4032,7 @@ struct AddWorkoutBuilderView: View {
             let muscle = entry.group.capitalized
             return entry.equipment.isEmpty ? muscle : "\(muscle) · \(entry.equipment)"
         }()
-        return PlatonCard(density: .row, minHeight: 68) {
+        return PlatonCard(density: .row, minHeight: PlatonLayout.rowCardHeight) {
         VStack(alignment: .leading, spacing: PlatonLayout.gapRow) {
             HStack(spacing: PlatonLayout.gap) {
                 ZStack {
@@ -4074,7 +4074,7 @@ struct AddWorkoutBuilderView: View {
                 get: { exercises[index].sets },
                 set: { exercises[index].sets = $0 }
             ), in: 1...8)
-            .font(.system(size: PlatonType.sub))
+            .font(.system(size: PlatonType.body, weight: .semibold))
             .monospacedDigit()
             VStack(spacing: 4) {
                 Stepper("From: \(exercise.repRangeLower)", value: Binding(
@@ -4088,7 +4088,7 @@ struct AddWorkoutBuilderView: View {
                 ), in: 1...30)
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .font(.system(size: PlatonType.sub))
+            .font(.system(size: PlatonType.body, weight: .semibold))
             .monospacedDigit()
         }
         }
@@ -4354,7 +4354,7 @@ struct ProgressReviewsView: View {
                 Button("Done") { dismiss() }
                     .font(.system(size: PlatonType.body, weight: .semibold))
                     .foregroundStyle(PlatonColor.accent)
-                    .frame(minHeight: 36)
+                    .frame(minHeight: PlatonLayout.hitTarget)
             }
         }
     }
@@ -4465,7 +4465,7 @@ struct ProgressReviewsView: View {
         return PlatonCard(density: .flat, flatFill: PlatonColor.surface) {
         VStack(alignment: .leading, spacing: 0) {
             Text(row.exerciseName)
-                .font(.system(size: PlatonType.body, weight: .bold))
+                .font(.system(size: PlatonType.body, weight: .semibold))
                 .foregroundStyle(PlatonColor.text)
             if let best {
                 Text("Best: \(best.weight.cleanNumber) lb × \(best.reps) — no improvement over the last \(min(4, count)) completions")
@@ -4497,7 +4497,7 @@ struct ProgressReviewsView: View {
             }
             if failedOutcomes.contains(key) {
                 Text("Couldn't apply this change — it is not in your plan. The exercise may no longer be in your active program.")
-                    .font(.system(size: PlatonType.sub, weight: .bold))
+                    .font(.system(size: PlatonType.sub, weight: .semibold))
                     .foregroundStyle(PlatonColor.danger)
                     .padding(.top, 12)
             }
@@ -4516,7 +4516,7 @@ struct ProgressReviewsView: View {
                 // recorded for it. Muted, not volt, for the same
                 // reason: it is an explanation, not a decision.
                 Text("Already reviewed — this block was decided earlier, so this row can no longer be changed.")
-                    .font(.system(size: PlatonType.sub, weight: .bold))
+                    .font(.system(size: PlatonType.sub, weight: .semibold))
                     .foregroundStyle(PlatonColor.muted)
                     .padding(.top, 12)
             }
@@ -4639,7 +4639,7 @@ struct PlanEvolvesView: View {
                 Button("Done") { dismiss() }
                     .font(.system(size: PlatonType.body, weight: .semibold))
                     .foregroundStyle(PlatonColor.accent)
-                    .frame(minHeight: 36)
+                    .frame(minHeight: PlatonLayout.hitTarget)
             }
         }
     }
@@ -4808,7 +4808,7 @@ struct AccessoryWorkoutsView: View {
                     Button("Done") { dismiss() }
                         .font(.system(size: PlatonType.body, weight: .semibold))
                         .foregroundStyle(PlatonColor.accent)
-                        .frame(minHeight: 36)
+                        .frame(minHeight: PlatonLayout.hitTarget)
                 }
                 // Patch 126 (P10): the delete confirm is a custom
                 // centered dialog above the chrome, not a system
@@ -4869,7 +4869,7 @@ struct AccessoryWorkoutsView: View {
         return PlatonCard(density: .flat, flatFill: PlatonColor.surface) {
         VStack(alignment: .leading, spacing: 0) {
             Text(routine.name)
-                .font(.system(size: PlatonType.body, weight: .bold))
+                .font(.system(size: PlatonType.body, weight: .semibold))
                 .foregroundStyle(PlatonColor.text)
             Text(subtitle)
                 .font(.system(size: PlatonType.sub, weight: .medium))

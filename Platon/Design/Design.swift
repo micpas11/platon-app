@@ -7,8 +7,14 @@ import CoreLocation
 
 /// Type roles (Patch 206, F171 — the one weight/tracking rule;
 /// surfaces pick a ROLE, never a weight + hand-derived tracking):
-/// - Row title: `body` semibold, `trackingRow`.
-/// - Row subline: `sub` medium, no tracking.
+/// - Row title / field label: `body` semibold, `trackingRow`.
+/// - Row subline / helper text: `sub` medium, no tracking.
+/// - Row meta (brand/serving/count/time): `footnote` medium.
+/// - Error text: `sub` semibold. Entity title: `title2` bold.
+/// - Typed input: `body` semibold (text, number, unit, search).
+/// - Primary/secondary CTA: `body` bold; text action:
+///   `sub` semibold; badge/chip: `caption` bold; segment:
+///   `sub` semibold. No `.heavy` anywhere (Patch 326).
 /// - Section header: `body` bold, `trackingSection`.
 /// - Eyebrow: `footnote` bold, `trackingEyebrow` (see
 ///   `platonEyebrow()`).
@@ -174,6 +180,16 @@ enum PlatonLayout {
     /// Visual glyphs/circles may stay smaller (iconButtonSize
     /// 36 is the settled look); the tappable frame reaches 44.
     static let hitTarget: CGFloat = 44
+    /// Patch 326 (user, Dec 19, 2026): ONE single-line row-card
+    /// height app-wide — a 44pt control (stepper circles,
+    /// toggle hit frame, date field) plus `cardPadV` top and
+    /// bottom. Text-only rows (Hard training ends) were ~39pt
+    /// beside 63pt stepper rows on the Mesocycle page; every
+    /// row card now floors at this height, multi-line content
+    /// still grows past it. Pill controls floor at
+    /// `hitTarget` (44) — buttons, inputs, unit/percent pills,
+    /// segment track, Done pill — one pill height.
+    static let rowCardHeight: CGFloat = 63
     /// Patch 282: pill/chip internal horizontal padding — the
     /// 14pt every pill already used, named once.
     static let pillPadH: CGFloat = 10.5
@@ -1538,6 +1554,7 @@ extension View {
         font(.system(size: PlatonType.body, weight: .semibold))
             .foregroundStyle(PlatonColor.text)
             .padding(.vertical, 11)
+            .frame(minHeight: PlatonLayout.hitTarget)
             .padding(.horizontal, PlatonLayout.pillPadH)
             .background(PlatonColor.surface)
             .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS, style: .continuous))
@@ -1739,10 +1756,10 @@ struct PlatonBackToTodayButton: View {
 
     var body: some View {
         Button("Back to today", action: action)
-            .font(.system(size: PlatonType.sub, weight: .bold))
+            .font(.system(size: PlatonType.sub, weight: .semibold))
             .padding(.vertical, PlatonLayout.gapRow)
             .padding(.horizontal, PlatonLayout.pillPadH)
-            .frame(minHeight: 36)
+            .frame(minHeight: PlatonLayout.hitTarget)
             .background(PlatonGradient.primaryButton)
             .foregroundStyle(PlatonColor.buttonInk)
             .clipShape(Capsule())
@@ -1825,7 +1842,7 @@ struct PlatonPickerOptionRow<Badge: View>: View {
                 badge()
                 VStack(alignment: .leading, spacing: 2) {
                     Text(label)
-                        .font(.system(size: PlatonType.body, weight: .bold))
+                        .font(.system(size: PlatonType.body, weight: .semibold))
                         .tracking(PlatonType.trackingRow)
                         .foregroundStyle(PlatonColor.text)
                     if let description {
@@ -1843,7 +1860,7 @@ struct PlatonPickerOptionRow<Badge: View>: View {
                     .accessibilityHidden(!isSelected)
             }
             .padding(PlatonLayout.gap)
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .frame(maxWidth: .infinity, minHeight: PlatonLayout.rowCardHeight, alignment: .leading)
             .background(isSelected ? selectedFill : Color.clear)
             .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusMD, style: .continuous))
             .contentShape(Rectangle())
@@ -1905,7 +1922,7 @@ struct PlatonMenuCard<Content: View>: View {
 /// Patch 206 (F224): the one menu row — title (body bold,
 /// `trackingRow`) + optional description (sub medium,
 /// muted), trailing icon (20pt, muted; danger rows ink the
-/// title `danger`), padding 12v/14h, min-height 52. Title-
+/// title `danger`), padding 12v/14h, min-height `rowCardHeight`. Title-
 /// only and described rows share the one floor.
 struct PlatonMenuRow: View {
     let title: String
@@ -1933,7 +1950,7 @@ struct PlatonMenuRow: View {
             HStack(spacing: PlatonLayout.gap) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(title)
-                        .font(.system(size: PlatonType.body, weight: .bold))
+                        .font(.system(size: PlatonType.body, weight: .semibold))
                         .tracking(PlatonType.trackingRow)
                         .foregroundStyle(isDanger ? PlatonColor.danger : PlatonColor.text)
                     if let description {
@@ -1952,7 +1969,7 @@ struct PlatonMenuRow: View {
             }
             .padding(.vertical, PlatonLayout.gap)
             .padding(.horizontal, PlatonLayout.pillPadH)
-            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+            .frame(maxWidth: .infinity, minHeight: PlatonLayout.rowCardHeight, alignment: .leading)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -2100,7 +2117,7 @@ struct PlatonDayPager: View {
         VStack(spacing: 2) {
             HStack(spacing: 3) {
                 Text(title)
-                    .font(.system(size: PlatonType.body, weight: .bold))
+                    .font(.system(size: PlatonType.body, weight: .semibold))
                     .tracking(PlatonType.trackingRow)
                     .foregroundStyle(PlatonColor.text)
                     // Patch 300: one line in the header slot —
@@ -2687,7 +2704,7 @@ struct PlatonOptionRowStyle: ButtonStyle {
             // so the 56pt floor governs).
             .padding(.horizontal, PlatonLayout.cardPadH)
             .padding(.vertical, PlatonLayout.cardPadV)
-            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+            .frame(maxWidth: .infinity, minHeight: PlatonLayout.rowCardHeight, alignment: .leading)
             // Patch 42: the label is an HStack with a Spacer, and
             // without an explicit content shape the Spacer middle
             // of the row never hit-tests — taps (and XCTest's
@@ -2785,7 +2802,7 @@ struct PlatonUnitPill: View {
     /// unit text stays centred inside the wider box.
     var minWidth: CGFloat? = nil
     /// Patch 325: see PlatonOptionRow.labelWeight.
-    var fontWeight: Font.Weight = .bold
+    var fontWeight: Font.Weight = .semibold
 
     var body: some View {
         Text(text)
@@ -2804,6 +2821,58 @@ struct PlatonUnitPill: View {
                 RoundedRectangle(cornerRadius: PlatonLayout.radiusXS, style: .continuous)
                     .stroke(PlatonColor.line, lineWidth: 1)
             )
+    }
+}
+
+/// Patch 326: the ONE compact date/time field. The system
+/// compact DatePicker renders its value in system type at
+/// system size — `.font` does not reach it — so beside
+/// Platón rows it read bigger and blacker (Mesocycle
+/// "Cycle start", Dec 19 screenshot). The picker stays the
+/// tap target and popover, rendered clear; the visible
+/// value is Platón type (body semibold) in the shared
+/// 44pt field geometry, same height as every pill/input.
+struct PlatonDateField: View {
+    @Binding var date: Date
+    var components: DatePickerComponents = .date
+    var range: ClosedRange<Date>? = nil
+
+    private var label: String {
+        components == .hourAndMinute
+            ? date.formatted(date: .omitted, time: .shortened)
+            : date.formatted(date: .abbreviated, time: .omitted)
+    }
+
+    @ViewBuilder private var picker: some View {
+        if let range {
+            DatePicker("", selection: $date, in: range, displayedComponents: components)
+        } else {
+            DatePicker("", selection: $date, displayedComponents: components)
+        }
+    }
+
+    var body: some View {
+        ZStack {
+            picker
+                .labelsHidden()
+                .datePickerStyle(.compact)
+                .colorMultiply(.clear)
+                .frame(minHeight: PlatonLayout.hitTarget)
+            Text(label)
+                .font(.system(size: PlatonType.body, weight: .semibold))
+                .foregroundStyle(PlatonColor.text)
+                .padding(.vertical, 10)
+                .padding(.horizontal, PlatonLayout.margin)
+                .frame(minHeight: PlatonLayout.hitTarget)
+                .background(PlatonColor.surfaceSecondary)
+                .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusXS, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: PlatonLayout.radiusXS, style: .continuous)
+                        .stroke(PlatonColor.line, lineWidth: 1)
+                )
+                .allowsHitTesting(false)
+        }
+        .accessibilityLabel(label)
     }
 }
 
@@ -2844,7 +2913,7 @@ struct PlatonSearchField: View {
                 .font(.system(size: PlatonLayout.glyphSearch))
                 .foregroundStyle(iconColor ?? PlatonColor.accent)
             TextField(placeholder, text: $text)
-                .font(.system(size: PlatonType.body))
+                .font(.system(size: PlatonType.body, weight: .semibold))
                 .foregroundStyle(PlatonColor.text)
                 .padding(.vertical, 11)
                 .textInputAutocapitalization(.never)
@@ -2861,6 +2930,7 @@ struct PlatonSearchField: View {
             }
         }
         .padding(.horizontal, PlatonLayout.cardPadH)
+        .frame(minHeight: PlatonLayout.hitTarget)
         .background(PlatonColor.surface)
         .clipShape(Capsule())
     }
@@ -2979,7 +3049,7 @@ struct PlatonCardRow<Trailing: View>: View {
             }
             VStack(alignment: .leading, spacing: 1) {
                 Text(title)
-                    .font(.system(size: PlatonType.body, weight: .bold))
+                    .font(.system(size: PlatonType.body, weight: .semibold))
                     .tracking(PlatonType.trackingRow)
                     // Patch 67 (V-07): `.set-row` (L1112) title
                     // color is var(--text), not SwiftUI `.primary`.
@@ -2999,13 +3069,13 @@ struct PlatonCardRow<Trailing: View>: View {
             trailing
             if showChevron {
                 Image(systemName: "chevron.right")
-                    .font(.system(size: PlatonLayout.glyphChevron))
+                    .font(.system(size: PlatonLayout.glyphChevron, weight: .semibold))
                     .foregroundStyle(PlatonColor.faint)
             }
         }
         .padding(.vertical, PlatonLayout.cardPadV)
         .padding(.horizontal, PlatonLayout.cardPadH)
-        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+        .frame(maxWidth: .infinity, minHeight: PlatonLayout.rowCardHeight, alignment: .leading)
         .background(PlatonColor.surface)
         .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS, style: .continuous))
         // Patch 73 (SH-11): `.set-row { border: 1px solid
@@ -3731,7 +3801,7 @@ struct PlatonEmptyState: View {
                     .multilineTextAlignment(.center)
             }
             Text(message)
-                .font(.system(size: compact ? PlatonType.footnote : PlatonType.sub))
+                .font(.system(size: PlatonType.sub, weight: .medium))
                 .foregroundStyle(PlatonColor.muted)
                 .multilineTextAlignment(.center)
         }
@@ -3933,7 +4003,7 @@ struct PlatonTextInput: View {
                     .padding(.vertical, 11)
                     .padding(.horizontal, PlatonLayout.pillPadH)
             }
-            .frame(minWidth: 84, maxWidth: 230)
+            .frame(minWidth: 84, maxWidth: 230, minHeight: PlatonLayout.hitTarget)
             .background(PlatonColor.surface)
             .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS, style: .continuous))
             .animation(.easeInOut(duration: 0.2), value: text)
@@ -3941,6 +4011,7 @@ struct PlatonTextInput: View {
             field
                 .padding(.vertical, 11)
                 .padding(.horizontal, PlatonLayout.pillPadH)
+                .frame(minHeight: PlatonLayout.hitTarget)
                 .background(PlatonColor.surface)
                 .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS, style: .continuous))
         }
@@ -3965,7 +4036,7 @@ struct PlatonPInput: View {
     var width: CGFloat = 84
     var keyboardType: UIKeyboardType = .decimalPad
     /// Patch 325: see PlatonOptionRow.labelWeight.
-    var fontWeight: Font.Weight = .bold
+    var fontWeight: Font.Weight = .semibold
 
     var body: some View {
         TextField("", text: $text, prompt: Text(placeholder).foregroundStyle(PlatonColor.muted))
@@ -4100,7 +4171,7 @@ struct PlatonSegmentControl<Value: Hashable>: View {
 
     private var padV: CGFloat { size == .regular ? 8 : 6 }
     private var padH: CGFloat { size == .regular ? PlatonLayout.cardPadH : PlatonLayout.gap }
-    private var segmentMinHeight: CGFloat { size == .regular ? PlatonLayout.hitTarget : 40 }
+    private var segmentMinHeight: CGFloat { size == .regular ? 36 : 32 }
 
     var body: some View {
         HStack(spacing: 2) {
@@ -4377,7 +4448,7 @@ extension Button {
 struct PlatonDangerButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .font(.system(size: PlatonType.sub, weight: .semibold))
+            .font(.system(size: PlatonType.body, weight: .bold))
             .foregroundStyle(PlatonColor.danger)
             .padding(PlatonLayout.dialogButtonPad)
             .frame(maxWidth: .infinity, minHeight: 44)
