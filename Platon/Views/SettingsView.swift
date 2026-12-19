@@ -250,8 +250,8 @@ struct SettingsView: View {
 
                     settingsRow(
                         icon: "square.and.arrow.down",
-                        title: "Export your data",
-                        subtitle: "Share your logged data as CSV files",
+                        title: "Import/Export",
+                        subtitle: "Share or import your logged data as CSV files",
                     detail: .export)
                     })
                 }
@@ -2947,7 +2947,7 @@ private enum SettingsDetail: Identifiable, Hashable {
         case .peloton: return "Peloton"
         case .cycle: return "Cycle tracking"
         case .nutrition: return "Nutrition targets"
-        case .export: return "Export your data"
+        case .export: return "Import/Export"
         case .cycleLog: return "Cycle"
         case .equipment: return "Equipment & injuries"
         case .calendar: return "Workout calendar"

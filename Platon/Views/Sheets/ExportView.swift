@@ -70,12 +70,11 @@ struct ExportView: View {
     @State private var showImportSummary = false
     @State private var importErrorText = ""
     @State private var showImportError = false
-    /// Patch 265 (P0-6): a prepared import waiting on the
-    /// review gate. Its inserts/updates sit unsaved in the
-    /// context with autosave disabled; confirming saves,
-    /// cancelling rolls back. Nil when no import is pending.
-    @State private var pendingImport: PendingImport?
-    @State private var showImportCancelled = false
+    /// Patch 304.8: no review/choose window (user, Dec 19,
+    /// 2026: "just remove that whole window. its pointless,
+    /// just do it from the previous window"). Picking files
+    /// on the Import/Export page imports them directly and
+    /// only the result dialog shows.
     /// Patch 265 (P0-2): the blob-quarantine notice, cached
     /// in state (reading it loads the preserved copies) and
     /// refreshed on appear and on the quarantine
@@ -116,38 +115,29 @@ struct ExportView: View {
         }
     }
 
-    /// Patch 304.5: the dedicated import screen shown in
-    /// the root cover. It auto-opens the picker (onAppear
-    /// below); if the picker is cancelled the cover closes
-    /// straight back to Export, and this screen is what
-    /// sits behind the review/summary dialogs — one clear
-    /// "Import from CSV" page, not a duplicate Export page.
+    /// Patch 304.8: the root import host is no longer a
+    /// "choose your file" window — it has no buttons or
+    /// instructions to tap. It exists only as the root
+    /// cover (Patch 304.3) whose hierarchy presents the
+    /// Files picker, so the picker's dismissal cannot
+    /// unwind the Settings stack; the user taps Choose
+    /// CSV files on the Import/Export page, picks, the
+    /// import runs, and only the result dialog shows
+    /// here before OK returns to Import/Export. While
+    /// the picker opens / the import runs this is just
+    /// a plain progress screen.
     private var importHostBody: some View {
         VStack(alignment: .leading, spacing: PlatonLayout.gap) {
             PlatonSectionHeader(title: "Import from CSV")
                 .padding(.bottom, -PlatonLayout.gap)
-            Text("Choose CSV files exported by Platón. You'll review exactly what will be added or replaced before anything is saved — nothing is deleted.")
-                .font(.system(size: PlatonType.sub, weight: .medium))
-                .foregroundStyle(PlatonColor.muted)
-                .lineSpacing(3)
-            if isImporting {
-                HStack(spacing: PlatonLayout.gapRow) {
-                    ProgressView()
-                    Text("Preparing import…")
-                        .font(.system(size: PlatonType.sub))
-                        .foregroundStyle(PlatonColor.muted)
-                }
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, PlatonLayout.gap)
+            HStack(spacing: PlatonLayout.gapRow) {
+                ProgressView()
+                Text(isImporting ? "Importing…" : "Opening Files…")
+                    .font(.system(size: PlatonType.sub))
+                    .foregroundStyle(PlatonColor.muted)
             }
-            Button("Choose CSV files") { presentImportPicker() }
-                .platonPrimary()
-                .disabled(isImporting || pendingImport != nil)
-            Button("Cancel") { closeImportHostIfNeeded() }
-                .font(.system(size: PlatonType.sub, weight: .semibold))
-                .foregroundStyle(PlatonColor.text)
-                .frame(maxWidth: .infinity, minHeight: 44)
-                .disabled(isImporting || pendingImport != nil)
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, PlatonLayout.gap)
             Spacer()
         }
         .padding(PlatonLayout.margin)
@@ -164,7 +154,7 @@ struct ExportView: View {
                 // Patch 59 (E-02): `.set-sec` heading above the
                 // intro (it duplicates the page title, as the
                 // Appearance heading does).
-                PlatonSectionHeader(title: "Export your data")
+                PlatonSectionHeader(title: "Import/Export")
                     .padding(.bottom, -PlatonLayout.gap)
                 // Patch 67 (V-81): `.set-note` — faint 14/500,
                 // line-height 1.45. Wording is unchanged: the
@@ -225,15 +215,12 @@ struct ExportView: View {
                     shareMergedExport()
                 }
                 .platonPrimary()
-                // Patch 265 (P0-6): no export while an import
-                // waits on review — it would export the
-                // unsaved, unconfirmed data.
-                .disabled(isExporting || isImporting || pendingImport != nil)
+                .disabled(isExporting || isImporting)
 
                 if isExporting || isImporting {
                     HStack(spacing: PlatonLayout.gapRow) {
                         ProgressView()
-                        Text(isExporting ? "Preparing export…" : "Preparing import…")
+                        Text(isExporting ? "Preparing export…" : "Importing…")
                             .font(.system(size: PlatonType.sub))
                             .foregroundStyle(PlatonColor.muted)
                     }
@@ -290,7 +277,7 @@ struct ExportView: View {
                         .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS, style: .continuous))
                     }
                     .buttonStyle(.plain)
-                    .disabled(isExporting || isImporting || pendingImport != nil)
+                    .disabled(isExporting || isImporting)
                 }
 
                 // Patch 103: Share Selected shares only the
@@ -317,8 +304,8 @@ struct ExportView: View {
                     .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS, style: .continuous))
                 }
                 .buttonStyle(.plain)
-                .disabled(selectedFilenames.isEmpty || isExporting || isImporting || pendingImport != nil)
-                .opacity(selectedFilenames.isEmpty || isExporting || isImporting || pendingImport != nil ? PlatonOpacity.disabled : 1)
+                .disabled(selectedFilenames.isEmpty || isExporting || isImporting)
+                .opacity(selectedFilenames.isEmpty || isExporting || isImporting ? PlatonOpacity.disabled : 1)
 
                 // Patch 100: CSV import (backup/restore). Same
                 // heading/note/row treatment as the export
@@ -330,7 +317,7 @@ struct ExportView: View {
                 // CSV files exported by Platón are read.
                 PlatonSectionHeader(title: "Import from CSV")
                     .padding(.bottom, -PlatonLayout.gap)
-                Text("Import merges into your existing data: entries for a day you already have update that day, everything else is added, and nothing is deleted. Choose CSV files exported by Platón — individual files are matched by name, and the single merged export file is recognized by its contents, so it imports even if renamed. Unknown files are skipped. You'll review exactly what will be added or replaced before anything is saved.")
+                Text("Import merges into your existing data: entries for a day you already have update that day, everything else is added, and nothing is deleted. Choose CSV files exported by Platón — individual files are matched by name, and the single merged export file is recognized by its contents, so it imports even if renamed. Unknown files are skipped. Files import as soon as you choose them.")
                     .font(.system(size: PlatonType.sub, weight: .medium))
                     .foregroundStyle(PlatonColor.muted)
                     .lineSpacing(3)
@@ -339,8 +326,7 @@ struct ExportView: View {
                     // presents the picker itself — it asks
                     // MainTabView for the root import cover.
                     // Only the host instance (already in that
-                    // cover) presents directly, e.g. retrying
-                    // after a cancelled review.
+                    // cover) presents directly.
                     if importHost {
                         presentImportPicker()
                     } else {
@@ -365,7 +351,7 @@ struct ExportView: View {
                     .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS, style: .continuous))
                 }
                 .buttonStyle(.plain)
-                .disabled(isImporting || pendingImport != nil)
+                .disabled(isImporting)
 
             }
             .padding(PlatonLayout.margin)
@@ -376,7 +362,7 @@ struct ExportView: View {
         // the chrome wrapper; the Done toolbar item is removed
         // (UM-22) — this is a pushed page, so the chrome bar's
         // back circle is the exit.
-        .platonSheetTopChrome(title: "Export your data")
+        .platonSheetTopChrome(title: "Import/Export")
         // Patch 100: the CSV importer, the per-file import
         // summary, and the import-failure dialog. The summary
         // dialog and the error dialog never show together: a run
@@ -404,60 +390,20 @@ struct ExportView: View {
         .onReceive(NotificationCenter.default.publisher(for: .platonBlobQuarantined)) { _ in
             quarantineNotice = BlobQuarantine.userMessage
         }
-        // Patch 265 (P0-6): leaving the page with an import
-        // still awaiting review cancels it silently — the
-        // unsaved changes roll back and autosave is restored,
-        // so no later save elsewhere can persist an
-        // unconfirmed import.
+        // Patch 304.8: leaving mid-import cancels it — the
+        // unsaved changes roll back and autosave is restored.
         .onDisappear { pageOnDisappear() }
     }
 
 
-    /// Patch 304.5: the import/export dialogs, shared by
-    /// the pushed Export page and the root import host so
-    /// both show the identical review/summary/error gates.
+    /// Patch 304.8: result dialogs only — no Review
+    /// import gate and no Import cancelled dialog. The
+    /// import runs straight after the picker; this shows
+    /// the outcome (complete / failed), shared by the
+    /// pushed Import/Export page and the root host.
     @ViewBuilder
     private var importDialogs: some View {
-        if let pendingImport {
-            // Patch 265 (P0-6): the overwrite preview and
-            // confirm gate. Scrim tap and the dialog's
-            // close both mean cancel — nothing is saved
-            // until Import is tapped.
-            PlatonPopDialog(title: "Review import", onClose: { cancelPendingImport() }) {
-                VStack(alignment: .leading, spacing: 0) {
-                    ScrollView {
-                        Text(pendingImport.previewText)
-                            .font(.system(size: PlatonType.body))
-                            .lineSpacing(PlatonType.body * 0.55)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                    }
-                    .frame(maxHeight: 300)
-                    .padding(.top, 8)
-                    Button("Import") { confirmPendingImport() }
-                        .platonPopStart()
-                        .padding(.top, 11)
-                    Button("Cancel") { cancelPendingImport() }
-                        .font(.system(size: PlatonType.sub, weight: .semibold))
-                        .foregroundStyle(PlatonColor.text)
-                        .padding(PlatonLayout.dialogButtonPad)
-                        .frame(maxWidth: .infinity, minHeight: 44)
-                        .overlay(RoundedRectangle(cornerRadius: PlatonLayout.radiusM, style: .continuous).stroke(PlatonColor.line, lineWidth: 1))
-                        .padding(.top, 11)
-                }
-            }
-        } else if showImportCancelled {
-            PlatonPopDialog(title: "Import cancelled", onClose: { showImportCancelled = false; closeImportHostIfNeeded() }) {
-                VStack(alignment: .leading, spacing: 0) {
-                    Text("Nothing was changed.")
-                        .font(.system(size: PlatonType.body))
-                        .lineSpacing(PlatonType.body * 0.55)
-                        .padding(.top, 8)
-                    Button("OK") { showImportCancelled = false; closeImportHostIfNeeded() }
-                        .platonPopStart()
-                        .padding(.top, 11)
-                }
-            }
-        } else if showExportError {
+        if showExportError {
             PlatonPopDialog(title: "Export failed", onClose: { showExportError = false }) {
                 VStack(alignment: .leading, spacing: 0) {
                     Text("No files could be written. Nothing was shared — try again.")
@@ -511,8 +457,9 @@ struct ExportView: View {
         // user lands straight in Files. The picker is
         // presented from the cover's hierarchy — its
         // dismissal returns here, never to a popped
-        // Settings stack, and the review gate shows
-        // inside the cover.
+        // Settings stack; the import then runs and only
+        // its result dialog shows inside the cover
+        // (Patch 304.8 — no review/choose window).
         if importHost, !didAutoPresentImportPicker {
             didAutoPresentImportPicker = true
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
@@ -522,10 +469,9 @@ struct ExportView: View {
     }
 
     private func pageOnDisappear() {
-        // Patch 279 (QA S2): also mid-preparation.
-        if pendingImport != nil || isImporting {
+        // Patch 279 (QA S2): leaving mid-import cancels it.
+        if isImporting {
             importTask?.cancel()
-            pendingImport = nil
             modelContext.rollback()
             modelContext.autosaveEnabled = true
         }
@@ -714,7 +660,7 @@ struct ExportView: View {
         // second tap while the sheet is up is ignored, and
         // there is no SwiftUI sheet binding anywhere in the
         // presentation path (see `presentShareSheet`).
-        guard !isExporting, !isImporting, pendingImport == nil, !sections.isEmpty else { return }
+        guard !isExporting, !isImporting, !sections.isEmpty else { return }
         isExporting = true
         Task { @MainActor in
             await Task.yield()
@@ -772,7 +718,7 @@ struct ExportView: View {
         // Same re-entrancy protection as `shareSections`: the
         // guard is the only one, and `isExporting` stays true
         // until the activity controller's completion fires.
-        guard !isExporting, !isImporting, pendingImport == nil else { return }
+        guard !isExporting, !isImporting else { return }
         isExporting = true
         Task { @MainActor in
             await Task.yield()
@@ -958,7 +904,7 @@ struct ExportView: View {
         /// applied only after the model save succeeds.
         var pendingDefaults: [CSVImportService.UserDefaultsImport] = []
         /// Patch 275: prepared daily check-in merges, applied
-        /// only after the review gate confirms.
+        /// only after the model save succeeds.
         var pendingDailyCheckIns: [CSVImportService.DailyCheckInImport] = []
         var dailyCheckInRaw: String
     }
@@ -1057,7 +1003,7 @@ struct ExportView: View {
             return counts
         case CSVExportService.dailyCheckInsFilename:
             // Patch 275: prepare only — apply() runs after
-            // the review gate confirms (confirmPendingImport).
+            // the model save succeeds (importFiles).
             let prepared = CSVImportService.prepareDailyCheckInImport(
                 rows, existingRaw: state.dailyCheckInRaw)
             state.dailyCheckInRaw = prepared.mergedRaw
@@ -1074,160 +1020,8 @@ struct ExportView: View {
         }
     }
 
-    /// Patch 265 (P0-6): one prepared import awaiting the
-    /// review gate. The model inserts/updates are already
-    /// applied to the context but UNSAVED, with autosave
-    /// disabled for exactly the pending window, so nothing
-    /// persists — including on backgrounding — until the
-    /// user taps Import. Cancel rolls the context back.
-    /// Prepared UserDefaults merges ride along unapplied,
-    /// as before (they apply only after a successful save).
-    private struct PendingImport {
-        var previewText: String
-        var summaryLines: [String]
-        var didChange: Bool
-        var pendingDefaults: [CSVImportService.UserDefaultsImport]
-        var pendingDailyCheckIns: [CSVImportService.DailyCheckInImport] = []
-    }
-
-    /// One section's outcome, for the preview: its display
-    /// label, its section filename (for the replacement
-    /// wording), and its counts.
-    private struct ImportPreviewEntry {
-        var label: String
-        var filename: String
-        var counts: CSVImportService.ImportCounts
-    }
-
-    /// Plain-English replacement wording per section, shown
-    /// in the preview only for sections that will update
-    /// existing records. Sections not listed only add or
-    /// merge without replacing.
-    private static func replacementWording(for filename: String) -> String? {
-        switch filename {
-        case "weigh-ins.csv":
-            return "Weigh-ins on days you already have will be replaced."
-        case "workouts.csv":
-            return "Workouts with the same day and name will merge with yours — exercises and sets only in your current data are kept."
-        case "tape-measurements.csv":
-            return "Tape measurements and photo references for days you already have will be updated."
-        case "check-ins.csv":
-            return "Check-ins for weeks you already have will be replaced."
-        case CSVExportService.dailyCheckInsFilename:
-            return "Daily check-ins for days you already have will be replaced."
-        case "cycle-starts.csv":
-            return "Cycle starts will merge into your existing cycle data."
-        case "profile-targets.csv":
-            return "Your profile and targets will be updated from the file."
-        case "custom-foods.csv":
-            return "Custom foods with the same name and brand will be replaced."
-        case "saved-meals.csv":
-            return "Saved meals with the same name and creation date will merge — items only in your current meal are kept."
-        case "training-programs.csv":
-            return "Programs with the same name and creation date will merge — days, routines, and exercises only in your current program are kept. An active program in the file will become your active program."
-        case "custom-drinks.csv":
-            return "Custom drinks with the same name and brand will be replaced."
-        case "recipes.csv":
-            return "Matching recipes will merge — ingredients only in your current recipe are kept."
-        case "dexa-results.csv":
-            return "DEXA results on days you already have will be replaced."
-        case "steps.csv":
-            return "Step counts on days you already have will be replaced."
-        case CSVExportService.dayPlanFilename:
-            return "Day-plan additions and day names you already have will be replaced."
-        case CSVExportService.userDefaultsFilename:
-            return "Saved units, last-used servings, favorite drinks, cached foods, and custom exercises will merge with yours."
-        default:
-            return nil
-        }
-    }
-
-    /// Builds the review-gate text: totals first, then what
-    /// will be replaced, then the per-file/section counts,
-    /// then anything that could not be read. Nothing is
-    /// saved until the user confirms — the text says so.
-    private static func importPreviewText(
-        entries: [ImportPreviewEntry], failedLines: [String]
-    ) -> String {
-        let added = entries.reduce(0) { $0 + $1.counts.inserted }
-        let updated = entries.reduce(0) { $0 + $1.counts.updated }
-        let skipped = entries.reduce(0) { $0 + $1.counts.skipped }
-        var lines: [String] = []
-        lines.append("Nothing is saved until you tap Import.")
-        lines.append("")
-        lines.append("\(added) added, \(updated) updated, \(skipped) skipped. Nothing is deleted.")
-        if skipped > 0 {
-            // Patch 295: skipped was a bare number.
-            lines.append("Skipped rows were duplicates, or had missing or invalid values, and will not be imported.")
-        }
-        var seenWording: Set<String> = []
-        for entry in entries where entry.counts.updated > 0
-            // An inserted active program still deactivates
-            // the current one, and an inserted profile still
-            // becomes the profile: warn on any change there.
-            || ((entry.filename == "training-programs.csv"
-                 || entry.filename == "profile-targets.csv")
-                && entry.counts.inserted > 0) {
-            guard let wording = replacementWording(for: entry.filename),
-                  seenWording.insert(wording).inserted else { continue }
-            lines.append("")
-            lines.append(wording)
-        }
-        lines.append("")
-        for entry in entries {
-            lines.append("\(entry.label): \(entry.counts.inserted) added, \(entry.counts.updated) updated, \(entry.counts.skipped) skipped.")
-        }
-        if !failedLines.isEmpty {
-            lines.append("")
-            lines.append(contentsOf: failedLines)
-        }
-        return lines.joined(separator: "\n")
-    }
-
-    /// Patch 265 (P0-6): confirms the pending import — the
-    /// checked save (Patch 154), then the prepared
-    /// UserDefaults merges, then the summary. Autosave is
-    /// restored on every path.
-    private func confirmPendingImport() {
-        guard let pending = pendingImport else { return }
-        pendingImport = nil
-        modelContext.autosaveEnabled = true
-        var saveError: Error?
-        if pending.didChange {
-            do {
-                try modelContext.save()
-            } catch {
-                modelContext.rollback()
-                saveError = error
-            }
-        }
-        if saveError == nil {
-            for defaults in pending.pendingDefaults { defaults.apply() }
-            for daily in pending.pendingDailyCheckIns { daily.apply() }
-        }
-        if let saveError {
-            importErrorText = "The import could not be saved: \(saveError.localizedDescription) Nothing was saved — try importing again."
-            showImportError = true
-        } else {
-            importSummaryText = pending.summaryLines.joined(separator: "\n")
-            showImportSummary = true
-        }
-    }
-
-    /// Patch 265 (P0-6): cancels the pending import. The
-    /// unsaved inserts/updates roll back, the prepared
-    /// UserDefaults merges are discarded unapplied, and
-    /// autosave is restored.
-    private func cancelPendingImport() {
-        guard pendingImport != nil else { return }
-        pendingImport = nil
-        modelContext.rollback()
-        modelContext.autosaveEnabled = true
-        showImportCancelled = true
-    }
-
-    /// Patch 304.3: closes the root import cover (summary /
-    /// error / cancelled acknowledged, or picker cancelled),
+    /// Patch 304.3: closes the root import cover (result
+    /// acknowledged, or picker cancelled),
     /// returning to the pushed Export page exactly as left.
     /// No-op on the pushed instance, whose dismiss would pop.
     private func closeImportHostIfNeeded() {
@@ -1321,7 +1115,7 @@ struct ExportView: View {
         ) {
             // Patch 304.1: the delegate fires BEFORE the
             // dismissal transition finishes. Starting the
-            // import (state churn, model inserts, review
+            // import (state churn, model inserts, result
             // overlay) inside that transition is what still
             // unwound the stack after Patch 304 — the video
             // shows Export return, then pop to Dashboard.
@@ -1463,13 +1257,11 @@ struct ExportView: View {
         return best
     }
 
-    /// Reads, parses, and prepares each picked file in
-    /// turn, then — Patch 265 (P0-6) — stops at the review
-    /// gate whenever anything would change: the preview
-    /// shows the counts and replacements, and only
-    /// confirming saves (see `confirmPendingImport`). A run
-    /// that changes nothing reports its summary/error
-    /// directly, as before. Parsing runs off-main
+    /// Reads, parses, and imports each picked file in
+    /// turn, then saves directly — Patch 304.8 removed
+    /// the review/choose window at the user's request, so
+    /// picking the files IS the confirmation and only the
+    /// result dialog shows. Parsing runs off-main
     /// (Patch 206, W6-16); every model insert/update stays
     /// on the main actor. Picked URLs
     /// are security-scoped, so each is accessed only while it
@@ -1480,15 +1272,14 @@ struct ExportView: View {
         guard !urls.isEmpty, !isImporting else { return }
         isImporting = true
         // Patch 279 (QA S2): autosave off BEFORE any insert/
-        // update is applied, not after preparation — nothing
-        // unreviewed can persist on backgrounding. Restored
-        // in the no-change branches below, or by confirm/
-        // cancel/onDisappear for the pending branch.
+        // update is applied, so a half-finished import
+        // cannot persist on backgrounding. Restored on
+        // every exit below (and by onDisappear if the page
+        // goes away mid-import).
         modelContext.autosaveEnabled = false
         defer { isImporting = false }
         var lines: [String] = []
         var failedLines: [String] = []
-        var previewEntries: [ImportPreviewEntry] = []
         var didChange = false
         var state = ImportState(
             weighIns: weighIns, foodEntries: foodEntries, sessions: sessions,
@@ -1502,7 +1293,11 @@ struct ExportView: View {
             dailyCheckInRaw: dailyCheckInHistoryRaw
         )
         for url in urls {
-            if Task.isCancelled { return }
+            if Task.isCancelled {
+                modelContext.rollback()
+                modelContext.autosaveEnabled = true
+                return
+            }
             let filename = url.lastPathComponent
             let accessing = url.startAccessingSecurityScopedResource()
             defer { if accessing { url.stopAccessingSecurityScopedResource() } }
@@ -1539,7 +1334,11 @@ struct ExportView: View {
                 failedLines.append("\(filename): could not be parsed — \(error.localizedDescription)")
                 continue
             }
-            if Task.isCancelled { return }
+            if Task.isCancelled {
+                modelContext.rollback()
+                modelContext.autosaveEnabled = true
+                return
+            }
             if let chunks = mergedChunks {
                 for chunk in chunks {
                     switch chunk {
@@ -1557,9 +1356,6 @@ struct ExportView: View {
                                 filename: filename, bytes: fileBytes,
                                 rowsRead: rows.count, text: text))
                         }
-                        previewEntries.append(ImportPreviewEntry(
-                            label: "\(filename): [\(sectionFilename)]",
-                            filename: sectionFilename, counts: counts))
                     case .malformed(let sectionFilename, let message):
                         failedLines.append("\(filename): [\(sectionFilename)] could not be imported — \(message)")
                     }
@@ -1573,11 +1369,15 @@ struct ExportView: View {
                 failedLines.append("\(filename): could not be parsed — \(error.localizedDescription)")
                 continue
             }
-            if Task.isCancelled { return }
+            if Task.isCancelled {
+                modelContext.rollback()
+                modelContext.autosaveEnabled = true
+                return
+            }
             // Patch 304.4: contents first, filename second.
             // A renamed / duplicate-suffixed copy still
             // imports as its real section and reaches the
-            // review gate instead of 0 added, no review.
+            // import instead of 0 added.
             let sectionFilename = CSVImportService.sectionFilename(forHeaderText: text)
                 ?? CSVImportService.normalizedSectionFilename(filename)
             guard let counts = importRows(rows, filename: sectionFilename, state: &state) else {
@@ -1595,17 +1395,13 @@ struct ExportView: View {
                     filename: filename, bytes: fileBytes,
                     rowsRead: rows.count, text: text))
             }
-            previewEntries.append(ImportPreviewEntry(
-                label: filename, filename: sectionFilename, counts: counts))
         }
-        // Patch 265 (P0-6): the review gate. Anything that
-        // would change — model inserts/updates or a
-        // UserDefaults merge — waits for the user's confirm
-        // with autosave disabled, so the unsaved changes
-        // cannot persist on backgrounding or a stray save
-        // elsewhere. Confirming runs the checked save
-        // (Patch 154) and then the defaults merges
-        // (Patch 206, F183); cancelling rolls back.
+        // Patch 304.8: no review gate — save directly.
+        // The checked save runs first; the prepared
+        // UserDefaults / daily check-in merges apply only
+        // after it succeeds (Patch 206 F183 / Patch 275).
+        // A failed save rolls everything back and reports
+        // the failure; autosave is restored on every path.
         let defaultsChanged = state.pendingDefaults.contains {
             $0.counts.inserted > 0 || $0.counts.updated > 0
         } || state.pendingDailyCheckIns.contains {
@@ -1613,13 +1409,25 @@ struct ExportView: View {
         }
         let allLines = lines + failedLines
         if didChange || defaultsChanged {
-            pendingImport = PendingImport(
-                previewText: Self.importPreviewText(
-                    entries: previewEntries, failedLines: failedLines),
-                summaryLines: allLines,
-                didChange: didChange,
-                pendingDefaults: state.pendingDefaults,
-                pendingDailyCheckIns: state.pendingDailyCheckIns)
+            modelContext.autosaveEnabled = true
+            var saveError: Error?
+            if didChange {
+                do {
+                    try modelContext.save()
+                } catch {
+                    modelContext.rollback()
+                    saveError = error
+                }
+            }
+            if saveError == nil {
+                for defaults in state.pendingDefaults { defaults.apply() }
+                for daily in state.pendingDailyCheckIns { daily.apply() }
+                importSummaryText = allLines.joined(separator: "\n")
+                showImportSummary = true
+            } else if let saveError {
+                importErrorText = "The import could not be saved: \(saveError.localizedDescription) Nothing was saved — try importing again."
+                showImportError = true
+            }
         } else if lines.isEmpty {
             modelContext.rollback()
             modelContext.autosaveEnabled = true

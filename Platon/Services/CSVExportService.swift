@@ -2954,8 +2954,9 @@ enum CSVImportService {
     // MARK: Daily check-ins (Patch 275, prepared merge)
 
     /// Prepared daily-check-in merge: the merged history raw
-    /// string, applied by the caller only after the import
-    /// review gate confirms (same pattern as UserDefaults).
+    /// string, applied by the caller only after the import's
+    /// model save succeeds (same pattern as UserDefaults;
+    /// Patch 304.8 removed the review gate).
     struct DailyCheckInImport {
         var mergedRaw: String
         var counts = ImportCounts()
