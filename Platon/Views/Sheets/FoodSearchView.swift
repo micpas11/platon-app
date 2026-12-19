@@ -3477,18 +3477,14 @@ struct CustomFoodPage: View {
                 // Serving: one `.prow` row — the amount field
                 // plus the unit Menu (`.punit` pill label, as in
                 // Add Food), not two separate rows.
-                // Patch 318: balanced three columns as in
-                // Add Food (equal flexible label/unit
-                // containers, amount box dead centre, unit
-                // pill trailing) — this row carried the same
-                // bare `.frame(maxWidth: 130)` phantom gap.
+                // Patch 318.2: label, amount, unit together
+                // on the left, spacer after, as Add Food.
                 HStack(spacing: PlatonLayout.gap) {
                     Text("Serving")
                         .font(.system(size: PlatonType.body, weight: .semibold))
                         .foregroundStyle(PlatonColor.text)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                    // Patch 206 (F227): shared numeric field,
-                    // paired with the unit pill as in Add Food.
+                    // Patch 206 (F227): shared numeric
+                    // field, paired with the unit pill.
                     PlatonPInput(text: $servingAmount)
                         .focused($fieldFocused)
                     Menu {
@@ -3496,12 +3492,18 @@ struct CustomFoodPage: View {
                             Button(unit) { servingUnit = unit }
                         }
                     } label: {
+                        // `fixedSize` makes the 130pt cap
+                        // a maximum, not a reserved
+                        // column: short units stay compact
+                        // beside the amount, long custom
+                        // units still truncate.
                         PlatonUnitPill(text: servingUnit, minWidth: 56)
                             .lineLimit(1)
                             .minimumScaleFactor(0.8)
                             .frame(maxWidth: 130)
-                            .frame(maxWidth: .infinity, alignment: .trailing)
+                            .fixedSize(horizontal: true, vertical: false)
                     }
+                    Spacer()
                 }
                 .padding(.horizontal, PlatonLayout.cardPadH)
                 .padding(.vertical, PlatonLayout.cardPadV)
