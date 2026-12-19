@@ -7132,7 +7132,12 @@ struct LiveWorkoutView: View {
                     // hiding the edited row in the gap. Cap at the
                     // home-indicator inset: flush above keyboard when
                     // typing, clear of the indicator when not.
-                    .padding(.bottom, min(proxy.safeAreaInsets.bottom, 34))
+                    // Patch 321: the ignored bottom container can
+                    // report a zero inset, leaving the timer row
+                    // clipped by the physical screen edge. Keep an
+                    // 8pt floor so the row always sits a tiny bit
+                    // clear, without floating it above the keyboard.
+                    .padding(.bottom, max(min(proxy.safeAreaInsets.bottom, 34), 8))
                     .background(PlatonColor.surfaceSolid)
                     .clipShape(UnevenRoundedRectangle(topLeadingRadius: PlatonLayout.radiusRow, topTrailingRadius: PlatonLayout.radiusRow, style: .continuous))
                     .overlay(alignment: .top) {
@@ -7146,8 +7151,9 @@ struct LiveWorkoutView: View {
             // screen edge with workout content peeking out
             // underneath it (Dec 15 screenshot). Extend dim +
             // bar to the physical bottom edge; the bar's own
-            // bottom padding (proxy inset above) keeps the
-            // timer row clear of the home indicator.
+            // bottom padding (capped proxy inset with Patch
+            // 321's 8pt floor above) keeps the timer row clear
+            // of the screen edge.
             .ignoresSafeArea(.container, edges: .bottom)
         }
     }
