@@ -1170,8 +1170,10 @@ struct ExportView: View {
         filename: String, bytes: Int, rowsRead: Int, text: String
     ) -> String {
         let kb = max(1, bytes / 1024)
-        let firstLine = text.components(separatedBy: .newlines) // Patch 304.7: CRLF is one Character; split(whereSeparator:) never matched it
-            .first.map(String.init) ?? ""
+        // Patch 304.7: CRLF is one Character; split(whereSeparator:) never matched it.
+        // Patch 304.9: components(separatedBy:) already yields [String], so
+        // .first is a String — .map(String.init) was ambiguous and failed to compile.
+        let firstLine = text.components(separatedBy: .newlines).first ?? ""
         let columns = firstLine.split(separator: ",").prefix(4)
             .map { $0.trimmingCharacters(in: .whitespaces) }
             .joined(separator: ", ")
