@@ -118,7 +118,7 @@ enum DexaPDFParser {
             request.usesLanguageCorrection = false
             let handler = VNImageRequestHandler(cgImage: cgImage, options: [:])
             try? handler.perform([request])
-            let lines = (request.results as? [VNRecognizedTextObservation] ?? [])
+            let lines = (request.results ?? [])
                 .compactMap { $0.topCandidates(1).first?.string }
             pages.append(lines.joined(separator: "\n"))
         }
