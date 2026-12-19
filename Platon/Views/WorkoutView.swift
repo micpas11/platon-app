@@ -8137,9 +8137,9 @@ struct LiveWorkoutView: View {
                 holdTimeCell(exerciseIndex: exerciseIndex, setIndex: setIndex, runStart: isTimingThisRow ? holdTimerRun?.start : nil, previousSet: previousSet)
             } else {
                 setFieldCell(kind: .weight, exerciseIndex: exerciseIndex, setIndex: setIndex, ghost: previousSet.flatMap { $0.weight > 0 ? $0.weight.cleanNumber : nil })
-                weightArrowPair(highlightUp: showSuggestion && weightArrow == .up, highlightDown: showSuggestion && weightArrow == .down)
+                weightArrowPair(exerciseIndex: exerciseIndex, setIndex: setIndex, previousSet: previousSet, highlightUp: showSuggestion && weightArrow == .up, highlightDown: showSuggestion && weightArrow == .down)
                 setFieldCell(kind: .reps, exerciseIndex: exerciseIndex, setIndex: setIndex, ghost: previousSet.flatMap { $0.reps > 0 ? String($0.reps) : nil })
-                repsArrowPair(highlightUp: showSuggestion && repsArrow == .up, highlightDown: showSuggestion && repsArrow == .down)
+                repsArrowPair(exerciseIndex: exerciseIndex, setIndex: setIndex, previousSet: previousSet, highlightUp: showSuggestion && repsArrow == .up, highlightDown: showSuggestion && repsArrow == .down)
                 effortCircleButton(exerciseIndex: exerciseIndex, setIndex: setIndex, previousSet: previousSet)
             }
         }
@@ -8170,38 +8170,70 @@ struct LiveWorkoutView: View {
         .opacity(isMutedType ? 0.62 : 1)
     }
 
-    /// Patch 320.1: weight arrows are display-only
-    /// suggestion indicators (user Dec 19, 2026: "they
-    /// should just show not do anything"). No Button, no
-    /// tap action, no hit testing — the suggested
-    /// direction renders accent, the other muted.
-    private func weightArrowPair(highlightUp: Bool, highlightDown: Bool) -> some View {
-        suggestionArrowPair(highlightUp: highlightUp, highlightDown: highlightDown)
-    }
-
-    /// Patch 320.1: reps arrows, same display-only
-    /// indicator directly right of the reps box.
-    private func repsArrowPair(highlightUp: Bool, highlightDown: Bool) -> some View {
-        suggestionArrowPair(highlightUp: highlightUp, highlightDown: highlightDown)
-    }
-
-    private func suggestionArrowPair(highlightUp: Bool, highlightDown: Bool) -> some View {
+    /// Patch 298: the up/down weight steppers for one set
+    /// row — two 25×40 buttons in the 54pt slot between
+    /// REPS and EFFORT. The suggested direction (when an
+    /// overload suggestion applies) renders accent; the
+    /// other stays muted, so guidance survives without
+    /// hiding either arrow.
+    private func weightArrowPair(exerciseIndex: Int, setIndex: Int, previousSet: LoggedSet?, highlightUp: Bool, highlightDown: Bool) -> some View {
+        let kind = LiveExerciseLookup.byId[exercises[exerciseIndex].exerciseId]
+            .map { equipmentKind(forEquipment: $0.equipment) } ?? .other
+        let step: Double = switch kind {
+        case .machine, .barbell: 5
+        case .dumbbell, .bodyweight, .other: 2.5
+        }
         func arrow(up: Bool, highlighted: Bool) -> some View {
-            Image(systemName: up ? "chevron.up" : "chevron.down")
-                // Arrows 1pt smaller (user Dec 17, 2026).
-                .font(.system(size: PlatonType.sub - 1, weight: .bold))
-                .foregroundStyle(highlighted ? PlatonColor.accent : PlatonColor.muted)
-                .frame(width: 16, height: 40)
-                .background(PlatonColor.linkSoft)
-                .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusXS, style: .continuous))
+            Button {
+                let current = exercises[exerciseIndex].sets[setIndex].weight
+                let base = current > 0 ? current : (previousSet?.weight ?? 0)
+                exercises[exerciseIndex].sets[setIndex].weight =
+                    max(0, base + (up ? step : -step))
+            } label: {
+                Image(systemName: up ? "chevron.up" : "chevron.down")
+                    // Arrows 1pt smaller (user Dec 17, 2026).
+                    .font(.system(size: PlatonType.sub - 1, weight: .bold))
+                    .foregroundStyle(highlighted ? PlatonColor.accent : PlatonColor.muted)
+                    .frame(width: 16, height: 40)
+                    .background(PlatonColor.linkSoft)
+                    .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusXS, style: .continuous))
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("\(up ? "Increase" : "Decrease") weight by \(step.cleanNumber) pounds")
         }
         return HStack(spacing: 4) {
             arrow(up: true, highlighted: highlightUp)
             arrow(up: false, highlighted: highlightDown)
         }
         .frame(width: 36, height: 40)
-        .allowsHitTesting(false)
-        .accessibilityHidden(true)
+    }
+
+    /// Patch 320: reps steppers, same shape as the weight
+    /// pair, directly right of the reps box. Steps 1 rep;
+    /// a blank field steps from the grayed previous reps.
+    private func repsArrowPair(exerciseIndex: Int, setIndex: Int, previousSet: LoggedSet?, highlightUp: Bool, highlightDown: Bool) -> some View {
+        func arrow(up: Bool, highlighted: Bool) -> some View {
+            Button {
+                let current = exercises[exerciseIndex].sets[setIndex].reps
+                let base = current > 0 ? current : (previousSet?.reps ?? 0)
+                exercises[exerciseIndex].sets[setIndex].reps =
+                    max(0, base + (up ? 1 : -1))
+            } label: {
+                Image(systemName: up ? "chevron.up" : "chevron.down")
+                    .font(.system(size: PlatonType.sub - 1, weight: .bold))
+                    .foregroundStyle(highlighted ? PlatonColor.accent : PlatonColor.muted)
+                    .frame(width: 16, height: 40)
+                    .background(PlatonColor.linkSoft)
+                    .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusXS, style: .continuous))
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("\(up ? "Increase" : "Decrease") reps by 1")
+        }
+        return HStack(spacing: 4) {
+            arrow(up: true, highlighted: highlightUp)
+            arrow(up: false, highlighted: highlightDown)
+        }
+        .frame(width: 36, height: 40)
     }
 
     /// The floating Done pill (Patch 175): capsule styling
