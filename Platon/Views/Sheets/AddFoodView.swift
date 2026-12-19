@@ -25,15 +25,18 @@ struct AddFoodView: View {
     /// Patch 99: when set, a fresh (non-edit, non-pick) save
     /// calls this instead of the plain pop — the search sheet
     /// passes its sheet dismiss so a single add returns to
-    /// the Nutrition tab. Nil everywhere else.
-    var onLogged: (() -> Void)? = nil
+    /// the Nutrition tab. Nil everywhere else. Patch 323:
+    /// carries the meal actually logged into (`selectedMeal`,
+    /// which the picker may have changed) so that section
+    /// expands on return.
+    var onLogged: ((Meal) -> Void)? = nil
 
     /// The meal this entry logs into. A local state (not the passed-in
     /// `meal` directly) so the detail shows a meal picker the user can
     /// change before saving.
     @State private var selectedMeal: Meal
 
-    init(food: FoodItem, meal: Meal, date: Date, existingEntry: FoodEntry? = nil, onPick: ((QueuedFood) -> Void)? = nil, onLogged: (() -> Void)? = nil) {
+    init(food: FoodItem, meal: Meal, date: Date, existingEntry: FoodEntry? = nil, onPick: ((QueuedFood) -> Void)? = nil, onLogged: ((Meal) -> Void)? = nil) {
         self.food = food
         self.meal = meal
         self.date = date
@@ -1429,7 +1432,7 @@ struct AddFoodView: View {
         // the search. Edits and pick-mode saves keep the plain
         // pop (the onPick branch above already returned).
         if existingEntry == nil, onPick == nil, let onLogged {
-            onLogged()
+            onLogged(selectedMeal)
         } else {
             dismiss()
         }

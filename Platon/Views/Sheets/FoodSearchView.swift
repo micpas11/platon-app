@@ -169,6 +169,12 @@ struct FoodSearchView: View {
     /// Nil (the default) is the normal log flow. The Meals tab
     /// is hidden in pick mode — saved meals cannot be picked.
     var onPickItems: (([QueuedFood]) -> Void)? = nil
+    /// Patch 323: called with the meal a successful log landed
+    /// in, just before this sheet dismisses, so Nutrition can
+    /// expand that meal section on return. Nil in pick mode
+    /// and for callers that do not show meal sections. Never
+    /// called on cancel or a failed save.
+    var onLogged: ((Meal) -> Void)? = nil
 
     /// True while this sheet is picking foods for a meal
     /// under construction (see `onPickItems`).
@@ -1057,6 +1063,7 @@ struct FoodSearchView: View {
             storeLastUsedServing(foodKey: logged.foodKey, serving: logged.serving, in: .standard)
         }
         queuedItems = []
+        onLogged?(targetMeal)
         dismiss()
     }
 
@@ -1098,6 +1105,7 @@ struct FoodSearchView: View {
             showSaveFailedAlert = true
             return
         }
+        onLogged?(targetMeal)
         dismiss()
     }
 
@@ -1108,7 +1116,7 @@ struct FoodSearchView: View {
     private func destinationView(for destination: FoodSearchDestination) -> some View {
         switch destination {
         case .quickLog:
-            QuickLogPage(meal: meal, date: date)
+            QuickLogPage(meal: meal, date: date, onLogged: { onLogged?(meal) })
         case .customFood(let initialName, let openAddFoodAfterSave, let prefill):
             CustomFoodPage(
                 meal: meal, date: date, initialName: initialName,
@@ -1127,7 +1135,9 @@ struct FoodSearchView: View {
                 // init takes `onCreated` before `pickMode`
                 // (declaration order in `CustomFoodPage`).
                 pickMode: isPickMode,
-                prefill: prefill
+                prefill: prefill,
+                // Patch 323: "Save & log" expands this meal.
+                onLogged: { onLogged?(meal) }
             )
         case .addFood(let item):
             // Patch 93.4: in pick mode the detail hands its
@@ -1150,7 +1160,10 @@ struct FoodSearchView: View {
                 // circle-queue flow still logs from the summary
                 // and dismisses there). AddFoodView only calls
                 // this for a fresh non-pick save.
-                onLogged: { dismiss() }
+                onLogged: { loggedMeal in
+                    onLogged?(loggedMeal)
+                    dismiss()
+                }
             )
         case .itemLog:
             // Patch 92 (C): the queue summary. "Add foods" pops
@@ -3071,6 +3084,9 @@ private struct FoodFormProw: View {
 private struct QuickLogPage: View {
     var meal: Meal
     var date: Date
+    /// Patch 323: reported after a successful log, before
+    /// dismiss, so the meal section expands on return.
+    var onLogged: (() -> Void)? = nil
 
     @Environment(\.dismiss) private var dismiss
     @Environment(\.modelContext) private var modelContext
@@ -3275,6 +3291,7 @@ private struct QuickLogPage: View {
         // stays open with its values, so it can be
         // retried.
         guard modelContext.platonSaveChecked() else { return }
+        onLogged?()
         dismiss()
     }
 
@@ -3345,6 +3362,10 @@ struct CustomFoodPage: View {
     /// pops itself. Past logged entries are untouched — they
     /// carry their own values.
     var onDeleted: (() -> Void)? = nil
+    /// Patch 323: called after a successful "Save & log"
+    /// (never a plain Save or edit), before dismiss, so the
+    /// meal section expands on return to Nutrition.
+    var onLogged: (() -> Void)? = nil
 
     @Environment(\.dismiss) private var dismiss
     @Environment(\.modelContext) private var modelContext
@@ -3860,6 +3881,7 @@ struct CustomFoodPage: View {
         if !logEntry, (openAddFoodAfterSave || pickMode), let onCreated {
             onCreated(custom)
         } else {
+            if logEntry { onLogged?() }
             dismiss()
         }
     }

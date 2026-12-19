@@ -335,6 +335,12 @@ struct HydrationView: View {
     @AppStorage("platonFavoriteDrinkNames") private var favoriteNamesJSON = "[]"
 
     @State private var selectedDate = Date()
+    /// Patch 323: session-only expand state. Starts collapsed
+    /// on fresh app open (empty @State), remembers the user's
+    /// toggle for the session — across tab switches and pushed
+    /// pages — and logging a drink expands it on return so the
+    /// new entry is visible. Closing the app drops @State, so
+    /// the next launch starts collapsed again.
     @State private var drinksExpanded = false
     // Patch 106 (F26): the day-jump calendar popover, opened by
     // tapping the centre day label.
@@ -801,13 +807,12 @@ struct HydrationView: View {
                 // rolls over while the app stays in front.
                 selectedDate = Date()
             }
-            .onAppear {
-                // Collapsed by default whenever the tab is opened
-                // (same reset the Workout and Nutrition roots use):
-                // returning from a pushed page re-collapses the
-                // Drinks log instead of leaving it expanded.
-                drinksExpanded = false
-            }
+            // Patch 323: no onAppear reset. It fired on every
+            // reappear — including popping back from Add
+            // Beverage — re-collapsing the Drinks log the user
+            // had just added to. Collapsed-on-launch comes from
+            // the false initial state; the toggle then sticks
+            // for the session (mirrors Nutrition Patch 256).
             // Patch 238: load the drink catalogue off-main the
             // first time a pushed page needs it. Until it lands,
             // the picker shows its spinner and the entry editor
@@ -842,7 +847,12 @@ struct HydrationView: View {
                         goalOz: snap.goalOz,
                         category: category,
                         brand: brand,
-                        onLogged: { path.removeAll() },
+                        // Patch 323: expand Drinks on return so
+                        // the drink just logged is visible.
+                        onLogged: {
+                            drinksExpanded = true
+                            path.removeAll()
+                        },
                         onEditDrink: { id in path.append(.editDrink(id)) }
                     )
                 case .editEntry(let id):

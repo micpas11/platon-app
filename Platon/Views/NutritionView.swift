@@ -390,7 +390,14 @@ struct NutritionView: View {
                 // Add Food is presented from inside FoodSearchView,
                 // so dismissing it returns to search with the query
                 // intact instead of dropping back here.
-                FoodSearchView(meal: request.meal, date: request.date)
+                // Patch 323: logging from search expands the
+                // meal it landed in, so on return the new food
+                // is visible. Cancelling out of search expands
+                // nothing; toggles otherwise stick per day for
+                // the session (Patch 256), collapsed on launch.
+                FoodSearchView(meal: request.meal, date: request.date, onLogged: { meal in
+                    expandMeal(meal, on: request.date)
+                })
             }
             .navigationDestination(for: NutritionPage.self) { page in
                 switch page {
@@ -542,10 +549,7 @@ struct NutritionView: View {
                                 // actually saved; on failure the
                                 // page stays and says so plainly.
                                 guard logRecipe(recipe, to: meal, servings: servings, on: capturedDate) else { return false }
-                                let day = Calendar.current.startOfDay(for: capturedDate)
-                                var expanded = expandedMealsByDay[day] ?? []
-                                expanded.insert(meal)
-                                expandedMealsByDay[day] = expanded
+                                expandMeal(meal, on: capturedDate)
                                 path.removeAll()
                                 return true
                             }
@@ -1028,6 +1032,18 @@ struct NutritionView: View {
         expandedMealsByDay[Calendar.current.startOfDay(for: selectedDate)] ?? []
     }
 
+    /// Patch 323: expand one meal on one day — the landing
+    /// state after anything is added to it (search log, saved
+    /// meal, recipe, copy), so the user returns to Nutrition
+    /// seeing what was added. Other meals keep their session
+    /// state; nothing here persists past app close.
+    private func expandMeal(_ meal: Meal, on date: Date) {
+        let day = Calendar.current.startOfDay(for: date)
+        var meals = expandedMealsByDay[day] ?? []
+        meals.insert(meal)
+        expandedMealsByDay[day] = meals
+    }
+
     private func toggleMeal(_ meal: Meal) {
         let day = Calendar.current.startOfDay(for: selectedDate)
         var meals = expandedMealsByDay[day] ?? []
@@ -1280,6 +1296,8 @@ struct NutritionView: View {
             showSaveFailedAlert = true
             return
         }
+        // Patch 323: show the copy where it landed.
+        expandMeal(meal, on: entry.date)
         entryToCopy = nil
     }
 
@@ -1313,7 +1331,12 @@ struct NutritionView: View {
         }
         // Patch 150 (F102): the result reaches the Copy Meals
         // page, which dismisses only when it is true.
-        return modelContext.platonSaveChecked()
+        let saved = modelContext.platonSaveChecked()
+        if saved {
+            // Patch 323: copied meals land expanded.
+            for meal in meals { expandMeal(meal, on: destination) }
+        }
+        return saved
     }
 
     /// Patch 149 definition (F99) — stated once, honored by
