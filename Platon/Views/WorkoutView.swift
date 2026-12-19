@@ -8277,7 +8277,7 @@ struct LiveWorkoutView: View {
             .padding(.horizontal, 2)
             // Patch 274: full 44pt field height — at 36 the edited
             // row read as a tiny line squeezed over the keyboard.
-            .frame(width: isWeight ? 52 : 40, minHeight: 40, maxHeight: 40)
+            .frame(width: isWeight ? 52 : 40, height: 40)
             .background(PlatonColor.well)
             .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusXS, style: .continuous))
             .overlay(
