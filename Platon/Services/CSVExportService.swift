@@ -1346,7 +1346,16 @@ enum CSVImportService {
     /// content and is never mistaken for a boundary.
     static func parseRawRows(_ text: String) throws -> [[String]] {
         let source = text.hasPrefix("\u{FEFF}") ? String(text.dropFirst()) : text
-        let chars = Array(source)
+        // Patch 304.7: iterate unicode scalars, not
+        // Characters. Swift treats "\r\n" as ONE Character
+        // (a grapheme cluster), so ch == "\r" / "\n" never
+        // matched a CRLF line ending: the delivered
+        // saved-meals.csv (CRLF, 21 KB, meal_name header)
+        // parsed as a single header row with every data
+        // row folded into extra fields — 0 data rows,
+        // 0/0/0, even though section detection matched
+        // saved-meals.csv. Scalars see \r and \n apart.
+        let chars = Array(source.unicodeScalars)
         var rows: [[String]] = []
         var row: [String] = []
         var field = ""
@@ -1390,7 +1399,7 @@ enum CSVImportService {
                     }
                     endLine()
                 } else {
-                    field.append(ch)
+                    field.unicodeScalars.append(ch)
                     state = .unquoted
                     rowHasContent = true
                 }
@@ -1405,7 +1414,7 @@ enum CSVImportService {
                     endLine()
                 } else {
                     // A quote mid-field is literal (lenient).
-                    field.append(ch)
+                    field.unicodeScalars.append(ch)
                 }
             case .quoted:
                 if ch == "\"" {
@@ -1413,7 +1422,7 @@ enum CSVImportService {
                 } else {
                     // Commas, newlines, and \r inside quotes are
                     // field content, never delimiters.
-                    field.append(ch)
+                    field.unicodeScalars.append(ch)
                 }
             case .quoteInQuoted:
                 if ch == "\"" {
@@ -1430,7 +1439,7 @@ enum CSVImportService {
                 } else {
                     // Lenient: characters after a closing quote
                     // join the field ("abc"def -> abcdef).
-                    field.append(ch)
+                    field.unicodeScalars.append(ch)
                     state = .unquoted
                 }
             }
@@ -1726,7 +1735,10 @@ enum CSVImportService {
     /// field start, a doubled quote inside one is content,
     /// and a quote mid-field is literal.
     private static func quoteAwareLines(_ source: String) -> [String] {
-        let chars = Array(source)
+        // Patch 304.7: scalars, not Characters — "\r\n" is
+        // one Character and never equalled "\r" or "\n",
+        // so CRLF merged files never split into lines.
+        let chars = Array(source.unicodeScalars)
         var lines: [String] = []
         var line = ""
         var state: ParserState = .fieldStart
@@ -1737,12 +1749,12 @@ enum CSVImportService {
             switch state {
             case .quoted:
                 // Newlines and \r inside quotes are content.
-                line.append(ch)
+                line.unicodeScalars.append(ch)
                 if ch == "\"" { state = .quoteInQuoted }
                 index += 1
             case .quoteInQuoted:
                 if ch == "\"" {
-                    line.append(ch)
+                    line.unicodeScalars.append(ch)
                     state = .quoted
                     index += 1
                 } else if isNewline {
@@ -1754,11 +1766,11 @@ enum CSVImportService {
                     state = .fieldStart
                     index += 1
                 } else if ch == "," {
-                    line.append(ch)
+                    line.unicodeScalars.append(ch)
                     state = .fieldStart
                     index += 1
                 } else {
-                    line.append(ch)
+                    line.unicodeScalars.append(ch)
                     state = .unquoted
                     index += 1
                 }
@@ -1772,15 +1784,15 @@ enum CSVImportService {
                     state = .fieldStart
                     index += 1
                 } else if ch == "," {
-                    line.append(ch)
+                    line.unicodeScalars.append(ch)
                     state = .fieldStart
                     index += 1
                 } else if ch == "\"", state == .fieldStart {
-                    line.append(ch)
+                    line.unicodeScalars.append(ch)
                     state = .quoted
                     index += 1
                 } else {
-                    line.append(ch)
+                    line.unicodeScalars.append(ch)
                     state = .unquoted
                     index += 1
                 }

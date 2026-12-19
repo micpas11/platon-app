@@ -1376,7 +1376,7 @@ struct ExportView: View {
         filename: String, bytes: Int, rowsRead: Int, text: String
     ) -> String {
         let kb = max(1, bytes / 1024)
-        let firstLine = text.split(whereSeparator: { $0 == "\n" || $0 == "\r" })
+        let firstLine = text.components(separatedBy: .newlines) // Patch 304.7: CRLF is one Character; split(whereSeparator:) never matched it
             .first.map(String.init) ?? ""
         let columns = firstLine.split(separator: ",").prefix(4)
             .map { $0.trimmingCharacters(in: .whitespaces) }
@@ -1435,7 +1435,7 @@ struct ExportView: View {
             }
             for data in candidates {
                 guard let text = decodeCSVData(data) else { continue }
-                let lines = text.split(whereSeparator: { $0 == "\n" || $0 == "\r" })
+                let lines = text.components(separatedBy: .newlines) // Patch 304.7: see zeroImportReason
                     .filter { !$0.trimmingCharacters(in: .whitespaces).isEmpty }
                     .count
                 if best == nil || lines > best!.lines
