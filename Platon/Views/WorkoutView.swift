@@ -7287,25 +7287,27 @@ struct LiveWorkoutView: View {
         // headers stay one line and 12.5 × 7 never truncates.
         // Patch 293.1: fixed narrow columns, arrow own column,
         // no delete column (delete lives in set-number dialog).
-        HStack(spacing: 6) {
+        HStack(spacing: 4) {
             Text("SET").frame(width: groupLetter == nil ? 28 : 40, alignment: .leading)
-            Text("PREVIOUS").lineLimit(1).fixedSize().frame(width: 80, alignment: .leading)
+            Text("PREVIOUS").lineLimit(1).fixedSize().frame(width: 64, alignment: .leading)
             if timed {
                 Text("TIME").frame(maxWidth: .infinity, alignment: .center)
                 Text("").frame(width: 40)
             } else {
-                Text("LBS").frame(maxWidth: .infinity, alignment: .center)
-                Text("REPS").frame(maxWidth: .infinity, alignment: .center)
-                // Patch 298: the up/down weight-arrow pair is
-                // always reserved in set rows (54pt), so the
-                // header reserves it too — columns never shift.
-                // LBS/REPS flex absorbs the wider slot.
-                Text("").frame(width: 54)
+                // Patch 320: smaller boxes, each arrow pair
+                // directly right of the box it steps:
+                // weight box, arrows, reps box, arrows.
+                // Header mirrors row widths exactly; weight
+                // label follows the units setting.
+                Text(profile?.unitsWeight == .kilograms ? "KG" : "LBS").frame(width: 52, alignment: .center)
+                Text("").frame(width: 36)
+                Text("REPS").frame(width: 40, alignment: .center)
+                Text("").frame(width: 36)
                 // `span.r` (L1669 + JS L37131): right-aligned
                 // with 4px right padding, inside the 52pt
                 // column (padding applied BEFORE the frame
                 // so the 4px sits inside the column).
-                Text("EFFORT").lineLimit(1).fixedSize().frame(width: 48, alignment: .center)
+                Text("EFFORT").lineLimit(1).fixedSize().frame(width: 40, alignment: .center)
             }
         }
         .font(.system(size: PlatonType.caption, weight: .bold))
@@ -8123,10 +8125,8 @@ struct LiveWorkoutView: View {
         }()
         // Patch 246: repeat guidance shows too (equal glyph).
         let showSuggestion = !isDone && suggestion != nil
-        let suggestionUp = weightArrow == .up || repsArrow == .up
-        let suggestionDown = weightArrow == .down || repsArrow == .down
         return VStack(alignment: .leading, spacing: 2) {
-        HStack(spacing: 6) {
+        HStack(spacing: 4) {
             SetTypeBadgeButton(workingNumber: workingNumber, set: set, isPR: isPR, groupLetter: groupLetter) {
                 setTypeExerciseIndex = exerciseIndex
                 setTypeSetIndex = setIndex
@@ -8137,20 +8137,9 @@ struct LiveWorkoutView: View {
                 holdTimeCell(exerciseIndex: exerciseIndex, setIndex: setIndex, runStart: isTimingThisRow ? holdTimerRun?.start : nil, previousSet: previousSet)
             } else {
                 setFieldCell(kind: .weight, exerciseIndex: exerciseIndex, setIndex: setIndex, ghost: previousSet.flatMap { $0.weight > 0 ? $0.weight.cleanNumber : nil })
+                weightArrowPair(highlightUp: showSuggestion && weightArrow == .up, highlightDown: showSuggestion && weightArrow == .down)
                 setFieldCell(kind: .reps, exerciseIndex: exerciseIndex, setIndex: setIndex, ghost: previousSet.flatMap { $0.reps > 0 ? String($0.reps) : nil })
-                // Patch 298 (user Dec 17, 2026: "just make
-                // boxes smaller to fit arrows"): BOTH weight
-                // arrows on every row — up and down steppers
-                // in a 54pt slot; the flexing LBS/REPS boxes
-                // shrink to make room. Step = equipment
-                // increment (machine/barbell 5, dumbbell 2.5,
-                // bodyweight/other 2.5 so the arrows always
-                // move something). A blank field steps from
-                // the grayed previous weight. The overload
-                // suggestion now only highlights its direction
-                // (accent) — the old one-tap apply-suggestion
-                // chevron is replaced by the steppers.
-                weightArrowPair(exerciseIndex: exerciseIndex, setIndex: setIndex, previousSet: previousSet, highlightUp: showSuggestion && suggestionUp, highlightDown: showSuggestion && suggestionDown)
+                repsArrowPair(highlightUp: showSuggestion && repsArrow == .up, highlightDown: showSuggestion && repsArrow == .down)
                 effortCircleButton(exerciseIndex: exerciseIndex, setIndex: setIndex, previousSet: previousSet)
             }
         }
@@ -8181,42 +8170,38 @@ struct LiveWorkoutView: View {
         .opacity(isMutedType ? 0.62 : 1)
     }
 
-    /// Patch 298: the up/down weight steppers for one set
-    /// row — two 25×40 buttons in the 54pt slot between
-    /// REPS and EFFORT. The suggested direction (when an
-    /// overload suggestion applies) renders accent; the
-    /// other stays muted, so guidance survives without
-    /// hiding either arrow.
-    private func weightArrowPair(exerciseIndex: Int, setIndex: Int, previousSet: LoggedSet?, highlightUp: Bool, highlightDown: Bool) -> some View {
-        let kind = LiveExerciseLookup.byId[exercises[exerciseIndex].exerciseId]
-            .map { equipmentKind(forEquipment: $0.equipment) } ?? .other
-        let step: Double = switch kind {
-        case .machine, .barbell: 5
-        case .dumbbell, .bodyweight, .other: 2.5
-        }
+    /// Patch 320.1: weight arrows are display-only
+    /// suggestion indicators (user Dec 19, 2026: "they
+    /// should just show not do anything"). No Button, no
+    /// tap action, no hit testing — the suggested
+    /// direction renders accent, the other muted.
+    private func weightArrowPair(highlightUp: Bool, highlightDown: Bool) -> some View {
+        suggestionArrowPair(highlightUp: highlightUp, highlightDown: highlightDown)
+    }
+
+    /// Patch 320.1: reps arrows, same display-only
+    /// indicator directly right of the reps box.
+    private func repsArrowPair(highlightUp: Bool, highlightDown: Bool) -> some View {
+        suggestionArrowPair(highlightUp: highlightUp, highlightDown: highlightDown)
+    }
+
+    private func suggestionArrowPair(highlightUp: Bool, highlightDown: Bool) -> some View {
         func arrow(up: Bool, highlighted: Bool) -> some View {
-            Button {
-                let current = exercises[exerciseIndex].sets[setIndex].weight
-                let base = current > 0 ? current : (previousSet?.weight ?? 0)
-                exercises[exerciseIndex].sets[setIndex].weight =
-                    max(0, base + (up ? step : -step))
-            } label: {
-                Image(systemName: up ? "chevron.up" : "chevron.down")
-                    // Arrows 1pt smaller (user Dec 17, 2026).
-                    .font(.system(size: PlatonType.sub - 1, weight: .bold))
-                    .foregroundStyle(highlighted ? PlatonColor.accent : PlatonColor.muted)
-                    .frame(width: 25, height: 40)
-                    .background(PlatonColor.linkSoft)
-                    .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusXS, style: .continuous))
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("\(up ? "Increase" : "Decrease") weight by \(step.cleanNumber) pounds")
+            Image(systemName: up ? "chevron.up" : "chevron.down")
+                // Arrows 1pt smaller (user Dec 17, 2026).
+                .font(.system(size: PlatonType.sub - 1, weight: .bold))
+                .foregroundStyle(highlighted ? PlatonColor.accent : PlatonColor.muted)
+                .frame(width: 16, height: 40)
+                .background(PlatonColor.linkSoft)
+                .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusXS, style: .continuous))
         }
         return HStack(spacing: 4) {
             arrow(up: true, highlighted: highlightUp)
             arrow(up: false, highlighted: highlightDown)
         }
-        .frame(width: 54, height: 40)
+        .frame(width: 36, height: 40)
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
     }
 
     /// The floating Done pill (Patch 175): capsule styling
@@ -8286,7 +8271,7 @@ struct LiveWorkoutView: View {
             .padding(.horizontal, 2)
             // Patch 274: full 44pt field height — at 36 the edited
             // row read as a tiny line squeezed over the keyboard.
-            .frame(maxWidth: .infinity, minHeight: 40, maxHeight: 40)
+            .frame(width: isWeight ? 52 : 40, minHeight: 40, maxHeight: 40)
             .background(PlatonColor.well)
             .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusXS, style: .continuous))
             .overlay(
@@ -8346,7 +8331,7 @@ struct LiveWorkoutView: View {
         // Patch 295: 80pt so heavy previous sets
         // (315 × 12 + dot) never truncate; LBS/REPS flex
         // absorbs the difference.
-        .frame(width: 80, alignment: .leading)
+        .frame(width: 64, alignment: .leading)
     }
 
     // MARK: - Timed holds (Patch 185)
@@ -8591,7 +8576,7 @@ struct LiveWorkoutView: View {
         // 52pt EFFORT column so it aligns under the header.
         // Patch 196: the button's hit frame is 44pt tall, matching
         // the other row controls; the circle itself is unchanged.
-        .frame(width: 48, height: 44)
+        .frame(width: 40, height: 44)
         .accessibilityLabel("Effort\(set.effort.map { ": \($0.label)" } ?? "")")
     }
 
