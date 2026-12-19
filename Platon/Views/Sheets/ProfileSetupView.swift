@@ -625,13 +625,15 @@ struct ProfileSetupView: View {
 
             PlatonCard {
                 VStack(alignment: .leading, spacing: PlatonLayout.gap) {
-                    // First name: label LEFT, field RIGHT, EMPTY box
+                    // Patch 325: every label/value on this page is one
+                    // font — PlatonType.body semibold. First name: label
+                    // LEFT, field RIGHT, box width fits the name.
                     // (no placeholder text, no "optional" wording).
                     // The box is empty on fresh setup; on edit it
                     // shows the stored name.
                     HStack {
                         Text("First name")
-                            .font(.system(size: PlatonType.sub, weight: .semibold))
+                            .font(.system(size: PlatonType.body, weight: .semibold))
                         Spacer()
                         // Patch 67 (V-82): `.pinput input.wide`
                         // (L833): width 130, LEFT-aligned,
@@ -643,8 +645,7 @@ struct ProfileSetupView: View {
                         // locally here with the wide values.
                         // Patch 206 (F227): names take the shared
                         // text input, not a local copy.
-                        PlatonTextInput(placeholder: "First name", text: $firstName)
-                            .frame(width: 150)
+                        PlatonTextInput(placeholder: "First name", text: $firstName, fitsContent: true)
                     }
 
                     Divider()
@@ -663,7 +664,7 @@ struct ProfileSetupView: View {
                     // gone. The group label is `.pg-l` (muted
                     // 14/600, V-80).
                     Text("Sex")
-                        .font(.system(size: PlatonType.sub, weight: .semibold))
+                        .font(.system(size: PlatonType.body, weight: .semibold))
                         .foregroundStyle(PlatonColor.muted)
                     // Patch 206 (F239): shared option rows
                     // (stacked; check shows the selection).
@@ -671,12 +672,14 @@ struct ProfileSetupView: View {
                         PlatonOptionRow(
                             label: "Female",
                             isSelected: sex == .female,
-                            action: { sex = .female; showSexRequired = false }
+                            action: { sex = .female; showSexRequired = false },
+                            labelWeight: .semibold
                         )
                         PlatonOptionRow(
                             label: "Male",
                             isSelected: sex == .male,
-                            action: { sex = .male; showSexRequired = false }
+                            action: { sex = .male; showSexRequired = false },
+                            labelWeight: .semibold
                         )
                     }
                     if showSexRequired {
@@ -695,12 +698,12 @@ struct ProfileSetupView: View {
                     VStack(alignment: .leading, spacing: 4) {
                         HStack(spacing: 7) {
                             Text("Age")
-                                .font(.system(size: PlatonType.sub, weight: .semibold))
+                                .font(.system(size: PlatonType.body, weight: .semibold))
                             Spacer()
                             // Patch 59 (F-03/F-04): `.pinput`,
                             // 84pt, + `.punit` pill.
-                            PlatonPInput(text: $ageText, keyboardType: .numberPad)
-                            PlatonUnitPill(text: "years")
+                            PlatonPInput(text: $ageText, keyboardType: .numberPad, fontWeight: .semibold)
+                            PlatonUnitPill(text: "years", fontWeight: .semibold)
                         }
                         if let ageError {
                             Text(ageError)
@@ -714,20 +717,20 @@ struct ProfileSetupView: View {
                     VStack(alignment: .leading, spacing: 4) {
                         HStack(spacing: 6) {
                             Text("Height")
-                                .font(.system(size: PlatonType.sub, weight: .semibold))
+                                .font(.system(size: PlatonType.body, weight: .semibold))
                             Spacer()
                             if useMetricLength {
                                 // Patch 59 (F-03/F-04/F-05):
                                 // `.pinput`, 84pt, + `.punit` pill.
-                                PlatonPInput(text: $heightCmText, keyboardType: .decimalPad)
-                                PlatonUnitPill(text: "cm")
+                                PlatonPInput(text: $heightCmText, keyboardType: .decimalPad, fontWeight: .semibold)
+                                PlatonUnitPill(text: "cm", fontWeight: .semibold)
                             } else {
                                 // `.pf-ftin`: 58pt inputs, `.punit`
                                 // padding 10/9 (horizontalPadding 9).
-                                PlatonPInput(text: $feetText, width: 58, keyboardType: .numberPad)
-                                PlatonUnitPill(text: "ft", horizontalPadding: 9)
-                                PlatonPInput(text: $inchesText, width: 58, keyboardType: .decimalPad)
-                                PlatonUnitPill(text: "in", horizontalPadding: 9)
+                                PlatonPInput(text: $feetText, width: 58, keyboardType: .numberPad, fontWeight: .semibold)
+                                PlatonUnitPill(text: "ft", horizontalPadding: 9, fontWeight: .semibold)
+                                PlatonPInput(text: $inchesText, width: 58, keyboardType: .decimalPad, fontWeight: .semibold)
+                                PlatonUnitPill(text: "in", horizontalPadding: 9, fontWeight: .semibold)
                             }
                         }
                         if let heightError {
@@ -747,12 +750,12 @@ struct ProfileSetupView: View {
                         VStack(alignment: .leading, spacing: 4) {
                             HStack(spacing: 7) {
                                 Text("Current weight")
-                                    .font(.system(size: PlatonType.sub, weight: .semibold))
+                                    .font(.system(size: PlatonType.body, weight: .semibold))
                                 Spacer()
                                 // Patch 59 (F-03/F-04): `.pinput`,
                                 // 84pt, + `.punit` pill.
-                                PlatonPInput(text: $weightText, keyboardType: .decimalPad)
-                                PlatonUnitPill(text: profile.unitsWeight.label)
+                                PlatonPInput(text: $weightText, keyboardType: .decimalPad, fontWeight: .semibold)
+                                PlatonUnitPill(text: profile.unitsWeight.label, fontWeight: .semibold)
                             }
                             if let weightError {
                                 Text(weightError)
@@ -763,7 +766,7 @@ struct ProfileSetupView: View {
                     } else {
                         HStack(spacing: 7) {
                             Text("Current weight")
-                                .font(.system(size: PlatonType.sub, weight: .semibold))
+                                .font(.system(size: PlatonType.body, weight: .semibold))
                             Spacer()
                             if let text = displayTrendText {
                                 Text(text)
@@ -774,7 +777,7 @@ struct ProfileSetupView: View {
                                     .font(.system(size: PlatonType.body, weight: .semibold))
                                     .foregroundStyle(PlatonColor.muted)
                             }
-                            PlatonUnitPill(text: profile.unitsWeight.label)
+                            PlatonUnitPill(text: profile.unitsWeight.label, fontWeight: .semibold)
                         }
                     }
                 }

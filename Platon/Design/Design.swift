@@ -2585,13 +2585,17 @@ struct PlatonOptionRow: View {
     /// a goal/pace/activity option row. Pass `false` for any
     /// future non-goal context.
     var showsInsetRing: Bool = true
+    /// Patch 325: label weight; default bold unchanged.
+    /// Profile passes semibold so every label/value on the
+    /// page reads in one font (body semibold).
+    var labelWeight: Font.Weight = .bold
 
     var body: some View {
         Button(action: action) {
             HStack {
                 VStack(alignment: .leading, spacing: 1) {
                     Text(label)
-                        .font(.system(size: PlatonType.body, weight: .bold))
+                        .font(.system(size: PlatonType.body, weight: labelWeight))
                         .tracking(PlatonType.trackingRow)
                     if let subtitle {
                         Text(subtitle)
@@ -2780,10 +2784,12 @@ struct PlatonUnitPill: View {
     /// keeps every existing call site content-sized; the
     /// unit text stays centred inside the wider box.
     var minWidth: CGFloat? = nil
+    /// Patch 325: see PlatonOptionRow.labelWeight.
+    var fontWeight: Font.Weight = .bold
 
     var body: some View {
         Text(text)
-            .font(.system(size: PlatonType.body, weight: .bold))
+            .font(.system(size: PlatonType.body, weight: fontWeight))
             .multilineTextAlignment(.center)
             .padding(.horizontal, horizontalPadding)
             .padding(.vertical, 10)
@@ -3896,16 +3902,48 @@ struct PlatonTextInput: View {
     var placeholder: String
     @Binding var text: String
     var keyboardType: UIKeyboardType = .default
+    /// Patch 325 (user, Dec 19, 2026): box width follows the
+    /// typed text — a long name gets a wider box, a short
+    /// name a narrower one — with the text centred. A hidden
+    /// copy of the text (same font/padding) sizes the box;
+    /// empty sizes to the placeholder. Capped so a very long
+    /// name cannot push the row label off the card; the
+    /// field itself scrolls internally past the cap.
+    var fitsContent: Bool = false
 
-    var body: some View {
+    private var field: some View {
         TextField("", text: $text, prompt: Text(placeholder).foregroundStyle(PlatonColor.muted))
             .font(.system(size: PlatonType.body, weight: .semibold))
             .foregroundStyle(PlatonColor.text)
             .keyboardType(keyboardType)
-            .padding(.vertical, 11)
-            .padding(.horizontal, PlatonLayout.pillPadH)
+    }
+
+    var body: some View {
+        if fitsContent {
+            ZStack {
+                Text(text.isEmpty ? placeholder : text)
+                    .font(.system(size: PlatonType.body, weight: .semibold))
+                    .lineLimit(1)
+                    .padding(.vertical, 11)
+                    .padding(.horizontal, PlatonLayout.pillPadH)
+                    .opacity(0)
+                    .accessibilityHidden(true)
+                field
+                    .multilineTextAlignment(.center)
+                    .padding(.vertical, 11)
+                    .padding(.horizontal, PlatonLayout.pillPadH)
+            }
+            .frame(minWidth: 84, maxWidth: 230)
             .background(PlatonColor.surface)
             .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS, style: .continuous))
+            .animation(.easeInOut(duration: 0.2), value: text)
+        } else {
+            field
+                .padding(.vertical, 11)
+                .padding(.horizontal, PlatonLayout.pillPadH)
+                .background(PlatonColor.surface)
+                .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS, style: .continuous))
+        }
     }
 }
 
@@ -3926,10 +3964,12 @@ struct PlatonPInput: View {
     @Binding var text: String
     var width: CGFloat = 84
     var keyboardType: UIKeyboardType = .decimalPad
+    /// Patch 325: see PlatonOptionRow.labelWeight.
+    var fontWeight: Font.Weight = .bold
 
     var body: some View {
         TextField("", text: $text, prompt: Text(placeholder).foregroundStyle(PlatonColor.muted))
-            .font(.system(size: PlatonType.body, weight: .bold))
+            .font(.system(size: PlatonType.body, weight: fontWeight))
             .monospacedDigit()
             .foregroundStyle(PlatonColor.accent)
             .multilineTextAlignment(.center)
