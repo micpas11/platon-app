@@ -3477,12 +3477,13 @@ struct CustomFoodPage: View {
                 // Serving: one `.prow` row — the amount field
                 // plus the unit Menu (`.punit` pill label, as in
                 // Add Food), not two separate rows.
-                // Patch 318.2: label, amount, unit together
-                // on the left, spacer after, as Add Food.
+                // Patch 318.3: label left, spacer, amount and
+                // unit together on the right, as Add Food.
                 HStack(spacing: PlatonLayout.gap) {
                     Text("Serving")
                         .font(.system(size: PlatonType.body, weight: .semibold))
                         .foregroundStyle(PlatonColor.text)
+                    Spacer()
                     // Patch 206 (F227): shared numeric
                     // field, paired with the unit pill.
                     PlatonPInput(text: $servingAmount)
@@ -3492,18 +3493,14 @@ struct CustomFoodPage: View {
                             Button(unit) { servingUnit = unit }
                         }
                     } label: {
-                        // `fixedSize` makes the 130pt cap
-                        // a maximum, not a reserved
-                        // column: short units stay compact
-                        // beside the amount, long custom
-                        // units still truncate.
-                        PlatonUnitPill(text: servingUnit, minWidth: 56)
+                        // Patch 318.4: unit box is the same
+                        // 84pt width as the amount box; long
+                        // custom units scale/truncate inside it.
+                        PlatonUnitPill(text: servingUnit, minWidth: 84)
                             .lineLimit(1)
                             .minimumScaleFactor(0.8)
-                            .frame(maxWidth: 130)
-                            .fixedSize(horizontal: true, vertical: false)
+                            .frame(width: 84)
                     }
-                    Spacer()
                 }
                 .padding(.horizontal, PlatonLayout.cardPadH)
                 .padding(.vertical, PlatonLayout.cardPadV)

@@ -2491,12 +2491,13 @@ struct PortionEditorRow: View {
     var scaleUnitWeightsGrams: [String: Double]? = nil
 
     var body: some View {
-        // Patch 318.2: label, amount, unit together
-        // on the left, spacer after, as Add Food.
+        // Patch 318.3: label left, spacer, amount and
+        // unit together on the right, as Add Food.
         HStack(spacing: PlatonLayout.gap) {
             Text("Portion")
                 .font(.system(size: PlatonType.body, weight: .semibold))
                 .foregroundStyle(PlatonColor.text)
+            Spacer()
             PlatonPInput(text: $amountText)
             Menu {
                 ForEach(units, id: \.self) { unitOption in
@@ -2519,18 +2520,14 @@ struct PortionEditorRow: View {
                     }
                 }
             } label: {
-                // Patch 318.2: `fixedSize` makes the
-                // 130pt cap a maximum, not a reserved
-                // column, so short units stay compact
-                // beside the amount and long custom
-                // units still truncate.
-                PlatonUnitPill(text: unit, minWidth: 56)
+                // Patch 318.4: unit box is the same
+                // 84pt width as the amount box; long
+                // custom units scale/truncate inside it.
+                PlatonUnitPill(text: unit, minWidth: 84)
                     .lineLimit(1)
                     .minimumScaleFactor(0.8)
-                    .frame(maxWidth: 130)
-                    .fixedSize(horizontal: true, vertical: false)
+                    .frame(width: 84)
             }
-            Spacer()
         }
         .padding(.horizontal, PlatonLayout.cardPadH)
         .padding(.vertical, PlatonLayout.cardPadV)

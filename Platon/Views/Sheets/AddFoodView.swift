@@ -476,17 +476,17 @@ struct AddFoodView: View {
                 // link amount field (PlatonPInput) + unit pill.
                 // The unit picker is a Menu styled as a `.punit`
                 // pill (PlatonUnitPill is a label, not a picker).
-                // Patch 318.2: label, amount, unit sit together
-                // on the left, spacer after. `fixedSize` makes
-                // the 130pt cap a maximum, not a reserved
-                // column: short units stay content-sized
-                // beside the amount, while long custom units
-                // still truncate at 130. Number text remains
+                // Patch 318.4: label left, spacer, then amount
+                // and unit together all the way right, both
+                // boxes the same 84pt width and 44pt height
+                // floor. Long custom units scale/truncate
+                // inside the unit box. Number text remains
                 // centred by `PlatonPInput` itself.
                 HStack(spacing: PlatonLayout.gap) {
                     Text("Portion")
                         .font(.system(size: PlatonType.body, weight: .semibold))
                         .foregroundStyle(PlatonColor.text)
+                    Spacer()
                     PlatonPInput(text: $amountText)
                         .focused($amountFocused)
                     Menu {
@@ -496,13 +496,11 @@ struct AddFoodView: View {
                             }
                         }
                     } label: {
-                        PlatonUnitPill(text: selectedUnit, minWidth: 56)
+                        PlatonUnitPill(text: selectedUnit, minWidth: 84)
                             .lineLimit(1)
                             .minimumScaleFactor(0.8)
-                            .frame(maxWidth: 130)
-                            .fixedSize(horizontal: true, vertical: false)
+                            .frame(width: 84)
                     }
-                    Spacer()
                 }
                 .padding(.horizontal, PlatonLayout.cardPadH)
                 .padding(.vertical, PlatonLayout.cardPadV)
