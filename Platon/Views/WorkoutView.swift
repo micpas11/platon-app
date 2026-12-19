@@ -7300,15 +7300,18 @@ struct LiveWorkoutView: View {
                 Text("TIME").frame(maxWidth: .infinity, alignment: .center)
                 Text("").frame(width: 40)
             } else {
-                // Patch 320: smaller boxes, each arrow pair
-                // directly right of the box it steps:
-                // weight box, arrows, reps box, arrows.
-                // Header mirrors row widths exactly; weight
-                // label follows the units setting.
+                // Patch 320.3: one display-only suggestion
+                // arrow directly right of each box. Flexible
+                // spacers mirror the set row exactly, so the
+                // weight, reps, and effort groups spread
+                // across the card and headers stay over
+                // their boxes. Weight label follows units.
                 Text(profile?.unitsWeight == .kilograms ? "KG" : "LBS").frame(width: 52, alignment: .center)
-                Text("").frame(width: 36)
+                Text("").frame(width: 20)
+                Spacer(minLength: 4)
                 Text("REPS").frame(width: 40, alignment: .center)
-                Text("").frame(width: 36)
+                Text("").frame(width: 20)
+                Spacer(minLength: 4)
                 // `span.r` (L1669 + JS L37131): right-aligned
                 // with 4px right padding, inside the 52pt
                 // column (padding applied BEFORE the frame
@@ -8143,9 +8146,11 @@ struct LiveWorkoutView: View {
                 holdTimeCell(exerciseIndex: exerciseIndex, setIndex: setIndex, runStart: isTimingThisRow ? holdTimerRun?.start : nil, previousSet: previousSet)
             } else {
                 setFieldCell(kind: .weight, exerciseIndex: exerciseIndex, setIndex: setIndex, ghost: previousSet.flatMap { $0.weight > 0 ? $0.weight.cleanNumber : nil })
-                weightArrowPair(highlightUp: showSuggestion && weightArrow == .up, highlightDown: showSuggestion && weightArrow == .down)
+                suggestionArrow(direction: weightArrow, highlighted: showSuggestion)
+                Spacer(minLength: 4)
                 setFieldCell(kind: .reps, exerciseIndex: exerciseIndex, setIndex: setIndex, ghost: previousSet.flatMap { $0.reps > 0 ? String($0.reps) : nil })
-                repsArrowPair(highlightUp: showSuggestion && repsArrow == .up, highlightDown: showSuggestion && repsArrow == .down)
+                suggestionArrow(direction: repsArrow, highlighted: showSuggestion)
+                Spacer(minLength: 4)
                 effortCircleButton(exerciseIndex: exerciseIndex, setIndex: setIndex, previousSet: previousSet)
             }
         }
@@ -8176,38 +8181,34 @@ struct LiveWorkoutView: View {
         .opacity(isMutedType ? 0.62 : 1)
     }
 
-    /// Patch 320.1: weight arrows are display-only
-    /// suggestion indicators (user Dec 19, 2026: "they
-    /// should just show not do anything"). No Button, no
-    /// tap action, no hit testing — the suggested
-    /// direction renders accent, the other muted.
-    private func weightArrowPair(highlightUp: Bool, highlightDown: Bool) -> some View {
-        suggestionArrowPair(highlightUp: highlightUp, highlightDown: highlightDown)
-    }
-
-    /// Patch 320.1: reps arrows, same display-only
-    /// indicator directly right of the reps box.
-    private func repsArrowPair(highlightUp: Bool, highlightDown: Bool) -> some View {
-        suggestionArrowPair(highlightUp: highlightUp, highlightDown: highlightDown)
-    }
-
-    private func suggestionArrowPair(highlightUp: Bool, highlightDown: Bool) -> some View {
-        func arrow(up: Bool, highlighted: Bool) -> some View {
-            Image(systemName: up ? "chevron.up" : "chevron.down")
+    /// Patch 320.3: ONE display-only suggestion arrow per
+    /// box (user Dec 19, 2026: "there should only be a
+    /// single arrow per thing, one arrow for lbs and one
+    /// arrow for reps"). It shows only the suggested
+    /// progressive-overload direction — up to increase,
+    /// down to decrease — accent while the suggestion is
+    /// live, muted on a done row. No Button, no tap
+    /// action, no hit testing (Patch 320.1). A repeat /
+    /// no-suggestion field leaves the 20pt slot empty so
+    /// the columns never jump between rows.
+    @ViewBuilder
+    private func suggestionArrow(direction: SugArrowDirection?, highlighted: Bool) -> some View {
+        if let direction {
+            Image(systemName: direction == .up ? "chevron.up" : "chevron.down")
                 // Arrows 1pt smaller (user Dec 17, 2026).
                 .font(.system(size: PlatonType.sub - 1, weight: .bold))
                 .foregroundStyle(highlighted ? PlatonColor.accent : PlatonColor.muted)
-                .frame(width: 16, height: 40)
+                .frame(width: 20, height: 40)
                 .background(PlatonColor.linkSoft)
                 .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusXS, style: .continuous))
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+        } else {
+            Color.clear
+                .frame(width: 20, height: 40)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
         }
-        return HStack(spacing: 4) {
-            arrow(up: true, highlighted: highlightUp)
-            arrow(up: false, highlighted: highlightDown)
-        }
-        .frame(width: 36, height: 40)
-        .allowsHitTesting(false)
-        .accessibilityHidden(true)
     }
 
     /// The floating Done pill (Patch 175): capsule styling
