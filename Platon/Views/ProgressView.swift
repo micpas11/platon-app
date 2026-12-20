@@ -38,6 +38,7 @@ private enum ProgressPage: Hashable {
     case checkIn
     case stepGoal
     case weightAnalysis
+    case checkInHistory
     case nutritionAnalysis
     case workoutsAnalysis
     case exerciseHistory(exerciseId: String, exerciseName: String)
@@ -699,8 +700,13 @@ struct ProgressView: View {
                     StepGoalDetailView(profile: profile)
                         .platonSheetTopChrome(title: "Daily Step Goal")
                 case .weightAnalysis:
-                    WeightAnalysisView()
+                    WeightAnalysisView(onOpenCheckInHistory: { path.append(.checkInHistory) })
                         .platonSheetTopChrome(title: "Weight")
+                case .checkInHistory:
+                    // Patch 329: opened from the Weight page's
+                    // check-in summary card.
+                    WeeklyCheckInHistoryView()
+                        .platonSheetTopChrome(title: "Weekly check-ins")
                 case .nutritionAnalysis:
                     NutritionAnalysisView(selectedMicros: selectedMicrosBinding, onOpenMicroSettings: { path.append(.microSettings) })
                         .platonSheetTopChrome(title: "Nutrition")

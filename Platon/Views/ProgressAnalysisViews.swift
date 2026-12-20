@@ -1655,9 +1655,15 @@ struct WeightConfidenceCardView: View {
 /// The weekly check-in summary card, moved verbatim from the
 /// expanded card: the `.pg-wc-card` 3-column row summarizing the
 /// latest record and the next scheduled day.
+///
+/// Patch 329: the card is no longer a dead end — the whole card
+/// is a button (chevron on the right) opening the weekly
+/// check-in history, and the verdict wraps in full instead of
+/// truncating to "Decrease calori…".
 struct CheckInSummaryCardView: View {
     var checkIns: [CheckInRecord]
     var profile: Profile?
+    var onOpen: () -> Void = {}
 
     var body: some View {
         let latest = checkIns.first
@@ -1668,40 +1674,142 @@ struct CheckInSummaryCardView: View {
                 ? Calendar.current.weekdaySymbols[profile.checkInWeekday - 1]
                 : nil
         } ?? "—"
-        return PlatonCard(density: .flat, flatFill: PlatonColor.surface, verticalPadding: 2, horizontalPadding: 16) {
-            HStack(spacing: PlatonLayout.gapRow) {
-                VStack(alignment: .leading, spacing: 3) {
-                    Text("Last check-in")
-                        .font(.system(size: PlatonType.footnote, weight: .medium))
-                        .foregroundStyle(PlatonColor.muted)
-                    Text(latest.map { $0.weekStartDate.formatted(date: .abbreviated, time: .omitted) } ?? "None yet")
-                        .font(.system(size: PlatonType.body, weight: .semibold))
-                        .monospacedDigit()
-                        .lineLimit(1)
+        return Button(action: onOpen) {
+            PlatonCard(density: .flat, flatFill: PlatonColor.surface, verticalPadding: 2, horizontalPadding: 16) {
+                HStack(spacing: PlatonLayout.gapRow) {
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text("Last check-in")
+                            .font(.system(size: PlatonType.footnote, weight: .medium))
+                            .foregroundStyle(PlatonColor.muted)
+                        Text(latest.map { $0.weekStartDate.formatted(date: .abbreviated, time: .omitted) } ?? "None yet")
+                            .font(.system(size: PlatonType.body, weight: .semibold))
+                            .foregroundStyle(PlatonColor.text)
+                            .monospacedDigit()
+                            .lineLimit(1)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text("Check-in day")
+                            .font(.system(size: PlatonType.footnote, weight: .medium))
+                            .foregroundStyle(PlatonColor.muted)
+                        Text(weekdayName)
+                            .font(.system(size: PlatonType.body, weight: .semibold))
+                            .foregroundStyle(PlatonColor.text)
+                            .lineLimit(1)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text("Verdict")
+                            .font(.system(size: PlatonType.footnote, weight: .medium))
+                            .foregroundStyle(PlatonColor.muted)
+                        // Patch 329: full verdict, wraps — never
+                        // truncated.
+                        Text(latest?.verdict ?? "—")
+                            .font(.system(size: PlatonType.body, weight: .semibold))
+                            .foregroundStyle(PlatonColor.text)
+                            .multilineTextAlignment(.leading)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: PlatonLayout.glyphChevron, weight: .semibold))
+                        .foregroundStyle(PlatonColor.faint)
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                VStack(alignment: .leading, spacing: 3) {
-                    Text("Check-in day")
-                        .font(.system(size: PlatonType.footnote, weight: .medium))
-                        .foregroundStyle(PlatonColor.muted)
-                    Text(weekdayName)
-                        .font(.system(size: PlatonType.body, weight: .semibold))
-                        .lineLimit(1)
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                VStack(alignment: .leading, spacing: 3) {
-                    Text("Verdict")
-                        .font(.system(size: PlatonType.footnote, weight: .medium))
-                        .foregroundStyle(PlatonColor.muted)
-                    Text(latest?.verdict ?? "—")
-                        .font(.system(size: PlatonType.body, weight: .semibold))
-                        .lineLimit(1)
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.vertical, 11)
+                .contentShape(Rectangle())
             }
-            .padding(.vertical, 11)
         }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Weekly check-ins")
+        .accessibilityHint("Opens your check-in history with the full verdict for each week")
         .padding(.top, 2)
+    }
+}
+
+/// Patch 329: the weekly check-in history the Weight page's
+/// summary card opens — every recorded check-in, newest first,
+/// verdict in full (never truncated). Tapping a row expands
+/// the frozen evidence snapshot behind that verdict. Editing
+/// and deleting stay on the Progress tab's Check-ins section;
+/// this page is the read-out the summary card was missing.
+struct WeeklyCheckInHistoryView: View {
+    @Query(sort: \CheckInRecord.weekStartDate, order: .reverse) private var checkIns: [CheckInRecord]
+    @State private var expandedIDs: Set<PersistentIdentifier> = []
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: PlatonLayout.gap) {
+            if checkIns.isEmpty {
+                PlatonEmptyState(
+                    message: "No check-ins yet. Weekly check-ins start from the Dashboard row when one is due.",
+                    compact: true, showsIcon: false)
+            } else {
+                ForEach(checkIns) { record in
+                    AnyView(historyRow(record))
+                }
+            }
+        }
+        .platonPushedPage()
+    }
+
+    private func historyRow(_ record: CheckInRecord) -> some View {
+        let expanded = expandedIDs.contains(record.persistentModelID)
+        let hasEvidence = record.evidenceSnapshot?.isEmpty == false
+        return PlatonCard(density: .flat, flatFill: PlatonColor.surface, verticalPadding: 14, horizontalPadding: 16) {
+            VStack(alignment: .leading, spacing: 0) {
+                Button {
+                    guard hasEvidence else { return }
+                    if expanded {
+                        expandedIDs.remove(record.persistentModelID)
+                    } else {
+                        expandedIDs.insert(record.persistentModelID)
+                    }
+                } label: {
+                    HStack(alignment: .top, spacing: PlatonLayout.gap) {
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(record.weekStartDate.formatted(.dateTime.month(.wide).day().year()))
+                                .font(.system(size: PlatonType.body, weight: .bold))
+                                .foregroundStyle(PlatonColor.text)
+                                .lineLimit(1)
+                            // Full verdict, wraps — the whole
+                            // point of this page.
+                            Text(record.verdict)
+                                .font(.system(size: PlatonType.body, weight: .semibold))
+                                .foregroundStyle(PlatonColor.muted)
+                                .multilineTextAlignment(.leading)
+                                .fixedSize(horizontal: false, vertical: true)
+                            if let change = record.appliedCalorieChange, change != 0 {
+                                let applied = record.verdict.contains("Accepted — target updated")
+                                Label(applied ? "Applied to target" : "Suggested, not applied",
+                                      systemImage: applied ? "checkmark.circle.fill" : "lightbulb")
+                                    .font(.system(size: PlatonType.footnote, weight: .semibold))
+                                    .foregroundStyle(applied ? PlatonColor.volt : PlatonColor.muted)
+                                    .padding(.top, 2)
+                            }
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        if hasEvidence {
+                            Image(systemName: expanded ? "chevron.up" : "chevron.down")
+                                .font(.system(size: PlatonLayout.glyphChevron, weight: .semibold))
+                                .foregroundStyle(PlatonColor.faint)
+                                .padding(.top, 4)
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Check-in, \(record.weekStartDate.formatted(date: .abbreviated, time: .omitted)), \(record.verdict)")
+                .accessibilityHint(hasEvidence ? (expanded ? "Tap to collapse" : "Tap for the evidence behind this verdict") : "")
+                if expanded, let snapshot = record.evidenceSnapshot {
+                    Divider()
+                        .padding(.vertical, PlatonLayout.gap)
+                    Text(snapshot)
+                        .font(.system(size: PlatonType.sub, weight: .medium))
+                        .foregroundStyle(PlatonColor.muted)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+        }
     }
 }
 
@@ -1711,6 +1819,9 @@ struct CheckInSummaryCardView: View {
 /// check-in summary (spec §2). The page's own range state
 /// defaults to 14d, independent of the card's range.
 struct WeightAnalysisView: View {
+    /// Patch 329: tapping the check-in summary card pushes
+    /// the weekly check-in history (ProgressView owns the path).
+    var onOpenCheckInHistory: () -> Void = {}
     @Query(sort: \WeighIn.date) private var weighIns: [WeighIn]
     @Query private var profiles: [Profile]
     @Query(sort: \CheckInRecord.weekStartDate, order: .reverse) private var checkIns: [CheckInRecord]
@@ -1794,7 +1905,7 @@ struct WeightAnalysisView: View {
                 // range (weeks overlapping it; each row's change
                 // still compares with the true prior week).
                 AnyView(WeightChangeTableView(medians: tableMedians))
-                AnyView(CheckInSummaryCardView(checkIns: checkIns, profile: profile))
+                AnyView(CheckInSummaryCardView(checkIns: checkIns, profile: profile, onOpen: onOpenCheckInHistory))
             }
         }
         .platonPushedPage()
