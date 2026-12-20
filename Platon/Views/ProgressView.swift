@@ -2213,6 +2213,9 @@ private struct StepGoalDetailView: View {
                             .font(.system(size: PlatonType.sub, weight: .medium))
                             .foregroundStyle(PlatonColor.muted)
                     }
+                    // Patch 375: shared switch has no Spacer;
+                    // without this it jammed against the text.
+                    Spacer()
                 }
             }
             .platonMesoSwitch()
@@ -2483,8 +2486,16 @@ private struct MicroSettingsPage: View {
                         .font(.system(size: PlatonType.sub, weight: .medium))
                         .foregroundStyle(PlatonColor.muted)
                     ForEach(allMicros, id: \.self) { micro in
-                        Toggle(micro, isOn: microBinding(micro))
-                        .font(.system(size: PlatonType.body, weight: .semibold))
+                        // Patch 375: label + Spacer so every
+                        // switch lands in one trailing column
+                        // instead of jamming after its name.
+                        Toggle(isOn: microBinding(micro)) {
+                            HStack {
+                                Text(micro)
+                                    .font(.system(size: PlatonType.body, weight: .semibold))
+                                Spacer()
+                            }
+                        }
                         .platonMesoSwitch()
                     }
                 }

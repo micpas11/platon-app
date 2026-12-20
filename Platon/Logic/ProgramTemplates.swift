@@ -607,12 +607,6 @@ public func injuryPartsLoading(_ entry: ExerciseEntry,
     }
 }
 
-/// Plain label for an equipment tag ("pullup" -> "Pull-up
-/// bar"), for "Needs …" swap chips.
-public func equipmentLabel(forTag tag: String) -> String {
-    customEquipmentChecklist.first { $0.tag == tag }?.label ?? tag
-}
-
 // MARK: - Generation
 
 struct ProgramGeneration {

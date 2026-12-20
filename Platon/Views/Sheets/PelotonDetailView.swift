@@ -108,10 +108,21 @@ struct PelotonDetailView: View {
             // Patch 106 (F15): the on/off control lives here
             // now — the Settings row no longer carries a toggle.
             PlatonCard {
-                Toggle("Peloton sync", isOn: pelotonEnabledBinding)
-                    .font(.system(size: PlatonType.body, weight: .semibold))
-                    .foregroundStyle(PlatonColor.text)
-                    .platonMesoSwitch()
+                // Patch 375 (user screenshot, Dec 20, 2026):
+                // the shared switch style carries no Spacer,
+                // so the plain string label jammed the switch
+                // against the wording. Label HStack + Spacer
+                // (the mesoToggleRow form) puts it trailing,
+                // like Mesocycle.
+                Toggle(isOn: pelotonEnabledBinding) {
+                    HStack {
+                        Text("Peloton sync")
+                            .font(.system(size: PlatonType.body, weight: .semibold))
+                        Spacer()
+                    }
+                }
+                .foregroundStyle(PlatonColor.text)
+                .platonMesoSwitch()
             }
 
             if !pelotonEnabled {

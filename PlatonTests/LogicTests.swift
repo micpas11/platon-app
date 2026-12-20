@@ -1755,12 +1755,12 @@ final class CombinedEndToEndTests: XCTestCase {
         XCTAssertTrue(noHistory.suggestions.first?.reasons.contains("New to you") ?? false)
     }
 
-    /// Patch 285: equipment profile + injury-aware swaps.
-    /// Kit you have ranks up, kit you lack ranks down with a
-    /// "Needs …" chip, injury-loading work sinks last with a
-    /// warning chip — listed, never hidden, never swapped.
-    /// No profile/injuries = Patch 260 ranking (RDL included).
-    func testSwapSuggestionsEquipmentAndInjuryProfile() throws {
+    /// Patch 375: equipment/injury profile layer removed
+    /// with its Settings page — swap ranking carries no
+    /// "Needs …" / "Loads your …" chips and demotes nothing
+    /// for kit or injury. Stored-profile parsing stays
+    /// (fields/CSV/wizard seeding retained).
+    func testSwapSuggestionsNoEquipmentProfile() throws {
         let now = try makeTestDate(year: 2026, month: 12, day: 17)
         func entry(_ id: String, _ name: String, equipment: String) -> ExerciseEntry {
             ExerciseEntry(id: id, name: name, group: "CHEST",
@@ -1775,38 +1775,12 @@ final class CombinedEndToEndTests: XCTestCase {
         let candidates: [(entry: ExerciseEntry, tier: Int, secondaryScore: Int)] =
             [(smith, 0, 0), (overhead, 0, 0), (dumbbell, 0, 0)]
 
-        let result = swapSuggestions(
-            current: current, candidates: candidates, history: [], now: now,
-            equipmentProfileTags: ["dumbbell", "bench"],
-            injuries: [.shoulder])
-        XCTAssertTrue(result.profileApplied)
-        XCTAssertEqual(result.suggestions.map(\.entry.id), ["db", "sm", "oh"])
-        XCTAssertTrue(result.suggestions[0].reasons.contains("Your equipment"))
-        XCTAssertTrue(result.suggestions[1].reasons
-            .contains { $0.hasPrefix("Needs ") })
-        XCTAssertTrue(result.suggestions[2].reasons
-            .contains("Loads your shoulder"))
-        XCTAssertEqual(result.injuryFlaggedCount, 1)
-        XCTAssertEqual(result.equipmentMissingCount, 1)
-
-        // Bodyweight-only profile: bodyweight work leads.
-        let pushUp = entry("pu", "Push-Up", equipment: "Bodyweight")
-        let bodyweightOnly = swapSuggestions(
-            current: current,
-            candidates: [(dumbbell, 0, 0), (pushUp, 0, 0)],
-            history: [], now: now, equipmentProfileTags: [])
-        XCTAssertEqual(bodyweightOnly.suggestions.first?.entry.id, "pu")
-        XCTAssertTrue(bodyweightOnly.suggestions.first?.reasons
-            .contains("No equipment needed") ?? false)
-
-        // No profile, no injuries: nothing demoted or flagged.
         let plain = swapSuggestions(
             current: current, candidates: candidates, history: [], now: now)
-        XCTAssertFalse(plain.profileApplied)
-        XCTAssertEqual(plain.injuryFlaggedCount, 0)
-        XCTAssertEqual(plain.equipmentMissingCount, 0)
         XCTAssertFalse(plain.suggestions.flatMap(\.reasons)
             .contains { $0.hasPrefix("Needs ") || $0.hasPrefix("Loads ") })
+        XCTAssertTrue(plain.suggestions.first?.reasons
+            .contains("Same equipment") ?? false)
 
         // Stored-profile parsing: empty = no profile, the
         // sentinel = bodyweight only, unknown tags dropped.

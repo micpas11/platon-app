@@ -10344,11 +10344,6 @@ struct SwapExerciseSheet: View {
     /// for the query.
     @Query(sort: \WorkoutSession.date) private var sessions: [WorkoutSession]
 
-    /// Patch 285: the equipment profile + injury areas
-    /// (Settings → Equipment & injuries, seeded by the
-    /// program wizard) shaping the swap ranking.
-    @Query private var profiles: [Profile]
-
     init(current: LoggedExercise, excludedExerciseIds: Set<String> = [], onSwap: @escaping (ExerciseEntry) -> Void) {
         self.currentExerciseId = current.exerciseId
         self.currentExerciseName = current.exerciseName
@@ -10383,11 +10378,7 @@ struct SwapExerciseSheet: View {
             bottomPadding: 24,
             searchPlaceholder: "Search exercises (e.g. squats)",
             excludedExerciseIds: excludedExerciseIds,
-            swapHistory: sessions.map { (date: $0.date, exercises: $0.exercises) },
-            swapEquipmentProfileTags: equipmentProfileTags(
-                fromRaw: profiles.first?.equipmentProfileTags ?? ""),
-            swapInjuries: injuryParts(
-                fromRaw: profiles.first?.injuryAreasRaw ?? "")
+            swapHistory: sessions.map { (date: $0.date, exercises: $0.exercises) }
         )
     }
 }
@@ -11932,12 +11923,9 @@ struct ExerciseBrowserView: View {
     /// Patch 260: recorded history for swap ranking (swap
     /// mode only; empty elsewhere).
     var swapHistory: [(date: Date, exercises: [LoggedExercise])]
-    /// Patch 285: equipment profile + injury areas for swap
-    /// ranking (swap mode only). Nil tags = no profile set
-    /// up, so equipment does not shape the ranking; an empty
-    /// set is a bodyweight-only profile.
-    var swapEquipmentProfileTags: Set<String>?
-    var swapInjuries: Set<InjuryPart>
+    // Patch 375: swap ranking no longer reads the stored
+    // equipment/injury profile (Settings page removed), so
+    // the browser carries no profile plumbing.
 
     @State private var query = ""
     @State private var segment: ExerciseBrowserSegment = .all
@@ -11972,9 +11960,7 @@ struct ExerciseBrowserView: View {
         showHeader: Bool = true,
         searchPlaceholder: String = "Search exercises",
         excludedExerciseIds: Set<String> = [],
-        swapHistory: [(date: Date, exercises: [LoggedExercise])] = [],
-        swapEquipmentProfileTags: Set<String>? = nil,
-        swapInjuries: Set<InjuryPart> = []
+        swapHistory: [(date: Date, exercises: [LoggedExercise])] = []
     ) {
         self.mode = mode
         self.onSelect = onSelect
@@ -11988,8 +11974,6 @@ struct ExerciseBrowserView: View {
         self.searchPlaceholder = searchPlaceholder
         self.excludedExerciseIds = excludedExerciseIds
         self.swapHistory = swapHistory
-        self.swapEquipmentProfileTags = swapEquipmentProfileTags
-        self.swapInjuries = swapInjuries
     }
 
     // MARK: - Data
@@ -12140,9 +12124,7 @@ struct ExerciseBrowserView: View {
                  secondaryScore: swapScore(for: $0.entry, currentPrimary: primary,
                                            currentSecondaries: current.secondaryMuscles))
             },
-            history: swapHistory,
-            equipmentProfileTags: swapEquipmentProfileTags,
-            injuries: swapInjuries
+            history: swapHistory
         )
     }
 
@@ -12317,9 +12299,7 @@ struct ExerciseBrowserView: View {
 
     /// Patch 260: swap header explains the ranking honestly —
     /// stalled framing, 8-week basis, or the plain default
-    /// when there is no history to rank from. Patch 285 adds
-    /// the equipment/injury basis when a profile shaped it,
-    /// so a demoted row's chip is never a mystery.
+    /// when there is no history to rank from.
     private var swapHeaderSubtitle: String {
         guard case .swap(_, let currentName) = mode else {
             return "Choose the exercise you'd like to add."
@@ -12331,14 +12311,6 @@ struct ExerciseBrowserView: View {
             base = "Based on your past 8 weeks of training."
         } else {
             base = "Choose the exercise you'd like to swap in."
-        }
-        if swapResult?.profileApplied == true {
-            base += " Ranked for your equipment"
-            if !swapInjuries.isEmpty {
-                base += "; work loading your injured areas sits at the bottom."
-            } else {
-                base += "."
-            }
         }
         return base
     }

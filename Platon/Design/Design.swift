@@ -151,9 +151,25 @@ enum PlatonLayout {
     static let radiusM: CGFloat = 13
     static let radiusMD: CGFloat = 17
     /// Patch 206 (F220): card-internal padding — the 14v/16h
-    /// every card/row already used as literals.
-    static let cardPadH: CGFloat = 11.5
+    /// every card/row already used as literals. The 293/296
+    /// scale passes shrank the horizontal to 11.5 while type
+    /// came back up, so wording at the left edge of a
+    /// pill/section read as touching it (user, Dec 20, 2026).
+    /// Patch 375: cardPadH 11.5 → 15 (not 16: Dashboard week
+    /// strip columns must stay ≥44 at 375pt wide). Vertical
+    /// stays 9.5 — raising it grows every row/card and risks
+    /// the one-window tabs; explicit 14/16 overrides
+    /// elsewhere now sit in the same family.
+    static let cardPadH: CGFloat = 15
     static let cardPadV: CGFloat = 9.5
+    /// Patch 375 (user, Dec 20, 2026): section headers
+    /// floated too far above their section (Cycle / Ramp up
+    /// on Mesocycle). The 44pt centred row (Patch 314) stays
+    /// — text-only and trailing-control headers keep one
+    /// height — but the header tucks 6pt into the stack gap
+    /// below it, so the title groups with its section:
+    /// glyph-to-card ≈22.5 → ≈16.5pt, space above unchanged.
+    static let sectionHeaderBottomTuck: CGFloat = -6
     /// Patch 206 (W7-40): dialog-card padding (`PlatonPopCard`),
     /// deliberately roomier than card padding.
     static let dialogPad: CGFloat = 17
@@ -191,8 +207,10 @@ enum PlatonLayout {
     /// segment track, Done pill — one pill height.
     static let rowCardHeight: CGFloat = 63
     /// Patch 282: pill/chip internal horizontal padding — the
-    /// 14pt every pill already used, named once.
-    static let pillPadH: CGFloat = 10.5
+    /// 14pt every pill already used, named once. Patch 375:
+    /// restored to that 14 (scale passes had shrunk it to
+    /// 10.5; wording sat too close to pill edges).
+    static let pillPadH: CGFloat = 14
     /// Patch 282: compact table/row horizontal padding — the
     /// 10pt set tables and dense rows already used, named once
     /// (snapping to margin 12 would squeeze set columns).
@@ -1643,7 +1661,7 @@ struct PlatonChip: View {
     /// Patch 216: horizontal padding, defaulting to the
     /// `.mchip` 9pt; tabular rows pass a tighter value so
     /// fixed columns fit beside a long meal name.
-    var horizontalPadding: CGFloat = 9
+    var horizontalPadding: CGFloat = 12
 
     private var fill: Color {
         if let background { return background }
@@ -1752,6 +1770,7 @@ struct PlatonSectionHeader: View {
         }
         .frame(minHeight: PlatonLayout.hitTarget)
         .padding(.top, topPadding)
+        .padding(.bottom, PlatonLayout.sectionHeaderBottomTuck)
         // Patch 352 (user video, Dec 20, 2026): NO built-in
         // bottom padding. The header row is 44pt with the
         // title centred, so the title already sits ~13pt
@@ -1835,7 +1854,7 @@ struct PlatonDonePill: View {
             Text(title)
                 .font(.system(size: PlatonType.body, weight: .semibold))
                 .foregroundStyle(PlatonColor.text)
-                .padding(.horizontal, PlatonLayout.margin)
+                .padding(.horizontal, PlatonLayout.pillPadH)
                 .padding(.vertical, 10)
                 .frame(minHeight: 44)
                 .background(PlatonColor.surfaceSolid)
@@ -1904,7 +1923,8 @@ struct PlatonPickerOptionRow<Badge: View>: View {
                     .opacity(isSelected ? 1 : 0)
                     .accessibilityHidden(!isSelected)
             }
-            .padding(PlatonLayout.gap)
+            .padding(.vertical, PlatonLayout.gap)
+            .padding(.horizontal, PlatonLayout.cardPadH)
             .frame(maxWidth: .infinity, minHeight: PlatonLayout.rowCardHeight, alignment: .leading)
             .background(isSelected ? selectedFill : Color.clear)
             .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusMD, style: .continuous))
@@ -3089,7 +3109,7 @@ struct PlatonLabeledRow<Trailing: View>: View {
 /// used — including every Menu label built on it.
 struct PlatonUnitPill: View {
     var text: String
-    var horizontalPadding: CGFloat = 12
+    var horizontalPadding: CGFloat = 14
     /// Patch 318: optional floor so a one-letter unit ("g")
     /// still reads as a balanced box beside the 84pt amount
     /// field instead of a narrow chip. Nil (the default)
@@ -3157,7 +3177,7 @@ struct PlatonDateField: View {
                 .font(.system(size: PlatonType.body, weight: .semibold))
                 .foregroundStyle(PlatonColor.text)
                 .padding(.vertical, 10)
-                .padding(.horizontal, PlatonLayout.margin)
+                .padding(.horizontal, PlatonLayout.pillPadH)
                 .frame(minHeight: PlatonLayout.hitTarget)
                 .background(PlatonColor.surfaceSecondary)
                 .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusXS, style: .continuous))
@@ -4491,7 +4511,10 @@ struct PlatonSegmentControl<Value: Hashable>: View {
     }
 
     private var padV: CGFloat { size == .regular ? 8 : 6 }
-    private var padH: CGFloat { size == .regular ? PlatonLayout.cardPadH : PlatonLayout.gap }
+    // Patch 375: regular segments take pillPadH (14), not
+    // cardPadH (15) — content-sized segments widen less,
+    // protecting the Patch 211 squeeze beside other pills.
+    private var padH: CGFloat { size == .regular ? PlatonLayout.pillPadH : PlatonLayout.gap }
     private var segmentMinHeight: CGFloat { size == .regular ? 36 : 32 }
 
     var body: some View {
@@ -4747,7 +4770,7 @@ struct PlatonPopStartButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .font(.system(size: PlatonType.body, weight: .bold))
-            .padding(.horizontal, PlatonLayout.margin)
+            .padding(.horizontal, PlatonLayout.pillPadH)
             .padding(.vertical, 10)
             .frame(maxWidth: .infinity, minHeight: 44)
             .background(PlatonGradient.primaryButton)
