@@ -207,21 +207,25 @@ public func measuredActivityCalories(
     let endStart = tdeeCalendar.startOfDay(for: endDate)
 
     var weightedSum = 0.0
-    var weightSum = 0.0
     var activeDays = 0
+    // Patch 343: denominator is the whole calendar window, not
+    // active days only. Seven 800-Cal sessions in 28 days are
+    // ~200/day, not 800/day; logging style must not set TDEE.
+    var calendarWeightSum = 0.0
 
     for offset in 0..<windowDays {
         guard let day = tdeeCalendar.date(byAdding: .day, value: -offset, to: endStart) else { continue }
-        let cardio = cardioByDay[day] ?? 0
-        let steps = min(stepsByDayNormalized[day] ?? 0, measuredStepsDailyCap)
-        let isActive = cardio > 0 || steps > 0
-        guard isActive else { continue }
         let dayWeight: Double
         if windowDays == 1 {
             dayWeight = 1.0
         } else {
             dayWeight = 1.0 - 0.75 * (Double(offset) / Double(windowDays - 1))
         }
+        calendarWeightSum += dayWeight
+        let cardio = cardioByDay[day] ?? 0
+        let steps = min(stepsByDayNormalized[day] ?? 0, measuredStepsDailyCap)
+        let isActive = cardio > 0 || steps > 0
+        guard isActive else { continue }
         let stepKcal = Double(steps) * 0.0004 * weightKg
         // Overlap can never exceed either leg: subtracting more
         // than the step leg would eat into non-step activity, and
@@ -238,12 +242,11 @@ public func measuredActivityCalories(
             max(0, cardio) + stepKcal - overlap
         )
         weightedSum += dayWeight * dailyActivity
-        weightSum += dayWeight
         activeDays += 1
     }
 
-    guard activeDays >= 7, weightSum > 0 else { return nil }
-    return weightedSum / weightSum
+    guard activeDays >= 7, calendarWeightSum > 0 else { return nil }
+    return weightedSum / calendarWeightSum
 }
 
 /// Blends a picker-based TDEE with measured activity calories.
@@ -261,7 +264,12 @@ public func blendedTDEE(bmr: Double, pickerFactor: Double, measured: Double?) ->
         return (tdee: pickerTDEE, usedBlend: false)
     }
     let pickerActivity = pickerTDEE - bmr
-    let blendedActivity = 0.5 * pickerActivity + 0.5 * measured
+    // Patch 343: measured is a partial leg (cardio + steps; no
+    // NEAT/TEF/lifting), so it corrects the picker at 25%
+    // weight instead of averaging unlike quantities 50/50 and
+    // dragging honest pickers down for logging activity. The
+    // weekly check-in does the real adapting.
+    let blendedActivity = 0.75 * pickerActivity + 0.25 * measured
     let unclamped = bmr + blendedActivity
     let lower = pickerTDEE * 0.85
     let upper = pickerTDEE * 1.15
@@ -276,17 +284,38 @@ public func blendedTDEE(bmr: Double, pickerFactor: Double, measured: Double?) ->
 /// file-header note). No clamping is applied here; an extreme pace can
 /// in principle produce a non-positive centre, and callers that need a
 /// floor must apply it at the UI layer.
+/// Patch 343: fastest pace the recommendation will price, per
+/// goal — the preset ceilings. A typed/imported pace above the
+/// ceiling is priced at the ceiling, never beyond it (a 2 lb/week
+/// lean bulk was a +1,000 Cal surplus).
+public func paceCeilingLbsPerWeek(for goal: Goal) -> Double {
+    switch goal {
+    case .loseFat: return 1.5
+    case .maintain: return 0
+    case .leanBulk: return 0.75
+    }
+}
+
+/// Patch 343: no recommendation centre below this, whatever the
+/// pace/TDEE arithmetic says. A manual override can still go
+/// lower (800 floor there) — this binds only the app's own advice.
+public let recommendedCalorieFloor = 1200
+
 public func calorieTargetCenter(tdee: Double, goal: Goal, paceLbsPerWeek: Double) -> Int {
+    guard tdee.isFinite, tdee > 0 else { return 0 }
+    let pace = paceLbsPerWeek.isFinite
+        ? min(max(paceLbsPerWeek, 0), paceCeilingLbsPerWeek(for: goal))
+        : 0
     let adjusted: Double
     switch goal {
     case .loseFat:
-        adjusted = tdee - 500 * paceLbsPerWeek
+        adjusted = tdee - 500 * pace
     case .maintain:
         adjusted = tdee
     case .leanBulk:
-        adjusted = tdee + 500 * paceLbsPerWeek
+        adjusted = tdee + 500 * pace
     }
-    return Int((adjusted / 10).rounded()) * 10
+    return max(recommendedCalorieFloor, Int((adjusted / 10).rounded()) * 10)
 }
 
 /// Daily macro target ranges for a calorie centre and a body weight.
@@ -310,12 +339,24 @@ public func calorieTargetCenter(tdee: Double, goal: Goal, paceLbsPerWeek: Double
 /// handle negative carb bounds at the UI layer; no caller did.)
 public func macroTargets(
     calorieCenter: Int,
-    weightLbs: Double
+    weightLbs: Double,
+    goal: Goal = .maintain
 ) -> (protein: ClosedRange<Int>, fat: ClosedRange<Int>, carbs: ClosedRange<Int>) {
-    let proteinLow = max(0, Int((0.7 * weightLbs).rounded()))
-    let proteinHigh = max(0, Int((1.0 * weightLbs).rounded()))
-    let fatLow = max(0, Int((0.3 * weightLbs).rounded()))
-    let fatHigh = max(0, Int((0.45 * weightLbs).rounded()))
+    // Patch 343: protein follows the goal — a cut protects lean
+    // mass at 0.9-1.2 g/lb, a lean bulk builds at 0.8-1.0,
+    // maintenance holds 0.7-1.0. Non-finite weight reads as 0
+    // (Int(NaN) would trap).
+    let weight = weightLbs.isFinite ? max(0, weightLbs) : 0
+    let proteinPerLb: (low: Double, high: Double)
+    switch goal {
+    case .loseFat: proteinPerLb = (0.9, 1.2)
+    case .leanBulk: proteinPerLb = (0.8, 1.0)
+    case .maintain: proteinPerLb = (0.7, 1.0)
+    }
+    let proteinLow = max(0, Int((proteinPerLb.low * weight).rounded()))
+    let proteinHigh = max(0, Int((proteinPerLb.high * weight).rounded()))
+    let fatLow = max(0, Int((0.3 * weight).rounded()))
+    let fatHigh = max(0, Int((0.45 * weight).rounded()))
     let centre = Double(calorieCenter)
     let carbsLow = max(0, Int(((centre - Double(proteinHigh) * 4 - Double(fatHigh) * 9) / 4).rounded()))
     let carbsHigh = max(0, Int(((centre - Double(proteinLow) * 4 - Double(fatLow) * 9) / 4).rounded()))

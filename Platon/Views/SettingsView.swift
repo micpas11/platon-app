@@ -4125,7 +4125,7 @@ struct NutritionTargetsDetailView: View {
         }
         guard let center = recommendationCenter,
               let weight = calculationWeight else { return nil }
-        return Platon.macroTargets(calorieCenter: cappedInt(center), weightLbs: weight)
+        return Platon.macroTargets(calorieCenter: cappedInt(center), weightLbs: weight, goal: profile.goal)
     }
 
     private var canSave: Bool {

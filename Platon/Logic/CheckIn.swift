@@ -198,11 +198,51 @@ public func areAdjacentWeeks(_ earlierWeekStart: Date, _ laterWeekStart: Date) -
 /// Signed kcal/day step for an adjustment verdict, or 0 inside
 /// the keep band. Pure function of the two rates.
 public func checkInComputedStepKcal(ratePerWeek: Double, targetRateLbsPerWeek: Double) -> Int {
+    guard ratePerWeek.isFinite, targetRateLbsPerWeek.isFinite else { return 0 }
     let error = targetRateLbsPerWeek - ratePerWeek
     guard abs(error) > 0.2 else { return 0 }
-    let raw = error * 500
-    let clamped = min(max(abs(raw), 50), 300) * (raw < 0 ? -1 : 1)
+    // Patch 343: only the error OUTSIDE the keep band is priced.
+    // Before, error 0.20 stepped 0 and 0.21 stepped ~110, and
+    // the documented 50-90 steps could never occur.
+    let raw = (abs(error) - 0.2) * 500
+    let clamped = min(max(raw, 50), 300) * (error < 0 ? -1 : 1)
     return Int((clamped / 10).rounded()) * 10
+}
+
+/// Patch 343: what the check-in may recommend once intake data
+/// is considered. The verdict alone assumed the target was
+/// eaten; guidance now checks that assumption.
+public enum CheckInGuidance: Equatable {
+    /// Fewer than 4 food-log days in the window: no adjustment
+    /// is recommended and nothing records — the check-in stays
+    /// due until intake data exists to guide from.
+    case needFoodLog(days: Int)
+    /// Average intake already sits well past the centre in the
+    /// direction the step would move it: the lever is adherence
+    /// to the current target, not a new target.
+    case adherenceHold
+    /// Recommend as the verdict/step say.
+    case proceed
+}
+
+public func checkInGuidance(
+    verdict: CheckInVerdict,
+    loggedFoodDays: Int,
+    averageIntake: Double?,
+    currentCentre: Double?
+) -> CheckInGuidance {
+    guard verdict == .increaseCalories || verdict == .decreaseCalories else { return .proceed }
+    guard loggedFoodDays >= 4 else { return .needFoodLog(days: loggedFoodDays) }
+    if let averageIntake, let currentCentre,
+       averageIntake.isFinite, currentCentre.isFinite {
+        if verdict == .decreaseCalories, averageIntake > currentCentre + 150 {
+            return .adherenceHold
+        }
+        if verdict == .increaseCalories, averageIntake < currentCentre - 150 {
+            return .adherenceHold
+        }
+    }
+    return .proceed
 }
 
 /// 80%-day weighted average intake (review rec 4): a logged day
@@ -422,7 +462,8 @@ public func checkInRecommendedCentre(currentCentre: Double, step: Int, weightedA
     guard step < 0, let intake = weightedAvgIntake, intake < currentCentre else { return proposed }
     let floorCentre = Int((intake / 10).rounded(.up)) * 10
     // Patch 280 (D2): floor never raises above current centre.
-    return min(max(proposed, floorCentre), Int(currentCentre.rounded()))
+    // Patch 343: and never below the recommendation floor.
+    return min(max(proposed, floorCentre, recommendedCalorieFloor), Int(currentCentre.rounded()))
 }
 
 // MARK: - Visual check-in (Patch 284)

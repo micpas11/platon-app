@@ -53,9 +53,10 @@ public struct GoalMacroSplit {
     /// round(cal × proteinPct / 4), fat = round(cal × fatPct / 9),
     /// carbs = round((cal − 4·protein − 9·fat) / 4).
     public func macros(calories: Int) -> (protein: Int, carbs: Int, fat: Int) {
+        let calories = max(0, calories)
         let protein = Int((Double(calories) * proteinPct / 4).rounded())
         let fat = Int((Double(calories) * fatPct / 9).rounded())
-        let carbs = Int((Double(calories - 4 * protein - 9 * fat) / 4).rounded())
+        let carbs = max(0, Int((Double(calories - 4 * protein - 9 * fat) / 4).rounded()))
         return (protein: protein, carbs: carbs, fat: fat)
     }
 }

@@ -92,7 +92,7 @@ final class TDEETests: XCTestCase {
             cardioCaloriesByDay: cardio, stepsByDay: [:], weightLbs: 150, endDate: end))
         XCTAssertEqual(measured, 300, accuracy: 0.001)
         let blend = blendedTDEE(bmr: 1694.26, pickerFactor: 1.55, measured: measured)
-        XCTAssertEqual(blend.tdee, 2310.19, accuracy: 1)
+        XCTAssertEqual(blend.tdee, 2468.15, accuracy: 1)
         XCTAssertTrue(blend.usedBlend)
     }
 
@@ -109,7 +109,7 @@ final class TDEETests: XCTestCase {
             cardioCaloriesByDay: [:], stepsByDay: steps, weightLbs: 150, endDate: end))
         XCTAssertEqual(measured, 272.16, accuracy: 0.01)
         let blend = blendedTDEE(bmr: 1694.26, pickerFactor: 1.55, measured: measured)
-        XCTAssertEqual(blend.tdee, 2296.26, accuracy: 1)
+        XCTAssertEqual(blend.tdee, 2461.19, accuracy: 1)
         XCTAssertTrue(blend.usedBlend)
     }
 
@@ -140,7 +140,7 @@ final class TDEETests: XCTestCase {
         let measured = try XCTUnwrap(measuredActivityCalories(
             cardioCaloriesByDay: [:], stepsByDay: steps, weightLbs: 150, endDate: end))
         let blend = blendedTDEE(bmr: 1694.26, pickerFactor: 1.55, measured: measured)
-        XCTAssertEqual(blend.tdee, 2232.19, accuracy: 1)
+        XCTAssertEqual(blend.tdee, 2394.85, accuracy: 1)
         XCTAssertTrue(blend.usedBlend)
     }
 
@@ -182,8 +182,8 @@ final class TDEETests: XCTestCase {
             cardioCaloriesByDay: recentHigh, stepsByDay: [:], weightLbs: 150, endDate: end))
         let oldest = try XCTUnwrap(measuredActivityCalories(
             cardioCaloriesByDay: oldestHigh, stepsByDay: [:], weightLbs: 150, endDate: end))
-        XCTAssertEqual(recent, 540, accuracy: 1)
-        XCTAssertEqual(oldest, 260, accuracy: 1)
+        XCTAssertEqual(recent, 270, accuracy: 1)
+        XCTAssertEqual(oldest, 130, accuracy: 1)
         XCTAssertGreaterThan(recent - oldest, 100)
     }
 
@@ -884,11 +884,31 @@ final class CheckInTests: XCTestCase {
     // Patch 255 (rec 4): computed step = (target - rate) x 500,
     // clamped 50...300, rounded to 10; 0 inside the keep band.
     func testCheckInComputedStep() {
-        XCTAssertEqual(checkInComputedStepKcal(ratePerWeek: -1.4, targetRateLbsPerWeek: -1.0), 200)
-        XCTAssertEqual(checkInComputedStepKcal(ratePerWeek: -0.4, targetRateLbsPerWeek: -1.0), -300)
+        // Patch 343: only error outside the ±0.2 keep band is
+        // priced: (0.4-0.2)x500=100; (0.6-0.2)x500=200;
+        // (0.25-0.2)x500=25 -> 50 floor.
+        XCTAssertEqual(checkInComputedStepKcal(ratePerWeek: -1.4, targetRateLbsPerWeek: -1.0), 100)
+        XCTAssertEqual(checkInComputedStepKcal(ratePerWeek: -0.4, targetRateLbsPerWeek: -1.0), -200)
         XCTAssertEqual(checkInComputedStepKcal(ratePerWeek: -1.1, targetRateLbsPerWeek: -1.0), 0)
         XCTAssertEqual(checkInComputedStepKcal(ratePerWeek: -3.0, targetRateLbsPerWeek: -1.0), 300)
-        XCTAssertEqual(checkInComputedStepKcal(ratePerWeek: 0.5, targetRateLbsPerWeek: 0.25), -130)
+        XCTAssertEqual(checkInComputedStepKcal(ratePerWeek: 0.5, targetRateLbsPerWeek: 0.25), -50)
+    }
+
+    // Patch 343: intake-aware guidance + floors/caps/protein.
+    func testCheckInGuidance() {
+        XCTAssertEqual(checkInGuidance(verdict: .decreaseCalories, loggedFoodDays: 2, averageIntake: 1800, currentCentre: 1800), .needFoodLog(days: 2))
+        XCTAssertEqual(checkInGuidance(verdict: .decreaseCalories, loggedFoodDays: 6, averageIntake: 2100, currentCentre: 1800), .adherenceHold)
+        XCTAssertEqual(checkInGuidance(verdict: .increaseCalories, loggedFoodDays: 6, averageIntake: 1500, currentCentre: 1800), .adherenceHold)
+        XCTAssertEqual(checkInGuidance(verdict: .decreaseCalories, loggedFoodDays: 6, averageIntake: 1750, currentCentre: 1800), .proceed)
+        XCTAssertEqual(checkInGuidance(verdict: .keep, loggedFoodDays: 0, averageIntake: nil, currentCentre: nil), .proceed)
+    }
+
+    func testRecommendationFloorAndPaceCeilings() {
+        XCTAssertEqual(calorieTargetCenter(tdee: 1500, goal: .loseFat, paceLbsPerWeek: 1.5), 1200)
+        XCTAssertEqual(calorieTargetCenter(tdee: 2000, goal: .leanBulk, paceLbsPerWeek: 2.0), 2380)
+        XCTAssertEqual(calorieTargetCenter(tdee: .nan, goal: .maintain, paceLbsPerWeek: 0), 0)
+        XCTAssertEqual(macroTargets(calorieCenter: 1800, weightLbs: 150, goal: .loseFat).protein, 135...180)
+        XCTAssertEqual(macroTargets(calorieCenter: 1800, weightLbs: .nan).protein, 0...0)
     }
 
     // Patch 259 floor: avg intake 1487 already below centre

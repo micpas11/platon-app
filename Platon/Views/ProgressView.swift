@@ -1603,7 +1603,8 @@ private struct GoalPickerPage: View {
     private var paceLbsValue: Double? {
         paceValue.map { isMetricWeight ? kgToLbs($0) : $0 }
     }
-    private var paceOverCap: Bool { (paceLbsValue ?? 0) > 2.0 }
+    private var paceCap: Double { paceCeilingLbsPerWeek(for: goal) }
+    private var paceOverCap: Bool { (paceLbsValue ?? 0) > paceCap }
     private var paceTooSmall: Bool {
         guard let paceLbsValue else { return false }
         return paceLbsValue > 0 && paceLbsValue < 0.1
@@ -1668,7 +1669,7 @@ private struct GoalPickerPage: View {
                             // Patch 206 (W4-24): over-cap pace is
                             // REJECTED (Save disables), never
                             // silently clamped to 2.0 on save.
-                            Text("Pace can't be over \(displayPace(2.0).cleanNumber) \(paceUnit) per week — lower it to save.")
+                            Text("Pace can't be over \(displayPace(paceCap).cleanNumber) \(paceUnit) per week for this goal — lower it to save.")
                                 .font(.system(size: PlatonType.sub, weight: .semibold))
                                 .foregroundStyle(PlatonColor.danger)
                         } else if paceTooSmall {
@@ -1678,7 +1679,7 @@ private struct GoalPickerPage: View {
                         } else if paceInvalid {
                             // Patch 295: empty / zero / unreadable
                             // pace disabled Save silently.
-                            Text("Enter a pace between \(displayPace(0.1).cleanNumber) and \(displayPace(2.0).cleanNumber) \(paceUnit) per week, or pick one above.")
+                            Text("Enter a pace between \(displayPace(0.1).cleanNumber) and \(displayPace(paceCap).cleanNumber) \(paceUnit) per week, or pick one above.")
                                 .font(.system(size: PlatonType.sub, weight: .semibold))
                                 .foregroundStyle(PlatonColor.danger)
                         }
@@ -1749,6 +1750,17 @@ private struct GoalPickerPage: View {
     /// (the in-flow copy also hides while the keyboard is up).
     private var goalSaveButton: some View {
         Button("Save") {
+            // Patch 343: a goal/pace change re-baselines the
+            // target — clear any custom/check-in override so the
+            // recommendation follows the new goal instead of
+            // freezing the old goal's calories.
+            let newPace = goal == .maintain ? 0 : (paceLbsValue ?? profile.paceLbsPerWeek)
+            if profile.goal != goal || abs(profile.paceLbsPerWeek - newPace) > 0.001 {
+                profile.customCalorieCenter = nil
+                profile.customProteinTop = nil
+                profile.customCarbsTop = nil
+                profile.customFatTop = nil
+            }
             profile.goal = goal
             if goal == .maintain {
                 // Clear the stored pace: switching to

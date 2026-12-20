@@ -59,10 +59,10 @@ private func medianOfValues(_ values: [Double]) -> Double? {
 /// when there are no readings in the window. Readings after `endDate`
 /// are excluded.
 ///
-/// Documented: this is the median of logged READINGS, not a per-day
-/// median. A day with two readings contributes both readings.
-/// (weeklyMedians, by contrast, averages multiple readings within
-/// a day first, then takes the median of the daily values.)
+/// Patch 343: readings are averaged within each day first, then
+/// the median is taken over daily values — the same rule as the
+/// check-in windows, so the TDEE weight and the check-in trend
+/// can never disagree because one day was weighed three times.
 public func rollingMedian(
     weighIns: [(date: Date, weightLbs: Double)],
     endDate: Date,
@@ -71,14 +71,14 @@ public func rollingMedian(
     guard days >= 1 else { return nil }
     let endStart = weightCalendar.startOfDay(for: endDate)
     guard let windowStart = weightCalendar.date(byAdding: .day, value: -(days - 1), to: endStart) else { return nil }
-    var values: [Double] = []
-    for weighIn in weighIns {
+    var readingsByDay: [Date: [Double]] = [:]
+    for weighIn in weighIns where weighIn.weightLbs.isFinite {
         let day = weightCalendar.startOfDay(for: weighIn.date)
         if day >= windowStart, day <= endStart {
-            values.append(weighIn.weightLbs)
+            readingsByDay[day, default: []].append(weighIn.weightLbs)
         }
     }
-    return medianOfValues(values)
+    return medianOfValues(readingsByDay.values.map { $0.reduce(0, +) / Double($0.count) })
 }
 
 /// The weight the TDEE and macro math may use: the rolling median,

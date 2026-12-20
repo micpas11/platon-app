@@ -205,6 +205,10 @@ struct CheckInFlowView: View {
     }
 
     private var verdictText: String? {
+        // Patch 343: guidance wording wins over the raw verdict.
+        if guidance == .adherenceHold {
+            return "Keep calories as they are — average intake is already past the target, so adherence is the lever this week."
+        }
         switch verdict {
         case .keep: return "Keep calories as they are."
         // Patch 280 (D2): wording follows the ACTUAL signed
@@ -220,6 +224,9 @@ struct CheckInFlowView: View {
     /// The guard explanation shown when no verdict is computable
     /// (CheckInPage's guard copy, reused).
     private var guardReason: String? {
+        if case .needFoodLog(let days) = guidance {
+            return "Only \(days) food-log day\(days == 1 ? "" : "s") in the last 7 days. An adjustment needs at least 4 logged days so it guides from what you actually ate, not just the scale."
+        }
         switch evaluation.block {
         case .gapWeek:
             return "The two 7-day windows are not next to each other, so comparing them would not be a one-week rate. Keep weighing in, then check in again."
@@ -237,6 +244,10 @@ struct CheckInFlowView: View {
     /// Exact missing input (Patch 255, rec 1): badge naming
     /// what is needed, e.g. "NEED 1 MORE WEIGH-IN DAY".
     private var missingInputBadge: String? {
+        if case .needFoodLog(let days) = guidance {
+            let needed = max(4 - days, 1)
+            return "NEED \(needed) MORE FOOD-LOG DAY\(needed == 1 ? "" : "S")"
+        }
         switch evaluation.block {
         case .latestPartial(let days), .priorPartial(let days):
             let needed = max(3 - days, 1)
@@ -256,6 +267,9 @@ struct CheckInFlowView: View {
     /// recorded, so the check-in stays due until the data
     /// exists — say exactly when to come back.
     private var returnWhenText: String {
+        if case .needFoodLog = guidance {
+            return "Nothing is recorded yet, so this check-in stays due. Log food on at least 4 days in a 7-day window, then come back — the recommendation will be ready."
+        }
         switch evaluation.block {
         case .latestPartial(let days):
             let needed = max(3 - days, 1)
@@ -347,10 +361,25 @@ struct CheckInFlowView: View {
         case noTarget
     }
 
+    /// Patch 343: intake-aware guidance over the raw verdict.
+    private var guidance: CheckInGuidance {
+        checkInGuidance(
+            verdict: verdict,
+            loggedFoodDays: loggedFoodDayCount,
+            averageIntake: averageIntake,
+            currentCentre: currentCalorieCenter
+        )
+    }
+
     private var recommendationState: RecommendationState {
         if verdict == .notEnoughData { return .noVerdict }
         guard newCentre != nil, currentCentreInt != nil else { return .noTarget }
-        return (verdict == .keep || appliedDelta == 0) ? .keep : .adjustment // Patch 280: delta-0 is keep, no macro rewrite
+        // Patch 343: too little intake data to adjust from —
+        // no recommendation, nothing records, stays due.
+        if case .needFoodLog = guidance { return .noVerdict }
+        // Adherence hold and sub-25 deltas keep the target.
+        if guidance == .adherenceHold { return .keep }
+        return (verdict == .keep || abs(appliedDelta) < 25) ? .keep : .adjustment
     }
 
     // MARK: - Card tiers (Q2 proposal)
@@ -679,7 +708,7 @@ struct CheckInFlowView: View {
                         .platonSecondary()
                         .disabled(profile == nil)
                 case .keep:
-                    Button("Keep current target") { recordAndDismiss(appliedChange: nil) }
+                    Button("Keep current target") { keepCurrentTarget() }
                         .platonPrimary()
                         .disabled(profile == nil)
                 case .noVerdict, .noTarget:
@@ -726,9 +755,8 @@ struct CheckInFlowView: View {
                     // protein/carbs/fat to the goal split — show
                     // the resulting macros BEFORE the user
                     // confirms, never redistribute silently.
-                    if recommendationState == .adjustment, let profile, let target = newCentre {
-                        let macros = GoalMacroSplit.split(for: profile.goal).macros(calories: target)
-                        Text("New macros: \(macros.protein) g protein · \(macros.carbs)g carbs · \(macros.fat)g fat. Accepting replaces your current macro split with these.")
+                    if recommendationState == .adjustment, let target = newCentre, let macros = recommendedMacros(centre: target) {
+                        Text("New macros: \(macros.protein) g protein · \(macros.carbs)g carbs · \(macros.fat)g fat, from the same goal-based ranges as your recommendation.")
                             .font(.system(size: PlatonType.sub, weight: .semibold))
                             .lineSpacing(14 * 0.5)
                             .foregroundStyle(PlatonColor.text)
@@ -853,7 +881,7 @@ struct CheckInFlowView: View {
             HStack(spacing: 6) {
                 Image(systemName: "checkmark.circle.fill")
                     .font(.system(size: PlatonType.sub, weight: .semibold))
-                Text("On pace — no change suggested.")
+                Text(guidance == .adherenceHold ? "Keep the target — adherence is the lever." : "On pace — no change suggested.")
                     .font(.system(size: PlatonType.sub, weight: .semibold))
             }
             .foregroundStyle(PlatonColor.volt)
@@ -867,6 +895,9 @@ struct CheckInFlowView: View {
         case .adjustment:
             return "Based on your energy intake and weight trends, we're adjusting your daily calorie target to keep you on pace with your goal."
         case .keep:
+            if guidance == .adherenceHold, let averageIntake, let current = currentCalorieCenter {
+                return "Your average intake (\(cappedInt(averageIntake)) Cal/day) is already \(averageIntake > current ? "above" : "below") your \(cappedInt(current)) Cal target, so changing the target would chase adherence, not pace. Keep the target and aim to hit it this week; next check-in re-reads the trend."
+            }
             return "Based on your energy intake and weight trends, you're on pace with your goal. Your daily calorie target stays where it is."
         case .noVerdict, .noTarget:
             return ""
@@ -951,24 +982,63 @@ struct CheckInFlowView: View {
         return modelContext.platonSaveChecked()
     }
 
-    /// Accept (Q1): writes the new centre plus split-derived
-    /// macros into the same four Profile fields the Nutrition
-    /// targets override writes (all-set-or-nil invariant kept),
-    /// records the check-in with the applied delta, and exits.
-    /// The override can later be cleared from Settings → "Use
-    /// the recommendation instead", exactly like any override.
-    private func acceptRecommendation() {
-        guard let profile, let target = newCentre else { return }
-        let macros = GoalMacroSplit.split(for: profile.goal).macros(calories: target)
-        profile.customCalorieCenter = Double(target)
+    /// Patch 343: macros for a centre from the goal-based
+    /// recommendation ranges (tops), priced at the current
+    /// window's trend weight — the same shape the Nutrition
+    /// recommendation shows, not a percentage split that could
+    /// contradict it.
+    private func recommendedMacros(centre: Int) -> (protein: Int, carbs: Int, fat: Int)? {
+        guard let profile, let weight = windows.current.medianLbs else { return nil }
+        let ranges = Platon.macroTargets(calorieCenter: centre, weightLbs: weight, goal: profile.goal)
+        return (ranges.protein.upperBound, ranges.carbs.upperBound, ranges.fat.upperBound)
+    }
+
+    /// Writes centre + macros into the four override fields,
+    /// records, and rolls the fields back if the save fails
+    /// (Patch 343: a failed save previously left the mutated
+    /// target in the context for a later save to persist).
+    private func applyCentreAndRecord(centre: Int, appliedChange: Int?) {
+        guard let profile, let macros = recommendedMacros(centre: centre) else {
+            // No trend weight to price macros: record only.
+            recordAndDismiss(appliedChange: appliedChange)
+            return
+        }
+        let prior = (profile.customCalorieCenter, profile.customProteinTop,
+                     profile.customCarbsTop, profile.customFatTop)
+        profile.customCalorieCenter = Double(centre)
         profile.customProteinTop = Double(macros.protein)
         profile.customCarbsTop = Double(macros.carbs)
         profile.customFatTop = Double(macros.fat)
-        if recordCheckIn(appliedChange: appliedDelta, accepted: true) {
+        if recordCheckIn(appliedChange: appliedChange, accepted: appliedChange != nil) {
             dismiss()
         } else {
+            profile.customCalorieCenter = prior.0
+            profile.customProteinTop = prior.1
+            profile.customCarbsTop = prior.2
+            profile.customFatTop = prior.3
             showSaveFailed = true
         }
+    }
+
+    /// Accept (Q1): writes the new centre plus range-derived
+    /// macros, records the check-in with the applied delta,
+    /// and exits. Cleared later from Settings, or automatically
+    /// when goal/pace/activity changes (Patch 343).
+    private func acceptRecommendation() {
+        guard let target = newCentre else { return }
+        applyCentreAndRecord(centre: target, appliedChange: appliedDelta)
+    }
+
+    /// Patch 343: "Keep" now actually keeps — the current
+    /// centre is pinned so it stops drifting daily with the
+    /// rolling trend/measured blend until the next check-in
+    /// (or a goal change) re-baselines it.
+    private func keepCurrentTarget() {
+        guard let current = currentCentreInt else {
+            recordAndDismiss(appliedChange: nil)
+            return
+        }
+        applyCentreAndRecord(centre: current, appliedChange: nil)
     }
 
     /// Patch 255 (rec 6): opening the manual editor records
@@ -987,7 +1057,7 @@ struct CheckInFlowView: View {
         // manual target save must NOT record the check-in —
         // the copy promises nothing is recorded and the row
         // stays due until the data exists.
-        guard verdict != .notEnoughData else { return }
+        guard recommendationState == .adjustment || recommendationState == .keep else { return }
         // Patch 331: a failed record must say so, not dismiss
         // as if recorded.
         if recordCheckIn(appliedChange: nil, manual: true) {

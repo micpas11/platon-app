@@ -452,7 +452,13 @@ extension PhilosopherEngine {
     }
 
     static func latestWeightLbs(_ ctx: Context) -> Double? {
-        ctx.data.weighIns.max { $0.date < $1.date }?.weightLbs ?? ctx.profile?.weightLbs
+        // Patch 343: same trend weight the tabs use (7-day
+        // median, 3+ days), never a single/future reading or
+        // the stored setup weight.
+        Platon.tdeeWeight(
+            weighIns: ctx.data.weighIns.map { (date: $0.date, weightLbs: $0.weightLbs) },
+            endDate: Date()
+        )
     }
 
     // MARK: Weight

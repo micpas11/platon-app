@@ -96,7 +96,7 @@ func progressTargetBand(
             return (min(low, top), top)
         }
         guard let weight = calculationWeight else { return nil }
-        let ranges = Platon.macroTargets(calorieCenter: cappedInt(center), weightLbs: weight)
+        let ranges = Platon.macroTargets(calorieCenter: cappedInt(center), weightLbs: weight, goal: profile.goal)
         switch metric {
         case .protein: return (Double(ranges.protein.lowerBound), Double(ranges.protein.upperBound))
         case .fat: return (Double(ranges.fat.lowerBound), Double(ranges.fat.upperBound))

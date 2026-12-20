@@ -1063,7 +1063,7 @@ struct ProfileSetupView: View {
                 VStack(alignment: .leading, spacing: PlatonLayout.gapRow) {
                     Text("Activity level")
                         .font(.system(size: PlatonType.sub, weight: .semibold))
-                    Text("How active you are outside of workouts. This sets your calorie burn estimate.")
+                    Text("Your typical week, workouts included. This sets your starting calorie burn estimate — logged steps and cardio refine it once a week of data exists, and the weekly check-in corrects it from your weight trend.")
                         .font(.system(size: PlatonType.sub, weight: .medium))
                         .foregroundStyle(PlatonColor.muted)
                     ForEach(ActivityLevel.allCases, id: \.self) { option in
@@ -1178,7 +1178,7 @@ struct ProfileSetupView: View {
                     // logged cardio activity, so they can differ for
                     // the same profile — this number is labelled as
                     // the picker-only one.
-                    Text("Estimated daily burn is picker-only — before any logged cardio activity.")
+                    Text("Starting estimate from your profile and activity level. Logged steps and cardio refine it, and each weekly check-in corrects your target from your actual weight trend and intake.")
                         .font(.system(size: PlatonType.sub, weight: .medium))
                         .foregroundStyle(PlatonColor.muted)
                     PlatonLabeledRow(label: "Estimated daily burn (TDEE)") {
@@ -1201,7 +1201,7 @@ struct ProfileSetupView: View {
                         Text("\(rec.ranges.fat.lowerBound)–\(rec.ranges.fat.upperBound) g")
                             .font(.system(size: PlatonType.body, weight: .semibold))
                     }
-                    Text("Protein 0.7–1.0 g and fat 0.3–0.45 g per pound of body weight; carbs fill the remaining calories.")
+                    Text(goal == .loseFat ? "Protein 0.9–1.2 g per pound to protect muscle in a cut; fat 0.3–0.45 g per pound; carbs fill the remaining calories." : goal == .leanBulk ? "Protein 0.8–1.0 g and fat 0.3–0.45 g per pound of body weight; carbs fill the remaining calories." : "Protein 0.7–1.0 g and fat 0.3–0.45 g per pound of body weight; carbs fill the remaining calories.")
                         .font(.system(size: PlatonType.sub, weight: .medium))
                         .foregroundStyle(PlatonColor.muted)
 
@@ -1862,9 +1862,10 @@ struct ProfileSetupView: View {
             paceError = "Enter a pace greater than 0 \(profile.unitsWeight == .kilograms ? "kg" : "lbs") per week."
             return false
         }
-        if pace > 2.0 {
-            paceClampMessage = "A pace over \(paceDisplay(2.0)) per week was limited to \(paceDisplay(2.0))."
-            paceText = "2.0"
+        let paceCeiling = paceCeilingLbsPerWeek(for: goal)
+        if pace > paceCeiling {
+            paceClampMessage = "A pace over \(paceDisplay(paceCeiling)) per week was limited to \(paceDisplay(paceCeiling)) for this goal."
+            paceText = String(paceCeiling)
             syncCustomPaceText()
         } else {
             paceClampMessage = nil
@@ -1920,6 +1921,33 @@ struct ProfileSetupView: View {
             let weightLbs = profile.unitsWeight == .kilograms ? kgToLbs(weight) : weight
             if (50...600).contains(weightLbs) { profile.weightLbs = weightLbs }
         }
+        // Patch 343: changing goal, pace, or activity re-baselines
+        // the target. A stored custom/check-in centre otherwise
+        // froze the old goal's calories in place indefinitely —
+        // switch cut to bulk and the cut target stayed. Clearing
+        // the override lets the recommendation follow the new
+        // goal immediately; step 3 can still pick custom numbers.
+        let newPace: Double = goal == .maintain ? 0
+            : min(Double(paceText.trimmingCharacters(in: .whitespaces)) ?? profile.paceLbsPerWeek,
+                  paceCeilingLbsPerWeek(for: goal))
+        if !isFirstRun,
+           profile.goal != goal
+            || abs(profile.paceLbsPerWeek - newPace) > 0.001
+            || (activityLevel != nil && profile.activityLevel != activityLevel) {
+            profile.customCalorieCenter = nil
+            profile.customProteinTop = nil
+            profile.customCarbsTop = nil
+            profile.customFatTop = nil
+        }
+        // Patch 343: never strand goal=Lose/Bulk with pace 0
+        // (auto-save on goal tap, back out before pace entry
+        // left maintenance calories under a Lose label). An
+        // invalid pace keeps the prior goal+pace pair.
+        if goal != .maintain,
+           (Double(paceText.trimmingCharacters(in: .whitespaces)) ?? 0) <= 0 {
+            if let activityLevel { profile.activityLevel = activityLevel }
+            return
+        }
         profile.goal = goal
         if goal == .maintain {
             // Mirror the Goal picker: Maintain clears the stored
@@ -1933,7 +1961,7 @@ struct ProfileSetupView: View {
             // paces faster. The fixed pace pickers elsewhere are
             // already bounded; this free-text field is the open end.
             // Clamping is announced by validateStepTwo, never silent.
-            profile.paceLbsPerWeek = min(pace, 2.0)
+            profile.paceLbsPerWeek = min(pace, paceCeilingLbsPerWeek(for: goal))
         }
         // Validation guarantees a level was chosen; a nil here
         // leaves the stored level untouched rather than inventing one.
@@ -2149,7 +2177,7 @@ enum SetupRecommendation {
         } else {
             let paceTrimmed = paceText.trimmingCharacters(in: .whitespaces)
             guard let pace = Double(paceTrimmed), pace > 0 else { return nil }
-            paceLbsPerWeek = min(pace, 2.0)
+            paceLbsPerWeek = min(pace, paceCeilingLbsPerWeek(for: goal))
         }
 
         return SetupDraftInputs(
@@ -2182,7 +2210,8 @@ enum SetupRecommendation {
         ))
         let ranges = Platon.macroTargets(
             calorieCenter: cappedInt(center),
-            weightLbs: inputs.weightLbs
+            weightLbs: inputs.weightLbs,
+            goal: inputs.goal
         )
         return (tdee: tdee, center: center, ranges: ranges)
     }

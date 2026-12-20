@@ -4732,10 +4732,13 @@ enum PlatonTargets {
         cardioCaloriesByDay: [Date: Double] = [:],
         stepsByDay: [Date: Int] = [:]
     ) -> Double? {
+        // Patch 343: inputs are validated, not just present — an
+        // imported age/height/weight outside sane bounds yields
+        // no recommendation instead of a confident wrong one.
         guard let sex = profile.sex,
-              let age = profile.effectiveAgeYears,
-              let height = profile.heightInches,
-              let weight = weightLbs else { return nil }
+              let age = profile.effectiveAgeYears, (1...120).contains(age),
+              let height = profile.heightInches, height.isFinite, (24...96).contains(height),
+              let weight = weightLbs, weight.isFinite, (50...600).contains(weight) else { return nil }
         let bmr = bmrMifflin(sex: sex, ageYears: age, heightInches: height, weightLbs: weight)
         let factor = activityFactor(profile.activityLevel)
 
@@ -4768,10 +4771,14 @@ enum PlatonTargets {
         cardioCaloriesByDay: [Date: Double] = [:],
         stepsByDay: [Date: Int] = [:]
     ) -> Double? {
-        if let custom = profile.customCalorieCenter,
-           profile.customProteinTop != nil,
-           profile.customCarbsTop != nil,
-           profile.customFatTop != nil {
+        // Patch 343: an override must be finite and sane to
+        // win; a zero/NaN imported override falls back to the
+        // recommendation instead of a 0-Cal target.
+        if let custom = profile.customCalorieCenter, custom.isFinite,
+           (800...8000).contains(custom),
+           let protein = profile.customProteinTop, protein.isFinite, protein > 0,
+           let carbs = profile.customCarbsTop, carbs.isFinite, carbs > 0,
+           let fat = profile.customFatTop, fat.isFinite, fat > 0 {
             return custom
         }
         guard let tdee = tdee(profile: profile, weightLbs: weightLbs, cardioCaloriesByDay: cardioCaloriesByDay, stepsByDay: stepsByDay) else { return nil }
@@ -4787,15 +4794,16 @@ enum PlatonTargets {
         cardioCaloriesByDay: [Date: Double] = [:],
         stepsByDay: [Date: Int] = [:]
     ) -> (protein: Double, carbs: Double, fat: Double)? {
-        if let protein = profile.customProteinTop,
-           let carbs = profile.customCarbsTop,
-           let fat = profile.customFatTop,
-           profile.customCalorieCenter != nil {
+        if let protein = profile.customProteinTop, protein.isFinite, protein > 0,
+           let carbs = profile.customCarbsTop, carbs.isFinite, carbs > 0,
+           let fat = profile.customFatTop, fat.isFinite, fat > 0,
+           let custom = profile.customCalorieCenter, custom.isFinite,
+           (800...8000).contains(custom) {
             return (protein: protein, carbs: carbs, fat: fat)
         }
         guard let center = calorieCenter(profile: profile, weightLbs: weightLbs, cardioCaloriesByDay: cardioCaloriesByDay, stepsByDay: stepsByDay),
               let weight = weightLbs else { return nil }
-        let ranges = Platon.macroTargets(calorieCenter: cappedInt(center), weightLbs: weight)
+        let ranges = Platon.macroTargets(calorieCenter: cappedInt(center), weightLbs: weight, goal: profile.goal)
         return (
             protein: Double(ranges.protein.upperBound),
             carbs: Double(ranges.carbs.upperBound),
@@ -4823,7 +4831,7 @@ enum PlatonTargets {
         }
         guard let center = calorieCenter(profile: profile, weightLbs: weightLbs, cardioCaloriesByDay: cardioCaloriesByDay, stepsByDay: stepsByDay),
               let weight = weightLbs else { return nil }
-        let ranges = Platon.macroTargets(calorieCenter: cappedInt(center), weightLbs: weight)
+        let ranges = Platon.macroTargets(calorieCenter: cappedInt(center), weightLbs: weight, goal: profile.goal)
         // Patch 108: construct the (protein:carbs:fat:) tuple
         // explicitly — returning the Logic tuple directly
         // triggered an implicit-reordering deprecation warning.
@@ -4855,7 +4863,7 @@ enum PlatonTargets {
     static func recommendationMacroTargets(profile: Profile, weightLbs: Double?) -> (protein: Double, carbs: Double, fat: Double)? {
         guard let center = recommendationCalorieCenter(profile: profile, weightLbs: weightLbs),
               let weight = weightLbs else { return nil }
-        let ranges = Platon.macroTargets(calorieCenter: cappedInt(center), weightLbs: weight)
+        let ranges = Platon.macroTargets(calorieCenter: cappedInt(center), weightLbs: weight, goal: profile.goal)
         return (
             protein: Double(ranges.protein.upperBound),
             carbs: Double(ranges.carbs.upperBound),
