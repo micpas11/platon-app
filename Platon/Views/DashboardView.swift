@@ -1961,6 +1961,23 @@ private struct DailyWeighInSheet: View {
         weight = Self.roundToTenth(max(0, (weight ?? 0) + delta))
     }
 
+    /// Patch 359: after a weigh-in save/delete, the stored
+    /// profile weight re-pulls the rolling 7-day trend, so
+    /// "current weight" updates from weigh-ins and is never
+    /// typed. Runs before the checked save, so a failed save
+    /// rolls the weigh-in and the profile weight back together.
+    /// No trend (no past weigh-ins left), no write.
+    private func syncStoredWeightToTrend() {
+        guard let profile else { return }
+        let all = (try? modelContext.fetch(FetchDescriptor<WeighIn>())) ?? []
+        guard let trend = Platon.currentTrendWeight(
+            weighIns: all.map { (date: $0.date, weightLbs: $0.weightLbs) },
+            endDate: Date(),
+            days: 7
+        ) else { return }
+        profile.weightLbs = trend
+    }
+
     private func saveWeight() {
         // Patch 100 (M48): Save commits pending typed text
         // first, so a typed value saves even if the keyboard
@@ -1986,6 +2003,7 @@ private struct DailyWeighInSheet: View {
         } else {
             modelContext.insert(WeighIn(date: day, weightLbs: lbs, periodStarted: periodStarted))
         }
+        syncStoredWeightToTrend()
         guard modelContext.platonSave() else {
             showSaveFailed = true
             return
@@ -2000,6 +2018,7 @@ private struct DailyWeighInSheet: View {
     private func deleteWeighIn() {
         guard let existing = dayWeighIn, existing.date.isSameDay(as: day) else { return }
         modelContext.delete(existing)
+        syncStoredWeightToTrend()
         guard modelContext.platonSave() else {
             showSaveFailed = true
             return

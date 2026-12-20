@@ -390,6 +390,37 @@ final class WeightLogicTests: XCTestCase {
         XCTAssertNil(rollingMedian(weighIns: weighIns, endDate: end, days: 7))
     }
 
+    // Patch 359: current weight pulls the rolling trend and
+    // never blanks while a past weigh-in exists. Trailing window
+    // wins when it has data (Nov 14-20: 147, 146 -> 146.5); a gap
+    // week re-anchors on the most recent past weigh-in (ending
+    // Nov 15, latest past Nov 6: daily 150, 149, 148.3 -> 149);
+    // future readings never anchor it; no past weigh-in is nil.
+    func testCurrentTrendWeight() throws {
+        let weighIns = try threeWeekWeighIns()
+        let trailing = try XCTUnwrap(currentTrendWeight(
+            weighIns: weighIns,
+            endDate: try makeTestDate(year: 2026, month: 11, day: 20),
+            days: 7))
+        XCTAssertEqual(trailing, 146.5, accuracy: 0.001)
+        let gapWeek = try XCTUnwrap(currentTrendWeight(
+            weighIns: weighIns,
+            endDate: try makeTestDate(year: 2026, month: 11, day: 15),
+            days: 7))
+        XCTAssertEqual(gapWeek, 149.0, accuracy: 0.001)
+        let futureOnly = [
+            (date: try makeTestDate(year: 2026, month: 11, day: 20), weightLbs: 100.0),
+        ]
+        XCTAssertNil(currentTrendWeight(
+            weighIns: futureOnly,
+            endDate: try makeTestDate(year: 2026, month: 11, day: 15),
+            days: 7))
+        XCTAssertNil(currentTrendWeight(
+            weighIns: [],
+            endDate: try makeTestDate(year: 2026, month: 11, day: 15),
+            days: 7))
+    }
+
     // Weekly medians average multiple readings within a day first,
     // then take the median of the daily values.
     // Week Nov 2: daily values 150, 149, (148 + 148.6) / 2 = 148.3;

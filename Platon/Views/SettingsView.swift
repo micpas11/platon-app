@@ -38,16 +38,27 @@ struct SettingsView: View {
     @Query(sort: \WeighIn.date) private var weighIns: [WeighIn]
     @Query private var programs: [TrainingProgram]
 
-    /// The 7-day rolling median weight for DISPLAY (profile row,
-    /// profile screen): present once any weigh-in falls in the last
-    /// 7 days, else nil. The weight entered once at profile setup
-    /// never shows as current weight (Dec 6, 2026 decision).
+    /// The current weight for DISPLAY (profile row, profile
+    /// screen): the rolling 7-day trend (Patch 359), re-anchored
+    /// on the most recent past weigh-in when the last 7 days hold
+    /// none. The weight entered once at profile setup never shows
+    /// as current weight (Dec 6, 2026 decision).
     private var displayTrendWeight: Double? {
-        Platon.rollingMedian(
+        Platon.currentTrendWeight(
             weighIns: weighIns.map { (date: $0.date, weightLbs: $0.weightLbs) },
             endDate: Date(),
             days: 7
         )
+    }
+
+    /// Patch 359: stored profile weight follows the trend, so
+    /// exports and fallbacks carry the same current weight the
+    /// profile row shows. No trend, no write.
+    private func syncStoredWeightToTrend() {
+        guard let profile, let trend = displayTrendWeight,
+              abs((profile.weightLbs ?? 0) - trend) > 0.001 else { return }
+        profile.weightLbs = trend
+        modelContext.platonSaveChecked()
     }
 
     /// The weight the TDEE and macro math may use: the rolling
@@ -307,6 +318,9 @@ struct SettingsView: View {
         // painted by the shared `.sheet-top` chrome (Patch 73,
         // SH-02).
         .platonSheetTopChrome(title: "Settings")
+        // Patch 359: current weight updates from the trend
+        // whenever Settings opens (covers weigh-in imports too).
+        .onAppear { syncStoredWeightToTrend() }
     }
 
     // MARK: - Rows
@@ -964,10 +978,12 @@ struct SettingsView: View {
             }
         }
         if let weight = displayTrendWeight {
+            // Patch 359: one decimal, matching the profile page —
+            // the trend moves in tenths.
             if profile.unitsWeight == .kilograms {
-                parts.append("\(lbsToKg(weight).cleanNumber) kg")
+                parts.append("\(String(format: "%.1f", lbsToKg(weight))) kg")
             } else {
-                parts.append("\(weight.cleanNumber) lbs")
+                parts.append("\(String(format: "%.1f", weight)) lbs")
             }
         }
         return parts.joined(separator: " · ")

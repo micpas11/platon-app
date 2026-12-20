@@ -560,7 +560,7 @@ struct ExportView: View {
                 CSVExportService.cycleStartsCSV(cycleStates)
             },
             ExportSection(name: "Profile & targets", filename: "profile-targets.csv", rowCount: profiles.count) {
-                CSVExportService.profileCSV(profiles)
+                CSVExportService.profileCSV(profiles, weighIns: weighIns)
             },
             ExportSection(name: "Custom foods", filename: "custom-foods.csv", rowCount: customFoods.count) {
                 CSVExportService.customFoodsCSV(customFoods)

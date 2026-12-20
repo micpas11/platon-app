@@ -81,6 +81,35 @@ public func rollingMedian(
     return medianOfValues(readingsByDay.values.map { $0.reduce(0, +) / Double($0.count) })
 }
 
+/// The current weight for DISPLAY (Patch 359, user Dec 20, 2026:
+/// "Current weight should pull from the rolling average. We can't
+/// update it, but it should update from there."): the rolling
+/// 7-day trend ending today. When no weigh-in falls in that
+/// window, the window re-anchors on the most recent past
+/// weigh-in instead of blanking the row — the last logged week's
+/// trend stays the current weight until a new weigh-in moves it.
+/// Future-dated readings never count. Nil only when no past
+/// weigh-in exists at all. Display only: TDEE/macro math keeps
+/// using `tdeeWeight`, whose today-anchored 3-day gate a stale
+/// trend must never satisfy.
+public func currentTrendWeight(
+    weighIns: [(date: Date, weightLbs: Double)],
+    endDate: Date,
+    days: Int = 7
+) -> Double? {
+    if let trend = rollingMedian(weighIns: weighIns, endDate: endDate, days: days) {
+        return trend
+    }
+    let endStart = weightCalendar.startOfDay(for: endDate)
+    let latestPastDay = weighIns
+        .filter { $0.weightLbs.isFinite }
+        .map { weightCalendar.startOfDay(for: $0.date) }
+        .filter { $0 <= endStart }
+        .max()
+    guard let latestPastDay else { return nil }
+    return rollingMedian(weighIns: weighIns, endDate: latestPastDay, days: days)
+}
+
 /// The weight the TDEE and macro math may use: the rolling median,
 /// but only once at least `minimumDays` distinct days in the last
 /// `days` calendar days carry a reading. With fewer days of data the

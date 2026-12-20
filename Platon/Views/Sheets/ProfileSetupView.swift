@@ -57,22 +57,53 @@ struct ProfileSetupView: View {
     /// none yet; the query is simply empty there.
     @Query(sort: \WeighIn.date) private var weighIns: [WeighIn]
 
-    /// The 7-day rolling median weight for DISPLAY in edit mode:
-    /// present once any weigh-in falls in the last 7 days, else nil.
+    /// The current weight for DISPLAY in edit mode (Patch 359):
+    /// the rolling 7-day trend, re-anchored on the most recent
+    /// past weigh-in when the last 7 days hold none, so the row
+    /// updates from logged weigh-ins and never blanks while any
+    /// past weigh-in exists. Read-only — there is no field.
     private var displayTrendWeight: Double? {
-        Platon.rollingMedian(
+        Platon.currentTrendWeight(
             weighIns: weighIns.map { (date: $0.date, weightLbs: $0.weightLbs) },
             endDate: Date(),
             days: 7
         )
     }
 
+    /// True when the trend above comes from the last logged week
+    /// rather than the trailing 7 days (no weigh-in this week),
+    /// so the note under the row can say so honestly.
+    private var displayTrendIsStale: Bool {
+        guard let latestPast = weighIns.last(where: { $0.date.dayStart <= Date().dayStart }) else {
+            return false
+        }
+        let days = Calendar.current.dateComponents(
+            [.day], from: latestPast.date.dayStart, to: Date().dayStart).day ?? 0
+        return days >= 7
+    }
+
     /// The edit-mode trend weight as a display-units string, or nil
-    /// when there is no trend value yet.
+    /// when there is no trend value yet. One decimal always
+    /// (Patch 359): the trend moves in tenths, and "145" hid
+    /// whether it had updated at all.
     private var displayTrendText: String? {
         guard let trend = displayTrendWeight else { return nil }
         let display = profile.unitsWeight == .kilograms ? lbsToKg(trend) : trend
-        return display.cleanNumber
+        return String(format: "%.1f", display)
+    }
+
+    /// Patch 359: the stored profile weight follows the trend.
+    /// It was written once at setup and never moved again, so
+    /// exports and the weigh-in prefill fallback carried a stale
+    /// "current" weight forever. Syncing here (and on Settings
+    /// appear / weigh-in save) keeps the stored value equal to
+    /// what the read-only row shows. No trend, no write: the
+    /// setup weight stands until weigh-ins exist.
+    private func syncStoredWeightToTrend() {
+        guard !isFirstRun, let trend = displayTrendWeight,
+              abs((profile.weightLbs ?? 0) - trend) > 0.001 else { return }
+        profile.weightLbs = trend
+        modelContext.platonSaveChecked()
     }
 
     /// The weight the step-3 recommendation may use in edit mode:
@@ -197,6 +228,9 @@ struct ProfileSetupView: View {
         }
         .platonInstantTransition(value: step) // Patch 332: step swap cuts
         .onAppear {
+            // Patch 359: stored current weight follows the trend
+            // on every edit-mode appear, not only the first.
+            syncStoredWeightToTrend()
             // Prefill runs in edit mode ONLY, and once. First-run
             // drafts stay at their blank @State initial values even
             // when a stored profile already holds values.
@@ -834,6 +868,8 @@ struct ProfileSetupView: View {
             if !isFirstRun {
                 Text(displayTrendWeight == nil
                      ? "Your weight comes from your logged weigh-ins. Log your weight for a few days to see your 7-day trend here."
+                     : displayTrendIsStale
+                     ? "Your 7-day trend from your last logged week. Log a weigh-in to update it."
                      : "Your 7-day trend from your logged weigh-ins. Log weigh-ins to update it.")
                     .font(.system(size: PlatonType.sub, weight: .medium))
                     .foregroundStyle(PlatonColor.muted)
@@ -1912,9 +1948,11 @@ struct ProfileSetupView: View {
                 }
             }
         }
-        // Weight is written ONLY at first-run setup: edit mode has no
-        // weight field, and the stored setup-time weight must never
-        // be overwritten by a draft (the draft is blank there).
+        // Weight is typed ONLY at first-run setup: edit mode has no
+        // weight field, and the stored weight must never be
+        // overwritten by a draft (the draft is blank there). After
+        // setup it follows the trend instead (Patch 359,
+        // `syncStoredWeightToTrend`).
         if isFirstRun, let weight = Double(weightText.trimmingCharacters(in: .whitespaces)) {
             // Stored unit is pounds; convert with the shared Logic
             // factor (1 lb = 0.45359237 kg), not a rounded literal.

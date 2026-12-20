@@ -59,7 +59,7 @@ enum CSVExportService {
             ExportFile(filename: "check-ins.csv", csv: checkInsCSV(checkIns)),
             ExportFile(filename: dailyCheckInsFilename, csv: dailyCheckInsCSV(dailyCheckIns)),
             ExportFile(filename: "cycle-starts.csv", csv: cycleStartsCSV(cycleStates)),
-            ExportFile(filename: "profile-targets.csv", csv: profileCSV(profiles)),
+            ExportFile(filename: "profile-targets.csv", csv: profileCSV(profiles, weighIns: weighIns)),
             ExportFile(filename: "custom-foods.csv", csv: customFoodsCSV(customFoods)),
             ExportFile(filename: "saved-meals.csv", csv: savedMealsCSV(savedMeals)),
             ExportFile(filename: "training-programs.csv", csv: trainingProgramsCSV(trainingPrograms)),
@@ -396,10 +396,19 @@ enum CSVExportService {
         return rows.joined(separator: "\n")
     }
 
-    /// Profile and nutrition/mesocycle targets: stored fields only,
-    /// empty fields for values never set. One row per saved profile
-    /// (normally one).
-    static func profileCSV(_ profiles: [Profile]) -> String {
+    /// Profile and nutrition/mesocycle targets: stored fields,
+    /// empty fields for values never set — except `weight_lbs`,
+    /// which is the current weight and therefore pulls the
+    /// rolling 7-day trend from `weighIns` when any past weigh-in
+    /// exists (Patch 359; the stored value is the fallback, and
+    /// is itself kept synced to the trend). One row per saved
+    /// profile (normally one).
+    static func profileCSV(_ profiles: [Profile], weighIns: [WeighIn] = []) -> String {
+        let trendWeight = Platon.currentTrendWeight(
+            weighIns: weighIns.map { (date: $0.date, weightLbs: $0.weightLbs) },
+            endDate: Date(),
+            days: 7
+        )
         // Patch 154 (F116): `mesocycle_deload_weeks` and
         // `daily_step_goal` are APPEND-ONLY columns at the end,
         // so older exports (without them) still parse — import
@@ -412,7 +421,7 @@ enum CSVExportService {
                 profile.sex?.rawValue ?? "",
                 optionalInt(profile.ageYears),
                 optionalNumber(profile.heightInches),
-                optionalNumber(profile.weightLbs),
+                optionalNumber(trendWeight ?? profile.weightLbs),
                 profile.goal.rawValue,
                 number(profile.paceLbsPerWeek),
                 profile.activityLevel.rawValue,
