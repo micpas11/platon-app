@@ -143,8 +143,6 @@ struct NutritionView: View {
         var macroRanges: (protein: ClosedRange<Int>, carbs: ClosedRange<Int>, fat: ClosedRange<Int>)?
         var isOverRange: Bool = false
         var isUnderRange: Bool = false
-        var badgeSpec: (text: String, ink: Color, fill: Color) =
-            ("In range", PlatonColor.volt, PlatonColor.voltSoft)
     }
 
     private var daySnapshot: DaySnapshot {
@@ -204,19 +202,11 @@ struct NutritionView: View {
         snap.isOverRange = snap.heroCalorieTop.map { snap.calories > $0 } ?? false
         snap.isUnderRange = snap.heroCalorieTop != nil
             && (snap.calorieRangeLow.map { snap.calories < $0 } ?? false)
-        // Hero-top range badge (Patch 120 N-02): over -> "+N"
-        // amber (a sub-half-calorie overage rounds to 0 and
-        // reads in range — no "+0"); under -> "-N" faint; in
-        // range -> "In range" volt.
-        if snap.isOverRange, let top = snap.heroCalorieTop {
-            let over = cappedInt(snap.calories - top)
-            if over >= 1 {
-                snap.badgeSpec = ("+\(over)", PlatonColor.amber, PlatonColor.amberSoft)
-            }
-        } else if snap.isUnderRange, let low = snap.calorieRangeLow {
-            snap.badgeSpec = ("\(cappedInt(low - snap.calories)) under range",
-                              PlatonColor.faint, PlatonColor.surfaceSecondary)
-        }
+        // Patch 336 (user, Dec 19, 2026): the under/over/in
+        // range badge beside the toggle is gone — it added no
+        // value over the Remaining headline and the bar.
+        // isOverRange/isUnderRange stay for the headline and
+        // bar colouring.
         return snap
     }
 
@@ -292,15 +282,6 @@ struct NutritionView: View {
             return false
         }
         return true
-    }
-
-    private func heroRangeBadge(_ snap: DaySnapshot) -> some View {
-        PlatonChip(
-            text: snap.badgeSpec.text,
-            color: snap.badgeSpec.ink,
-            uppercase: true,
-            background: snap.badgeSpec.fill
-        )
     }
 
     var body: some View {
@@ -669,18 +650,12 @@ struct NutritionView: View {
                     }
                 }
                 // Patch 300: Consumed/Remaining toggle at
-                // the top of the macro section, hero-top
-                // range badge (Patch 120, N-02) right-aligned
-                // on the same row whenever targets exist.
-                // The reference duplicates the overage in the
-                // badge AND the headline; the beside-numeral
-                // chip is gone.
+                // the top of the macro section. Patch 336:
+                // the range badge that sat right-aligned on
+                // this row is removed (user, Dec 19, 2026).
                 HStack(spacing: PlatonLayout.gap) {
                     PlatonSegmentControl(options: [true, false], selection: $showConsumed) { $0 ? "Consumed" : "Remaining" }
                     Spacer()
-                    if snap.heroCalorieTop != nil {
-                        heroRangeBadge(snap)
-                    }
                 }
                 .padding(.bottom, 4)
                 HStack(alignment: .lastTextBaseline, spacing: 4) {
@@ -704,10 +679,9 @@ struct NutritionView: View {
                         // "Kcal" — no "calories remaining"
                         // wording. Patch 120 (N-01): over the
                         // target the headline reads the OVER amount
-                        // in amber (the Patch 99 "0 + chip" reading
-                        // is superseded — the chip is gone, see
-                        // N-02 above, and the reference duplicates
-                        // the overage in the badge and here).
+                        // in amber. Patch 336 removed the range
+                        // badge; this headline is the one place
+                        // the over/remaining amount reads.
                         Text((snap.isOverRange ? snap.calories - top : top - snap.calories).macroWholeNumber)
                             .font(.system(size: PlatonType.hero, weight: .bold))
                             .tracking(PlatonType.trackingHero)
