@@ -1539,44 +1539,50 @@ struct NutritionView: View {
     /// the inserts back, so a retry cannot duplicate them), and
     /// the caller keeps the page open with a plain message.
     private func logRecipe(_ recipe: Recipe, to meal: Meal, servings: Double, on date: Date) -> Bool {
-        let items = recipe.ingredientItems
-        guard servings > 0, servings.isFinite, recipe.servings >= 1, !items.isEmpty else { return false }
-        let scale = servings / Double(recipe.servings)
-        guard scale.isFinite, scale > 0 else { return false }
-        // Validate before inserting anything: a non-finite stored
-        // value must fail the whole log plainly, not half-log.
-        for item in items {
-            let scaled = [item.calories, item.protein, item.carbs, item.fat, item.servingAmount]
-                .map { $0 * scale }
-            guard scaled.allSatisfy({ $0.isFinite }) else { return false }
-        }
-        for item in items {
-            modelContext.insert(FoodEntry(
-                date: date, meal: meal, foodName: item.name, brand: item.brand,
-                calories: item.calories * scale, protein: item.protein * scale,
-                carbs: item.carbs * scale, fat: item.fat * scale,
-                fiber: item.fiber.map { $0 * scale },
-                sugar: item.sugar.map { $0 * scale },
-                sodium: item.sodium.map { $0 * scale },
-                servingAmount: item.servingAmount * scale, servingUnit: item.servingUnit,
-                servingWeightGrams: item.servingWeightGrams.map { $0 * scale },
-                foodKey: item.foodKey,
-                cholesterol: item.cholesterol.map { $0 * scale },
-                vitaminC: item.vitaminC.map { $0 * scale },
-                vitaminD: item.vitaminD.map { $0 * scale },
-                vitaminB12: item.vitaminB12.map { $0 * scale },
-                calcium: item.calcium.map { $0 * scale },
-                iron: item.iron.map { $0 * scale },
-                magnesium: item.magnesium.map { $0 * scale },
-                potassium: item.potassium.map { $0 * scale },
-                zinc: item.zinc.map { $0 * scale }
-            ))
-        }
-        // Patch 295: plain save — the Log recipe page shows
-        // its own failure dialog; the checked variant would
-        // stack the global alert on top of it.
-        return modelContext.platonSave()
+        platonLogRecipe(recipe, to: meal, servings: servings, on: date, context: modelContext)
     }
+}
+
+/// Patch 345: shared by the Nutrition Recipes page and the
+/// Add Food Recipes tab — one log path, one scaling rule.
+func platonLogRecipe(_ recipe: Recipe, to meal: Meal, servings: Double, on date: Date, context modelContext: ModelContext) -> Bool {
+    let items = recipe.ingredientItems
+    guard servings > 0, servings.isFinite, recipe.servings >= 1, !items.isEmpty else { return false }
+    let scale = servings / Double(recipe.servings)
+    guard scale.isFinite, scale > 0 else { return false }
+    // Validate before inserting anything: a non-finite stored
+    // value must fail the whole log plainly, not half-log.
+    for item in items {
+        let scaled = [item.calories, item.protein, item.carbs, item.fat, item.servingAmount]
+            .map { $0 * scale }
+        guard scaled.allSatisfy({ $0.isFinite }) else { return false }
+    }
+    for item in items {
+        modelContext.insert(FoodEntry(
+            date: date, meal: meal, foodName: item.name, brand: item.brand,
+            calories: item.calories * scale, protein: item.protein * scale,
+            carbs: item.carbs * scale, fat: item.fat * scale,
+            fiber: item.fiber.map { $0 * scale },
+            sugar: item.sugar.map { $0 * scale },
+            sodium: item.sodium.map { $0 * scale },
+            servingAmount: item.servingAmount * scale, servingUnit: item.servingUnit,
+            servingWeightGrams: item.servingWeightGrams.map { $0 * scale },
+            foodKey: item.foodKey,
+            cholesterol: item.cholesterol.map { $0 * scale },
+            vitaminC: item.vitaminC.map { $0 * scale },
+            vitaminD: item.vitaminD.map { $0 * scale },
+            vitaminB12: item.vitaminB12.map { $0 * scale },
+            calcium: item.calcium.map { $0 * scale },
+            iron: item.iron.map { $0 * scale },
+            magnesium: item.magnesium.map { $0 * scale },
+            potassium: item.potassium.map { $0 * scale },
+            zinc: item.zinc.map { $0 * scale }
+        ))
+    }
+    // Patch 295: plain save — the Log recipe page shows
+    // its own failure dialog; the checked variant would
+    // stack the global alert on top of it.
+    return modelContext.platonSave()
 }
 
 /// The `.cm-banner` icon (static HTML, L4249): the 17×17 SVG
@@ -3330,7 +3336,7 @@ private struct RenameSavedMealPage: View {
 /// trailing meta is per-serving calories/protein (whole-recipe
 /// totals ÷ servings it makes). Recipes arrive via import today;
 /// creating/editing them is not part of this page.
-private struct RecipesPage: View {
+struct RecipesPage: View {
     var recipes: [Recipe]
     var onSelect: (Recipe) -> Void
 
@@ -3399,11 +3405,15 @@ private struct RecipesPage: View {
 /// `onLog` (true = saved and popped); a false return keeps this
 /// page open with a plain failure message — never a silent
 /// no-op or a dismiss that looks like success.
-private struct LogRecipePage: View {
+struct LogRecipePage: View {
     var recipe: Recipe
     /// The viewed Nutrition day the entries land on.
     var date: Date
     var onLog: (_ meal: Meal, _ servings: Double) -> Bool
+    /// Patch 345: the meal the Add Food sheet was opened for,
+    /// so logging from the Recipes tab defaults to that meal
+    /// instead of always Breakfast.
+    var initialMeal: Meal = .breakfast
 
     @State private var meal: Meal = .breakfast
     @State private var servings: Double = 1
@@ -3440,6 +3450,7 @@ private struct LogRecipePage: View {
             .disabled(items.isEmpty)
         }
         .platonPushedPage()
+        .onAppear { meal = initialMeal }
         .overlay {
             if showSaveFailed {
                 PlatonPopDialog(title: "Couldn't log this recipe", onClose: { showSaveFailed = false }) {

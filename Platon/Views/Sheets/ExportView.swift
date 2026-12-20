@@ -127,7 +127,14 @@ struct ExportView: View {
     /// the picker opens / the import runs this is just
     /// a plain progress screen.
     private var importHostBody: some View {
-        VStack(alignment: .leading, spacing: PlatonLayout.gap) {
+        // Patch 344: opaque edge-to-edge host. The Dec 20 video
+        // showed the Progress tab bleeding through this cover,
+        // cropped, with Cancel stranded at the bottom — the
+        // host now paints its own solid field behind everything
+        // and Cancel sits directly under the status line.
+        ZStack {
+            PlatonColor.bg.ignoresSafeArea()
+            VStack(alignment: .leading, spacing: PlatonLayout.gap) {
             PlatonSectionHeader(title: "Import from CSV")
                 .padding(.bottom, -PlatonLayout.gap)
             HStack(spacing: PlatonLayout.gapRow) {
@@ -140,18 +147,21 @@ struct ExportView: View {
             .padding(.vertical, PlatonLayout.gap)
             // Patch 331: always an exit. If the picker
             // presentation silently fails, this cover used to
-            // strand the user until force-quit.
+            // strand the user until force-quit. Patch 344: it
+            // sits under the status, never stranded at the
+            // bottom of the screen.
             if !isImporting {
                 Button("Cancel") { closeImportHostIfNeeded() }
                     .font(.system(size: PlatonType.body, weight: .semibold))
                     .foregroundStyle(PlatonColor.accent)
-                    .frame(minHeight: 44)
+                    .frame(maxWidth: .infinity, minHeight: 44)
             }
             Spacer()
+            }
+            .padding(PlatonLayout.margin)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         }
-        .padding(PlatonLayout.margin)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background(PlatonColor.bg.ignoresSafeArea())
+        .presentationBackground(PlatonColor.bg)
         .overlay { importDialogs }
         .onAppear { hostOnAppear() }
         .onDisappear { pageOnDisappear() }

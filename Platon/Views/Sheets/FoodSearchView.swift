@@ -5,11 +5,15 @@ import UIKit
 enum FoodSearchTab: String, CaseIterable {
     case food
     case meals
+    // Patch 345 (user, Dec 20): Recipes is its own tab in Add
+    // Food, beside Food and Meals, like the reference.
+    case recipes
 
     var label: String {
         switch self {
         case .food: return "Food"
         case .meals: return "Meals"
+        case .recipes: return "Recipes"
         }
     }
 }
@@ -90,13 +94,12 @@ enum FoodSearchFilter: String, CaseIterable {
 /// the query and results intact, so several foods log fast
 /// without retyping the query.
 ///
-/// The Recipes tab was removed in Patch 20 (H-16): it was dead UI —
-/// always empty, with zero `Recipe(...)` constructions and no
-/// create/edit/delete UI anywhere in the tree. The `Recipe` @Model
-/// itself is untouched: removing a model from the SwiftData schema
-/// (Models.swift / PlatonApp.swift) is owned by another worker and
-/// needs a migration decision, so this file only drops the tab and
-/// its dead UI.
+/// Patch 345: the Recipes tab is back as its own tab (user,
+/// Dec 20), now that recipes actually arrive by CSV import and
+/// the Nutrition Recipes page can log them. It lists stored
+/// recipes with per-serving Cal/protein; tapping one opens the
+/// shared Log Recipe page. Creating/editing recipes in-app is
+/// still not a feature, and the empty state says so plainly.
 ///
 /// The detail page (Add Food) is presented from THIS view, not
 /// from NutritionView: popping Add Food returns to the search
@@ -125,6 +128,9 @@ enum FoodSearchDestination: Hashable {
     /// from the parent's @Query, mirroring NutritionView's
     /// `.renameMeal(PersistentIdentifier)`).
     case addMeal(PersistentIdentifier)
+    /// Patch 345: a recipe opened for servings + logging from
+    /// the Recipes tab, by persistent id.
+    case addRecipe(PersistentIdentifier)
     /// Patch 92 (E pencil): the shared saved-meal editor,
     /// prefilled with an existing meal, by persistent id.
     case editSavedMeal(PersistentIdentifier)
@@ -182,6 +188,7 @@ struct FoodSearchView: View {
     @Environment(\.modelContext) private var modelContext
     @Query private var favorites: [FavoriteFood]
     @Query private var savedMeals: [SavedMeal]
+    @Query(sort: \Recipe.name) private var recipes: [Recipe]
     @Query private var customFoods: [CustomFood]
     @Query(sort: \FoodEntry.date, order: .reverse) private var recentEntries: [FoodEntry]
 
@@ -1210,6 +1217,27 @@ struct FoodSearchView: View {
                 PlatonEmptyState(message: "This saved meal no longer exists.", systemImage: "tray")
                     .platonSheetTopChrome(title: "Add meal", paintsField: false)
             }
+        case .addRecipe(let id):
+            // Patch 345: shared Log Recipe page, defaulting to
+            // the meal this sheet was opened for. Success logs,
+            // expands that meal on return, and dismisses.
+            if let recipe = recipes.first(where: { $0.persistentModelID == id }) {
+                LogRecipePage(
+                    recipe: recipe,
+                    date: date,
+                    onLog: { targetMeal, servings in
+                        guard platonLogRecipe(recipe, to: targetMeal, servings: servings, on: date, context: modelContext) else { return false }
+                        onLogged?(targetMeal)
+                        dismiss()
+                        return true
+                    },
+                    initialMeal: meal
+                )
+                .platonSheetTopChrome(title: "Log recipe", paintsField: false)
+            } else {
+                PlatonEmptyState(message: "This recipe no longer exists.", systemImage: "tray")
+                    .platonSheetTopChrome(title: "Log recipe", paintsField: false)
+            }
         case .editSavedMeal(let id):
             // Patch 92 (E pencil): the (D) editor prefilled with
             // this meal. Saving mutates the stored meal in place
@@ -1269,7 +1297,7 @@ struct FoodSearchView: View {
                     PlatonSearchField(placeholder: "Search for a food", text: $query)
                         .onSubmit(runSearch)
                         .onChange(of: query) { _, newValue in
-                            if tab == .meals, !newValue.isEmpty {
+                            if tab != .food, !newValue.isEmpty {
                                 tab = .food
                             }
                             // Patch 120 (N-18): typing in the
@@ -1425,7 +1453,7 @@ struct FoodSearchView: View {
                             searchResultsHeader
                             foodResultsList
                         }
-                    } else {
+                    } else if tab == .meals {
                         // Patch 92 (E): tapping a saved meal opens
                         // the Add Meal screen — the confirmation
                         // step the old relog alert used to be.
@@ -1433,6 +1461,8 @@ struct FoodSearchView: View {
                         // the Add Meal screen logs with the same
                         // field restoration (see `logSavedMeal`).
                         savedMealsList
+                    } else {
+                        recipesList
                     }
                     // No Spacer at this level: the results/recents
                     // ScrollViews take the remaining height
@@ -1617,7 +1647,7 @@ struct FoodSearchView: View {
                     // Patch 207: opening the bar from the
                     // Meals tab switches to Food, where the
                     // estimate review logs.
-                    if tab == .meals { tab = .food }
+                    if tab != .food { tab = .food }
                     describeExpanded = true
                 }
             }
@@ -1639,7 +1669,9 @@ struct FoodSearchView: View {
     /// left-aligned; switching tabs moves the underline but
     /// keeps the field/tiles above in place.
     private var foodSearchTabs: some View {
-        HStack(spacing: 11) {
+        // Patch 345: three tabs share the width equally, like
+        // the reference Food / Meals / Recipes row.
+        HStack(spacing: 0) {
             ForEach(FoodSearchTab.allCases, id: \.self) { option in
                 let isActive = tab == option
                 Button { tab = option } label: {
@@ -1654,10 +1686,12 @@ struct FoodSearchView: View {
                             .fill(isActive ? PlatonColor.accent : Color.clear)
                             .frame(height: 2.5)
                     }
+                    .frame(maxWidth: .infinity)
+                    .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .frame(maxWidth: .infinity)
             }
-            Spacer()
         }
         .overlay(alignment: .bottom) {
             Rectangle().fill(PlatonColor.line).frame(height: 1)
@@ -2105,7 +2139,12 @@ struct FoodSearchView: View {
                 }
             } else {
                 ScrollView {
-                    LazyVStack(spacing: 10) {
+                    // Patch 344: plain VStack, not LazyVStack —
+                    // lazy row recycling compressed rows and
+                    // overlapped their text while scrolling the
+                    // Meals list (Dec 20 video). Saved meals are
+                    // a short list; render them all.
+                    VStack(spacing: 10) {
                         ForEach(savedMeals) { meal in
                             // D30: `.librow` geometry, built
                             // locally — the shared PlatonCardRow
@@ -2120,19 +2159,41 @@ struct FoodSearchView: View {
                             Button {
                                 pushDestination(.addMeal(meal.persistentModelID))
                             } label: {
-                                HStack {
+                                HStack(spacing: PlatonLayout.gap) {
                                     VStack(alignment: .leading, spacing: 1) {
                                         Text(meal.name)
                                             .font(.system(size: PlatonType.body, weight: .semibold))
                                             .foregroundStyle(PlatonColor.text)
+                                            .lineLimit(1)
                                         Text("\(meal.snapshotEntries.count) \(meal.snapshotEntries.count == 1 ? "item" : "items")")
                                             .font(.system(size: PlatonType.footnote, weight: .medium))
                                             .foregroundStyle(PlatonColor.muted)
                                     }
-                                    Spacer()
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                    // Patch 344 (user, Dec 20): macros
+                                    // on the right of the meal row,
+                                    // Cal over protein, like the
+                                    // reference Meals list and the
+                                    // saved-meals manage page.
+                                    VStack(alignment: .trailing, spacing: 1) {
+                                        Text("\(meal.snapshotEntries.reduce(0) { $0 + $1.calories }.macroWholeNumber) Cal")
+                                            .font(.system(size: PlatonType.sub, weight: .semibold))
+                                            .foregroundStyle(PlatonColor.text)
+                                            .monospacedDigit()
+                                            .lineLimit(1)
+                                        Text("\(meal.snapshotEntries.reduce(0) { $0 + $1.protein }.macroWholeNumber)g protein")
+                                            .font(.system(size: PlatonType.footnote, weight: .medium))
+                                            .foregroundStyle(PlatonColor.muted)
+                                            .monospacedDigit()
+                                            .lineLimit(1)
+                                    }
+                                    Image(systemName: "chevron.right")
+                                        .font(.system(size: PlatonLayout.glyphChevron, weight: .semibold))
+                                        .foregroundStyle(PlatonColor.faint)
                                 }
                                 .padding(.horizontal, PlatonLayout.cardPadH)
                                 .padding(.vertical, PlatonLayout.cardPadV)
+                                .frame(minHeight: PlatonLayout.rowCardHeight)
                                 .background(PlatonColor.surface)
                                 .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS, style: .continuous))
                             }
@@ -2142,6 +2203,77 @@ struct FoodSearchView: View {
                 }
             }
         }
+    }
+
+    /// Patch 345: the Recipes tab list — stored recipes with
+    /// per-serving Cal/protein on the right (same row as the
+    /// Nutrition Recipes page), tap to pick servings and log.
+    /// Plain VStack for the same scroll reason as saved meals.
+    private var recipesList: some View {
+        Group {
+            if recipes.isEmpty {
+                VStack {
+                    PlatonEmptyState(message: "No recipes yet. Recipes arrive by CSV import (Settings \u{2192} Import/Export) and will show up here, ready to log. Recipes cannot be created in the app yet.", compact: true, showsIcon: false)
+                        .padding(.top, 24)
+                    Spacer()
+                }
+            } else {
+                ScrollView {
+                    VStack(spacing: 10) {
+                        ForEach(recipes) { recipe in
+                            recipeRow(recipe)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private func recipeRow(_ recipe: Recipe) -> some View {
+        let servings = max(recipe.servings, 1)
+        let items = recipe.ingredientItems
+        let perServingCalories = items.reduce(0) { $0 + $1.calories } / Double(servings)
+        let perServingProtein = items.reduce(0) { $0 + $1.protein } / Double(servings)
+        return Button {
+            pushDestination(.addRecipe(recipe.persistentModelID))
+        } label: {
+            HStack(spacing: PlatonLayout.gap) {
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(recipe.name)
+                        .font(.system(size: PlatonType.body, weight: .semibold))
+                        .foregroundStyle(PlatonColor.text)
+                        .lineLimit(1)
+                    Text(verbatim: "Makes \(servings) " + (servings == 1 ? "serving" : "servings") + " \u{00B7} \(items.count) " + (items.count == 1 ? "ingredient" : "ingredients"))
+                        .font(.system(size: PlatonType.footnote, weight: .medium))
+                        .foregroundStyle(PlatonColor.muted)
+                        .lineLimit(1)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                VStack(alignment: .trailing, spacing: 1) {
+                    Text("\(perServingCalories.macroWholeNumber) Cal")
+                        .font(.system(size: PlatonType.sub, weight: .semibold))
+                        .foregroundStyle(PlatonColor.text)
+                        .monospacedDigit()
+                        .lineLimit(1)
+                    Text("\(perServingProtein.macroWholeNumber)g protein")
+                        .font(.system(size: PlatonType.footnote, weight: .medium))
+                        .foregroundStyle(PlatonColor.muted)
+                        .monospacedDigit()
+                        .lineLimit(1)
+                }
+                Image(systemName: "chevron.right")
+                    .font(.system(size: PlatonLayout.glyphChevron, weight: .semibold))
+                    .foregroundStyle(PlatonColor.faint)
+            }
+            .padding(.horizontal, PlatonLayout.cardPadH)
+            .padding(.vertical, PlatonLayout.cardPadV)
+            .frame(minHeight: PlatonLayout.rowCardHeight)
+            .background(PlatonColor.surface)
+            .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS, style: .continuous))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("\(recipe.name), makes \(servings) serving\(servings == 1 ? "" : "s"). Tap to log.")
     }
 
     /// Search as the user types (debounced 0.3s), so results appear

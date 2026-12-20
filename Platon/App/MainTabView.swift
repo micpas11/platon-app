@@ -149,11 +149,17 @@ struct MainTabView: View {
         // cover is outside the Settings navigation stack;
         // closing it returns to Export exactly as left.
         .onReceive(NotificationCenter.default.publisher(for: .platonOpenCSVImport)) { _ in
-            showCSVImport = true
+            // Patch 344: present without animation so the cover
+            // never sits offset over the tabs (Progress bleed).
+            UIView.performWithoutAnimation { showCSVImport = true }
         }
         .fullScreenCover(isPresented: $showCSVImport) {
-            ExportView(importHost: true)
+            PlatonSheet {
+                ExportView(importHost: true)
+            }
+            .presentationBackground(PlatonColor.bg)
         }
+        .background(PlatonNavigationCutConfigurator())
         .platonInstantTransition(value: showCSVImport) // Patch 324
         // Patch 80: re-assert on every foreground return, matching
         // the Dashboard's greeting re-check. Never prompts.
@@ -286,9 +292,8 @@ struct MainTabView: View {
     private func selectTabWithoutCrossFade(_ tag: Int) {
         var transaction = Transaction()
         transaction.animation = nil
-        // Patch 324: disablesAnimations too — animation=nil
-        // alone let the TabView cross-fade ride through.
-        transaction.disablesAnimations = true
+        // Patch 344: no disablesAnimations — it froze UIKit
+        // transitions mid-flight (offset/squeezed pages).
         withTransaction(transaction) { selection = tag }
     }
 
@@ -514,7 +519,6 @@ private struct PlatonFloatingTabBar: View {
             // the bar's value-scoped animation below.
             var transaction = Transaction()
             transaction.animation = nil
-            transaction.disablesAnimations = true
             withTransaction(transaction) { selection = item.tag }
         } label: {
             VStack(spacing: 2) {

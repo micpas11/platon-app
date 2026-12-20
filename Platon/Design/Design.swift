@@ -2192,9 +2192,102 @@ struct PlatonDayPager: View {
 /// instead of sliding.
 extension View {
     func platonInstantTransition<Value: Equatable>(value: Value) -> some View {
+        // Patch 344: animation=nil only. disablesAnimations also
+        // interrupted the UIKit push/presentation animation
+        // mid-flight, freezing pages offset/squeezed with the
+        // outgoing screen showing beside them (Dec 20 video:
+        // Settings squeezed, Progress bleeding through the
+        // import cover, meal rows compressed). Page changes cut
+        // via PlatonNavigationCutConfigurator below instead.
         transaction(value: value) { transaction in
             transaction.animation = nil
-            transaction.disablesAnimations = true
+        }
+    }
+}
+
+/// Patch 344 (ghost/glitch round 7): zero-duration animator for
+/// every UINavigationController push/pop, installed by walking
+/// the window hierarchy. SwiftUI transactions never stopped the
+/// UIKit slide (324/332); disabling animations froze it halfway.
+/// A real 0-duration transition cuts cleanly, opaque page to
+/// opaque page, with no squeezed/offset intermediate frames.
+/// The proxy forwards every other delegate call to SwiftUI's
+/// own delegate, so path sync and swipe-back bookkeeping are
+/// untouched; only the animation is replaced.
+final class PlatonCutAnimator: NSObject, UIViewControllerAnimatedTransitioning {
+    func transitionDuration(using transitionContext: UIViewControllerContextTransitioning?) -> TimeInterval { 0 }
+    func animateTransition(using transitionContext: UIViewControllerContextTransitioning) {
+        let container = transitionContext.containerView
+        if let toView = transitionContext.view(forKey: .to) {
+            toView.frame = container.bounds
+            container.addSubview(toView)
+        }
+        transitionContext.completeTransition(!transitionContext.transitionWasCancelled)
+    }
+}
+
+final class PlatonNavigationDelegateProxy: NSObject, UINavigationControllerDelegate {
+    weak var forward: UINavigationControllerDelegate?
+    init(forward: UINavigationControllerDelegate?) { self.forward = forward }
+    func navigationController(_ navigationController: UINavigationController,
+                              animationControllerFor operation: UINavigationController.Operation,
+                              from fromVC: UIViewController,
+                              to toVC: UIViewController) -> UIViewControllerAnimatedTransitioning? {
+        PlatonCutAnimator()
+    }
+    func navigationController(_ navigationController: UINavigationController,
+                              interactionControllerFor animationController: UIViewControllerAnimatedTransitioning) -> UIViewControllerInteractiveTransitioning? {
+        nil
+    }
+    func navigationController(_ navigationController: UINavigationController,
+                              willShow viewController: UIViewController, animated: Bool) {
+        forward?.navigationController?(navigationController, willShow: viewController, animated: animated)
+    }
+    func navigationController(_ navigationController: UINavigationController,
+                              didShow viewController: UIViewController, animated: Bool) {
+        forward?.navigationController?(navigationController, didShow: viewController, animated: animated)
+    }
+    func navigationControllerSupportedInterfaceOrientations(_ navigationController: UINavigationController) -> UIInterfaceOrientationMask {
+        forward?.navigationControllerSupportedInterfaceOrientations?(navigationController) ?? .portrait
+    }
+    func navigationControllerPreferredInterfaceOrientationForPresentation(_ navigationController: UINavigationController) -> UIInterfaceOrientation {
+        forward?.navigationControllerPreferredInterfaceOrientationForPresentation?(navigationController) ?? .portrait
+    }
+}
+
+private var platonNavProxyKey: UInt8 = 0
+
+/// Invisible background probe: on appear/update it finds every
+/// navigation controller in the window (tab stacks, sheet
+/// stacks) and installs the cut animator once per controller.
+/// Idempotent; the proxy is retained by associated object for
+/// the controller's lifetime.
+struct PlatonNavigationCutConfigurator: UIViewRepresentable {
+    func makeUIView(context: Context) -> UIView {
+        let view = UIView()
+        view.isUserInteractionEnabled = false
+        view.backgroundColor = .clear
+        DispatchQueue.main.async { Self.install(from: view) }
+        return view
+    }
+    func updateUIView(_ uiView: UIView, context: Context) {
+        DispatchQueue.main.async { Self.install(from: uiView) }
+    }
+    private static func install(from view: UIView) {
+        guard let window = view.window else { return }
+        var controllers: [UINavigationController] = []
+        func walk(_ vc: UIViewController) {
+            if let nav = vc as? UINavigationController { controllers.append(nav) }
+            vc.children.forEach(walk)
+            if let presented = vc.presentedViewController { walk(presented) }
+        }
+        if let root = window.rootViewController { walk(root) }
+        for nav in controllers {
+            if nav.delegate is PlatonNavigationDelegateProxy { continue }
+            let proxy = PlatonNavigationDelegateProxy(forward: nav.delegate)
+            objc_setAssociatedObject(nav, &platonNavProxyKey, proxy, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
+            nav.delegate = proxy
+            nav.view.backgroundColor = UIColor(PlatonColor.sheetBg)
         }
     }
 }
@@ -2244,6 +2337,7 @@ struct PlatonSheet<Content: View>: View {
             // presentation background makes the whole sheet,
             // pushed pages included, sheetBg.
             .presentationBackground(PlatonColor.sheetBg)
+            .background(PlatonNavigationCutConfigurator())
     }
 }
 
@@ -2507,6 +2601,7 @@ private struct PlatonSheetTopChromeModifier<Trailing: View>: ViewModifier {
         }
         .navigationBarBackButtonHidden(true)
         .toolbar(.hidden, for: .navigationBar)
+        .background(PlatonNavigationCutConfigurator())
     }
 }
 
