@@ -2200,6 +2200,19 @@ struct WorkoutView: View {
         let isCompleted = (session.map { !$0.exercises.isEmpty } ?? false) || outsideFullActivity != nil
         let exerciseCount = session?.exercises.count ?? 0
         let isToday = Calendar.current.isDateInToday(plan.date)
+        // Patch 369: a scheduled workout whose day has passed
+        // without completing reads "Missed" where "Complete"
+        // goes, in the salmon `deleteFill` the Dashboard week
+        // strip uses for a missed day, with a tiny circled x
+        // where the circled check goes. Rest days are never
+        // missed (nothing was scheduled); today is never
+        // missed (the day is not over); future days neither.
+        // Completion keeps the card rule above, so a partial
+        // session with exercises or a Full outside workout is
+        // Complete, while another activity alone (soccer)
+        // still leaves the scheduled workout missed.
+        let isMissed = !plan.isRest && !isCompleted
+            && Calendar.current.startOfDay(for: plan.date) < Calendar.current.startOfDay(for: Date())
         // Expanded-day name (`.wk-today-name`): the scheduled
         // name, "Rest day" for rest days, and the same "Workout"
         // fallback the Open-workout action uses for an unnamed
@@ -2223,10 +2236,11 @@ struct WorkoutView: View {
             let dateStr = plan.date.formatted(.dateTime.month(.abbreviated).day())
             if isToday { return isCompleted ? "Today, \(dateStr) · Complete" : "Today, \(dateStr)" }
             if isCompleted { return "Complete" }
+            if isMissed { return "Missed" }
             let dowStr = plan.date.formatted(.dateTime.weekday(.abbreviated))
             return "\(dowStr), \(dateStr)"
         }()
-        let statusMuted = !isToday && !isCompleted
+        let statusMuted = !isToday && !isCompleted && !isMissed
         // Expanded meta line (`.wk-today-meta`, W-09): the
         // completed session's own exercise count; when done via
         // an outside Full workout with no session, the reference
@@ -2305,11 +2319,14 @@ struct WorkoutView: View {
                                         if isCompleted {
                                             Image(systemName: "checkmark.circle")
                                                 .font(.system(size: PlatonType.sub, weight: .medium))
+                                        } else if isMissed {
+                                            Image(systemName: "xmark.circle")
+                                                .font(.system(size: PlatonType.sub, weight: .medium))
                                         }
                                     }
                                     .font(.system(size: PlatonType.footnote, weight: .bold))
                                     .tracking(PlatonType.trackingEyebrow)
-                                    .foregroundStyle(statusMuted ? PlatonColor.muted : PlatonColor.volt)
+                                    .foregroundStyle(isMissed ? PlatonColor.deleteFill : (statusMuted ? PlatonColor.muted : PlatonColor.volt))
                                     Text(expandedName)
                                         .font(.system(size: PlatonType.title2, weight: .bold))
                                         .tracking(PlatonType.trackingValue)
@@ -2566,16 +2583,20 @@ struct WorkoutView: View {
                                             .foregroundStyle(isCompleted ? PlatonColor.volt : (plan.isRest ? PlatonColor.faint : PlatonColor.accent))
                                     }
                                     VStack(alignment: .leading, spacing: 1) {
-                                    if isToday || isCompleted {
+                                    if isToday || isCompleted || isMissed {
                                         HStack(spacing: 5) {
-                                            Text(isToday ? (isCompleted ? "Today · Complete" : "Today") : "Complete")
+                                            Text(isToday ? (isCompleted ? "Today · Complete" : "Today") : (isCompleted ? "Complete" : "Missed"))
                                                 .font(.system(size: PlatonType.sub, weight: .semibold))
                                                 .lineLimit(1)
-                                                .foregroundStyle(PlatonColor.volt)
+                                                .foregroundStyle(isMissed ? PlatonColor.deleteFill : PlatonColor.volt)
                                             if isCompleted {
                                                 Image(systemName: "checkmark.circle")
                                                     .font(.system(size: PlatonType.sub, weight: .medium))
                                                     .foregroundStyle(PlatonColor.volt)
+                                            } else if isMissed {
+                                                Image(systemName: "xmark.circle")
+                                                    .font(.system(size: PlatonType.sub, weight: .medium))
+                                                    .foregroundStyle(PlatonColor.deleteFill)
                                             }
                                         }
                                     }
