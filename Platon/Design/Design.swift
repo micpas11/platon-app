@@ -530,23 +530,30 @@ enum PlatonColor {
         light: UIColor(red: 0.765, green: 0.871, blue: 0.969, alpha: 1),
         dark: UIColor(red: 0.039, green: 0.102, blue: 0.184, alpha: 1)
     )
-    /// Translucent surface (`--surface`): Light white 0.42,
-    /// Dark rgba(140,180,235,0.08).
+    /// Surface (`--surface`): Patch 364 (ghost sweep) —
+    /// OPAQUE precomputed composite of the old translucent
+    /// fill (Light white 0.42 / Dark rgba(140,180,235,0.08))
+    /// over the mid field/sheetBg, same resting family.
+    /// Translucent row fills composited over the moving
+    /// field on every scroll frame (107 call sites) and
+    /// left ghost trails/doubling behind scrolling rows —
+    /// the card gradient went opaque in Patch 352, these
+    /// tokens were the remaining translucent surfaces.
     static let surface = dynamic(
-        light: UIColor(white: 1.0, alpha: 0.42),
-        dark: UIColor(red: 0.549, green: 0.706, blue: 0.922, alpha: 0.08)
+        light: UIColor(red: 0.886, green: 0.938, blue: 0.986, alpha: 1),
+        dark: UIColor(red: 0.085, green: 0.160, blue: 0.256, alpha: 1)
     )
-    /// Alias of `surfaceSecondary` (`--surface-2`), so the
-    /// surface / surface-2 / surface-3 set reads uniformly.
+    /// Surface 2 (`--surface-2`): opaque composite of the
+    /// old white 0.58 / rgba(140,180,235,0.13) (Patch 364).
     static let surface2 = dynamic(
-        light: UIColor(white: 1.0, alpha: 0.58),
-        dark: UIColor(red: 0.549, green: 0.706, blue: 0.922, alpha: 0.13)
+        light: UIColor(red: 0.918, green: 0.955, blue: 0.990, alpha: 1),
+        dark: UIColor(red: 0.111, green: 0.189, blue: 0.292, alpha: 1)
     )
-    /// Stronger translucent surface (`--surface-3`): Light white
-    /// 0.78, Dark rgba(140,180,235,0.22).
+    /// Surface 3 (`--surface-3`): opaque composite of the
+    /// old white 0.78 / rgba(140,180,235,0.22) (Patch 364).
     static let surface3 = dynamic(
-        light: UIColor(white: 1.0, alpha: 0.78),
-        dark: UIColor(red: 0.549, green: 0.706, blue: 0.922, alpha: 0.22)
+        light: UIColor(red: 0.957, green: 0.976, blue: 0.995, alpha: 1),
+        dark: UIColor(red: 0.156, green: 0.243, blue: 0.357, alpha: 1)
     )
     /// Hairline divider (`--line`): Light rgba(31,78,140,0.14),
     /// Dark rgba(147,197,253,0.16).
@@ -564,9 +571,11 @@ enum PlatonColor {
     /// white 0.55 Light, `rgba(13,30,52,0.55)` Dark (L196/L267).
     /// Translucent: the bar blurs the field behind it through a
     /// material, then tints with this color.
+    // Patch 364: opaque composite (was white 0.55 /
+    // rgba(13,30,52,0.55) over surfaceSolid since 352).
     static let tabbarBg = dynamic(
-        light: UIColor(white: 1.0, alpha: 0.55),
-        dark: UIColor(red: 0.051, green: 0.118, blue: 0.204, alpha: 0.55)
+        light: UIColor(red: 0.949, green: 0.975, blue: 0.994, alpha: 1),
+        dark: UIColor(red: 0.100, green: 0.167, blue: 0.259, alpha: 1)
     )
     /// Volt ink (`--volt-ink`): white Light, #06230f Dark.
     static let voltInk = dynamic(
@@ -2247,13 +2256,25 @@ final class PlatonCutAnimator: NSObject, UIViewControllerAnimatedTransitioning {
         // before completion, so no frame can composite the
         // two pages together (ghost double).
         container.backgroundColor = UIColor(PlatonColor.sheetBg)
+        container.clipsToBounds = true
+        // Patch 364 (ghost sweep): outgoing page hidden the
+        // moment the cut starts, so no composited frame can
+        // show it beside/through the incoming page.
+        if let fromView = transitionContext.view(forKey: .from) {
+            fromView.isHidden = true
+        }
         if let toView = transitionContext.view(forKey: .to) {
             toView.frame = container.bounds
+            toView.isOpaque = true
+            toView.backgroundColor = UIColor(PlatonColor.sheetBg)
             container.addSubview(toView)
         }
-        if !transitionContext.transitionWasCancelled,
-           let fromView = transitionContext.view(forKey: .from) {
-            fromView.removeFromSuperview()
+        if let fromView = transitionContext.view(forKey: .from) {
+            if transitionContext.transitionWasCancelled {
+                fromView.isHidden = false
+            } else {
+                fromView.removeFromSuperview()
+            }
         }
         transitionContext.completeTransition(!transitionContext.transitionWasCancelled)
     }

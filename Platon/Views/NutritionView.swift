@@ -911,6 +911,7 @@ struct NutritionView: View {
                 jumpToDay(day)
             }
             .presentationCompactAdaptation(.popover)
+            .presentationBackground(PlatonColor.sheetBg) // Patch 364: opaque, no ghost-through
         }
     }
 
@@ -3028,7 +3029,7 @@ struct SavedMealEditorView: View {
                 }
                 .padding(.horizontal, PlatonLayout.margin)
                 .offset(y: -(editorKeyboardLift + 12))
-                .transition(.opacity)
+                .transition(.identity) // Patch 364: no cross-fade ghost
                 // Patch 252: lift animation scoped to the floating
                 // button(s) — container-level animation (Patch 104.3/105)
                 // cross-faded scroll content while the keyboard settled,

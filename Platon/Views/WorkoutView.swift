@@ -4442,7 +4442,7 @@ struct AddActivityView: View {
                         }
                         .padding(.horizontal, PlatonLayout.margin)
                         .offset(y: -(activityKeyboardLift + 12))
-                        .transition(.opacity)
+                        .transition(.identity) // Patch 364: no cross-fade ghost
                     }
                 }
                 // Patch 206 (W7-33): the shared keyboard motion.
@@ -4953,7 +4953,7 @@ private struct LiveSetDonePillLayer: View {
                 .accessibilityLabel("Done entering set values")
                 .padding(.trailing, PlatonLayout.margin)
                 .offset(y: -(lift + extraLift + 12))
-                .transition(.opacity)
+                .transition(.identity) // Patch 364: no cross-fade ghost
                 .animation(PlatonMotion.keyboard, value: lift)
             }
         }
@@ -9749,7 +9749,7 @@ private struct SupersetPickerSheet: View {
                 if otherIndices.isEmpty {
                     PlatonEmptyState(message: "There are no other exercises in this workout yet — add one first, then group them.", compact: true, showsIcon: false)
                 } else {
-                    LazyVStack(spacing: PlatonLayout.gapRow) {
+                    VStack(spacing: PlatonLayout.gapRow) {
                         ForEach(otherIndices, id: \.self) { index in
                             Button {
                                 onPick(index)
@@ -12426,7 +12426,7 @@ struct ExerciseBrowserView: View {
     }
 
     private func bucketRows(_ buckets: [(label: String, entries: [ExerciseEntry])], makeBucket: @escaping (String) -> ExerciseBucket) -> some View {
-        LazyVStack(spacing: PlatonLayout.gapRow) {
+        VStack(spacing: PlatonLayout.gapRow) {
             ForEach(buckets, id: \.label) { bucket in
                 Button {
                     query = ""

@@ -727,15 +727,11 @@ struct HydrationView: View {
                                     // note keeps its own 20pt top
                                     // padding. Deliberate deviation
                                     // from the reference geometry.
-                                    // Patch 93.2 (structural scroll
-                                    // experiment): LazyVStack — rows
-                                    // materialise as scrolled, as the
-                                    // drink picker does since 93.1
-                                    // (H1). Same spacing, same rows;
-                                    // off-screen rows (and their drag
-                                    // gestures) no longer exist while
-                                    // scrolling past them.
-                                    LazyVStack(spacing: PlatonLayout.gapRow) {
+                                    // Patch 364 (ghost sweep):
+                                    // plain VStack — lazy recycling
+                                    // overlapped rows while
+                                    // scrolling (Patch 344/363).
+                                    VStack(spacing: PlatonLayout.gapRow) {
                                         ForEach(snap.entries) { entry in
                                             HydrationRow(
                                                 entry: entry,
@@ -1082,6 +1078,7 @@ struct HydrationView: View {
                 jumpToDay(day)
             }
             .presentationCompactAdaptation(.popover)
+            .presentationBackground(PlatonColor.sheetBg) // Patch 364: opaque, no ghost-through
         }
     }
 
@@ -1898,7 +1895,7 @@ private struct BeverageDetailPage: View {
                     .disabled(!isAmountValid)
                     .padding(.horizontal, PlatonLayout.margin)
                     .offset(y: -(beverageKeyboardLift + 12))
-                    .transition(.opacity)
+                    .transition(.identity) // Patch 364: no cross-fade ghost
                     // Patch 252: lift animation scoped to the floating
                     // button(s) — container-level animation (Patch 104.3/105)
                     // cross-faded scroll content while the keyboard settled,
@@ -3037,13 +3034,13 @@ private struct BeverageSearchView: View {
                     }
                 }
             } else if trimmedQuery.isEmpty {
-                LazyVStack(spacing: PlatonLayout.gapRow) {
+                VStack(spacing: PlatonLayout.gapRow) {
                     ForEach(drinks) { row in
                         drinkRow(row)
                     }
                 }
             } else {
-                LazyVStack(spacing: PlatonLayout.gapRow) {
+                VStack(spacing: PlatonLayout.gapRow) {
                     if !prev.isEmpty {
                         drinkSectionHeader("Previously logged")
                         ForEach(prev) { row in
@@ -3640,7 +3637,7 @@ private struct HydrationGoalDialog: View {
                 }
                 .padding(.horizontal, PlatonLayout.margin)
                 .offset(y: -(dialogDonePillLift + 12))
-                .transition(.opacity)
+                .transition(.identity) // Patch 364: no cross-fade ghost
                 .animation(PlatonMotion.keyboard, value: dialogDonePillLift)
             }
         }
@@ -3951,7 +3948,7 @@ private struct NewDrinkPage: View {
                 }
                 .padding(.horizontal, PlatonLayout.margin)
                 .offset(y: -(newDrinkKeyboardLift + 12))
-                .transition(.opacity)
+                .transition(.identity) // Patch 364: no cross-fade ghost
                 // Patch 252: lift animation scoped to the floating
                 // button(s) — container-level animation (Patch 104.3/105)
                 // cross-faded scroll content while the keyboard settled,

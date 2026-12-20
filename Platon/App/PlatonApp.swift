@@ -242,6 +242,11 @@ struct PlatonApp: App {
             // Patch 352 (ghost scroll, app-wide): no iOS 26
             // scroll-edge fade under chrome, any tab/sheet.
             .platonNoScrollEdgeGhost()
+            // Patch 364 (ghost sweep): arm the nav/presentation
+            // cut swizzles at the app root, before any tab or
+            // sheet can present — MainTabView's configurator
+            // alone armed them only after its first update.
+            .background(PlatonNavigationCutConfigurator())
             .modelContainer(sharedModelContainer)
             // Patch 195: tap-back from the rest Live Activity.
             // The widget URL is `platon://rest` (the `platon`

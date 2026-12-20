@@ -1727,7 +1727,7 @@ private struct GoalPickerPage: View {
                     }
                     .padding(.horizontal, PlatonLayout.margin)
                     .offset(y: -(goalKeyboardLift + 12))
-                    .transition(.opacity)
+                    .transition(.identity) // Patch 364: no cross-fade ghost
                     // Patch 252: lift animation scoped to the floating
                     // button(s) — container-level animation (Patch 104.3/105)
                     // cross-faded scroll content while the keyboard settled,
@@ -2985,10 +2985,10 @@ private struct ProgressEntriesListView: View {
     @Query(sort: \ProgressPhotoSet.date, order: .reverse) private var photoSets: [ProgressPhotoSet]
 
     var body: some View {
-        // Patch 264: lazy — entry cards (and their photo
-        // thumbnails) build as they scroll into view instead
-        // of all at once inside the pushed-page ScrollView.
-        LazyVStack(alignment: .leading, spacing: PlatonLayout.gap) {
+        // Patch 364 (ghost sweep): plain VStack — lazy
+        // recycling overlapped rows while scrolling (the
+        // Patch 344/363 lesson); entry count is small.
+        VStack(alignment: .leading, spacing: PlatonLayout.gap) {
             // Create button card (reference): the old tab-level
             // create button moved here, with its styling.
             Button { onOpenForm(nil) } label: {
@@ -3497,7 +3497,7 @@ private struct ProgressEntryFormView: View {
                 }
                 .padding(.horizontal, PlatonLayout.margin)
                 .offset(y: -(progressFormKeyboardLift + 12))
-                .transition(.opacity)
+                .transition(.identity) // Patch 364: no cross-fade ghost
                 // Patch 252: lift animation scoped to the floating
                 // button(s) — container-level animation (Patch 104.3/105)
                 // cross-faded scroll content while the keyboard settled,

@@ -1575,7 +1575,7 @@ struct FoodSearchView: View {
                         searchDonePill
                             .padding(.trailing, PlatonLayout.margin)
                             .offset(y: -(searchKeyboardLift + 12 + (isQueueFooterVisible ? 56 : 0)))
-                            .transition(.opacity)
+                            .transition(.identity) // Patch 364: no cross-fade ghost
                             // Patch 129: the lift animates with
                             // a fixed 0.25s ease-out, scoped to
                             // the pill — the bridge reports the
@@ -3412,7 +3412,7 @@ private struct QuickLogPage: View {
                 quickLogButton
                     .padding(.horizontal, PlatonLayout.margin)
                     .offset(y: -(quickLogKeyboardLift + 12))
-                    .transition(.opacity)
+                    .transition(.identity) // Patch 364: no cross-fade ghost
                     .animation(PlatonMotion.keyboard, value: quickLogKeyboardLift)
             }
         }
@@ -3822,7 +3822,7 @@ struct CustomFoodPage: View {
                 }
                 .padding(.horizontal, PlatonLayout.margin)
                 .offset(y: -(customFoodKeyboardLift + 12))
-                .transition(.opacity)
+                .transition(.identity) // Patch 364: no cross-fade ghost
                 // Patch 252: lift animation scoped to the floating
                 // button(s) — container-level animation (Patch 104.3/105)
                 // cross-faded scroll content while the keyboard settled,

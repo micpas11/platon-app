@@ -1637,7 +1637,7 @@ private struct PlanSupersetPickerSheet: View {
                     if otherIndices.isEmpty {
                         PlatonEmptyState(message: "There are no other exercises in this workout yet — add one first, then group them.", compact: true, showsIcon: false)
                     } else {
-                        LazyVStack(spacing: PlatonLayout.gapRow) {
+                        VStack(spacing: PlatonLayout.gapRow) {
                             ForEach(otherIndices, id: \.self) { index in
                                 Button {
                                     onPick(index)
@@ -1742,7 +1742,7 @@ private struct SessionSupersetPickerSheet: View {
                     if eligibleIndices.isEmpty {
                         PlatonEmptyState(message: "There is no neighboring exercise to group with yet — add one first, then group them.", compact: true, showsIcon: false)
                     } else {
-                        LazyVStack(spacing: PlatonLayout.gapRow) {
+                        VStack(spacing: PlatonLayout.gapRow) {
                             ForEach(eligibleIndices, id: \.self) { index in
                                 Button {
                                     onPick(index)

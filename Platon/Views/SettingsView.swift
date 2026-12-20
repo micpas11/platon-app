@@ -2576,7 +2576,7 @@ private struct DexaResultEntryView: View {
                 }
                 .padding(.horizontal, PlatonLayout.margin)
                 .offset(y: -(dexaKeyboardLift + 12))
-                .transition(.opacity)
+                .transition(.identity) // Patch 364: no cross-fade ghost
                 // Patch 252: lift animation scoped to the floating
                 // button(s) — container-level animation (Patch 104.3/105)
                 // cross-faded scroll content while the keyboard settled,
@@ -4432,7 +4432,7 @@ struct NutritionTargetsDetailView: View {
                 }
                 .padding(.horizontal, PlatonLayout.margin)
                 .offset(y: -(targetsKeyboardLift + 12))
-                .transition(.opacity)
+                .transition(.identity) // Patch 364: no cross-fade ghost
                 // Patch 252: lift animation scoped to the floating
                 // button(s) — container-level animation (Patch 104.3/105)
                 // cross-faded scroll content while the keyboard settled,

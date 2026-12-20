@@ -1152,7 +1152,7 @@ private struct CheckInSummaryCard: View {
                         .foregroundStyle(PlatonColor.muted)
                         .padding(.top, 4)
                     }
-                    .transition(.opacity)
+                    .transition(.identity) // Patch 364: no cross-fade ghost
                 }
             }
             .compositingGroup()
