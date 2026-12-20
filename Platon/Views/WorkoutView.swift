@@ -7336,28 +7336,28 @@ struct LiveWorkoutView: View {
     /// trailing spacers mirror the play button and delete
     /// cell so TIME centers over its cell.
     private func setTableHeader(groupLetter: String?, timed: Bool = false) -> some View {
-        // Patch 353: PREVIOUS widens 64 → 80 so heavy
-        // previous sets never truncate, and the LBS/REPS
-        // boxes match at 50pt each (were 52 / 40). The
-        // flexible spacer between the weight and reps
-        // groups is gone, so REPS pulls left next to LBS;
-        // the one remaining spacer mirrors the set row
-        // exactly and keeps EFFORT anchored right.
+        // Patch 294: LBS/REPS flex to card width (rows stopped
+        // short, dead space right); PREVIOUS 68 / EFFORT 48 so
+        // headers stay one line and 12.5 × 7 never truncates.
         // Patch 293.1: fixed narrow columns, arrow own column,
         // no delete column (delete lives in set-number dialog).
         HStack(spacing: 4) {
             Text("SET").frame(width: groupLetter == nil ? 28 : 40, alignment: .leading)
-            Text("PREVIOUS").lineLimit(1).fixedSize().frame(width: 80, alignment: .leading)
+            Text("PREVIOUS").lineLimit(1).fixedSize().frame(width: 64, alignment: .leading)
             if timed {
                 Text("TIME").frame(maxWidth: .infinity, alignment: .center)
                 Text("").frame(width: 40)
             } else {
                 // Patch 320.3: one display-only suggestion
-                // arrow directly right of each box. Weight
-                // label follows units.
-                Text(profile?.unitsWeight == .kilograms ? "KG" : "LBS").frame(width: 50, alignment: .center)
+                // arrow directly right of each box. Flexible
+                // spacers mirror the set row exactly, so the
+                // weight, reps, and effort groups spread
+                // across the card and headers stay over
+                // their boxes. Weight label follows units.
+                Text(profile?.unitsWeight == .kilograms ? "KG" : "LBS").frame(width: 52, alignment: .center)
                 Text("").frame(width: 20)
-                Text("REPS").frame(width: 50, alignment: .center)
+                Spacer(minLength: 4)
+                Text("REPS").frame(width: 40, alignment: .center)
                 Text("").frame(width: 20)
                 Spacer(minLength: 4)
                 // `span.r` (L1669 + JS L37131): right-aligned
@@ -8195,9 +8195,7 @@ struct LiveWorkoutView: View {
             } else {
                 setFieldCell(kind: .weight, exerciseIndex: exerciseIndex, setIndex: setIndex, ghost: previousSet.flatMap { $0.weight > 0 ? displayWeight($0.weight).cleanNumber : nil })
                 suggestionArrow(direction: weightArrow, highlighted: showSuggestion)
-                // Patch 353: no spacer here — REPS sits
-                // directly after the weight arrow, pulled
-                // left; the freed width went to PREVIOUS.
+                Spacer(minLength: 4)
                 setFieldCell(kind: .reps, exerciseIndex: exerciseIndex, setIndex: setIndex, ghost: previousSet.flatMap { $0.reps > 0 ? String($0.reps) : nil })
                 suggestionArrow(direction: repsArrow, highlighted: showSuggestion)
                 Spacer(minLength: 4)
@@ -8339,9 +8337,7 @@ struct LiveWorkoutView: View {
             .padding(.horizontal, 2)
             // Patch 274: full 44pt field height — at 36 the edited
             // row read as a tiny line squeezed over the keyboard.
-            // Patch 353: weight and reps boxes match at
-            // 50pt (were 52 / 40 — visibly unmatched).
-            .frame(width: 50, height: 40)
+            .frame(width: isWeight ? 52 : 40, height: 40)
             .background(PlatonColor.well)
             .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusXS, style: .continuous))
             .overlay(
@@ -8398,11 +8394,10 @@ struct LiveWorkoutView: View {
                     .frame(width: 6, height: 6)
             }
         }
-        // Patch 353: 80pt so heavy previous sets
-        // (315 × 12 + dot) never truncate — the width
-        // Patch 295's comment promised but the frame
-        // never took. Matches the header's PREVIOUS.
-        .frame(width: 80, alignment: .leading)
+        // Patch 295: 80pt so heavy previous sets
+        // (315 × 12 + dot) never truncate; LBS/REPS flex
+        // absorbs the difference.
+        .frame(width: 64, alignment: .leading)
     }
 
     // MARK: - Timed holds (Patch 185)
