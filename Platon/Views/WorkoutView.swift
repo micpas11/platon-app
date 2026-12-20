@@ -7347,32 +7347,37 @@ struct LiveWorkoutView: View {
         // no delete column (delete lives in set-number dialog).
         HStack(spacing: 4) {
             Text("SET").frame(width: groupLetter == nil ? 28 : 40, alignment: .leading)
-            // Patch 353.2: PREVIOUS 5pt right, off SET
-            // (user Dec 20, 2026: "a bit bunched up").
-            // The padding carries LBS/REPS 5pt right too.
-            // Patch 353.3: same again (user Dec 20, 2026:
-            // "better, do the same thing again") — 10pt.
-            Text("PREVIOUS").lineLimit(1).fixedSize().frame(width: 80, alignment: .leading).padding(.leading, 10)
+            // Patch 353.4: even gaps (user Dec 20, 2026,
+            // reference screenshot: "look at their
+            // spacing" / "yes, even gaps"). The fixed
+            // 353.2/353.3 leading pads are gone; four
+            // equal flexible spacers share the leftover
+            // width between SET / PREVIOUS / LBS / REPS /
+            // EFFORT, so every column gap matches at any
+            // width (superset badge included — gaps just
+            // shrink together). Timed holds keep the
+            // 353.3 offset; TIME stays flexible.
+            if !timed {
+                Spacer(minLength: 0)
+            }
+            Text("PREVIOUS").lineLimit(1).fixedSize().frame(width: 80, alignment: .leading).padding(.leading, timed ? 10 : 0)
             if timed {
                 Text("TIME").frame(maxWidth: .infinity, alignment: .center)
                 Text("").frame(width: 40)
             } else {
+                Spacer(minLength: 0)
                 // Patch 320.3: one display-only suggestion
                 // arrow directly right of each box. Weight
                 // label follows units.
                 Text(profile?.unitsWeight == .kilograms ? "KG" : "LBS").frame(width: 50, alignment: .center)
-                // Patch 353.1: arrow slots 20 → 15, closing
-                // the LBS–REPS gap by a handful of points
-                // (user Dec 20, 2026).
+                // Patch 353.1: arrow slots 20 → 15 (user
+                // Dec 20, 2026). The arrow stays attached
+                // to its box inside the column group.
                 Text("").frame(width: 15)
-                // Patch 353.2: REPS 5pt more right than
-                // LBS (10pt total vs Patch 353.1), reopening
-                // the gap 353.1 closed too far.
-                // Patch 353.3: same again — REPS 5pt more
-                // (10pt pad, 20pt total vs Patch 353.1).
-                Text("REPS").frame(width: 50, alignment: .center).padding(.leading, 10)
+                Spacer(minLength: 0)
+                Text("REPS").frame(width: 50, alignment: .center)
                 Text("").frame(width: 15)
-                Spacer(minLength: 4)
+                Spacer(minLength: 0)
                 // `span.r` (L1669 + JS L37131): right-aligned
                 // with 4px right padding, inside the 52pt
                 // column (padding applied BEFORE the frame
@@ -8201,28 +8206,27 @@ struct LiveWorkoutView: View {
                 setTypeExerciseIndex = exerciseIndex
                 setTypeSetIndex = setIndex
             }
-            // Patch 353.2: Previous 5pt right, off the set
-            // badge; LBS/REPS ride 5pt right with it.
-            // Matches the header's PREVIOUS padding.
-            // Patch 353.3: same again — 10pt.
+            // Patch 353.4: even gaps, mirroring the
+            // header exactly — four equal flexible
+            // spacers between badge / Previous / LBS /
+            // REPS / effort, fixed pads gone. Timed
+            // holds keep the 353.3 Previous offset.
+            if !isHold {
+                Spacer(minLength: 0)
+            }
             previousSetCell(previousSet, timed: isHold)
-                .padding(.leading, 10)
+                .padding(.leading, isHold ? 10 : 0)
             if isHold {
                 holdPlayButton(exerciseIndex: exerciseIndex, setIndex: setIndex, isRunning: isTimingThisRow)
                 holdTimeCell(exerciseIndex: exerciseIndex, setIndex: setIndex, runStart: isTimingThisRow ? holdTimerRun?.start : nil, previousSet: previousSet)
             } else {
+                Spacer(minLength: 0)
                 setFieldCell(kind: .weight, exerciseIndex: exerciseIndex, setIndex: setIndex, ghost: previousSet.flatMap { $0.weight > 0 ? displayWeight($0.weight).cleanNumber : nil })
                 suggestionArrow(direction: weightArrow, highlighted: showSuggestion)
-                // Patch 353: no spacer here — REPS sits
-                // directly after the weight arrow, pulled
-                // left; the freed width went to PREVIOUS.
-                // Patch 353.2: REPS 5pt more right than
-                // LBS, matching the header.
-                // Patch 353.3: same again — 10pt pad.
+                Spacer(minLength: 0)
                 setFieldCell(kind: .reps, exerciseIndex: exerciseIndex, setIndex: setIndex, ghost: previousSet.flatMap { $0.reps > 0 ? String($0.reps) : nil })
-                    .padding(.leading, 10)
                 suggestionArrow(direction: repsArrow, highlighted: showSuggestion)
-                Spacer(minLength: 4)
+                Spacer(minLength: 0)
                 effortCircleButton(exerciseIndex: exerciseIndex, setIndex: setIndex, previousSet: previousSet)
             }
         }
