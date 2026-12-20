@@ -155,7 +155,6 @@ func foodSearchPathReplacingTop(_ path: [FoodSearchDestination], _ destination: 
 enum ScannerHandoff {
     case select(FoodItem)
     case addCustom(LabelPrefill)
-    case describe(String)
 }
 
 struct FoodSearchView: View {
@@ -931,8 +930,7 @@ struct FoodSearchView: View {
 
     /// Patch 243: runs the scanner's stashed handoff after the
     /// cover finishes dismissing. Add/custom push onto the
-    /// search stack (Back returns to search); Describe opens
-    /// the inline bar on the root page.
+    /// search stack (Back returns to search).
     private func runPendingScannerHandoff() {
         guard let handoff = pendingScannerHandoff else { return }
         pendingScannerHandoff = nil
@@ -941,10 +939,6 @@ struct FoodSearchView: View {
             pushDestination(.addFood(item))
         case .addCustom(let prefill):
             pushDestination(.customFood(initialName: prefill.name, openAddFoodAfterSave: false, prefill: prefill))
-        case .describe(let text):
-            if tab == .meals { tab = .food }
-            describeExpanded = true
-            describeText = text
         }
     }
 
@@ -1541,10 +1535,6 @@ struct FoodSearchView: View {
                             },
                             onAddCustom: { prefill in
                                 pendingScannerHandoff = .addCustom(prefill)
-                                showingScanner = false
-                            },
-                            onDescribe: { text in
-                                pendingScannerHandoff = .describe(text)
                                 showingScanner = false
                             },
                             onBack: { showingScanner = false }

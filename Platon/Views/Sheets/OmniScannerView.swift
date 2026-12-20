@@ -9,11 +9,11 @@ import ImageIO
 
 // MARK: - Patch 225: omni-scanner
 //
-// One scanner surface (Barcode / Label / Meal) replacing the
+// One scanner surface (Barcode / Label) replacing the
 // separate Barcode and AI Scan tiles, designed from the
 // Dec 14, 2026 omni-scanner study (flow lessons only; this
-// is Platón's own implementation). Voice lives in Describe,
-// not as a camera mode.
+// is Platón's own implementation). Patch 333: Describe
+// lives on the Add Food main screen only, not in Scan.
 //
 // Crash fix class: an explicit phase machine
 // (idle -> checking/capturing -> staging) with an idle guard
@@ -32,10 +32,8 @@ import ImageIO
 // on the idle -> checking phase change with no path write
 // (Patch 242 logs), desyncing visual stack from path.
 //
-// On-device only: barcode decode, label OCR (Vision), and
-// speech recognition all run on the phone. Meal mode does
-// NOT analyze the photo — it stages it beside a description
-// field and hands the text to Describe. No fake AI claims.
+// On-device only: barcode decode and label OCR (Vision)
+// run on the phone. No fake AI claims.
 
 /// Nutrition values read from a label photo, as editable
 /// text for the custom-food form. Every field is optional:
@@ -60,13 +58,11 @@ struct LabelPrefill: Hashable {
 enum OmniScanMode: String, CaseIterable, Hashable {
     case barcode
     case label
-    case meal
 
     var label: String {
         switch self {
         case .barcode: return "Barcode"
         case .label: return "Label"
-        case .meal: return "Describe"
         }
     }
 
@@ -74,7 +70,6 @@ enum OmniScanMode: String, CaseIterable, Hashable {
         switch self {
         case .barcode: return "Point the camera at the barcode."
         case .label: return "Frame the nutrition label, then tap the shutter."
-        case .meal: return "Describe the meal and matches come from the food database."
         }
     }
 }
@@ -82,7 +77,7 @@ enum OmniScanMode: String, CaseIterable, Hashable {
 /// The scanner's phase machine. Detection and capture
 /// callbacks are honored only in `.idle`. A found barcode
 /// hands off immediately (Patch 244); `.staging` is for
-/// label/meal results and barcode failure states. Nothing
+/// label results and barcode failure states. Nothing
 /// auto-logs.
 enum OmniScanPhase: Equatable {
     case idle
@@ -98,8 +93,6 @@ struct OmniScannerPage: View {
     var onSelect: (FoodItem) -> Void
     /// Label result / not-found -> prefilled custom food.
     var onAddCustom: (LabelPrefill) -> Void
-    /// Meal description -> parent dismisses cover, Describe open.
-    var onDescribe: (String) -> Void
     /// Patch 243: dismisses the cover.
     var onBack: (() -> Void)? = nil
 
@@ -138,10 +131,9 @@ struct OmniScannerPage: View {
     @State private var suppressedCode: String?
     @State private var lookupGeneration = 0
 
-    // Label / meal staging.
+    // Label staging.
     @State private var stagedPhoto: UIImage?
     @State private var labelPrefill: LabelPrefill?
-    @State private var mealDescription = ""
 
     var body: some View {
         ScrollView {
@@ -161,14 +153,10 @@ struct OmniScannerPage: View {
                     status = newMode.statusIdle
                 }
 
-                // Patch 281 (QA N17/N16): Describe mode has no
-                // camera — the photo was staged and discarded,
-                // a placebo. Camera-denied keeps the gallery
-                // and a real Settings link instead of hiding
-                // every option.
-                if mode == .meal {
-                    EmptyView()
-                } else if cameraDenied {
+                // Patch 281 (QA N17/N16): camera-denied keeps
+                // the gallery and a real Settings link instead
+                // of hiding every option.
+                if cameraDenied {
                     VStack(alignment: .leading, spacing: PlatonLayout.gap) {
                         Text(message ?? "Camera access is off. Allow camera access in Settings to scan, or pick a photo below.")
                             .font(.system(size: PlatonType.sub, weight: .medium))
@@ -373,8 +361,6 @@ struct OmniScannerPage: View {
             barcodeBody
         case .label:
             labelBody
-        case .meal:
-            mealBody
         }
     }
 
@@ -451,24 +437,6 @@ struct OmniScannerPage: View {
                 Button("Scan again") { resetStaging() }
                     .platonSecondary()
             }
-        }
-    }
-
-    private var mealBody: some View {
-        VStack(alignment: .leading, spacing: PlatonLayout.gap) {
-            Text("Type or say what you ate. Matches come from the food database on this device — no photo is taken or analyzed.")
-                .font(.system(size: PlatonType.sub, weight: .medium))
-                .foregroundStyle(PlatonColor.muted)
-            HStack(alignment: .top, spacing: PlatonLayout.gapRow) {
-                PlatonTextInput(placeholder: "e.g. grilled chicken breast", text: $mealDescription)
-                DescribeVoiceButton(text: $mealDescription)
-            }
-            Button("Find matches") {
-                onDescribe(mealDescription.trimmingCharacters(in: .whitespacesAndNewlines))
-            }
-            .platonSecondary()
-            .disabled(mealDescription.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-            .opacity(mealDescription.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? PlatonOpacity.disabled : 1)
         }
     }
 
@@ -631,7 +599,7 @@ struct OmniScannerPage: View {
 
     /// A captured or picked photo, routed by the current mode.
     /// Barcode mode decodes a code from the photo on-device;
-    /// label mode OCRs it; meal mode only stages it.
+    /// label mode OCRs it.
     private func processPhoto(data: Data, photoMode: OmniScanMode) {
         pendingPhotoMode = nil
         // Patch 295: a photo taken/picked for a mode the user
@@ -661,13 +629,6 @@ struct OmniScannerPage: View {
         let orientation = CGImagePropertyOrientation(image.imageOrientation)
         stagedPhoto = image
         switch photoMode {
-        case .meal:
-            // Patch 281: Describe takes no photo; a gallery
-            // pick landing here says so instead of staging
-            // a picture that goes nowhere.
-            phase = .idle
-            status = mode.statusIdle
-            message = "Describe mode does not use photos. Type or say the meal below."
         case .barcode:
             phase = .checking
             status = "Reading barcode from photo…"
@@ -737,10 +698,10 @@ private struct OmniGuideOverlay: View {
 
 // MARK: - Camera (metadata + photo, one session)
 
-/// Live camera for all three modes. Frames never leave the
-/// device: barcode mode reports the decoded number, label /
-/// meal modes hand the captured photo to on-device Vision /
-/// staging. The session survives mode switches; `isActive`
+/// Live camera for both modes. Frames never leave the
+/// device: barcode mode reports the decoded number, label
+/// mode hands the captured photo to on-device Vision. The
+/// session survives mode switches; `isActive`
 /// pauses it while a result is staged.
 private struct OmniCameraView: UIViewRepresentable {
     var isActive: Bool
@@ -1241,7 +1202,7 @@ enum LabelOCRParser {
 
 // MARK: - Voice input for Describe
 
-/// Microphone button for Describe / meal description.
+/// Microphone button for the main-screen Describe bar.
 /// On-device recognition only: if the device cannot
 /// recognize on-device, the button reports that honestly
 /// instead of sending audio anywhere.
