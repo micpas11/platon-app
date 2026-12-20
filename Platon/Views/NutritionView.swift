@@ -206,7 +206,9 @@ struct NutritionView: View {
         // range badge beside the toggle is gone — it added no
         // value over the Remaining headline and the bar.
         // isOverRange/isUnderRange stay for the headline and
-        // bar colouring.
+        // bar colouring. Patch 338 puts the target range
+        // itself (calorieRangeLow–heroCalorieTop) in that
+        // top-right slot instead.
         return snap
     }
 
@@ -650,12 +652,29 @@ struct NutritionView: View {
                     }
                 }
                 // Patch 300: Consumed/Remaining toggle at
-                // the top of the macro section. Patch 336:
-                // the range badge that sat right-aligned on
-                // this row is removed (user, Dec 19, 2026).
+                // the top of the macro section. Patch 336
+                // removed the under/over range badge from
+                // the right of this row; Patch 338 (user,
+                // Dec 19, 2026) puts the current calorie
+                // target range there instead — centre ± 50,
+                // the same low–high the bar, Full Breakdown,
+                // and Dashboard already use. Shown only for
+                // a usable positive range; no profile or an
+                // invalid target shows nothing, never an
+                // invented range.
                 HStack(spacing: PlatonLayout.gap) {
                     PlatonSegmentControl(options: [true, false], selection: $showConsumed) { $0 ? "Consumed" : "Remaining" }
                     Spacer()
+                    if let low = snap.calorieRangeLow,
+                       let high = snap.heroCalorieTop,
+                       low > 0, low.isFinite {
+                        PlatonChip(
+                            text: "\(low.macroWholeNumber)–\(high.macroWholeNumber) Kcal",
+                            color: PlatonColor.faint,
+                            background: PlatonColor.surfaceSecondary
+                        )
+                        .accessibilityLabel("Target range \(low.macroWholeNumber) to \(high.macroWholeNumber) kilocalories")
+                    }
                 }
                 .padding(.bottom, 4)
                 HStack(alignment: .lastTextBaseline, spacing: 4) {
