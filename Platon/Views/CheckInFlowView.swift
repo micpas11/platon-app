@@ -464,6 +464,7 @@ struct CheckInFlowView: View {
                 recommendationStep
             }
         }
+        .platonInstantTransition(value: step) // Patch 332: step swap cuts
         .sheet(isPresented: $showManualTargets, onDismiss: {
             // Patch 295: cancel/discard stays in the flow.
             if manualTargetsSaved { dismiss() }

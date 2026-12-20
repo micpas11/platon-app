@@ -1551,14 +1551,14 @@ private struct DexaDetailContent: View {
         .sheet(item: $editTarget) { result in
             DexaResultEntryView(editing: result)
         }
-        .platonInstantTransition(value: editTarget != nil) // Patch 324
+        .platonInstantTransition(value: editTarget?.persistentModelID) // Patch 332: item identity
         // Patch 327: the PDF preview is the entry form itself,
         // prefilled — check, fix, then Save (or Cancel and
         // nothing is stored).
         .sheet(item: $pdfPrefill) { prefill in
             DexaResultEntryView(prefill: prefill)
         }
-        .platonInstantTransition(value: pdfPrefill != nil) // Patch 324
+        .platonInstantTransition(value: pdfPrefill?.id) // Patch 332: item identity
         .overlay {
             if let pdfErrorText {
                 PlatonPopDialog(title: "Couldn't read that PDF", onClose: { self.pdfErrorText = nil }) {

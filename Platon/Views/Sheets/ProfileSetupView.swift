@@ -191,6 +191,7 @@ struct ProfileSetupView: View {
                 }
             }
         }
+        .platonInstantTransition(value: step) // Patch 332: step swap cuts
         .onAppear {
             // Prefill runs in edit mode ONLY, and once. First-run
             // drafts stay at their blank @State initial values even

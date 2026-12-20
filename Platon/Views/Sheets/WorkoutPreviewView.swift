@@ -582,7 +582,7 @@ struct WorkoutPreviewView: View {
                     .presentationDetents([.fraction(0.8)])
             }
         }
-        .platonInstantTransition(value: supersetSourcePlan != nil) // Patch 324
+        .platonInstantTransition(value: supersetSourcePlan?.id) // Patch 332: item identity
 
         // Patch 99.10: session-row destinations. Edit
         // resizes the recorded sets; the superset picker
@@ -627,7 +627,7 @@ struct WorkoutPreviewView: View {
                     .presentationDetents([.fraction(0.8)])
             }
         }
-        .platonInstantTransition(value: supersetSourceSession != nil) // Patch 324
+        .platonInstantTransition(value: supersetSourceSession?.id) // Patch 332: item identity
         // Session Remove confirms first, mirroring the
         // plan remove dialog — the copy names the finished
         // workout, since the recorded row is what goes.

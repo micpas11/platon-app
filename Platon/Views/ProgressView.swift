@@ -737,7 +737,7 @@ struct ProgressView: View {
                 if path.last != .progressEntries { path.append(.progressEntries) }
             }
         }
-        .platonInstantTransition(value: path.count) // Patch 324
+        .platonInstantTransition(value: path) // Patch 332: full path, same-count swaps cut too
     }
 
     /// Patch 301: one check-in history row as a visual

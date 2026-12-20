@@ -499,7 +499,8 @@ private struct PlatonFloatingTabBar: View {
         // 4pt outside it); selection rides the shared spring.
         .padding(.horizontal, PlatonLayout.margin)
         .padding(.bottom, PlatonLayout.gap)
-        .animation(PlatonMotion.spring, value: selection)
+        // Patch 332: no selection spring — pill and labels cut
+        // with the tab content instead of gliding after it (ghost).
     }
 
     private func tabButton(_ item: TabItem, isDark: Bool) -> some View {

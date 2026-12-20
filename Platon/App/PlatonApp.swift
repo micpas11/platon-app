@@ -223,13 +223,13 @@ struct PlatonApp: App {
 
                     if showingLaunch {
                         LaunchScreenView()
-                            .transition(.opacity)
+                            // Patch 332: no opacity transition — the
+                            // launch screen cuts away, never cross-
+                            // fades over the Dashboard (ghost).
                             .zIndex(1)
                             .onTapGesture {
                                 // Tap to skip the launch screen.
-                                withAnimation(.easeOut(duration: 0.2)) {
-                                    showingLaunch = false
-                                }
+                                showingLaunch = false
                             }
                             // Patch 31 (UN-1d): tap-to-skip carries
                             // an accessibility label and button role
@@ -296,9 +296,8 @@ struct PlatonApp: App {
                 let delay: TimeInterval = reduceMotion ? 0.6 : 1.2
                 Task { @MainActor in
                     try? await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
-                    withAnimation(.easeOut(duration: 0.3)) {
-                        showingLaunch = false
-                    }
+                    // Patch 332: cut, no cross-fade (ghost).
+                    showingLaunch = false
                 }
             }
         }

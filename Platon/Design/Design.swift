@@ -2169,6 +2169,14 @@ struct PlatonDayPager: View {
     }
 }
 
+/// Patch 332 (ghost round 6): Dec 19 late video frame analysis
+/// showed push/pop/tab content already cuts frame-to-frame
+/// (324 works); the remaining overlap sources were the changes
+/// 324 did not scope — same-count path replacements (typed
+/// stacks now scope to the full path), item-sheet identity
+/// swaps, the launch-screen opacity cross-fade, the tab-bar
+/// selection spring gliding after the content cut, and
+/// wizard/check-in/profile step swaps. All cut now.
 /// Patch 324 (ghost, whole app): page transitions are instant
 /// cuts, never slides. Dec 19 video evidence: Hydration ->
 /// Add Beverage -> drink detail -> back, both screens visible

@@ -327,7 +327,7 @@ struct ProgramSetupWizardView: View {
                 .background(PlatonColor.sheetBg)
             }
         }
-        .animation(PlatonMotion.spring, value: stepIndex)
+        .platonInstantTransition(value: stepIndex) // Patch 332: step swap cuts, no spring cross-fade
         .onAppear { restoreWizardDraft() }
         .onDisappear { persistWizardDraft() }
         .onChange(of: stepIndex) { persistWizardDraft() }

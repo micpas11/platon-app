@@ -1553,7 +1553,7 @@ struct FoodSearchView: View {
                 }
                 .platonInstantTransition(value: showingScanner) // Patch 324
             }
-            .platonInstantTransition(value: navPath.count) // Patch 324
+            .platonInstantTransition(value: navPath) // Patch 332: full path, replace-top cuts too
             // Patch 264: plain save-failure message, on the
             // stack itself so it shows over the pushed queue
             // summary too, not only the root tabs.

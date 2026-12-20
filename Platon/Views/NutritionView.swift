@@ -399,7 +399,7 @@ struct NutritionView: View {
                     expandMeal(meal, on: request.date)
                 })
             }
-            .platonInstantTransition(value: searchRequest != nil) // Patch 324
+            .platonInstantTransition(value: searchRequest?.id) // Patch 332: item identity
             .navigationDestination(for: NutritionPage.self) { page in
                 switch page {
                 case .editEntry(let id):
@@ -636,7 +636,7 @@ struct NutritionView: View {
             .onChange(of: path) { _, _ in tabBarHidden.wrappedValue = !path.isEmpty }
             .onAppear { tabBarHidden.wrappedValue = !path.isEmpty }
         }
-        .platonInstantTransition(value: path.count) // Patch 324
+        .platonInstantTransition(value: path) // Patch 332: full path, same-count swaps cut too
     }
 
     // MARK: - Body sections (SH-5, Patch 31)
