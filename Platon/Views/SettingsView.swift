@@ -958,7 +958,8 @@ struct SettingsView: View {
             if profile.unitsLength == .centimeters {
                 parts.append("\(inchesToCm(height).cleanNumber) cm")
             } else {
-                parts.append("\(height.cleanNumber) in")
+                // Patch 342: 6'1", not 73 in.
+                parts.append(formatHeightFeetInches(totalInches: height))
             }
         }
         if let weight = displayTrendWeight {

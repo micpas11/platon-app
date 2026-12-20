@@ -111,6 +111,10 @@ struct ProfileSetupView: View {
     @State private var ageText: String = ""
     @State private var feetText: String = ""
     @State private var inchesText: String = ""
+    // Patch 342: the ONE height field the user sees (6'1").
+    // feetText/inchesText stay the parsed drafts every save,
+    // validation, and recommendation path already reads.
+    @State private var heightText: String = ""
     @State private var heightCmText: String = ""
     @State private var weightText: String = ""
     @State private var goal: Goal = .maintain
@@ -365,6 +369,7 @@ struct ProfileSetupView: View {
         .onChange(of: ageText) { _, _ in autoSaveProfileEdits() }
         .onChange(of: feetText) { _, _ in autoSaveProfileEdits() }
         .onChange(of: inchesText) { _, _ in autoSaveProfileEdits() }
+        .onChange(of: heightText) { old, new in syncHeightDraft(old: old, new: new) }
         .onChange(of: heightCmText) { _, _ in autoSaveProfileEdits() }
         .onChange(of: goal) { _, _ in autoSaveProfileEdits() }
         .onChange(of: paceText) { _, _ in autoSaveProfileEdits() }
@@ -520,6 +525,44 @@ struct ProfileSetupView: View {
             let parts = feetInchesText(totalInches: cm / 2.54)
             feetText = parts.feet
             inchesText = parts.inches
+            heightText = formatHeightFeetInches(totalInches: cm / 2.54)
+        }
+    }
+
+    /// Patch 342: keep the parsed feet/inches drafts in step
+    /// with the single height field, and auto-format while
+    /// typing forward: "6" becomes "6'", then "6'1" becomes
+    /// "6'1\"". Deleting never reformats, so backspace always
+    /// removes a character instead of fighting the formatter.
+    /// Unparseable text poisons the drafts ("?") so a stale
+    /// valid height can never auto-save behind garbage text;
+    /// validation then asks for a height like 6'1".
+    private func syncHeightDraft(old: String, new: String) {
+        guard !useMetricLength else { return }
+        guard let parsed = parseHeightFeetInches(new) else {
+            feetText = "?"
+            inchesText = ""
+            return
+        }
+        feetText = parsed.feet
+        inchesText = parsed.inches
+        guard new.count > old.count else { return }
+        // Mid-decimal (6'1. on the way to 6'1.5"): formatting
+        // now would eat the dot. Wait for the next digit.
+        if new.contains("."), !parsed.inches.contains(".") { return }
+        let formatted: String?
+        if !parsed.feet.isEmpty, !parsed.inches.isEmpty,
+           let feet = Double(parsed.feet), let inches = Double(parsed.inches),
+           inches < 12 {
+            formatted = formatHeightFeetInches(totalInches: feet * 12 + inches)
+        } else if !parsed.feet.isEmpty, parsed.inches.isEmpty,
+                  new.trimmingCharacters(in: .whitespaces) == parsed.feet {
+            formatted = "\(parsed.feet)'"
+        } else {
+            formatted = nil
+        }
+        if let formatted, formatted != new {
+            heightText = formatted
         }
     }
 
@@ -726,12 +769,13 @@ struct ProfileSetupView: View {
                                 PlatonPInput(text: $heightCmText, keyboardType: .decimalPad, fontWeight: .semibold)
                                 PlatonUnitPill(text: "cm", fontWeight: .semibold)
                             } else {
-                                // `.pf-ftin`: 58pt inputs, `.punit`
-                                // padding 10/9 (horizontalPadding 9).
-                                PlatonPInput(text: $feetText, width: 58, keyboardType: .numberPad, fontWeight: .semibold)
-                                PlatonUnitPill(text: "ft", horizontalPadding: 9, fontWeight: .semibold)
-                                PlatonPInput(text: $inchesText, width: 58, keyboardType: .decimalPad, fontWeight: .semibold)
-                                PlatonUnitPill(text: "in", horizontalPadding: 9, fontWeight: .semibold)
+                                // Patch 342: ONE elegant field,
+                                // 6'1" — no ft/in boxes or pills.
+                                // Numbers-and-punctuation keyboard
+                                // so ' and " are one tap away;
+                                // "6 1" and "6ft 1in" also parse.
+                                PlatonPInput(placeholder: "6'1\"", text: $heightText, width: 110, keyboardType: .numbersAndPunctuation, fontWeight: .semibold)
+                                    .accessibilityLabel("Height, feet and inches")
                             }
                         }
                         if let heightError {
@@ -1661,6 +1705,7 @@ struct ProfileSetupView: View {
                 let parts = feetInchesText(totalInches: height)
                 feetText = parts.feet
                 inchesText = parts.inches
+                heightText = formatHeightFeetInches(totalInches: height)
             }
         }
         // Weight is NEVER prefilled in edit mode: there is no weight
@@ -1764,14 +1809,14 @@ struct ProfileSetupView: View {
         guard !feetTrimmed.isEmpty || !inchesTrimmed.isEmpty else { return "Enter your height." }
         guard let feet = Double(feetTrimmed.isEmpty ? "0" : feetTrimmed),
               let inches = Double(inchesTrimmed.isEmpty ? "0" : inchesTrimmed) else {
-            return "Enter numbers for feet and inches."
+            return "Enter your height like 6'1\"."
         }
         guard feet >= 0, inches >= 0 else {
             return "Height cannot be negative."
         }
         // Patch 206 (W5-21a): 5 ft 14 in is not a height.
         guard inches < 12 else {
-            return "Inches must be under 12 — add the extra foot instead."
+            return "Inches must be under 12 — for example 6'1\", not 5'13\"."
         }
         guard (24...96).contains(feet * 12 + inches) else {
             return "Enter a height between 24 and 96 inches."
@@ -1919,6 +1964,78 @@ private extension View {
             platonPageTitle(title)
         }
     }
+}
+
+/// Patch 342: 73 -> 6'1", 73.5 -> 6'1.5". Rounded to 0.1in
+/// first (Patch 295 rule) so 71.96in reads 6'0", never 5'12".
+/// File scope, internal, so tests can pin the format.
+func formatHeightFeetInches(totalInches: Double) -> String {
+    let rounded = (totalInches * 10).rounded() / 10
+    let feet = Int(rounded / 12)
+    let inches = rounded - Double(feet * 12)
+    let inchesText = inches.truncatingRemainder(dividingBy: 1) == 0
+        ? String(Int(inches))
+        : String(format: "%.1f", inches)
+    return "\(feet)'\(inchesText)\""
+}
+
+/// Patch 342: parse the one height field into the feet/inches
+/// drafts. Accepts 6'1", 6'1, 6 1, 6ft 1in, 6 feet 1 inch,
+/// curly quotes, a bare feet value (6), and a bare total in
+/// inches (73). Empty returns empty drafts; anything else
+/// unparseable returns nil. Inches are NOT range-checked here:
+/// 5'13" parses so validation can explain the under-12 rule.
+func parseHeightFeetInches(_ text: String) -> (feet: String, inches: String)? {
+    var cleaned = text.lowercased()
+        .replacingOccurrences(of: "\u{2019}", with: "'")
+        .replacingOccurrences(of: "\u{2032}", with: "'")
+        .replacingOccurrences(of: "\u{201D}", with: "\"")
+        .replacingOccurrences(of: "\u{2033}", with: "\"")
+    for word in ["feet", "foot", "ft"] {
+        cleaned = cleaned.replacingOccurrences(of: word, with: "'")
+    }
+    for word in ["inches", "inch", "in"] {
+        cleaned = cleaned.replacingOccurrences(of: word, with: "\"")
+    }
+    cleaned = cleaned.trimmingCharacters(in: .whitespaces)
+    if cleaned.isEmpty { return (feet: "", inches: "") }
+
+    func number(_ raw: String) -> Double? {
+        let trimmed = raw.trimmingCharacters(in: .whitespaces)
+        guard !trimmed.isEmpty else { return nil }
+        return Double(trimmed)
+    }
+    func draft(_ value: Double) -> String {
+        value.truncatingRemainder(dividingBy: 1) == 0
+            ? String(Int(value))
+            : String(format: "%.1f", value)
+    }
+
+    if let tick = cleaned.firstIndex(of: "'") {
+        guard let feet = number(String(cleaned[..<tick])) else { return nil }
+        let rest = String(cleaned[cleaned.index(after: tick)...])
+            .replacingOccurrences(of: "\"", with: "")
+        if rest.trimmingCharacters(in: .whitespaces).isEmpty {
+            return (feet: draft(feet), inches: "")
+        }
+        guard let inches = number(rest) else { return nil }
+        return (feet: draft(feet), inches: draft(inches))
+    }
+    let parts = cleaned.replacingOccurrences(of: "\"", with: "")
+        .split(separator: " ").map(String.init)
+    if parts.count == 2, let feet = number(parts[0]), let inches = number(parts[1]) {
+        return (feet: draft(feet), inches: draft(inches))
+    }
+    if parts.count == 1, let value = number(parts[0]) {
+        if value >= 24 {
+            let feet = Int(value / 12)
+            return (feet: String(feet), inches: draft(value - Double(feet * 12)))
+        }
+        if value >= 1, value < 10, value.truncatingRemainder(dividingBy: 1) == 0 {
+            return (feet: draft(value), inches: "")
+        }
+    }
+    return nil
 }
 
 /// Fingerprint of the step 1–2 draft inputs (Patch 31, SM-2):

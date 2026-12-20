@@ -1747,4 +1747,80 @@ final class CombinedEndToEndTests: XCTestCase {
         XCTAssertEqual(trend?.predictedLatest, day(2026, 12, 22))
         XCTAssertNil(cycleTrend(starts: [day(2026, 11, 24)], today: day(2026, 12, 1)))
     }
+
+    // MARK: - Patch 341: philosopher answers from app data
+
+    func testPhilosopherYesterdayFood() {
+        let cal = Calendar.current
+        let now = cal.date(bySettingHour: 12, minute: 0, second: 0, of: Date())!
+        let yesterday = cal.date(byAdding: .day, value: -1, to: now)!
+        var data = PhilosopherData()
+        data.food = [
+            FoodEntry(date: yesterday, meal: .breakfast, foodName: "Eggs",
+                      calories: 200, protein: 18, carbs: 2, fat: 14,
+                      servingAmount: 2, servingUnit: "egg"),
+            FoodEntry(date: yesterday, meal: .lunch, foodName: "Rice bowl",
+                      calories: 600, protein: 40, carbs: 70, fat: 15,
+                      servingAmount: 1, servingUnit: "bowl"),
+            FoodEntry(date: now, meal: .breakfast, foodName: "Toast",
+                      calories: 150, protein: 5, carbs: 28, fat: 2,
+                      servingAmount: 1, servingUnit: "slice"),
+        ]
+        let answer = PhilosopherEngine.answer(
+            question: "How much did I eat yesterday?", data: data, now: now)
+        XCTAssertTrue(answer.contains("800 Cal"), answer)
+        XCTAssertTrue(answer.contains("58g protein"), answer)
+        XCTAssertTrue(answer.contains("Eggs"), answer)
+        XCTAssertFalse(answer.contains("Toast"), answer)
+    }
+
+    func testPhilosopherProteinThisWeekAndEmptyDay() {
+        let cal = Calendar.current
+        let now = cal.date(bySettingHour: 12, minute: 0, second: 0, of: Date())!
+        var data = PhilosopherData()
+        data.food = [
+            FoodEntry(date: now, meal: .dinner, foodName: "Chicken",
+                      calories: 300, protein: 55, carbs: 0, fat: 7,
+                      servingAmount: 1, servingUnit: "serving"),
+        ]
+        let protein = PhilosopherEngine.answer(
+            question: "How much protein this week?", data: data, now: now)
+        XCTAssertTrue(protein.contains("55g of protein"), protein)
+        let empty = PhilosopherEngine.answer(
+            question: "How much did I eat yesterday?", data: data, now: now)
+        XCTAssertTrue(empty.contains("Nothing is logged"), empty)
+    }
+
+    func testPhilosopherWeightTrendAndLastWorkout() {
+        let cal = Calendar.current
+        let now = cal.date(bySettingHour: 12, minute: 0, second: 0, of: Date())!
+        var data = PhilosopherData()
+        data.weighIns = [
+            WeighIn(date: cal.date(byAdding: .day, value: -10, to: now)!, weightLbs: 150),
+            WeighIn(date: cal.date(byAdding: .day, value: -2, to: now)!, weightLbs: 148),
+        ]
+        data.sessions = [
+            WorkoutSession(
+                date: cal.date(byAdding: .day, value: -1, to: now)!,
+                workoutName: "Pull",
+                durationMinutes: 60,
+                exercises: [LoggedExercise(
+                    exerciseId: "row", exerciseName: "Barbell Row",
+                    sets: [LoggedSet(weight: 135, reps: 8, isComplete: true)])])
+        ]
+        let weight = PhilosopherEngine.answer(
+            question: "What is my weight trend?", data: data, now: now)
+        XCTAssertTrue(weight.contains("148.0 lbs"), weight)
+        let workout = PhilosopherEngine.answer(
+            question: "What was my last workout?", data: data, now: now)
+        XCTAssertTrue(workout.contains("Pull"), workout)
+        XCTAssertTrue(workout.contains("Barbell Row"), workout)
+    }
+
+    func testPhilosopherPainRoutesFirst() {
+        let answer = PhilosopherEngine.answer(
+            question: "My shoulder pain hurts when I lift, what did I eat yesterday?",
+            data: PhilosopherData(), now: Date())
+        XCTAssertTrue(answer.contains("clinician"), answer)
+    }
 }

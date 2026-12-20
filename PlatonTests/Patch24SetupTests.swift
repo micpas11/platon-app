@@ -306,4 +306,31 @@ final class Patch24SetupTests: XCTestCase {
         XCTAssertTrue(defaults.bool(forKey: ProfileSetupView.firstRunNeedsProgramKey))
         defaults.removeObject(forKey: ProfileSetupView.firstRunNeedsProgramKey)
     }
+
+    // MARK: - Patch 342: one height field, 6'1"
+
+    func testHeightFormat() {
+        XCTAssertEqual(formatHeightFeetInches(totalInches: 73), "6'1\"")
+        XCTAssertEqual(formatHeightFeetInches(totalInches: 73.5), "6'1.5\"")
+        XCTAssertEqual(formatHeightFeetInches(totalInches: 71.96), "6'0\"")
+        XCTAssertEqual(formatHeightFeetInches(totalInches: 60), "5'0\"")
+    }
+
+    func testHeightParse() {
+        XCTAssertEqual(parseHeightFeetInches("6'1\"")?.feet, "6")
+        XCTAssertEqual(parseHeightFeetInches("6'1\"")?.inches, "1")
+        XCTAssertEqual(parseHeightFeetInches("6'1")?.inches, "1")
+        XCTAssertEqual(parseHeightFeetInches("6 1")?.inches, "1")
+        XCTAssertEqual(parseHeightFeetInches("6ft 1in")?.feet, "6")
+        XCTAssertEqual(parseHeightFeetInches("6 feet 1 inch")?.inches, "1")
+        XCTAssertEqual(parseHeightFeetInches("6\u{2019}1\u{201D}")?.inches, "1")
+        XCTAssertEqual(parseHeightFeetInches("73")?.feet, "6")
+        XCTAssertEqual(parseHeightFeetInches("73")?.inches, "1")
+        XCTAssertEqual(parseHeightFeetInches("6")?.feet, "6")
+        XCTAssertEqual(parseHeightFeetInches("6")?.inches, "")
+        XCTAssertEqual(parseHeightFeetInches("")?.feet, "")
+        XCTAssertEqual(parseHeightFeetInches("5'13\"")?.inches, "13")
+        XCTAssertNil(parseHeightFeetInches("tall"))
+        XCTAssertNil(parseHeightFeetInches("15"))
+    }
 }
