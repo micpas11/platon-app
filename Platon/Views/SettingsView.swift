@@ -1207,16 +1207,18 @@ struct SettingsView: View {
 /// Uses the file-scope row helpers (`mesoToggleRow`, `prowRow`,
 /// `setNoteText`) and its own `modelContext` environment, exactly
 /// as the inline arm did.
-/// Patch 262: DEXA body-comp mini-trend — lean mass (volt,
-/// primary) and fat mass (amber, secondary) across scans,
-/// scrub callout with body-fat % when recorded. Renders
-/// nothing below two scans or when neither series has two
-/// points; nil markers are never plotted as zero.
+/// Patch 328: DEXA body-comp trend split into two graphs.
+/// Lean (~125 lb) and fat (~15 lb) on one shared axis flattened
+/// both series and the area fill drew a phantom curve between
+/// them, so each series now gets its own card and its own scale,
+/// straight segments between scans (a curve would invent the
+/// months between), a dot per scan, and the latest value plus
+/// change since the first scan in the header. Renders nothing
+/// below two scans; a series with fewer than two points is
+/// skipped; nil markers are never plotted as zero.
 private struct DexaTrendChartView: View {
     var results: [DEXAResult]
     var isMetric: Bool
-
-    @State private var selectedDate: Date?
 
     private func display(_ lbs: Double) -> Double {
         isMetric ? lbsToKg(lbs) : lbs
@@ -1224,120 +1226,130 @@ private struct DexaTrendChartView: View {
     private var unit: String { isMetric ? "kg" : "lb" }
 
     var body: some View {
-        // Snapshot once per pass, oldest first.
+        // Snapshot once per pass, oldest first for the graphs.
+        // (Past results below stay newest first — separate query.)
         let scans = results.sorted { $0.date < $1.date }
         let lean = scans.compactMap { scan in
-            scan.leanMassLbs.map { (date: scan.date, value: display($0), scan: scan) }
+            scan.leanMassLbs.map { (date: scan.date, value: display($0)) }
         }
         let fat = scans.compactMap { scan in
-            scan.fatMassLbs.map { (date: scan.date, value: display($0), scan: scan) }
+            scan.fatMassLbs.map { (date: scan.date, value: display($0)) }
         }
         if scans.count >= 2, lean.count >= 2 || fat.count >= 2 {
-            let values = (lean + fat).map(\.value)
-            let low = values.min() ?? 0
-            let high = values.max() ?? 1
-            let pad = max((high - low) * 0.2, 2)
-            let domain = max(0, low - pad)...(high + pad)
-            let scrubScan: DEXAResult? = selectedDate.flatMap { date in
-                scans.min(by: {
-                    abs($0.date.timeIntervalSince(date)) < abs($1.date.timeIntervalSince(date))
-                })
+            VStack(alignment: .leading, spacing: PlatonLayout.gap) {
+                if lean.count >= 2 {
+                    DexaSeriesChartView(
+                        title: "Lean mass",
+                        points: lean,
+                        color: PlatonColor.voltMuted,
+                        unit: unit
+                    )
+                }
+                if fat.count >= 2 {
+                    DexaSeriesChartView(
+                        title: "Fat mass",
+                        points: fat,
+                        color: PlatonColor.amber,
+                        unit: unit
+                    )
+                }
             }
-            PlatonCard(density: .flat, flatFill: PlatonColor.surfaceSecondary, verticalPadding: 14, horizontalPadding: 16) {
-                VStack(alignment: .leading, spacing: 8) {
-                    Text("Lean vs fat mass")
+        }
+    }
+}
+
+/// Patch 328: one DEXA series on its own scale. Header carries
+/// the latest value and the change since the first scan, so the
+/// graph reads at a glance without scrubbing.
+private struct DexaSeriesChartView: View {
+    var title: String
+    var points: [(date: Date, value: Double)]
+    var color: Color
+    var unit: String
+
+    @State private var selectedDate: Date?
+
+    var body: some View {
+        let values = points.map(\.value)
+        let low = values.min() ?? 0
+        let high = values.max() ?? 1
+        let pad = max((high - low) * 0.25, 1)
+        let domain = max(0, low - pad)...(high + pad)
+        let first = points.first
+        let latest = points.last
+        let scrubPoint = selectedDate.flatMap { date in
+            points.min(by: {
+                abs($0.date.timeIntervalSince(date)) < abs($1.date.timeIntervalSince(date))
+            })
+        }
+        PlatonCard(density: .flat, flatFill: PlatonColor.surfaceSecondary, verticalPadding: 14, horizontalPadding: 16) {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(alignment: .firstTextBaseline) {
+                    Text(title)
                         .font(.system(size: PlatonType.body, weight: .bold))
                         .tracking(PlatonType.trackingSection)
-                    ZStack(alignment: .topTrailing) {
-                        Chart {
-                            ForEach(Array(lean.enumerated()), id: \.offset) { _, point in
-                                AreaMark(
-                                    x: .value("Scan", point.date),
-                                    yStart: .value("Base", domain.lowerBound),
-                                    yEnd: .value("Lean", point.value)
-                                )
-                                .interpolationMethod(.monotone)
-                                .foregroundStyle(PlatonChartStyle.areaGradient(PlatonColor.voltMuted))
-                                LineMark(
-                                    x: .value("Scan", point.date),
-                                    y: .value("Lean", point.value)
-                                )
-                                .interpolationMethod(.monotone)
-                                .lineStyle(StrokeStyle(lineWidth: PlatonChartStyle.primaryLineWidth))
-                                .foregroundStyle(PlatonColor.voltMuted)
-                                PointMark(
-                                    x: .value("Scan", point.date),
-                                    y: .value("Lean", point.value)
-                                )
-                                .symbolSize(PlatonChartStyle.endpointDotSize)
-                                .foregroundStyle(PlatonColor.voltMuted)
-                            }
-                            ForEach(Array(fat.enumerated()), id: \.offset) { _, point in
-                                LineMark(
-                                    x: .value("Scan", point.date),
-                                    y: .value("Fat", point.value)
-                                )
-                                .interpolationMethod(.monotone)
-                                .lineStyle(StrokeStyle(lineWidth: PlatonChartStyle.secondaryLineWidth))
-                                .foregroundStyle(PlatonColor.amber)
-                                PointMark(
-                                    x: .value("Scan", point.date),
-                                    y: .value("Fat", point.value)
-                                )
-                                .symbolSize(PlatonChartStyle.endpointDotSize)
-                                .foregroundStyle(PlatonColor.amber)
-                            }
-                            if let scrubScan {
-                                RuleMark(x: .value("Selected scan", scrubScan.date))
-                                    .foregroundStyle(PlatonColor.muted)
-                                    .lineStyle(StrokeStyle(lineWidth: 1, dash: [6, 4]))
-                            }
-                        }
-                        .frame(height: 168)
-                        .chartYScale(domain: domain)
-                        .platonChartYAxis(format: { $0.cleanNumber })
-                        .platonChartMonthAxis()
-                        .chartXSelection(value: $selectedDate)
-
-                        if let scrubScan {
-                            PlatonChartCallout(
-                                title: scrubScan.date.formatted(date: .abbreviated, time: .omitted),
-                                detail: scrubScan.bodyFatPct.map { "\($0.cleanNumber)% body fat" },
-                                rows: [
-                                    scrubScan.leanMassLbs.map {
-                                        PlatonChartCalloutRow(
-                                            color: PlatonColor.voltMuted,
-                                            label: "Lean mass",
-                                            value: "\(display($0).cleanNumber) \(unit)"
-                                        )
-                                    },
-                                    scrubScan.fatMassLbs.map {
-                                        PlatonChartCalloutRow(
-                                            color: PlatonColor.amber,
-                                            label: "Fat mass",
-                                            value: "\(display($0).cleanNumber) \(unit)"
-                                        )
-                                    }
-                                ].compactMap { $0 }
+                    Spacer()
+                    if let latest {
+                        Text("\(latest.value.cleanNumber) \(unit)")
+                            .font(.system(size: PlatonType.body, weight: .bold))
+                            .foregroundStyle(color)
+                    }
+                }
+                if let first, let latest {
+                    let change = latest.value - first.value
+                    Text("\(change > 0 ? "+" : "")\(change.cleanNumber) \(unit) since \(first.date.formatted(date: .abbreviated, time: .omitted))")
+                        .font(.system(size: PlatonType.footnote, weight: .medium))
+                        .foregroundStyle(PlatonColor.muted)
+                }
+                ZStack(alignment: .topTrailing) {
+                    Chart {
+                        ForEach(Array(points.enumerated()), id: \.offset) { _, point in
+                            AreaMark(
+                                x: .value("Scan", point.date),
+                                yStart: .value("Base", domain.lowerBound),
+                                yEnd: .value(title, point.value)
                             )
+                            .interpolationMethod(.linear)
+                            .foregroundStyle(PlatonChartStyle.areaGradient(color))
+                            LineMark(
+                                x: .value("Scan", point.date),
+                                y: .value(title, point.value)
+                            )
+                            .interpolationMethod(.linear)
+                            .lineStyle(StrokeStyle(lineWidth: PlatonChartStyle.primaryLineWidth))
+                            .foregroundStyle(color)
+                            PointMark(
+                                x: .value("Scan", point.date),
+                                y: .value(title, point.value)
+                            )
+                            .symbolSize(PlatonChartStyle.endpointDotSize)
+                            .foregroundStyle(color)
+                        }
+                        if let scrubPoint {
+                            RuleMark(x: .value("Selected scan", scrubPoint.date))
+                                .foregroundStyle(PlatonColor.muted)
+                                .lineStyle(StrokeStyle(lineWidth: 1, dash: [6, 4]))
                         }
                     }
-                    HStack(spacing: 12) {
-                        HStack(spacing: 6) {
-                            RoundedRectangle(cornerRadius: 2, style: .continuous)
-                                .fill(PlatonColor.voltMuted)
-                                .frame(width: 20, height: 3)
-                            Text("Lean mass")
-                        }
-                        HStack(spacing: 6) {
-                            RoundedRectangle(cornerRadius: 2, style: .continuous)
-                                .fill(PlatonColor.amber)
-                                .frame(width: 20, height: 3)
-                            Text("Fat mass")
-                        }
+                    .frame(height: 132)
+                    .chartYScale(domain: domain)
+                    .platonChartYAxis(format: { $0.cleanNumber })
+                    .platonChartMonthAxis()
+                    .chartXSelection(value: $selectedDate)
+
+                    if let scrubPoint {
+                        PlatonChartCallout(
+                            title: scrubPoint.date.formatted(date: .abbreviated, time: .omitted),
+                            detail: nil,
+                            rows: [
+                                PlatonChartCalloutRow(
+                                    color: color,
+                                    label: title,
+                                    value: "\(scrubPoint.value.cleanNumber) \(unit)"
+                                )
+                            ]
+                        )
                     }
-                    .font(.system(size: PlatonType.footnote, weight: .medium))
-                    .foregroundStyle(PlatonColor.muted)
                 }
             }
         }
@@ -1494,7 +1506,10 @@ private struct DexaDetailContent: View {
                 PlatonEmptyState(message: "No past results logged yet.", systemImage: "calendar")
             } else {
                 VStack(spacing: PlatonLayout.gapRow) {
-                    ForEach(dexaResults) { result in
+                    // Patch 328: most recent scan on top,
+                    // descending — explicit here as well as in
+                    // the reverse-sorted query above.
+                    ForEach(dexaResults.sorted { $0.date > $1.date }) { result in
                         dexaResultRow(result)
                     }
                 }
