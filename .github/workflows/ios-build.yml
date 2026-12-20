@@ -263,15 +263,6 @@ jobs:
           /usr/libexec/PlistBuddy -c "Add :NSCalendarsWriteOnlyAccessUsageDescription string Platón adds your scheduled workouts to your calendar only when you tap Add in Settings. It cannot read your calendar." "$APP_DEST/Info.plist"
           /usr/libexec/PlistBuddy -c "Delete :NSLocationWhenInUseUsageDescription" "$APP_DEST/Info.plist" || true
           /usr/libexec/PlistBuddy -c "Add :NSLocationWhenInUseUsageDescription string Platón uses your location only to work out sunrise and sunset for the System appearance. Your location stays on this device and is never sent anywhere." "$APP_DEST/Info.plist"
-          # Patch 245 (Dec 14, 2026): microphone + speech
-          # descriptions (Patch 225 voice input) are dropped
-          # the same way; without them the shipped IPA would
-          # crash on the voice prompt. Inject + gate below,
-          # values verbatim from project.yml info.properties.
-          /usr/libexec/PlistBuddy -c "Delete :NSMicrophoneUsageDescription" "$APP_DEST/Info.plist" || true
-          /usr/libexec/PlistBuddy -c "Add :NSMicrophoneUsageDescription string Platón uses the microphone only when you describe a meal by voice. Recognition runs on this device; audio never leaves it." "$APP_DEST/Info.plist"
-          /usr/libexec/PlistBuddy -c "Delete :NSSpeechRecognitionUsageDescription" "$APP_DEST/Info.plist" || true
-          /usr/libexec/PlistBuddy -c "Add :NSSpeechRecognitionUsageDescription string Platón turns your spoken meal description into text on this device. Audio never leaves it." "$APP_DEST/Info.plist"
           echo "--- full built Info.plist after launch-key injection ---"
           plutil -p "$APP_DEST/Info.plist"
           plutil -p "$APP_DEST/Info.plist" | grep -q 'UILaunchStoryboardName' || { echo "ERROR: UILaunchStoryboardName missing from shipped Info.plist" >&2; exit 1; }
@@ -279,8 +270,6 @@ jobs:
           plutil -p "$APP_DEST/Info.plist" | grep -q 'NSCameraUsageDescription' || { echo "ERROR: NSCameraUsageDescription missing from shipped Info.plist (barcode camera would crash on request)" >&2; exit 1; }
           plutil -p "$APP_DEST/Info.plist" | grep -q 'NSCalendarsWriteOnlyAccessUsageDescription' || { echo "ERROR: NSCalendarsWriteOnlyAccessUsageDescription missing from shipped Info.plist (calendar export would crash on request)" >&2; exit 1; }
           plutil -p "$APP_DEST/Info.plist" | grep -q 'NSLocationWhenInUseUsageDescription' || { echo "ERROR: NSLocationWhenInUseUsageDescription missing from shipped Info.plist (location prompt would crash on request)" >&2; exit 1; }
-          plutil -p "$APP_DEST/Info.plist" | grep -q 'NSMicrophoneUsageDescription' || { echo "ERROR: NSMicrophoneUsageDescription missing from shipped Info.plist (voice prompt would crash on request)" >&2; exit 1; }
-          plutil -p "$APP_DEST/Info.plist" | grep -q 'NSSpeechRecognitionUsageDescription' || { echo "ERROR: NSSpeechRecognitionUsageDescription missing from shipped Info.plist (speech prompt would crash on request)" >&2; exit 1; }
           # Patch 206 (W6-9): the post-mutated shipped plist is
           # also asserted for the keys this step does NOT
           # inject — the platon:// URL scheme (static plist)

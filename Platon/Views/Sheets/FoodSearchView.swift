@@ -1,7 +1,6 @@
 import SwiftUI
 import SwiftData
 import UIKit
-import AVFoundation
 
 enum FoodSearchTab: String, CaseIterable {
     case food
@@ -1731,14 +1730,9 @@ struct FoodSearchView: View {
     /// exact inset is device-only to confirm.
     private var describeBar: some View {
         VStack(alignment: .leading, spacing: PlatonLayout.gapRow) {
-            HStack(alignment: .top, spacing: PlatonLayout.gapRow) {
-                Text("Describe one food — every word must match it. Matches come from the food database only.")
-                    .font(.system(size: PlatonType.sub, weight: .medium))
-                    .foregroundStyle(PlatonColor.muted)
-                Spacer()
-                // Patch 225: voice input (on-device only).
-                DescribeVoiceButton(text: $describeText)
-            }
+            Text("Describe one food — every word must match it. Matches come from the food database only.")
+                .font(.system(size: PlatonType.sub, weight: .medium))
+                .foregroundStyle(PlatonColor.muted)
             ZStack(alignment: .topLeading) {
                 TextEditor(text: $describeText)
                     .font(.system(size: PlatonType.body))

@@ -104,9 +104,6 @@ targets:
         UILaunchStoryboardName: LaunchScreen
         UIRequiresFullScreen: true
         NSCameraUsageDescription: "Platón uses the camera to scan food barcodes and take progress photos. Photos and video never leave your device."
-        # Patch 225: voice input in Describe (on-device only).
-        NSMicrophoneUsageDescription: "Platón uses the microphone only when you describe a meal by voice. Recognition runs on this device; audio never leaves it."
-        NSSpeechRecognitionUsageDescription: "Platón turns your spoken meal description into text on this device. Audio never leaves it."
         # Patch 286: write-only calendar access for workout
         # calendar export. Declared here (info.properties is
         # what regeneration writes); REGEN REQUIRED, and CI

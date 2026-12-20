@@ -43,7 +43,6 @@ Platón asks for a permission only for the feature described below. You can chan
 
 - **Camera:** scan food barcodes and nutrition labels, and take progress photos. Barcode and label recognition runs on your device. Photos you save stay on your device unless you export or share them.
 - **Photos:** choose an existing image for a progress photo or food-label scan. Platón uses the image you select; it does not upload your photo library.
-- **Microphone and Speech Recognition:** describe a meal by voice when you tap the voice control. Platón requires on-device speech recognition and does not send your audio to a Platón server. If on-device recognition is unavailable, voice entry does not start.
 - **Location:** only if you choose the System appearance and allow location, Platón uses a coarse, one-time location to calculate sunrise and sunset on your device. The coordinates are saved on your device for that calculation and are not sent to Platón. Platón does not track your location or use background location.
 - **Calendar:** only if you tap to add scheduled workouts, Platón requests write-only calendar access. It can add those workout events but cannot read your calendar. Sharing an .ics file instead sends that file only to the destination you choose.
 
@@ -59,7 +58,7 @@ Platón contains no third-party analytics, advertising, or tracking software. Pl
 
 - Use the built-in food database without relying on live results, and avoid barcode lookup, if you do not want a search or barcode sent to Open Food Facts.
 - Leave Peloton sync off, or sign out to remove its sign-in from your device.
-- Decline or revoke camera, photo, microphone, speech, location, or calendar permission in iOS Settings.
+- Decline or revoke camera, photo, location, or calendar permission in iOS Settings.
 - Export your data from Settings, delete records in the app, or delete the app to remove its on-device data.
 
 Because Platón does not receive or hold your app data on a server, there is no Platón account or server copy for us to access, correct, export, or delete for you.

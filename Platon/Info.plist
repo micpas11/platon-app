@@ -43,10 +43,6 @@
 	<string>Platón can write your weigh-ins to Apple Health so your weight history lives in one place. It never writes steps, so your step count cannot double up.</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
 	<string>Platón uses your location only to work out sunrise and sunset for the System appearance. Your location stays on this device and is never sent anywhere.</string>
-	<key>NSMicrophoneUsageDescription</key>
-	<string>Platón uses the microphone only when you describe a meal by voice. Recognition runs on this device; audio never leaves it.</string>
-	<key>NSSpeechRecognitionUsageDescription</key>
-	<string>Platón turns your spoken meal description into text on this device. Audio never leaves it.</string>
 	<key>NSSupportsLiveActivities</key>
 	<true/>
 	<key>UIDeviceFamily</key>
