@@ -7350,7 +7350,9 @@ struct LiveWorkoutView: View {
             // Patch 353.2: PREVIOUS 5pt right, off SET
             // (user Dec 20, 2026: "a bit bunched up").
             // The padding carries LBS/REPS 5pt right too.
-            Text("PREVIOUS").lineLimit(1).fixedSize().frame(width: 80, alignment: .leading).padding(.leading, 5)
+            // Patch 353.3: same again (user Dec 20, 2026:
+            // "better, do the same thing again") — 10pt.
+            Text("PREVIOUS").lineLimit(1).fixedSize().frame(width: 80, alignment: .leading).padding(.leading, 10)
             if timed {
                 Text("TIME").frame(maxWidth: .infinity, alignment: .center)
                 Text("").frame(width: 40)
@@ -7366,7 +7368,9 @@ struct LiveWorkoutView: View {
                 // Patch 353.2: REPS 5pt more right than
                 // LBS (10pt total vs Patch 353.1), reopening
                 // the gap 353.1 closed too far.
-                Text("REPS").frame(width: 50, alignment: .center).padding(.leading, 5)
+                // Patch 353.3: same again — REPS 5pt more
+                // (10pt pad, 20pt total vs Patch 353.1).
+                Text("REPS").frame(width: 50, alignment: .center).padding(.leading, 10)
                 Text("").frame(width: 15)
                 Spacer(minLength: 4)
                 // `span.r` (L1669 + JS L37131): right-aligned
@@ -8200,8 +8204,9 @@ struct LiveWorkoutView: View {
             // Patch 353.2: Previous 5pt right, off the set
             // badge; LBS/REPS ride 5pt right with it.
             // Matches the header's PREVIOUS padding.
+            // Patch 353.3: same again — 10pt.
             previousSetCell(previousSet, timed: isHold)
-                .padding(.leading, 5)
+                .padding(.leading, 10)
             if isHold {
                 holdPlayButton(exerciseIndex: exerciseIndex, setIndex: setIndex, isRunning: isTimingThisRow)
                 holdTimeCell(exerciseIndex: exerciseIndex, setIndex: setIndex, runStart: isTimingThisRow ? holdTimerRun?.start : nil, previousSet: previousSet)
@@ -8213,8 +8218,9 @@ struct LiveWorkoutView: View {
                 // left; the freed width went to PREVIOUS.
                 // Patch 353.2: REPS 5pt more right than
                 // LBS, matching the header.
+                // Patch 353.3: same again — 10pt pad.
                 setFieldCell(kind: .reps, exerciseIndex: exerciseIndex, setIndex: setIndex, ghost: previousSet.flatMap { $0.reps > 0 ? String($0.reps) : nil })
-                    .padding(.leading, 5)
+                    .padding(.leading, 10)
                 suggestionArrow(direction: repsArrow, highlighted: showSuggestion)
                 Spacer(minLength: 4)
                 effortCircleButton(exerciseIndex: exerciseIndex, setIndex: setIndex, previousSet: previousSet)
