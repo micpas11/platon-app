@@ -686,7 +686,8 @@ final class MesocycleTests: XCTestCase {
     // after Mar 1, so it is still build week 3 under calendar-day
     // math; raw hour division would risk an off-by-one here.
     // Weeks: Mar 1-7 build 1, Mar 8-14 build 2, Mar 15-21 build 3,
-    // Mar 22-28 build 4, Mar 29-Apr 4 peak, Apr 5-11 deload, Apr 12+ off.
+    // Mar 22-28 build 4, Mar 29-Apr 4 peak, Apr 5-11 deload,
+    // Apr 12+ cycle 2 build 1 (Patch 357 reset).
     func testPhaseAcrossSpringForwardDST() throws {
         let start = try makeTestDate(year: 2027, month: 3, day: 1)
         XCTAssertEqual(phase(startDate: start, today: try makeTestDate(year: 2027, month: 3, day: 14), hardWeeks: 5), .build(week: 2))
@@ -698,7 +699,7 @@ final class MesocycleTests: XCTestCase {
         XCTAssertEqual(phase(startDate: start, today: try makeTestDate(year: 2027, month: 3, day: 1), hardWeeks: 5), .build(week: 1))
         XCTAssertEqual(phase(startDate: start, today: try makeTestDate(year: 2027, month: 4, day: 1), hardWeeks: 5), .peak)
         XCTAssertEqual(phase(startDate: start, today: try makeTestDate(year: 2027, month: 4, day: 7), hardWeeks: 5), .deload)
-        XCTAssertEqual(phase(startDate: start, today: try makeTestDate(year: 2027, month: 4, day: 12), hardWeeks: 5), .off)
+        XCTAssertEqual(phase(startDate: start, today: try makeTestDate(year: 2027, month: 4, day: 12), hardWeeks: 5), .build(week: 1))
         XCTAssertEqual(phase(startDate: start, today: try makeTestDate(year: 2027, month: 2, day: 28), hardWeeks: 5), .off)
         XCTAssertEqual(phase(startDate: start, today: try makeTestDate(year: 2027, month: 3, day: 15), hardWeeks: 0), .off)
     }
@@ -791,12 +792,14 @@ final class MesocycleTests: XCTestCase {
         let start = calendar.date(from: DateComponents(year: 2026, month: 11, day: 9))!
         let buildDay = calendar.date(from: DateComponents(year: 2026, month: 11, day: 16))!
         let prestart = calendar.date(from: DateComponents(year: 2026, month: 11, day: 2))!
+        // Patch 357: after the deload the cycle resets, so a
+        // date past cycle 1 is inside cycle 2 and still active.
         let afterCycle = calendar.date(from: DateComponents(year: 2027, month: 1, day: 25))!
         XCTAssertTrue(mesocycleIsActive(enabled: true, startDate: start, today: buildDay, hardWeeks: 5, deloadWeeks: 1, extraDeloadWeeks: 0))
         XCTAssertFalse(mesocycleIsActive(enabled: false, startDate: start, today: buildDay, hardWeeks: 5, deloadWeeks: 1, extraDeloadWeeks: 0))
         XCTAssertFalse(mesocycleIsActive(enabled: true, startDate: nil, today: buildDay, hardWeeks: 5, deloadWeeks: 1, extraDeloadWeeks: 0))
         XCTAssertFalse(mesocycleIsActive(enabled: true, startDate: start, today: prestart, hardWeeks: 5, deloadWeeks: 1, extraDeloadWeeks: 0))
-        XCTAssertFalse(mesocycleIsActive(enabled: true, startDate: start, today: afterCycle, hardWeeks: 5, deloadWeeks: 1, extraDeloadWeeks: 0))
+        XCTAssertTrue(mesocycleIsActive(enabled: true, startDate: start, today: afterCycle, hardWeeks: 5, deloadWeeks: 1, extraDeloadWeeks: 0))
     }
 
     func testMesocycleCheckInConditionKeyDayScoped() {
@@ -1364,13 +1367,65 @@ final class RepRangeTests: XCTestCase {
     func testPhaseExtraDeloadWeeksExtendsDeload() throws {
         let start = try makeTestDate(year: 2026, month: 11, day: 2)
         // 5 hard weeks from Mon Nov 2: weeks 1-4 build, week 5
-        // (Nov 30-Dec 6) peak, week 6 (Dec 7-13) deload, week 7 off
-        // without an extension.
+        // (Nov 30-Dec 6) peak, week 6 (Dec 7-13) deload, week 7
+        // cycle 2 build 1 without an extension (Patch 357).
         let deloadDay = try makeTestDate(year: 2026, month: 12, day: 10)
         let afterDay = try makeTestDate(year: 2026, month: 12, day: 17)
         XCTAssertEqual(phase(startDate: start, today: deloadDay, hardWeeks: 5), .deload)
-        XCTAssertEqual(phase(startDate: start, today: afterDay, hardWeeks: 5), .off)
+        // Patch 357: without an extension Dec 17 is cycle 2
+        // week 1; with one it is still cycle 1's deload.
+        XCTAssertEqual(phase(startDate: start, today: afterDay, hardWeeks: 5), .build(week: 1))
         XCTAssertEqual(phase(startDate: start, today: afterDay, hardWeeks: 5, extraDeloadWeeks: 1), .deload)
+    }
+
+    // Patch 357 (user Dec 20, 2026): the cycle resets after
+    // the deload. His dates: start Sat Nov 7 2026, 5 hard +
+    // 1 deload — hard ends Dec 11, deload ends Dec 18, so
+    // Dec 19 is cycle 2 week 1 and Dec 20 still is. Cycle 2
+    // hard ends Jan 22 2027, its deload ends Jan 29, and
+    // Jan 30 opens cycle 3. An old fatigue extension does
+    // not stretch cycle 2.
+    func testCycleResetsAfterDeload() throws {
+        let start = try makeTestDate(year: 2026, month: 11, day: 7)
+        let dec18 = try makeTestDate(year: 2026, month: 12, day: 18)
+        let dec19 = try makeTestDate(year: 2026, month: 12, day: 19)
+        let dec20 = try makeTestDate(year: 2026, month: 12, day: 20)
+        XCTAssertEqual(phase(startDate: start, today: dec18, hardWeeks: 5), .deload)
+        XCTAssertEqual(phase(startDate: start, today: dec19, hardWeeks: 5), .build(week: 1))
+        XCTAssertEqual(phase(startDate: start, today: dec20, hardWeeks: 5), .build(week: 1))
+        XCTAssertEqual(
+            mesocycleCyclePosition(startDate: start, today: dec20, hardWeeks: 5),
+            MesocycleCyclePosition(cycleNumber: 2, weekIndex: 0, extraDeloadWeeks: 0))
+        // Day-key compares: helpers return start-of-day,
+        // makeTestDate is noon.
+        XCTAssertEqual(
+            mesocycleCurrentCycleStartDate(startDate: start, today: dec20, hardWeeks: 5)
+                .map(mesocycleCheckInDayKey(for:)), "2026-12-19")
+        XCTAssertEqual(
+            mesocycleHardTrainingEndDate(startDate: start, hardWeeks: 5, today: dec20)
+                .map(mesocycleCheckInDayKey(for:)), "2027-01-22")
+        XCTAssertEqual(
+            mesocycleDeloadEndDate(startDate: start, hardWeeks: 5, today: dec20)
+                .map(mesocycleCheckInDayKey(for:)), "2027-01-29")
+        let jan30 = try makeTestDate(year: 2027, month: 1, day: 30)
+        XCTAssertEqual(phase(startDate: start, today: jan30, hardWeeks: 5), .build(week: 1))
+        XCTAssertEqual(
+            mesocycleCyclePosition(startDate: start, today: jan30, hardWeeks: 5)?.cycleNumber, 3)
+        // Extension on cycle 1 pushes the reset one week and
+        // then drops out: Dec 19-25 extended deload, Dec 26
+        // cycle 2 week 1, and cycle 2's deload is one week.
+        let dec26 = try makeTestDate(year: 2026, month: 12, day: 26)
+        XCTAssertEqual(phase(startDate: start, today: dec20, hardWeeks: 5, extraDeloadWeeks: 1), .deload)
+        XCTAssertEqual(phase(startDate: start, today: dec26, hardWeeks: 5, extraDeloadWeeks: 1), .build(week: 1))
+        XCTAssertEqual(
+            mesocycleDeloadEndDate(startDate: start, hardWeeks: 5, extraDeloadWeeks: 1, today: dec26)
+                .map(mesocycleCheckInDayKey(for:)), "2027-02-05")
+        // Prestart stays off / first-cycle dates.
+        let nov6 = try makeTestDate(year: 2026, month: 11, day: 6)
+        XCTAssertEqual(phase(startDate: start, today: nov6, hardWeeks: 5), .off)
+        XCTAssertEqual(
+            mesocycleDeloadEndDate(startDate: start, hardWeeks: 5, today: nov6)
+                .map(mesocycleCheckInDayKey(for:)), "2026-12-18")
     }
 }
 

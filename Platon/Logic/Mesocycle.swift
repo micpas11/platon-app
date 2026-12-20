@@ -11,11 +11,15 @@ import Foundation
 // startOfDay dates, never from raw time intervals, so the short day
 // at a daylight-saving transition cannot shift a week boundary.
 //
-// ASSUMPTION (flagged): a cycle does not repeat automatically. Once
-// the deload week has passed, phase returns .off until a new cycle
-// is started with a new startDate. The spec defined the total cycle
-// as hardWeeks + 1 deload week with the last hard week as the peak
-// week, but did not state a repeat behaviour.
+// Patch 357 (user Dec 20, 2026): the cycle RESETS after the
+// deload ends — the next day is week 1 of the next cycle, and
+// cycles repeat from the stored start date until the mesocycle
+// is turned off or the start date is cleared/changed. The old
+// assumption (phase .off forever after one cycle) is gone.
+// Fatigue extension weeks belong to the cycle they were added
+// in (the anchored first cycle); later cycles run the plain
+// hard + deload length, so an old extension never stretches
+// every future cycle.
 
 public enum CyclePhase: Equatable {
     case build(week: Int)
@@ -37,68 +41,135 @@ private func mesocycleDaysBetween(_ from: Date, _ to: Date) -> Int {
     return mesocycleCalendar.dateComponents([.day], from: start, to: end).day ?? 0
 }
 
-/// The mesocycle phase on `today` for a cycle starting on `startDate`.
-///
-/// The total cycle is `hardWeeks` hard weeks plus `deloadWeeks`
-/// deload weeks. Weeks are 7 calendar days starting on
-/// `startDate`: weeks 1 through hardWeeks - 1 are build weeks,
-/// the last hard week is the peak week, the following
-/// `deloadWeeks` weeks are deload weeks, and any day after the
-/// cycle (or before `startDate`, or when hardWeeks is below 1)
-/// is .off.
-///
-/// `extraDeloadWeeks` extends the deload: each fatigue check-in that
-/// applies "extend deload" adds one week to the deload span, so the
-/// cycle's deload runs for `deloadWeeks` + extraDeloadWeeks weeks
-/// before .off. `deloadWeeks` below 1 is clamped to 1.
-public func phase(startDate: Date, today: Date, hardWeeks: Int, deloadWeeks: Int = 1, extraDeloadWeeks: Int = 0) -> CyclePhase {
-    guard hardWeeks >= 1 else { return .off }
-    let offset = mesocycleDaysBetween(startDate, today)
-    guard offset >= 0 else { return .off }
-    let weekIndex = offset / 7
-    if weekIndex < hardWeeks - 1 {
-        return .build(week: weekIndex + 1)
+/// Where `today` sits in the repeating mesocycle (Patch 357):
+/// the 1-based cycle number, the 0-based week inside that
+/// cycle, and how many fatigue-extension deload weeks the
+/// CURRENT cycle carries (only the anchored first cycle can
+/// carry them; see the file header). Nil before `startDate`
+/// or when hardWeeks is below 1.
+public struct MesocycleCyclePosition: Equatable {
+    public var cycleNumber: Int
+    public var weekIndex: Int
+    public var extraDeloadWeeks: Int
+
+    public init(cycleNumber: Int, weekIndex: Int, extraDeloadWeeks: Int) {
+        self.cycleNumber = cycleNumber
+        self.weekIndex = weekIndex
+        self.extraDeloadWeeks = extraDeloadWeeks
     }
-    if weekIndex == hardWeeks - 1 {
+}
+
+public func mesocycleCyclePosition(
+    startDate: Date, today: Date, hardWeeks: Int,
+    deloadWeeks: Int = 1, extraDeloadWeeks: Int = 0
+) -> MesocycleCyclePosition? {
+    guard hardWeeks >= 1 else { return nil }
+    let offset = mesocycleDaysBetween(startDate, today)
+    guard offset >= 0 else { return nil }
+    let deload = max(1, deloadWeeks)
+    let extra = max(0, extraDeloadWeeks)
+    let week = offset / 7
+    let firstCycleWeeks = hardWeeks + deload + extra
+    if week < firstCycleWeeks {
+        return MesocycleCyclePosition(cycleNumber: 1, weekIndex: week, extraDeloadWeeks: extra)
+    }
+    let cycleWeeks = hardWeeks + deload
+    let weeksAfterFirst = week - firstCycleWeeks
+    return MesocycleCyclePosition(
+        cycleNumber: 2 + weeksAfterFirst / cycleWeeks,
+        weekIndex: weeksAfterFirst % cycleWeeks,
+        extraDeloadWeeks: 0)
+}
+
+/// First day of the cycle containing `today` (the stored
+/// `startDate` itself for cycle 1 and for prestart dates).
+/// Nil only when `startDate` is nil or hardWeeks is below 1.
+public func mesocycleCurrentCycleStartDate(
+    startDate: Date?, today: Date = Date(), hardWeeks: Int,
+    deloadWeeks: Int = 1, extraDeloadWeeks: Int = 0
+) -> Date? {
+    guard let startDate, hardWeeks >= 1 else { return nil }
+    let start = mesocycleCalendar.startOfDay(for: startDate)
+    guard let position = mesocycleCyclePosition(
+        startDate: start, today: today, hardWeeks: hardWeeks,
+        deloadWeeks: deloadWeeks, extraDeloadWeeks: extraDeloadWeeks)
+    else { return start }
+    let deload = max(1, deloadWeeks)
+    let firstCycleWeeks = hardWeeks + deload + max(0, extraDeloadWeeks)
+    let weeksBefore = position.cycleNumber == 1
+        ? 0
+        : firstCycleWeeks + (position.cycleNumber - 2) * (hardWeeks + deload)
+    return mesocycleCalendar.date(byAdding: .day, value: 7 * weeksBefore, to: start)
+}
+
+/// The mesocycle phase on `today` for cycles anchored on
+/// `startDate` (Patch 357: cycles repeat — after the deload
+/// ends, the next cycle's week 1 begins the following day).
+///
+/// One cycle is `hardWeeks` hard weeks plus `deloadWeeks`
+/// deload weeks (plus any fatigue `extraDeloadWeeks` on the
+/// anchored first cycle only). Weeks are 7 calendar days:
+/// weeks 1 through hardWeeks - 1 are build weeks, the last
+/// hard week is the peak week, and the following deload
+/// weeks are deload weeks. Before `startDate`, or when
+/// hardWeeks is below 1, the phase is .off; after the start
+/// it never returns .off. `deloadWeeks` below 1 clamps to 1.
+public func phase(startDate: Date, today: Date, hardWeeks: Int, deloadWeeks: Int = 1, extraDeloadWeeks: Int = 0) -> CyclePhase {
+    guard let position = mesocycleCyclePosition(
+        startDate: startDate, today: today, hardWeeks: hardWeeks,
+        deloadWeeks: deloadWeeks, extraDeloadWeeks: extraDeloadWeeks)
+    else { return .off }
+    if position.weekIndex < hardWeeks - 1 {
+        return .build(week: position.weekIndex + 1)
+    }
+    if position.weekIndex == hardWeeks - 1 {
         return .peak
     }
-    if weekIndex <= hardWeeks + max(1, deloadWeeks) + max(0, extraDeloadWeeks) - 1 {
-        return .deload
-    }
-    return .off
+    return .deload
 }
 
-/// Last day of hard training for a cycle starting on `startDate`.
-///
-/// Week blocks are 7 calendar days from `startDate`, as in
-/// `phase()`: the hard block runs for `hardWeeks` weeks, so its
-/// last day is `startDate + (7 * hardWeeks - 1)` days, computed
-/// from start-of-day via the Gregorian calendar so a
-/// daylight-saving transition cannot shift the boundary.
-/// The deload that follows lasts the user-set
-/// `mesocycleDeloadWeeks` (Patch 106, F14); see
-/// `mesocycleDeloadEndDate`. A nil start date returns nil, so
-/// callers hide the date rather than showing a placeholder.
-public func mesocycleHardTrainingEndDate(startDate: Date?, hardWeeks: Int) -> Date? {
-    guard let startDate = startDate else { return nil }
-    let start = mesocycleCalendar.startOfDay(for: startDate)
-    return mesocycleCalendar.date(byAdding: .day, value: 7 * hardWeeks - 1, to: start)
+/// Last day of hard training in the cycle containing
+/// `today` (Patch 357: after a reset this is the NEW cycle's
+/// hard end, not the anchored first cycle's). Before the
+/// start date it is the first cycle's. A nil start date
+/// returns nil, so callers hide the date.
+public func mesocycleHardTrainingEndDate(
+    startDate: Date?, hardWeeks: Int,
+    deloadWeeks: Int = 1, extraDeloadWeeks: Int = 0, today: Date = Date()
+) -> Date? {
+    guard hardWeeks >= 1,
+          let cycleStart = mesocycleCurrentCycleStartDate(
+            startDate: startDate, today: today, hardWeeks: hardWeeks,
+            deloadWeeks: deloadWeeks, extraDeloadWeeks: extraDeloadWeeks)
+    else { return nil }
+    return mesocycleCalendar.date(byAdding: .day, value: 7 * hardWeeks - 1, to: cycleStart)
 }
 
-/// Last day of the deload for a cycle starting on
-/// `startDate`: the hard block (`hardWeeks` weeks) plus the
-/// deload (`deloadWeeks` weeks + `extraDeloadWeeks` fatigue
-/// extensions — Patch 93.4: the old form ignored extensions, so the
-/// Settings "Deload week ends" row showed a date one week
-/// early per extension week while the card and dots honored
-/// them), so `startDate + (7 * (hardWeeks + deloadWeeks +
-/// extraDeloadWeeks) - 1)` days, computed from start-of-day
-/// exactly as in `mesocycleHardTrainingEndDate`. A nil start
-/// date returns nil.
-public func mesocycleDeloadEndDate(startDate: Date?, hardWeeks: Int, deloadWeeks: Int = 1, extraDeloadWeeks: Int = 0) -> Date? {
-    guard let startDate = startDate else { return nil }
-    let start = mesocycleCalendar.startOfDay(for: startDate)
-    return mesocycleCalendar.date(byAdding: .day, value: 7 * (hardWeeks + max(1, deloadWeeks) + max(0, extraDeloadWeeks)) - 1, to: start)
+/// Last day of the deload in the cycle containing `today`:
+/// the current cycle's start plus its hard weeks and deload
+/// weeks (fatigue extensions count only on the anchored
+/// first cycle, Patch 357), minus one day. A nil start date
+/// returns nil.
+public func mesocycleDeloadEndDate(
+    startDate: Date?, hardWeeks: Int, deloadWeeks: Int = 1,
+    extraDeloadWeeks: Int = 0, today: Date = Date()
+) -> Date? {
+    guard let startDate, hardWeeks >= 1,
+          let cycleStart = mesocycleCurrentCycleStartDate(
+            startDate: startDate, today: today, hardWeeks: hardWeeks,
+            deloadWeeks: deloadWeeks, extraDeloadWeeks: extraDeloadWeeks)
+    else { return nil }
+    // Extensions ride the anchored first cycle only; a reset
+    // cycle's deload is the plain length. Prestart reads as
+    // the first cycle, extensions included.
+    let position = mesocycleCyclePosition(
+        startDate: startDate, today: today, hardWeeks: hardWeeks,
+        deloadWeeks: deloadWeeks, extraDeloadWeeks: extraDeloadWeeks)
+    let extra = position?.extraDeloadWeeks ?? max(0, extraDeloadWeeks)
+    return mesocycleCalendar.date(
+        byAdding: .day,
+        value: 7 * (hardWeeks + max(1, deloadWeeks) + extra) - 1,
+        to: cycleStart)
 }
 
 /// Deload rep range: each bound of `repRange` scaled by `repsPct`
@@ -340,9 +411,9 @@ public func recordingMesocycleCheckIn(raw: String, on day: Date) -> String {
 }
 
 /// Whether the mesocycle is enabled AND running today: a start
-/// date exists and today falls inside the cycle (build, peak,
-/// or deload). Prestart and post-cycle are not active, so the
-/// daily check-in row does not render for them.
+/// date exists and today is on/after it (Patch 357: cycles
+/// repeat, so there is no post-cycle gap — the daily check-in
+/// row keeps rendering across resets). Prestart is not active.
 public func mesocycleIsActive(
     enabled: Bool,
     startDate: Date?,

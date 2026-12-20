@@ -3088,7 +3088,28 @@ struct WorkoutView: View {
         fatigueDismissedCondition = ""
         switch suggestion {
         case .extendDeload:
-            profile.mesocycleDeloadExtensionWeeks = (profile.mesocycleDeloadExtensionWeeks ?? 0) + 1
+            // Patch 357: extensions ride the anchored first
+            // cycle only, so extending a deload in a reset
+            // cycle re-anchors the start to that cycle's first
+            // day and counts the extension from zero there —
+            // otherwise the stored extension would stretch
+            // cycle 1's math and shift every later cycle.
+            if let start = profile.mesocycleStartDate,
+               let position = mesocycleCyclePosition(
+                   startDate: start, today: Date(),
+                   hardWeeks: profile.mesocycleHardWeeks,
+                   deloadWeeks: profile.mesocycleDeloadWeeks,
+                   extraDeloadWeeks: max(0, profile.mesocycleDeloadExtensionWeeks ?? 0)),
+               position.cycleNumber > 1 {
+                profile.mesocycleStartDate = mesocycleCurrentCycleStartDate(
+                    startDate: start, today: Date(),
+                    hardWeeks: profile.mesocycleHardWeeks,
+                    deloadWeeks: profile.mesocycleDeloadWeeks,
+                    extraDeloadWeeks: max(0, profile.mesocycleDeloadExtensionWeeks ?? 0))
+                profile.mesocycleDeloadExtensionWeeks = 1
+            } else {
+                profile.mesocycleDeloadExtensionWeeks = (profile.mesocycleDeloadExtensionWeeks ?? 0) + 1
+            }
         case .bringDeloadForward:
             profile.mesocycleDeloadExtensionWeeks = 0
             let start = Calendar.current.startOfDay(for: Date())
@@ -3133,15 +3154,12 @@ struct WorkoutView: View {
     }
 
     /// Display state for the mesocycle `.card` section, derived
-    /// from the native single-cycle `phase()` (Mesocycle.swift).
-    /// GAPS vs the JS, flagged — do not paper over them:
-    /// cycles never repeat natively (`.off` after the cycle and
-    /// before the start are the same state), cycle is always 1,
-    /// and there are no bonus/early-cycle adjustments, so the
-    /// JS "Next cycle starts next week" clause has no backing
-    /// and is omitted on the last deload week. Prestart dates
-    /// use the abbreviated date, not the raw ISO string the JS
-    /// concatenates.
+    /// from `phase()` / `mesocycleCyclePosition` (Mesocycle.swift).
+    /// Patch 357: cycles repeat — after the deload the card
+    /// shows the next cycle (Cycle 2, 3, …) at week 1 with the
+    /// dots reset, instead of sitting on "Off" forever. There
+    /// are still no bonus/early-cycle adjustments. Prestart
+    /// dates use the abbreviated date.
     private func mesoCardState(profile: Profile) -> MesoCardState {
         let hardWeeks = profile.mesocycleHardWeeks
         // Patch 106 (F14): the user-set base deload length, clamped
@@ -3149,7 +3167,18 @@ struct WorkoutView: View {
         // — dots, phase, totals — uses it plus the fatigue
         // extensions; the old hardcoded 1-week base is gone.
         let deloadWeeks = max(1, profile.mesocycleDeloadWeeks)
-        let extraDeloadWeeks = max(0, profile.mesocycleDeloadExtensionWeeks ?? 0)
+        // Patch 357: extension weeks count only on the
+        // anchored first cycle; after a reset the card's dots
+        // and totals use the plain deload length. Prestart
+        // (no position yet) keeps the stored extension.
+        let storedExtraDeloadWeeks = max(0, profile.mesocycleDeloadExtensionWeeks ?? 0)
+        let position = profile.mesocycleStartDate.flatMap {
+            mesocycleCyclePosition(
+                startDate: $0, today: Date(), hardWeeks: hardWeeks,
+                deloadWeeks: deloadWeeks, extraDeloadWeeks: storedExtraDeloadWeeks)
+        }
+        let extraDeloadWeeks = position?.extraDeloadWeeks ?? storedExtraDeloadWeeks
+        let cycleNumber = position?.cycleNumber ?? 1
         let repsPct = Int(profile.mesocycleDeloadRepsPct * 100)
         let setsPct = Int(profile.mesocycleDeloadSetsPct * 100)
         let weightPct = Int(profile.mesocycleDeloadWeightPct * 100)
@@ -3195,7 +3224,7 @@ struct WorkoutView: View {
                 guidance: "Your cycle hasn't started yet — it begins \(startLabel)."
             )
         }
-        let weekIndex = dayOffset / 7
+        let weekIndex = position?.weekIndex ?? (dayOffset / 7)
         let phaseNow = phase(
             startDate: start, today: today, hardWeeks: hardWeeks,
             deloadWeeks: deloadWeeks,
@@ -3211,7 +3240,7 @@ struct WorkoutView: View {
             let weeksLeft = hardWeeks + 1 - week
             return MesoCardState(
                 title: "Mesocycle · Week \(week) of \(hardWeeks)", pillText: "BUILD", pillKind: .open,
-                subline: "Cycle 1 · Build phase · Deload in \(weeksLeft) \(weeksLeft == 1 ? "week" : "weeks") (week \(hardWeeks + 1))",
+                subline: "Cycle \(cycleNumber) · Build phase · Deload in \(weeksLeft) \(weeksLeft == 1 ? "week" : "weeks") (week \(hardWeeks + 1))",
                 dots: dots(hardDone: weekIndex, hardNow: weekIndex, deloadDone: 0, deloadNow: nil),
                 guidance: mesocycleRampPct(profile: profile, phase: phaseNow).map {
                     "Ramp week \(week) of \(hardWeeks): reps \(Int(($0 * 100).rounded()))%"
@@ -3224,7 +3253,7 @@ struct WorkoutView: View {
         case .peak:
             return MesoCardState(
                 title: "Mesocycle · Week \(hardWeeks) of \(hardWeeks)", pillText: "PEAK", pillKind: .warn,
-                subline: "Cycle 1 · Peak phase · Deload next week",
+                subline: "Cycle \(cycleNumber) · Peak phase · Deload next week",
                 dots: dots(hardDone: weekIndex, hardNow: weekIndex, deloadDone: 0, deloadNow: nil),
                 guidance: mesocycleRampPct(profile: profile, phase: phaseNow).map {
                     "Ramp week \(hardWeeks) of \(hardWeeks): reps \(Int(($0 * 100).rounded()))% — to failure."
@@ -3235,9 +3264,11 @@ struct WorkoutView: View {
             let deloadIndex = weekIndex - hardWeeks
             let totalWeeks = hardWeeks + totalDeloadWeeks
             let continues = deloadIndex < totalDeloadWeeks - 1
+            // Patch 357: the final deload week names the reset.
+            let resetClause = continues ? " · Deload continues next week" : " · Next cycle starts next week"
             return MesoCardState(
                 title: "Mesocycle · Deload week", pillText: "DELOAD", pillKind: .good,
-                subline: "Cycle 1 · Week \(weekIndex + 1) of \(totalWeeks)" + (continues ? " · Deload continues next week" : ""),
+                subline: "Cycle \(cycleNumber) · Week \(weekIndex + 1) of \(totalWeeks)" + resetClause,
                 dots: dots(hardDone: hardWeeks, hardNow: nil, deloadDone: deloadIndex, deloadNow: deloadIndex),
                 // Patch 268: the user's exact one line, from
                 // their settings; the paragraph is gone.
@@ -3251,10 +3282,9 @@ struct WorkoutView: View {
                 guidanceIsOneLine: true
             )
         case .off:
-            // No JS counterpart: the reference repeats cycles, so
-            // it never renders an "off" card. The subline falls
-            // back to the settings summary rather than inventing
-            // JS copy; all dots read done (cycle complete).
+            // Patch 357: cycles repeat, so .off after the start
+            // no longer happens; this arm is only a fallback.
+            // The subline falls back to the settings summary.
             return MesoCardState(
                 title: "Mesocycle · Off", pillText: "OFF", pillKind: .open,
                 subline: "Hard weeks: \(hardWeeks) · Deload at \(weightPct)% weight, \(repsPct)% reps, \(setsPct)% sets",
@@ -5074,6 +5104,41 @@ struct LiveWorkoutView: View {
     var resumeSnapshot: InProgressWorkoutSnapshot? = nil
     var isAccessory: Bool = false
 
+    /// Patch 355: a matching resume snapshot seeds exercises /
+    /// start time / rest duration in `init`, so the FIRST
+    /// frame is the full workout. Before, seeding ran in
+    /// `onAppear`: the cover first rendered an empty workout
+    /// (header + empty state), then the state write forced a
+    /// second full render with every card — the visible
+    /// "takes a bit" on Return to workout (Dec 20 video).
+    /// Fresh and Review opens (no matching snapshot) keep
+    /// the onAppear seed exactly as before.
+    init(
+        workoutName: String,
+        date: Date = Date(),
+        existingSession: WorkoutSession?,
+        profile: Profile?,
+        templateExercises: [LoggedExercise] = [],
+        resumeSnapshot: InProgressWorkoutSnapshot? = nil,
+        isAccessory: Bool = false
+    ) {
+        self.workoutName = workoutName
+        self.date = date
+        self.existingSession = existingSession
+        self.profile = profile
+        self.templateExercises = templateExercises
+        self.resumeSnapshot = resumeSnapshot
+        self.isAccessory = isAccessory
+        if let snapshot = resumeSnapshot,
+           snapshot.date.isSameDay(as: date),
+           snapshot.workoutName == workoutName {
+            _exercises = State(initialValue: snapshot.exercises)
+            _startTime = State(initialValue: snapshot.startTime)
+            _restSeconds = State(initialValue: snapshot.restSeconds)
+            _didSeedExercises = State(initialValue: true)
+        }
+    }
+
     @Environment(\.dismiss) private var dismiss
     @Environment(\.modelContext) private var modelContext
     /// Patch 238: flushes the coalesced snapshot persist
@@ -6001,7 +6066,14 @@ struct LiveWorkoutView: View {
         // per exercise card) re-hashed the whole session
         // history to validate the history cache.
         let fingerprint = historyFingerprint
-        VStack(alignment: .leading, spacing: PlatonLayout.gap) {
+        // Patch 355: LazyVStack — exercise cards (set tables,
+        // thumbnails, per-exercise history walks) build as
+        // they scroll into view instead of all up front, so
+        // opening/returning renders the header + first cards
+        // immediately. Cards are opaque (Patch 352), so lazy
+        // recycling cannot ghost; set text/focus state lives
+        // in this view's dictionaries, not in the rows.
+        LazyVStack(alignment: .leading, spacing: PlatonLayout.gap) {
             liveNameHeader
             // Patch 265: equatable child — skipped while the
             // counts/start are unchanged (see

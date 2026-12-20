@@ -3532,30 +3532,34 @@ struct MesocycleDetailView: View {
         )
     }
 
-    /// 0-based index of the current cycle week for the
-    /// `.meso-dots` strip, derived from the stored values via the
-    /// shared `phase()` math: -1 before the start date (no
-    /// current week), `hardWeeks + deloadWeeks` once the cycle
-    /// is over (every week done). A deload week reports its
-    /// own index (hardWeeks + weeks into the deload), so the
-    /// current dot tracks multi-week deloads.
+    /// Position in the repeating mesocycle (Patch 357: the
+    /// cycle resets after the deload, so the dots and dates
+    /// always describe the CURRENT cycle). Nil before the
+    /// start date / with no start date.
+    private var mesoPosition: MesocycleCyclePosition? {
+        guard let start = profile.mesocycleStartDate else { return nil }
+        return mesocycleCyclePosition(
+            startDate: start.dayStart, today: Date().dayStart,
+            hardWeeks: profile.mesocycleHardWeeks,
+            deloadWeeks: profile.mesocycleDeloadWeeks,
+            extraDeloadWeeks: max(0, profile.mesocycleDeloadExtensionWeeks ?? 0))
+    }
+
+    /// 0-based index of the current week inside the current
+    /// cycle for the `.meso-dots` strip: -1 before the start
+    /// date (no current week). After a reset the index wraps
+    /// back to the new cycle's week, so the dots start over
+    /// instead of sitting all-done.
     private var mesoCurrentWeekIndex: Int {
-        let today = Date().dayStart
-        let start = (profile.mesocycleStartDate ?? Date()).dayStart
-        let hardWeeks = profile.mesocycleHardWeeks
-        // Patch 206 (F205): fatigue-extension weeks count in
-        // the dots exactly as in the end-date row.
-        let deloadWeeks = profile.mesocycleDeloadWeeks
-            + max(0, profile.mesocycleDeloadExtensionWeeks ?? 0)
-        if start > today { return -1 }
-        switch phase(startDate: start, today: today, hardWeeks: hardWeeks, deloadWeeks: profile.mesocycleDeloadWeeks, extraDeloadWeeks: max(0, profile.mesocycleDeloadExtensionWeeks ?? 0)) {
-        case .build(let week): return week - 1
-        case .peak: return hardWeeks - 1
-        case .deload:
-            let elapsed = Calendar(identifier: .gregorian).dateComponents([.day], from: start, to: today).day ?? 0
-            return elapsed / 7
-        case .off: return hardWeeks + deloadWeeks
-        }
+        mesoPosition?.weekIndex ?? -1
+    }
+
+    /// Dots in the current cycle: hard weeks + deload weeks,
+    /// plus fatigue-extension weeks only while the anchored
+    /// first cycle is still running (Patch 357).
+    private var mesoDotCount: Int {
+        profile.mesocycleHardWeeks + max(1, profile.mesocycleDeloadWeeks)
+            + (mesoPosition?.extraDeloadWeeks ?? max(0, profile.mesocycleDeloadExtensionWeeks ?? 0))
     }
 
     /// `.meso-dots` strip (M-09): 13px circles, gap 7; done
@@ -3567,7 +3571,7 @@ struct MesocycleDetailView: View {
         // Patch 282 (W65): dots wrap instead of overflowing
         // with many hard/deload/extension weeks.
         LazyVGrid(columns: [GridItem(.adaptive(minimum: 20), spacing: 7)], alignment: .leading, spacing: 7) {
-            ForEach(0..<(profile.mesocycleHardWeeks + profile.mesocycleDeloadWeeks + max(0, profile.mesocycleDeloadExtensionWeeks ?? 0)), id: \.self) { index in
+            ForEach(0..<mesoDotCount, id: \.self) { index in
                 let isDeload = index >= profile.mesocycleHardWeeks
                 let isDone = index < mesoCurrentWeekIndex
                 let isNow = index == mesoCurrentWeekIndex
@@ -3750,7 +3754,7 @@ struct MesocycleDetailView: View {
                 // — the user explicitly requested them Nov 30
                 // (Patch 48). Intentional, not a divergence.
                 if let cycleStart = profile.mesocycleStartDate,
-                   let hardEnd = mesocycleHardTrainingEndDate(startDate: cycleStart, hardWeeks: profile.mesocycleHardWeeks),
+                   let hardEnd = mesocycleHardTrainingEndDate(startDate: cycleStart, hardWeeks: profile.mesocycleHardWeeks, deloadWeeks: profile.mesocycleDeloadWeeks, extraDeloadWeeks: profile.mesocycleDeloadExtensionWeeks ?? 0),
                    let deloadEnd = mesocycleDeloadEndDate(startDate: cycleStart, hardWeeks: profile.mesocycleHardWeeks, deloadWeeks: profile.mesocycleDeloadWeeks, extraDeloadWeeks: profile.mesocycleDeloadExtensionWeeks ?? 0) {
                     prowRow {
                         HStack {

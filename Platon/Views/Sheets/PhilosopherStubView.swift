@@ -847,17 +847,28 @@ extension PhilosopherEngine {
     static func programAnswer(_ ctx: Context) -> String {
         var lines: [String] = []
         if let profile = ctx.profile, profile.mesocycleEnabled, let start = profile.mesocycleStartDate {
+            // Patch 357: cycles repeat after the deload, so
+            // name the current cycle and when IT began.
+            let position = mesocycleCyclePosition(
+                startDate: start, today: ctx.now, hardWeeks: profile.mesocycleHardWeeks,
+                deloadWeeks: profile.mesocycleDeloadWeeks,
+                extraDeloadWeeks: profile.mesocycleDeloadExtensionWeeks ?? 0)
+            let cycleStart = mesocycleCurrentCycleStartDate(
+                startDate: start, today: ctx.now, hardWeeks: profile.mesocycleHardWeeks,
+                deloadWeeks: profile.mesocycleDeloadWeeks,
+                extraDeloadWeeks: profile.mesocycleDeloadExtensionWeeks ?? 0) ?? start
+            let cycleLabel = "cycle \(position?.cycleNumber ?? 1), started \(dateLabel(cycleStart))"
             switch phase(startDate: start, today: ctx.now, hardWeeks: profile.mesocycleHardWeeks,
                          deloadWeeks: profile.mesocycleDeloadWeeks,
                          extraDeloadWeeks: profile.mesocycleDeloadExtensionWeeks ?? 0) {
             case .build(let week):
-                lines.append("Mesocycle: build week \(week) of \(profile.mesocycleHardWeeks) hard weeks, started \(dateLabel(start)).")
+                lines.append("Mesocycle: build week \(week) of \(profile.mesocycleHardWeeks) hard weeks, \(cycleLabel).")
             case .peak:
-                lines.append("Mesocycle: peak week (week \(profile.mesocycleHardWeeks) of \(profile.mesocycleHardWeeks)), started \(dateLabel(start)). Deload follows.")
+                lines.append("Mesocycle: peak week (week \(profile.mesocycleHardWeeks) of \(profile.mesocycleHardWeeks)), \(cycleLabel). Deload follows.")
             case .deload:
-                lines.append("Mesocycle: deload week. \(deloadWeekSummary(weightPct: profile.mesocycleDeloadWeightPct, setsPct: profile.mesocycleDeloadSetsPct, repsPct: profile.mesocycleDeloadRepsPct))")
+                lines.append("Mesocycle: deload week, \(cycleLabel). \(deloadWeekSummary(weightPct: profile.mesocycleDeloadWeightPct, setsPct: profile.mesocycleDeloadSetsPct, repsPct: profile.mesocycleDeloadRepsPct)) The next cycle starts when the deload ends.")
             case .off:
-                lines.append("Mesocycle is on but outside its scheduled weeks (started \(dateLabel(start))).")
+                lines.append("Mesocycle is on but has not started yet (starts \(dateLabel(start))).")
             }
         }
         if let program = ctx.data.programs.first(where: { $0.isActive }) ?? ctx.data.programs.first {
