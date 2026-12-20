@@ -2243,9 +2243,17 @@ final class PlatonCutAnimator: NSObject, UIViewControllerAnimatedTransitioning {
     func transitionDuration(using transitionContext: UIViewControllerContextTransitioning?) -> TimeInterval { 0 }
     func animateTransition(using transitionContext: UIViewControllerContextTransitioning) {
         let container = transitionContext.containerView
+        // Patch 363: opaque container + outgoing view gone
+        // before completion, so no frame can composite the
+        // two pages together (ghost double).
+        container.backgroundColor = UIColor(PlatonColor.sheetBg)
         if let toView = transitionContext.view(forKey: .to) {
             toView.frame = container.bounds
             container.addSubview(toView)
+        }
+        if !transitionContext.transitionWasCancelled,
+           let fromView = transitionContext.view(forKey: .from) {
+            fromView.removeFromSuperview()
         }
         transitionContext.completeTransition(!transitionContext.transitionWasCancelled)
     }
@@ -2409,11 +2417,17 @@ struct PlatonNavigationCutConfigurator: UIViewRepresentable {
         }
         if let root = window.rootViewController { walk(root) }
         for nav in controllers {
+            // Patch 363: opaque controller background even
+            // when the proxy arrived via the delegate-setter
+            // swizzle (sheet stacks) — those controllers
+            // skipped this walk's background paint, so the
+            // outgoing page showed through the incoming
+            // page's clear areas during the cut.
+            nav.view.backgroundColor = UIColor(PlatonColor.sheetBg)
             if nav.delegate is PlatonNavigationDelegateProxy { continue }
             let proxy = PlatonNavigationDelegateProxy(forward: nav.delegate)
             objc_setAssociatedObject(nav, &platonNavProxyKey, proxy, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
             nav.delegate = proxy
-            nav.view.backgroundColor = UIColor(PlatonColor.sheetBg)
         }
     }
 }

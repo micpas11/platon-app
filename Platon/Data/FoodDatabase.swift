@@ -425,7 +425,8 @@ public enum FoodDatabase {
         _ query: String,
         favorites: Set<String>,
         oftenLogged: [String],
-        boost: [String: Int]? = nil
+        boost: [String: Int]? = nil,
+        shouldCancel: (@Sendable () -> Bool)? = nil
     ) -> [FoodItem] {
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else {
@@ -435,7 +436,7 @@ public enum FoodDatabase {
         guard !folded.isEmpty else { return [] }
         let tokens = foldedQueryTokens(folded)
         return BundledSQLiteStore.withDatabase { db in
-            tieredFoodSearch(db: db, foldedQuery: folded, tokens: tokens, favorites: favorites, oftenLogged: oftenLogged, boost: boost)
+            tieredFoodSearch(db: db, foldedQuery: folded, tokens: tokens, favorites: favorites, oftenLogged: oftenLogged, boost: boost, shouldCancel: shouldCancel)
         } ?? []
     }
 
@@ -780,12 +781,20 @@ public enum FoodDatabase {
                     keepFirstBinds: tokens.map { "%" + likeEscaped($0) + "%" }
                 )
             )
-            rows += fetchFoodTierLIKE(
-                db: db,
-                whereClause: tokens.map { _ in "(search_name || ' ' || search_brand) LIKE ? ESCAPE '\\'" }.joined(separator: " AND "),
-                patterns: tokens.map { "%" + likeEscaped($0) + "%" },
-                promotion: unqualifiedPromotion
-            )
+            // Patch 363: LIKE is a full-catalogue scan and
+            // only earns its place for tokens under 3 scalars,
+            // which the trigram FTS cannot see. With every
+            // token at 3+, FTS and LIKE return the identical
+            // set (verified on the shipped database), so the
+            // scan is skipped.
+            if tokens.contains(where: { $0.unicodeScalars.count < 3 }) {
+                rows += fetchFoodTierLIKE(
+                    db: db,
+                    whereClause: tokens.map { _ in "(search_name || ' ' || search_brand) LIKE ? ESCAPE '\\'" }.joined(separator: " AND "),
+                    patterns: tokens.map { "%" + likeEscaped($0) + "%" },
+                    promotion: unqualifiedPromotion
+                )
+            }
             var seen = Set<Int64>()
             var matched: [LightFoodRow] = []
             for row in rows where seen.insert(row.rowid).inserted {
@@ -1527,8 +1536,21 @@ extension FoodDatabase {
         tokens: [String],
         favorites: Set<String>,
         oftenLogged: [String],
-        boost: [String: Int]?
+        boost: [String: Int]?,
+        shouldCancel: (@Sendable () -> Bool)? = nil
     ) -> [FoodItem] {
+        // Patch 363: a search the user has typed past stops
+        // between tiers instead of running to completion
+        // behind the single database lock, queueing the
+        // current query behind stale ones (Dec 20 video:
+        // "cream of whea" waited on every prefix of itself).
+        func cancelled() -> Bool { shouldCancel?() ?? false }
+        // Patch 363: with every token at 3+ scalars the
+        // trigram FTS tiers return exactly the LIKE sets
+        // (verified on the shipped database), so the LIKE
+        // full-catalogue scans run only when a short token
+        // needs them.
+        let needsLikeFallback = tokens.contains { $0.unicodeScalars.count < 3 }
         let oftenIndex: [String: Int] = Dictionary(
             oftenLogged.enumerated().map { ($0.element, $0.offset) },
             uniquingKeysWith: { first, _ in first }
@@ -1570,19 +1592,31 @@ extension FoodDatabase {
         // (the LIKE side covers short first tokens, which the
         // FTS prefix cannot see).
         if let firstToken = foldedQuery.split(separator: " ").first.map(String.init), !firstToken.isEmpty {
+            // Patch 363: phrase-prefix MATCH narrows to the
+            // whole typed prefix instead of every row starting
+            // with the first token ("cream" alone fetched
+            // 16,869 candidates for "cream of whea"); the
+            // Swift keep check stays the exact prefix test.
+            // Short first tokens keep the old fetch + LIKE.
+            let phrasePrefix = firstToken.unicodeScalars.count >= 3
             var rows = fetchFoodTierFTS(
                 db: db,
-                match: ftsPrefixMatch(column: "search_name", token: firstToken),
+                match: phrasePrefix
+                    ? ftsPhrasePrefixMatch(column: "search_name", foldedQuery: foldedQuery)
+                    : ftsPrefixMatch(column: "search_name", token: firstToken),
                 cap: cappedFTSFetch(promotion: qualifiedPromotion, keepFirstSQL: "foods.search_name LIKE ? ESCAPE '\\'", keepFirstBinds: [likeEscaped(foldedQuery) + "%"])
             )
-            rows += fetchFoodTierLIKE(
-                db: db,
-                whereClause: "search_name LIKE ? ESCAPE '\\'",
-                patterns: [likeEscaped(foldedQuery) + "%"],
-                promotion: unqualifiedPromotion
-            )
+            if !phrasePrefix {
+                rows += fetchFoodTierLIKE(
+                    db: db,
+                    whereClause: "search_name LIKE ? ESCAPE '\\'",
+                    patterns: [likeEscaped(foldedQuery) + "%"],
+                    promotion: unqualifiedPromotion
+                )
+            }
             gather(rows, keep: { $0.searchName.hasPrefix(foldedQuery) }, tier: 1)
         }
+        if cancelled() { return [] }
         // Tier 2: every query token in the folded name.
         if !tokens.isEmpty {
             var rows = fetchFoodTierFTS(
@@ -1590,12 +1624,14 @@ extension FoodDatabase {
                 match: ftsAndMatch(column: "search_name", tokens: tokens),
                 cap: cappedFTSFetch(promotion: qualifiedPromotion, keepFirstSQL: tokens.map { _ in "foods.search_name LIKE ? ESCAPE '\\'" }.joined(separator: " AND "), keepFirstBinds: tokens.map { "%" + likeEscaped($0) + "%" })
             )
-            rows += fetchFoodTierLIKE(
-                db: db,
-                whereClause: tokens.map { _ in "search_name LIKE ? ESCAPE '\\'" }.joined(separator: " AND "),
-                patterns: tokens.map { "%" + likeEscaped($0) + "%" },
-                promotion: unqualifiedPromotion
-            )
+            if needsLikeFallback {
+                rows += fetchFoodTierLIKE(
+                    db: db,
+                    whereClause: tokens.map { _ in "search_name LIKE ? ESCAPE '\\'" }.joined(separator: " AND "),
+                    patterns: tokens.map { "%" + likeEscaped($0) + "%" },
+                    promotion: unqualifiedPromotion
+                )
+            }
             gather(rows, keep: { row in tokens.allSatisfy { row.searchName.contains($0) } }, tier: 2)
         }
         // Tier 3: every query token in name + brand.
@@ -1605,12 +1641,14 @@ extension FoodDatabase {
                 match: ftsAndMatch(column: nil, tokens: tokens),
                 cap: cappedFTSFetch(promotion: qualifiedPromotion, keepFirstSQL: tokens.map { _ in "(foods.search_name || ' ' || foods.search_brand) LIKE ? ESCAPE '\\'" }.joined(separator: " AND "), keepFirstBinds: tokens.map { "%" + likeEscaped($0) + "%" })
             )
-            rows += fetchFoodTierLIKE(
-                db: db,
-                whereClause: tokens.map { _ in "(search_name || ' ' || search_brand) LIKE ? ESCAPE '\\'" }.joined(separator: " AND "),
-                patterns: tokens.map { "%" + likeEscaped($0) + "%" },
-                promotion: unqualifiedPromotion
-            )
+            if needsLikeFallback {
+                rows += fetchFoodTierLIKE(
+                    db: db,
+                    whereClause: tokens.map { _ in "(search_name || ' ' || search_brand) LIKE ? ESCAPE '\\'" }.joined(separator: " AND "),
+                    patterns: tokens.map { "%" + likeEscaped($0) + "%" },
+                    promotion: unqualifiedPromotion
+                )
+            }
             gather(rows, keep: { row in
                 let haystack = row.searchName + " " + row.searchBrand
                 return tokens.allSatisfy { haystack.contains($0) }
@@ -1626,7 +1664,12 @@ extension FoodDatabase {
         // Patch 137: the fetch is trigram-OR (see
         // `ftsTrigramMatch`), so partial-coverage best answers
         // are fetched; ordering is the local-IDF score below.
-        if !tokens.isEmpty, let fuzzy = ftsTrigramMatch(tokens: tokens) {
+        if cancelled() { return [] }
+        // Patch 363: weak (fuzzy) rows sort after every
+        // strong row, so once the strong tiers fill the
+        // 100-result cap the fuzzy fetch cannot change the
+        // displayed list — skip it.
+        if !tokens.isEmpty, gathered.count < 100, let fuzzy = ftsTrigramMatch(tokens: tokens) {
             gather(
                 fetchFoodTierFuzzy(db: db, match: fuzzy, limit: 1000, promotion: qualifiedPromotion),
                 keep: { meetsFuzzyFloor(tokens: tokens, haystack: $0.searchName + " " + $0.searchBrand) },
@@ -2004,6 +2047,17 @@ private func ftsPrefixMatch(column: String, token: String) -> String {
     "\(column):\(token)*"
 }
 
+/// Phrase-prefix match on one FTS column (Patch 363):
+/// `search_name:"cream of whea"*` — every row whose folded
+/// name starts with the whole typed prefix, instead of the
+/// first token alone. Verified a superset of the exact
+/// LIKE-prefix set on the shipped database; callers keep
+/// their exact Swift prefix check.
+private func ftsPhrasePrefixMatch(column: String, foldedQuery: String) -> String {
+    let escaped = foldedQuery.replacingOccurrences(of: "\"", with: " ")
+    return "\(column):\"\(escaped)\"*"
+}
+
 /// Every token, as quoted terms ANDed together, optionally
 /// scoped to one FTS column. Quoting keeps operator words
 /// ("not") literal. Unscoped (`column == nil`) searches every
@@ -2347,24 +2401,32 @@ enum DrinkCatalog {
         // Tier 1: folded-name prefix (FTS prefix + LIKE prefix
         // for short first tokens).
         if let firstToken = foldedQuery.split(separator: " ").first.map(String.init), !firstToken.isEmpty {
-            var rows = fetchDrinkTierFTS(db: db, match: ftsPrefixMatch(column: "search_name", token: firstToken), promotion: qualifiedPromotion, keepFirstSQL: "drinks.search_name LIKE ? ESCAPE '\\'", keepFirstBinds: [likeEscaped(foldedQuery) + "%"])
-            rows += fetchDrinkTierLIKE(
-                db: db,
-                whereClause: "search_name LIKE ? ESCAPE '\\'",
-                patterns: [likeEscaped(foldedQuery) + "%"],
-                promotion: unqualifiedPromotion
-            )
+            // Patch 363: phrase-prefix + LIKE only for short
+            // first tokens, as in tieredFoodSearch.
+            let phrasePrefix = firstToken.unicodeScalars.count >= 3
+            var rows = fetchDrinkTierFTS(db: db, match: phrasePrefix ? ftsPhrasePrefixMatch(column: "search_name", foldedQuery: foldedQuery) : ftsPrefixMatch(column: "search_name", token: firstToken), promotion: qualifiedPromotion, keepFirstSQL: "drinks.search_name LIKE ? ESCAPE '\\'", keepFirstBinds: [likeEscaped(foldedQuery) + "%"])
+            if !phrasePrefix {
+                rows += fetchDrinkTierLIKE(
+                    db: db,
+                    whereClause: "search_name LIKE ? ESCAPE '\\'",
+                    patterns: [likeEscaped(foldedQuery) + "%"],
+                    promotion: unqualifiedPromotion
+                )
+            }
             gather(rows, keep: { $0.searchName.hasPrefix(foldedQuery) }, tier: 1)
         }
         // Tier 2: every query token in the folded name.
         if !tokens.isEmpty {
             var rows = fetchDrinkTierFTS(db: db, match: ftsAndMatch(column: "search_name", tokens: tokens), promotion: qualifiedPromotion, keepFirstSQL: tokens.map { _ in "drinks.search_name LIKE ? ESCAPE '\\'" }.joined(separator: " AND "), keepFirstBinds: tokens.map { "%" + likeEscaped($0) + "%" })
-            rows += fetchDrinkTierLIKE(
-                db: db,
-                whereClause: tokens.map { _ in "search_name LIKE ? ESCAPE '\\'" }.joined(separator: " AND "),
-                patterns: tokens.map { "%" + likeEscaped($0) + "%" },
-                promotion: unqualifiedPromotion
-            )
+            // Patch 363: LIKE scan only for short tokens (see foods).
+            if tokens.contains(where: { $0.unicodeScalars.count < 3 }) {
+                rows += fetchDrinkTierLIKE(
+                    db: db,
+                    whereClause: tokens.map { _ in "search_name LIKE ? ESCAPE '\\'" }.joined(separator: " AND "),
+                    patterns: tokens.map { "%" + likeEscaped($0) + "%" },
+                    promotion: unqualifiedPromotion
+                )
+            }
             gather(rows, keep: { row in tokens.allSatisfy { row.searchName.contains($0) } }, tier: 2)
         }
         // Tier 3: every query token in name + brand + category
@@ -2372,12 +2434,15 @@ enum DrinkCatalog {
         // category, folded).
         if !tokens.isEmpty {
             var rows = fetchDrinkTierFTS(db: db, match: ftsAndMatch(column: nil, tokens: tokens), promotion: qualifiedPromotion, keepFirstSQL: tokens.map { _ in "(drinks.search_name || ' ' || drinks.search_brand || ' ' || drinks.search_category) LIKE ? ESCAPE '\\'" }.joined(separator: " AND "), keepFirstBinds: tokens.map { "%" + likeEscaped($0) + "%" })
-            rows += fetchDrinkTierLIKE(
-                db: db,
-                whereClause: tokens.map { _ in "(search_name || ' ' || search_brand || ' ' || search_category) LIKE ? ESCAPE '\\'" }.joined(separator: " AND "),
-                patterns: tokens.map { "%" + likeEscaped($0) + "%" },
-                promotion: unqualifiedPromotion
-            )
+            // Patch 363: LIKE scan only for short tokens (see foods).
+            if tokens.contains(where: { $0.unicodeScalars.count < 3 }) {
+                rows += fetchDrinkTierLIKE(
+                    db: db,
+                    whereClause: tokens.map { _ in "(search_name || ' ' || search_brand || ' ' || search_category) LIKE ? ESCAPE '\\'" }.joined(separator: " AND "),
+                    patterns: tokens.map { "%" + likeEscaped($0) + "%" },
+                    promotion: unqualifiedPromotion
+                )
+            }
             gather(rows, keep: { row in
                 let haystack = row.searchName + " " + row.searchBrand + " " + row.searchCategory
                 return tokens.allSatisfy { haystack.contains($0) }

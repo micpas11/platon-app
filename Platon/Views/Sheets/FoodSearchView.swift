@@ -162,6 +162,23 @@ enum ScannerHandoff {
     case addCustom(LabelPrefill)
 }
 
+/// Patch 363: thread-safe one-way cancel flag shared with
+/// the detached bundled search.
+final class SearchCancelFlag: @unchecked Sendable {
+    private let lock = NSLock()
+    private var cancelled = false
+    var isCancelled: Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return cancelled
+    }
+    func cancel() {
+        lock.lock()
+        cancelled = true
+        lock.unlock()
+    }
+}
+
 struct FoodSearchView: View {
     var meal: Meal
     var date: Date = Date()
@@ -206,6 +223,13 @@ struct FoodSearchView: View {
     @State private var query = ""
     @State private var results: [FoodItem] = []
     @State private var searchTask: Task<Void, Never>?
+    /// Patch 363: cancel flag for the in-flight bundled
+    /// search, so a new keystroke stops the work itself, not
+    /// just the debounce — stale searches used to run to
+    /// completion behind the database lock, queueing the
+    /// current query behind them. (A detached task does not
+    /// inherit the outer task's cancellation, hence a flag.)
+    @State private var searchCancelFlag: SearchCancelFlag?
     /// Patch 120 (N-18): the inline Describe bar's state. The
     /// pushed Describe page is gone; the bar lives on this root
     /// page below the tiles. Patch 335: Describe is a meal
@@ -655,7 +679,11 @@ struct FoodSearchView: View {
                     .font(.system(size: PlatonType.body, weight: .bold))
                     .tracking(PlatonType.trackingSection)
                     .foregroundStyle(PlatonColor.text)
-                Text("From your food database")
+                // Patch 363: stale rows stay visible while the
+                // new query searches (Patch 120.2), but the
+                // header says so instead of passing them off
+                // as this query's results.
+                Text(isSearchPending ? "Searching…" : "From your food database")
                     .font(.system(size: PlatonType.sub, weight: .medium))
                     .foregroundStyle(PlatonColor.muted)
             }
@@ -2007,7 +2035,11 @@ struct FoodSearchView: View {
     private var pairedFoodsList: some View {
         let favoriteKeys = historyBundle.expandedFavoriteKeys
         return ScrollView {
-            LazyVStack(spacing: 10) {
+            // Patch 363: plain VStack, not LazyVStack — lazy
+            // row recycling overlapped row text while
+            // scrolling (Patch 344, Meals list; Dec 20 video,
+            // Recents/results).
+            VStack(spacing: 10) {
                 PlatonSectionHeader(title: "Often logged together", topPadding: PlatonLayout.gap) {
                     filterControl
                 }
@@ -2021,7 +2053,7 @@ struct FoodSearchView: View {
     private var recentsList: some View {
         let favoriteKeys = historyBundle.expandedFavoriteKeys
         return ScrollView {
-            LazyVStack(alignment: .leading, spacing: 10) {
+            VStack(alignment: .leading, spacing: 10) {
                 // D29: the shared header is now 16/700 (verified —
                 // not double-applied). Its 12pt top padding plus
                 // the parent stack's 12pt gap gives the reference
@@ -2065,7 +2097,7 @@ struct FoodSearchView: View {
     private var foodResultsList: some View {
         let favoriteKeys = historyBundle.expandedFavoriteKeys
         return ScrollView {
-            LazyVStack(spacing: 10) {
+            VStack(spacing: 10) {
                 // Patch 206 (F154): one flat ranked list — the
                 // engine order (favorites, boost, often-logged,
                 // tier) with customs merged by rank. No history
@@ -2319,13 +2351,15 @@ struct FoodSearchView: View {
         liveSearchPending = trimmedQuery.count >= 2
         liveSearchFailed = false
         searchTask?.cancel()
+        // Patch 363: cancel the in-flight bundled search too.
+        searchCancelFlag?.cancel()
         // Patch 208: a new keystroke also cancels the in-flight
         // live fetch; its landing guard would discard it anyway,
         // but the request itself should not run to completion
         // for a query the user has already typed past.
         liveSearchTask?.cancel()
         searchTask = Task {
-            try? await Task.sleep(nanoseconds: 300_000_000)
+            try? await Task.sleep(nanoseconds: 200_000_000)
             guard !Task.isCancelled else { return }
             runSearch()
         }
@@ -2425,9 +2459,16 @@ struct FoodSearchView: View {
         // The `await` suspends without blocking; publishing back
         // to `results` resumes on the main actor. The generation
         // guard discards searches overtaken by a newer search.
+        searchCancelFlag?.cancel()
+        let cancelFlag = SearchCancelFlag()
+        searchCancelFlag = cancelFlag
         Task {
             let found = await Task.detached(priority: .userInitiated) {
-                FoodDatabase.search(searched, favorites: favoriteSet, oftenLogged: often, boost: boostCounts)
+                FoodDatabase.search(
+                    searched, favorites: favoriteSet,
+                    oftenLogged: often, boost: boostCounts,
+                    shouldCancel: { cancelFlag.isCancelled }
+                )
             }.value
             guard generation == searchGeneration, searched == trimmedQuery else { return }
             // Merge the custom foods matching the query so foods
@@ -3929,13 +3970,20 @@ struct CustomFoodPage: View {
         let sodiumListed: Double? = sodium.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : sodiumValue
         // Patch 227: edit mode updates the record in place —
         // no insert, no entry. Past log entries keep their
-        // logged values; only the food definition changes.
+        // logged portion/macros. Patch 363: their NAME and
+        // BRAND follow the edit — adding the missing brand
+        // in search (Dec 20 video: Cream of Wheat) left the
+        // logged row brandless forever. Identity only; the
+        // numbers a day was logged with never move.
         // Patch 228: editing a DATABASE food passes a draft
         // record not yet in the context — inserting it here
         // makes it the user's personal override copy (same
         // name/barcode), which then wins in search and scan.
         // The bundled row is never modified.
         if let editing {
+            let oldName = editing.name
+            let oldBrand = editing.brand
+            let oldBarcode = editing.barcode
             if editing.modelContext == nil {
                 modelContext.insert(editing)
             }
@@ -3952,6 +4000,40 @@ struct CustomFoodPage: View {
             editing.sugar = sugarListed
             editing.sodium = sodiumListed
             editing.barcode = trimmedBarcode.isEmpty ? nil : trimmedBarcode
+            // Patch 363: propagate name/brand to logged
+            // entries for this food, in the same checked
+            // save (a failure rolls both back together).
+            // Matching: barcode key (GTIN-normalised), the
+            // old custom key forms, or exact old name+brand.
+            let newBrand = trimmedBrand.isEmpty ? nil : trimmedBrand
+            let oldKeys: Set<String> = [
+                addFoodFavoriteKey(barcode: oldBarcode, source: "Custom food", name: oldName, brand: oldBrand),
+                "Custom food:\(oldName)",
+            ]
+            let oldBarcodeNorm = oldBarcode.map { FoodDatabase.normalizedBarcode($0) } ?? ""
+            let entries = (try? modelContext.fetch(FetchDescriptor<FoodEntry>())) ?? []
+            for entry in entries {
+                let entryKey = entry.foodKey ?? ""
+                let barcodeMatch = !oldBarcodeNorm.isEmpty
+                    && !entryKey.contains(":")
+                    && FoodDatabase.normalizedBarcode(entryKey) == oldBarcodeNorm
+                let identityMatch = foldedSearchText(entry.foodName) == foldedSearchText(oldName)
+                    && foldedSearchText(entry.brand ?? "") == foldedSearchText(oldBrand ?? "")
+                guard barcodeMatch || oldKeys.contains(entryKey) || identityMatch else { continue }
+                entry.foodName = trimmedName
+                entry.brand = newBrand
+                // Keep the key pointing at the renamed food
+                // when it was a custom/brand-form key or the
+                // barcode itself changed; a stable barcode
+                // key stays as logged.
+                if entryKey.contains(":") || entryKey.isEmpty
+                    || FoodDatabase.normalizedBarcode(entryKey) != FoodDatabase.normalizedBarcode(trimmedBarcode) {
+                    entry.foodKey = addFoodFavoriteKey(
+                        barcode: trimmedBarcode.isEmpty ? nil : trimmedBarcode,
+                        source: "Custom food", name: trimmedName, brand: newBrand
+                    )
+                }
+            }
             guard modelContext.platonSaveChecked() else { return }
             onEdited?(editing)
             dismiss()
