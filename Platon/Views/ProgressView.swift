@@ -704,9 +704,10 @@ struct ProgressView: View {
                         .platonSheetTopChrome(title: "Weight")
                 case .checkInHistory:
                     // Patch 329: opened from the Weight page's
-                    // check-in summary card.
+                    // check-in summary card. Patch 329.1: the
+                    // page shows the latest check-in only.
                     WeeklyCheckInHistoryView()
-                        .platonSheetTopChrome(title: "Weekly check-ins")
+                        .platonSheetTopChrome(title: "Latest check-in")
                 case .nutritionAnalysis:
                     NutritionAnalysisView(selectedMicros: selectedMicrosBinding, onOpenMicroSettings: { path.append(.microSettings) })
                         .platonSheetTopChrome(title: "Nutrition")

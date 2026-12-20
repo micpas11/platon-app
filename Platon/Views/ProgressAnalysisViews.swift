@@ -1657,9 +1657,10 @@ struct WeightConfidenceCardView: View {
 /// latest record and the next scheduled day.
 ///
 /// Patch 329: the card is no longer a dead end — the whole card
-/// is a button (chevron on the right) opening the weekly
-/// check-in history, and the verdict wraps in full instead of
-/// truncating to "Decrease calori…".
+/// is a button (chevron on the right) opening the latest
+/// check-in (329.1: latest only, not the full history), and
+/// the verdict wraps in full instead of truncating to
+/// "Decrease calori…".
 struct CheckInSummaryCardView: View {
     var checkIns: [CheckInRecord]
     var profile: Profile?
@@ -1720,32 +1721,34 @@ struct CheckInSummaryCardView: View {
             }
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("Weekly check-ins")
-        .accessibilityHint("Opens your check-in history with the full verdict for each week")
+        .accessibilityLabel("Latest check-in")
+        .accessibilityHint("Opens your latest check-in with its full verdict")
         .padding(.top, 2)
     }
 }
 
-/// Patch 329: the weekly check-in history the Weight page's
-/// summary card opens — every recorded check-in, newest first,
-/// verdict in full (never truncated). Tapping a row expands
-/// the frozen evidence snapshot behind that verdict. Editing
-/// and deleting stay on the Progress tab's Check-ins section;
-/// this page is the read-out the summary card was missing.
+/// Patch 329: the page the Weight page's summary card opens.
+/// Patch 329.1: only the latest check-in is displayed (not
+/// every recorded check-in), verdict in full (never
+/// truncated). Tapping the row expands the frozen evidence
+/// snapshot behind that verdict. Editing and deleting stay
+/// on the Progress tab's Check-ins section; this page is the
+/// read-out the summary card was missing.
 struct WeeklyCheckInHistoryView: View {
     @Query(sort: \CheckInRecord.weekStartDate, order: .reverse) private var checkIns: [CheckInRecord]
     @State private var expandedIDs: Set<PersistentIdentifier> = []
 
     var body: some View {
         VStack(alignment: .leading, spacing: PlatonLayout.gap) {
-            if checkIns.isEmpty {
+            // Patch 329.1: latest check-in only. The query is
+            // reverse-sorted by week start, so `first` is the
+            // most recent record.
+            if let latest = checkIns.first {
+                AnyView(historyRow(latest))
+            } else {
                 PlatonEmptyState(
                     message: "No check-ins yet. Weekly check-ins start from the Dashboard row when one is due.",
                     compact: true, showsIcon: false)
-            } else {
-                ForEach(checkIns) { record in
-                    AnyView(historyRow(record))
-                }
             }
         }
         .platonPushedPage()
@@ -1820,7 +1823,7 @@ struct WeeklyCheckInHistoryView: View {
 /// defaults to 14d, independent of the card's range.
 struct WeightAnalysisView: View {
     /// Patch 329: tapping the check-in summary card pushes
-    /// the weekly check-in history (ProgressView owns the path).
+    /// the latest check-in page (ProgressView owns the path).
     var onOpenCheckInHistory: () -> Void = {}
     @Query(sort: \WeighIn.date) private var weighIns: [WeighIn]
     @Query private var profiles: [Profile]
