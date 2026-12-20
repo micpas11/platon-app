@@ -2175,14 +2175,14 @@ struct WeeklyMacroChartView: View {
 
 // MARK: - Nutrition destination sections
 
-/// One of the four Weekly Average / Macro Consumption tiles.
-/// Plain stats, no popovers (spec §3). Value + subline + delta
-/// line; "—" for the delta when last week has no logged days.
+/// One stat tile. Plain stats, no popovers (spec §3). Value
+/// plus an optional subline and/or delta line. Patch 330: the
+/// Nutrition tiles pass no subline — value + vs-last-week only.
 struct AnalysisStatTile: View {
     var title: String
     var valueText: String
-    var subline: String
-    var deltaText: String?
+    var subline: String? = nil
+    var deltaText: String? = nil
 
     var body: some View {
         PlatonCard(density: .flat, flatFill: PlatonColor.surfaceSecondary, verticalPadding: 14, horizontalPadding: 16) {
@@ -2197,11 +2197,13 @@ struct AnalysisStatTile: View {
                     .monospacedDigit()
                     .lineLimit(1)
                     .minimumScaleFactor(0.75)
-                Text(subline)
-                    .font(.system(size: PlatonType.footnote, weight: .medium))
-                    .foregroundStyle(PlatonColor.muted)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.7)
+                if let subline {
+                    Text(subline)
+                        .font(.system(size: PlatonType.footnote, weight: .medium))
+                        .foregroundStyle(PlatonColor.muted)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.7)
+                }
                 if let deltaText {
                     Text(deltaText)
                         .font(.system(size: PlatonType.footnote, weight: .semibold))
@@ -2215,26 +2217,22 @@ struct AnalysisStatTile: View {
     }
 }
 
-/// The four Weekly Average / Macro Consumption tiles: weekly
-/// average (÷ 7 calendar days, Q8 option a) for Calories /
-/// Protein / Carbs / Fat, each with its target range and a
-/// vs-last-week arrow delta.
+/// The four Weekly Average / Macro Consumption tiles: daily
+/// average for Calories / Protein / Carbs / Fat, and how much
+/// more or less than last week. Patch 330: value + that one
+/// concrete line only — the target-range wording is gone
+/// (Michael: "too much wording"); targets still show on the
+/// chart above and the Month View calendar below.
 struct NutritionAverageTilesView: View {
     var foodEntries: [FoodEntry]
     /// Patch 261: shared per-day sums (see WeeklyMacroChartView).
     var dailySums: [Date: (calories: Double, protein: Double, carbs: Double, fat: Double)]? = nil
     var profile: Profile?
-    var calculationWeight: Double?
-    var cardioCaloriesByDay: [Date: Double]
 
     private var weekStartDay: WeekStart { profile?.weekStart ?? .monday }
 
     private var thisWeekStart: Date {
         Calendar.current.startOfWeek(for: Date(), weekStart: weekStartDay)
-    }
-
-    private func band(for metric: MacroChartMetric) -> (low: Double, high: Double)? {
-        progressTargetBand(for: metric, profile: profile, calculationWeight: calculationWeight, cardioCaloriesByDay: cardioCaloriesByDay)
     }
 
     /// Days of the current week that have happened (1...7).
@@ -2247,49 +2245,44 @@ struct NutritionAverageTilesView: View {
 
     private func tile(
         title: String,
-        metric: MacroChartMetric,
         thisValue: Double,
         lastValue: Double,
         unit: String,
-        band: (low: Double, high: Double)?,
         elapsed: Int,
         lastLoggedDays: Int
     ) -> AnalysisStatTile {
         // Patch 206 (F190): the current, partial week averages
         // over the days that have HAPPENED, not 7 — Monday no
         // longer reads ~1/7 of reality against a full last week.
-        // The delta is labelled "week so far" while partial.
+        // Both sides are daily averages, so the difference is
+        // concrete as-is; Patch 330 drops the "(so far)" label.
         let average = thisValue / Double(elapsed)
         let lastAverage = lastValue / 7
-        let rangeText: String
-        if let band {
-            rangeText = "Target \(band.low.macroWholeNumber)–\(band.high.macroWholeNumber) \(unit)"
-                + (elapsed < 7 ? " · week so far" : "")
-        } else {
-            rangeText = elapsed < 7 ? "No target yet · week so far" : "No target yet"
-        }
         let deltaText: String
         if lastLoggedDays == 0 {
-            deltaText = "—"
+            deltaText = "No last week to compare"
         } else {
-            let delta = average - lastAverage
-            let arrow = delta > 0 ? "↑" : delta < 0 ? "↓" : "→"
-            deltaText = "\(arrow) \(abs(delta).macroWholeNumber) \(unit) vs last week"
-                + (elapsed < 7 ? " (so far)" : "")
+            let delta = (average - lastAverage).rounded()
+            if delta > 0 {
+                deltaText = "\(delta.macroWholeNumber) \(unit) more than last week"
+            } else if delta < 0 {
+                deltaText = "\(abs(delta).macroWholeNumber) \(unit) less than last week"
+            } else {
+                deltaText = "Same as last week"
+            }
         }
         return AnalysisStatTile(
             title: title,
             valueText: "\(average.macroWholeNumber) \(unit)",
-            subline: rangeText,
             deltaText: deltaText
         )
     }
 
     var body: some View {
-        // Patch 261: sums/week totals/bands/elapsed once per
-        // pass (was: sums rebuilt for thisWeek, lastWeek, and
-        // again inside every tile via lastWeek.loggedDays;
-        // band target chain per tile).
+        // Patch 261: sums/week totals/elapsed once per pass
+        // (was: sums rebuilt for thisWeek, lastWeek, and again
+        // inside every tile via lastWeek.loggedDays). Patch 330
+        // also drops the per-tile target-band chain entirely.
         let sums = dailySums ?? analysisDailySums(entries: foodEntries)
         let weekStart = thisWeekStart
         let thisWeek = analysisWeekSum(sums: sums, weekStart: weekStart)
@@ -2298,12 +2291,12 @@ struct NutritionAverageTilesView: View {
         let elapsed = elapsedDaysThisWeek
         VStack(spacing: PlatonLayout.gap) {
             HStack(spacing: PlatonLayout.gap) {
-                tile(title: "Calories", metric: .calories, thisValue: thisWeek.calories, lastValue: lastWeek.calories, unit: "cal", band: band(for: .calories), elapsed: elapsed, lastLoggedDays: lastWeek.loggedDays)
-                tile(title: "Protein", metric: .protein, thisValue: thisWeek.protein, lastValue: lastWeek.protein, unit: "g", band: band(for: .protein), elapsed: elapsed, lastLoggedDays: lastWeek.loggedDays)
+                tile(title: "Calories", thisValue: thisWeek.calories, lastValue: lastWeek.calories, unit: "cal", elapsed: elapsed, lastLoggedDays: lastWeek.loggedDays)
+                tile(title: "Protein", thisValue: thisWeek.protein, lastValue: lastWeek.protein, unit: "g", elapsed: elapsed, lastLoggedDays: lastWeek.loggedDays)
             }
             HStack(spacing: PlatonLayout.gap) {
-                tile(title: "Carbs", metric: .carbs, thisValue: thisWeek.carbs, lastValue: lastWeek.carbs, unit: "g", band: band(for: .carbs), elapsed: elapsed, lastLoggedDays: lastWeek.loggedDays)
-                tile(title: "Fat", metric: .fat, thisValue: thisWeek.fat, lastValue: lastWeek.fat, unit: "g", band: band(for: .fat), elapsed: elapsed, lastLoggedDays: lastWeek.loggedDays)
+                tile(title: "Carbs", thisValue: thisWeek.carbs, lastValue: lastWeek.carbs, unit: "g", elapsed: elapsed, lastLoggedDays: lastWeek.loggedDays)
+                tile(title: "Fat", thisValue: thisWeek.fat, lastValue: lastWeek.fat, unit: "g", elapsed: elapsed, lastLoggedDays: lastWeek.loggedDays)
             }
         }
     }
@@ -2876,9 +2869,7 @@ struct NutritionAnalysisView: View {
                 AnyView(NutritionAverageTilesView(
                     foodEntries: foodEntries,
                     dailySums: sums,
-                    profile: profile,
-                    calculationWeight: weight,
-                    cardioCaloriesByDay: cardio
+                    profile: profile
                 ))
                 AnyView(AdherenceCalendarView(
                     foodEntries: foodEntries,
