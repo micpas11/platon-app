@@ -825,7 +825,13 @@ extension PhilosopherEngine {
             if latest.soreness > 0 { parts.append("soreness \(latest.soreness)/5") }
             if !latest.sleepQuality.isEmpty { parts.append("sleep \(latest.sleepQuality.lowercased())") }
             if let hours = latest.sleepHours, hours > 0 { parts.append("\(oneDecimal(hours)) hours") }
-            if !latest.effort.isEmpty { parts.append("effort \(latest.effort.lowercased())") }
+            // Patch 358: a rest-day check-in records effort
+            // "rest" — say that plainly, not "effort rest".
+            if latest.effort == "rest" {
+                parts.append("rest day yesterday")
+            } else if !latest.effort.isEmpty {
+                parts.append("effort \(latest.effort.lowercased())")
+            }
             if !parts.isEmpty {
                 let when = latest.date.map(dateLabel) ?? latest.dayKey
                 lines.append("Latest daily check-in (\(when)): \(parts.joined(separator: ", ")).")

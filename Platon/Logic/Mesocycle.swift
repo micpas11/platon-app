@@ -518,6 +518,32 @@ public func dailyCheckInEntry(from raw: String, on day: Date) -> DailyCheckInEnt
     return dailyCheckInHistory(from: raw).first { $0.dayKey == key }
 }
 
+/// Patch 358: was yesterday a rest day, for the check-in's
+/// "Last session's effort" question? A rest day has no session
+/// effort to rate, so the sheet swaps the Easy/Ideal/Max
+/// toggles for a rest-day note and records effort "rest"
+/// (neutral in readiness and the fatigue rule, which only
+/// ever read "max"). Rest means: nothing was actually logged
+/// yesterday AND the schedule called it rest — the active
+/// program's day for that weekday, with no day-only workout
+/// added for the date. Training on a scheduled rest day, or
+/// adding a one-off workout to it, makes it a session day
+/// again. With no program day to read, Sunday is the rest
+/// fallback, matching the Workout schedule's no-program rule.
+/// A scheduled training day with nothing logged is a missed
+/// day, not a rest day — the effort question stays, rating
+/// the last session that did happen.
+public func checkInYesterdayWasRest(
+    programDayIsRest: Bool?,
+    yesterdayWeekday: Int,
+    hasDayOnlyWorkout: Bool,
+    hadSessionYesterday: Bool
+) -> Bool {
+    guard !hadSessionYesterday, !hasDayOnlyWorkout else { return false }
+    if let programDayIsRest { return programDayIsRest }
+    return yesterdayWeekday == 1
+}
+
 /// Readiness from one day's answers (Patch 275). Scoring:
 /// soreness 4–5 = 2, 3 = 1; sleep Poor = 2, Fair = 1;
 /// hours <6 = 2, <7 = 1; Max effort with soreness ≥3 = 1.

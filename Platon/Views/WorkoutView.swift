@@ -3689,6 +3689,35 @@ struct FatigueCheckInSheet: View {
     @AppStorage("platon.fatigue.effort") private var storedEffort = ""
     /// Patch 275: dated history series (see Mesocycle.swift).
     @AppStorage(dailyCheckInHistoryStorageKey) private var historyRaw = ""
+    /// Patch 358: yesterday's schedule + logged sessions, so a
+    /// rest day swaps the effort toggles for a rest-day note.
+    @Query(sort: \WorkoutSession.date, order: .reverse) private var sessions: [WorkoutSession]
+    @Query(sort: \TrainingProgram.createdAt) private var programs: [TrainingProgram]
+    @Query private var dayNames: [DayPlanName]
+
+    /// Patch 358: yesterday was a scheduled rest day and
+    /// nothing was logged (see `checkInYesterdayWasRest`).
+    private var yesterdayWasRest: Bool {
+        let calendar = Calendar.current
+        guard let yesterday = calendar.date(byAdding: .day, value: -1, to: Date()) else {
+            return false
+        }
+        let weekday = calendar.component(.weekday, from: yesterday)
+        return checkInYesterdayWasRest(
+            programDayIsRest: programs.first { $0.isActive }?
+                .day(forWeekday: weekday)?.isRest,
+            yesterdayWeekday: weekday,
+            hasDayOnlyWorkout: dayNames.contains { $0.date.isSameDay(as: yesterday) },
+            hadSessionYesterday: sessions.contains {
+                $0.date.isSameDay(as: yesterday) && !$0.exercises.isEmpty
+            })
+    }
+
+    /// Patch 358: the effort that saves — "rest" after a rest
+    /// day whatever an earlier answer said, else the toggle.
+    private var effectiveEffort: String {
+        yesterdayWasRest ? "rest" : effort
+    }
 
     /// Explicit internal init (Patch 253): the private @State /
     /// @AppStorage properties make the memberwise initializer
@@ -3760,14 +3789,32 @@ struct FatigueCheckInSheet: View {
                 )
                 .padding(.top, 10)
                 checkinSectionHeading("Last session’s effort")
-                checkinToggleRow(
-                    titles: ["Easy", "Ideal", "Max"],
-                    isSelected: { effort == $0.lowercased() },
-                    onTap: { title in
-                        let value = title.lowercased()
-                        effort = (effort == value) ? "" : value
-                    }
-                )
+                // Patch 358: after a rest day there is no
+                // session effort to rate — a plain note in
+                // place of the toggles, same row geometry.
+                if yesterdayWasRest {
+                    Text("Yesterday was a rest day — no session effort to rate.")
+                        .font(.system(size: PlatonType.body, weight: .semibold))
+                        .foregroundStyle(PlatonColor.muted)
+                        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                        .padding(.vertical, PlatonLayout.cardPadV)
+                        .padding(.horizontal, PlatonLayout.margin)
+                        .background(PlatonColor.surface)
+                        .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusMD, style: .continuous))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: PlatonLayout.radiusMD, style: .continuous)
+                                .stroke(PlatonColor.line, lineWidth: 1)
+                        )
+                } else {
+                    checkinToggleRow(
+                        titles: ["Easy", "Ideal", "Max"],
+                        isSelected: { effort == $0.lowercased() },
+                        onTap: { title in
+                            let value = title.lowercased()
+                            effort = (effort == value) ? "" : value
+                        }
+                    )
+                }
             }
             .padding(PlatonLayout.margin)
             .padding(.bottom, PlatonLayout.bottomClearance)
@@ -3806,7 +3853,7 @@ struct FatigueCheckInSheet: View {
                 storedSoreness = soreness
                 storedSleep = sleep
                 storedSleepHrs = sleepHrs
-                storedEffort = effort
+                storedEffort = effectiveEffort
                 // Patch 275: record today's answers in the
                 // dated series (same day replaces, earlier
                 // days preserved), then the caller's day
@@ -3816,7 +3863,7 @@ struct FatigueCheckInSheet: View {
                     soreness: soreness,
                     sleepQuality: sleep,
                     sleepHours: Double(sleepHrs.replacingOccurrences(of: ",", with: ".")),
-                    effort: effort))
+                    effort: effectiveEffort))
                 onSave()
                 dismiss()
             }
@@ -3851,7 +3898,11 @@ struct FatigueCheckInSheet: View {
     }
 
     private var hasAnyCheckInAnswer: Bool {
-        soreness > 0 || !sleep.isEmpty || !effort.isEmpty
+        // Patch 358: "rest" is context the app supplied, not
+        // an answer — it never makes an otherwise blank
+        // check-in saveable on its own.
+        soreness > 0 || !sleep.isEmpty
+            || (!effort.isEmpty && effort != "rest" && !yesterdayWasRest)
             || !sleepHrs.trimmingCharacters(in: .whitespaces).isEmpty
     }
 

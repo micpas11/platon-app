@@ -849,6 +849,44 @@ final class MesocycleTests: XCTestCase {
         XCTAssertEqual(fatigueSuggestion(entry: maxed, inDeloadWeek: true), .extendDeload)
     }
 
+    // Patch 358: rest-day effort. Yesterday counts as rest
+    // only when the schedule said rest and nothing was
+    // logged; "rest" effort is neutral in readiness and the
+    // fatigue rule (only "max" ever scores/fires).
+    func testCheckInRestDayEffort() {
+        // Scheduled rest, nothing logged: rest.
+        XCTAssertTrue(checkInYesterdayWasRest(
+            programDayIsRest: true, yesterdayWeekday: 1,
+            hasDayOnlyWorkout: false, hadSessionYesterday: false))
+        // Trained on the rest day: a session day again.
+        XCTAssertFalse(checkInYesterdayWasRest(
+            programDayIsRest: true, yesterdayWeekday: 1,
+            hasDayOnlyWorkout: false, hadSessionYesterday: true))
+        // One-off workout added to the rest day: not rest.
+        XCTAssertFalse(checkInYesterdayWasRest(
+            programDayIsRest: true, yesterdayWeekday: 1,
+            hasDayOnlyWorkout: true, hadSessionYesterday: false))
+        // Scheduled training, nothing logged: missed day,
+        // the effort question stays.
+        XCTAssertFalse(checkInYesterdayWasRest(
+            programDayIsRest: false, yesterdayWeekday: 7,
+            hasDayOnlyWorkout: false, hadSessionYesterday: false))
+        // No program day: Sunday fallback only.
+        XCTAssertTrue(checkInYesterdayWasRest(
+            programDayIsRest: nil, yesterdayWeekday: 1,
+            hasDayOnlyWorkout: false, hadSessionYesterday: false))
+        XCTAssertFalse(checkInYesterdayWasRest(
+            programDayIsRest: nil, yesterdayWeekday: 2,
+            hasDayOnlyWorkout: false, hadSessionYesterday: false))
+        // Rest effort never scores or fires where Max would.
+        let rested = DailyCheckInEntry(dayKey: "2026-12-20", soreness: 5,
+            sleepQuality: "Good", sleepHours: 6.5, effort: "rest")
+        XCTAssertNil(fatigueSuggestion(entry: rested, inDeloadWeek: true))
+        let restedMild = DailyCheckInEntry(dayKey: "2026-12-20", soreness: 3,
+            sleepQuality: "Good", sleepHours: 8, effort: "rest")
+        XCTAssertEqual(dailyReadiness(for: restedMild), .ready)
+    }
+
     // Patch 253: a check-in day counts toward the streak set.
     func testTaskCompletedDaysIncludesMesocycleCheckIn() {
         let calendar = Calendar(identifier: .gregorian)
