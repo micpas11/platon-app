@@ -552,7 +552,6 @@ struct ProgressView: View {
                             }
                         }
                         .buttonStyle(.plain)
-                        .padding(.top, 4)
                     }
 
                     // Patch 281 (QA D7): Recovery placeholder
@@ -582,7 +581,7 @@ struct ProgressView: View {
                         // all", so the section stops growing
                         // into a wall of text (Dec 18 screenshot:
                         // two records already filled the screen).
-                        VStack(spacing: 11) {
+                        VStack(spacing: PlatonLayout.gapRow) {
                             ForEach(showAllCheckIns ? checkIns : Array(checkIns.prefix(5))) { record in
                                 checkInHistoryRow(record)
                             }
@@ -972,8 +971,9 @@ struct ProgressView: View {
     /// tile, 12/700 faint name, 20/700 big value with a
     /// 14/600-muted `<small>` unit, 12/500 subline, right-side
     /// pill + `.pg-sec-sub` side subline, single 17pt
-    /// rotating chevron) and, when open, the body with a 16pt
-    /// top gap. Inner flat tiles stay flat — only the section
+    /// rotating chevron) and, when open, the body with the
+    /// uniform `gap` top spacing (Patch 370). Inner flat
+    /// tiles stay flat — only the section
     /// wrapper is a card. Collapsed by default (see onAppear).
     private func summaryCard<Content: View>(
         eyebrow: String,
@@ -1055,7 +1055,7 @@ struct ProgressView: View {
                 .accessibilityValue(isExpanded.wrappedValue ? "Expanded" : "Collapsed")
                 if isExpanded.wrappedValue {
                     content()
-                        .padding(.top, PlatonLayout.cardPadH)
+                        .padding(.top, PlatonLayout.gap)
                 }
             }
         }
@@ -3427,7 +3427,6 @@ private struct ProgressEntryFormView: View {
             }
             Text("Body fat estimation methods")
                 .font(.system(size: PlatonType.title2, weight: .bold))
-                .padding(.top, 6)
             Text("Adjust the slider to match your body with the comparison images.")
                 .font(.system(size: PlatonType.sub, weight: .medium))
                 .foregroundStyle(PlatonColor.muted)

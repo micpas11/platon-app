@@ -762,7 +762,10 @@ struct WorkoutProgressSummaryView: View {
     @State private var showAllPRs = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
+        // Patch 370: row stack takes the uniform `gapRow`;
+        // the PR rows and the Show all / See full links below
+        // are separated by it (no per-row top padding).
+        VStack(alignment: .leading, spacing: PlatonLayout.gapRow) {
             HStack(alignment: .top, spacing: PlatonLayout.gapRow) {
                 VStack(alignment: .leading, spacing: 1) {
                     (Text("\(consistency.percent)%")
@@ -783,14 +786,12 @@ struct WorkoutProgressSummaryView: View {
                     systemImage: "trophy.fill"
                 )
             }
-            .padding(.top, 12)
             PlatonBar(
                 value: Double(consistency.percent),
                 topOfRange: 100,
                 fillColor: PlatonColor.volt,
                 height: 6
             )
-            .padding(.top, 10)
             HStack(spacing: PlatonLayout.gap) {
                 AnalysisStatTile(
                     title: "Streak",
@@ -811,7 +812,6 @@ struct WorkoutProgressSummaryView: View {
                     deltaText: nil
                 )
             }
-            .padding(.top, 12)
             HStack(alignment: .firstTextBaseline, spacing: PlatonLayout.gapRow) {
                 Text("Recent PRs")
                     .font(.system(size: PlatonType.body, weight: .bold))
@@ -824,8 +824,6 @@ struct WorkoutProgressSummaryView: View {
                         .foregroundStyle(PlatonColor.muted)
                 }
             }
-            .padding(.top, PlatonLayout.margin)
-            .padding(.bottom, 2)
             if records.isEmpty {
                 PlatonEmptyState(message: "No personal records yet.", compact: true, showsIcon: false)
             } else {
@@ -908,7 +906,6 @@ struct AnalysisPRRow: View {
         .padding(.horizontal, PlatonLayout.cardPadH)
         .background(PlatonColor.surface)
         .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS, style: .continuous))
-        .padding(.top, 8)
     }
 }
 
@@ -1651,7 +1648,6 @@ struct WeightConfidenceCardView: View {
                     .padding(.top, 15)
             }
         }
-        .padding(.top, 2)
     }
 }
 
@@ -1726,7 +1722,6 @@ struct CheckInSummaryCardView: View {
         .buttonStyle(.plain)
         .accessibilityLabel("Latest check-in")
         .accessibilityHint("Opens your latest check-in with its full verdict")
-        .padding(.top, 2)
     }
 }
 
@@ -2157,7 +2152,6 @@ struct WeeklyMacroChartView: View {
                 }
             }
         }
-        .padding(.top, 4)
     }
 
     private func calloutDetail(
@@ -3033,7 +3027,10 @@ struct RecentWorkoutsListView: View {
     @Query(sort: \WorkoutSession.date, order: .reverse) private var allSessions: [WorkoutSession]
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
+        // Patch 370: uniform `gapRow` between rows (and to
+        // the See all / Show less button); rows carry no top
+        // padding of their own.
+        VStack(alignment: .leading, spacing: PlatonLayout.gapRow) {
             let visible = showAll ? sessions : Array(sessions.prefix(3))
             // Patch 264: PR counts for all visible rows in one
             // history pass (`analysisPRCounts`). The Patch 206
@@ -3095,7 +3092,6 @@ struct RecentWorkoutRowView: View {
         .padding(.horizontal, PlatonLayout.cardPadH)
         .background(PlatonColor.surface)
         .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS, style: .continuous))
-        .padding(.top, 8)
     }
 }
 

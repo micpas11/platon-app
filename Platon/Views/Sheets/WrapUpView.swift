@@ -172,7 +172,7 @@ struct WrapUpView: View {
                 // No per-row done marks; exit is the chrome
                 // back affordance or the sticky Done footer.
                 PlatonCompletionCheck(isComplete: true, animateOnAppear: true, diameter: 64, checkSize: 28, lineWidth: 4)
-                    .padding(.top, 15)
+                    .padding(.top, PlatonLayout.gap)
                 Text("Workout complete.")
                     .font(.system(size: PlatonType.title2, weight: .bold))
                     .tracking(PlatonType.trackingValue)
@@ -193,7 +193,7 @@ struct WrapUpView: View {
                     .font(.system(size: PlatonType.hero, weight: .bold))
                     .tracking(PlatonType.trackingHero)
                     .monospacedDigit()
-                    .padding(.top, 13)
+                    .padding(.top, PlatonLayout.gap)
                 Text(heroSubline)
                     .font(.system(size: PlatonType.sub, weight: .medium))
                     .foregroundStyle(PlatonColor.muted)
@@ -216,7 +216,7 @@ struct WrapUpView: View {
                     .background(PlatonColor.amberSoft)
                     .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusMD, style: .continuous))
                     .overlay(RoundedRectangle(cornerRadius: PlatonLayout.radiusMD, style: .continuous).stroke(PlatonColor.amber.opacity(0.35), lineWidth: 1))
-                    .padding(.top, 13)
+                    .padding(.top, PlatonLayout.gap)
                 }
 
                 // Warmup/light exclusion note (L37971–L37977,
@@ -231,19 +231,19 @@ struct WrapUpView: View {
                     // user's target shot ("7 Exercises").
                     if onFeedback != nil {
                         setNote("How did each exercise feel? Your answers shape next time's suggested weight — tap again to clear.")
-                            .padding(.top, 13)
+                            .padding(.top, PlatonLayout.gap)
                     }
                     Text("\(rowModels.count) exercise\(rowModels.count == 1 ? "" : "s")")
                         .font(.system(size: PlatonType.title3, weight: .bold))
                         .tracking(PlatonType.trackingCardTitle)
-                        .padding(.top, 13)
-                        .padding(.bottom, 14)
+                        .padding(.top, PlatonLayout.gap)
+                        .padding(.bottom, PlatonLayout.gap)
                     // First-completion note (L37984): ONLY
                     // when exercises exist AND there is no
                     // previous completion (`!hasPrev`).
                     if !hasPreviousCompletion {
                         setNote("First completion of this workout — finish it again to see how each exercise compares.")
-                            .padding(.bottom, 14)
+                            .padding(.bottom, PlatonLayout.gap)
                     }
                     // Expandable exercise cards (Patch 186):
                     // collapsed by default; tapping the header
@@ -252,7 +252,7 @@ struct WrapUpView: View {
                     // value. The comparison chip and the small
                     // PR badge (rows that hit a PR only) live
                     // in the header.
-                    VStack(spacing: 10) {
+                    VStack(spacing: PlatonLayout.gapRow) {
                         ForEach(rowModels.indices, id: \.self) { index in
                             let row = rowModels[index]
                             let isExpanded = expandedRows.contains(index)
@@ -336,7 +336,7 @@ struct WrapUpView: View {
                     setNote(anyLoggedSets == true
                         ? "Every checked-off set was a warmup or light / deload set, so no working volume was counted — the workout is saved for that day either way."
                         : "No sets were checked off in this session, so there is nothing to break down yet — the workout is saved for that day either way.")
-                        .padding(.top, 13)
+                        .padding(.top, PlatonLayout.gap)
                 }
             }
             .padding(PlatonLayout.margin)

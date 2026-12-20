@@ -598,7 +598,6 @@ struct CheckInFlowView: View {
 
                 Button("See recommendation") { step = .recommendation }
                     .platonPrimary()
-                    .padding(.top, 6)
                 Button("Review food logs") { openFoodLogs() }
                     .platonSecondary()
             }

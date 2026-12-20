@@ -269,20 +269,11 @@ struct SettingsView: View {
                     })
                 }
 
-                // Patch 59 (S-10) / Patch 67 (V-91): `.set-sec` —
-                // 16/700, −0.015em (−0.24pt at 16pt). The 26pt
-                // top gap is the stack arithmetic of V-77 (12pt
-                // spacing + 14pt top padding). The heading→first
-                // row gap is 16pt: the 12pt stack gap (standing
-                // in for the first `.set-row`'s 12pt top margin,
-                // static HTML L4409) + 4pt bottom padding (the
-                // `.set-sec` margin-bottom 4).
-                // Patch 206 (F222): shared section header;
-                // negative bottom pad preserves the 16pt
-                // heading-to-row gap inside the 12pt stack.
-                PlatonSectionHeader(title: "Legal", topPadding: 14)
-                    // Patch 352: rebased — header bottom pad gone.
-                    .padding(.bottom, 1)
+                // Patch 370: uniform section spacing — the
+                // stack's `PlatonLayout.gap` is the whole
+                // frame-to-frame gap above and below the
+                // header; no top/bottom padding of its own.
+                PlatonSectionHeader(title: "Legal", topPadding: 0)
                 // Patch 59 (S-12): three distinct glyphs — shield /
                 // document / heart. The reference Health glyph is a
                 // heart outline + "!", which the shared row's
@@ -302,11 +293,11 @@ struct SettingsView: View {
                 // version line. FLAGGED for one-word veto: if the
                 // user wants either line back, restore it here.
             }
+            // Patch 370: no extra top padding — the first row
+            // sits `PlatonLayout.margin` below the chrome,
+            // like the detail pages; rows below are separated
+            // by the VStack's `PlatonLayout.gap` spacing.
             .padding(PlatonLayout.margin)
-            // Patch 59 (S-07): 26pt above the first row — the
-            // 20pt page margin plus 6pt here. Rows below are
-            // separated by the VStack's 12pt spacing.
-            .padding(.top, 6)
             // Bottom clearance for the floating tab bar (see the
             // file header): without it the last rows — Export and
             // Legal — scroll under the tab bar and cannot be fully
@@ -750,18 +741,12 @@ struct SettingsView: View {
             // ("Pounds (lbs)" / "Kilograms (kg)",
             // "Inches (in)" / "Centimeters (cm)",
             // "Miles (mi)" / "Kilometers (km)"), then
-            // `.set-sec` "Week" + the Week group. Stack
-            // arithmetic: the 12pt stack gap + 6pt top padding
-            // on every group is the `.pref-group` margin-top 18
-            // (CSS margins collapse to the larger of the pair,
-            // so 18 — not 18 + the note's 14 — is the
-            // note→first-group gap, and the Week heading→group
-            // gap is 12 − 8 + 6 = 10, the Week group's
-            // margin-top 10). `.pg-l` labels are muted 14/600
-            // with an 8pt gap to the buttons (the inner VStack
-            // spacing 8). The Week group carries NO extra gap
-            // beyond its 6pt: its 10pt margin is the collapsed
-            // result above.
+            // `.set-sec` "Week" + the Week group. Patch 370:
+            // uniform spacing — the outer stack's
+            // `PlatonLayout.gap` separates heading, note, and
+            // every group frame-to-frame, with no per-group
+            // top padding; `.pg-l` labels sit `gapRow` above
+            // their buttons (the inner VStack spacing).
             VStack(alignment: .leading, spacing: PlatonLayout.gap) {
                 setSectionHeading("Units", isFirst: true)
                 setNoteText("Display only — your recorded numbers stay exactly as logged; only how they're shown changes, everywhere in the app.")
@@ -778,7 +763,6 @@ struct SettingsView: View {
                         }
                     )
                 }
-                .padding(.top, 6)
                 VStack(alignment: .leading, spacing: PlatonLayout.gapRow) {
                     Text("Length & measurements")
                         .font(.system(size: PlatonType.sub, weight: .semibold))
@@ -792,7 +776,6 @@ struct SettingsView: View {
                         }
                     )
                 }
-                .padding(.top, 6)
                 VStack(alignment: .leading, spacing: PlatonLayout.gapRow) {
                     Text("Distance")
                         .font(.system(size: PlatonType.sub, weight: .semibold))
@@ -806,7 +789,6 @@ struct SettingsView: View {
                         }
                     )
                 }
-                .padding(.top, 6)
                 setSectionHeading("Week")
                 VStack(alignment: .leading, spacing: PlatonLayout.gapRow) {
                     Text("Week starts on")
@@ -821,7 +803,6 @@ struct SettingsView: View {
                         }
                     )
                 }
-                .padding(.top, 6)
             }
         case .calendar:
             // Patch 286: own struct (picker + export state).
@@ -941,7 +922,6 @@ struct SettingsView: View {
                     }
                 }
                 setNoteText(cycleStatusNote(profile))
-                    .padding(.top, 4)
             }
         case .profile, .export, .legal, .cycleLog, .peloton, .mesocycle, .nutrition:
             // Handled by their own detailDestination branches
@@ -1498,15 +1478,12 @@ private struct DexaDetailContent: View {
                     Text("This DEXA date has passed. Set a new date — the Dashboard shows 'DEXA date passed' until you do.")
                         .font(.system(size: PlatonType.sub, weight: .medium))
                         .foregroundStyle(PlatonColor.danger)
-                        .padding(.top, 4)
                 } else if profile.dexaDate == nil {
                     setNoteText("Pick the date of your next DEXA and the countdown appears on the Dashboard.")
-                        .padding(.top, 4)
                 }
             }
             if !profile.dexaEnabled {
                 setNoteText("Turn the countdown on to set your next DEXA date. It will appear beside your streak on the Dashboard.")
-                    .padding(.top, 4)
             }
             // Patch 100: past results live alongside the countdown,
             // not instead of it, and stay visible whether the
@@ -2511,7 +2488,6 @@ private struct DexaResultEntryView: View {
                         .font(.system(size: PlatonType.body, weight: .bold))
                         .tracking(PlatonType.trackingSection)
                         .foregroundStyle(PlatonColor.text)
-                        .padding(.top, 8)
                     TextEditor(text: $notesText)
                         .font(.system(size: PlatonType.body))
                         .foregroundStyle(PlatonColor.text)
@@ -2773,7 +2749,6 @@ private struct DexaResultEntryView: View {
                 .font(.system(size: PlatonType.body, weight: .bold))
                 .tracking(PlatonType.trackingSection)
                 .foregroundStyle(PlatonColor.text)
-                .padding(.top, 8)
             ForEach(fields, id: \.key) { field in
                 entryFieldRow(
                     label: field.label,
@@ -3054,30 +3029,28 @@ private struct DexaResultEntryView: View {
     }
 }
 
-/// Patch 206 (F222): the shared `PlatonSectionHeader`, with
-/// the Settings stack arithmetic preserved — 12pt stack gap +
-/// top padding = 26 above; header bottom gap + stack gap −
-/// 20 = 4 below, as the old `.set-sec` margins rendered.
+/// Patch 370: uniform section spacing — the shared
+/// `PlatonSectionHeader` with no padding of its own, so the
+/// enclosing stack's `PlatonLayout.gap` is the whole
+/// frame-to-frame gap above and below every heading.
+/// `isFirst` is retained (call sites unchanged) but no
+/// longer affects spacing: first and later headings alike
+/// sit one `gap` from their neighbours.
 private func setSectionHeading(_ title: String, isFirst: Bool = false) -> some View {
-    PlatonSectionHeader(title: title, topPadding: isFirst ? 26 : 14)
-        // Patch 352: rebased — header bottom pad gone (was -20 against it).
-        .padding(.bottom, -10.5)
+    PlatonSectionHeader(title: title, topPadding: 0)
 }
 
 /// `.set-note` explainer: faint 14/500, line-height 1.45
 /// (14pt × 1.45 ≈ 20.3pt; the 3pt line spacing is the derived
-/// addition over SwiftUI's default leading for 14pt type), plus
-/// the literal 14pt bottom margin (L1082, Patch 73, SH-03) —
-/// the following block's gap is margin + stack gap, so theme
-/// rows read 26pt after a note (4pt over the reference 22pt;
-/// the reference's +8 follower margin has no visible rule and
-/// is not compensated — flagged residual).
+/// addition over SwiftUI's default leading for 14pt type).
+/// Patch 370: no built-in bottom margin — every call site
+/// sits in a `gap`/`gapRow` stack, so the stack spacing is
+/// the whole frame-to-frame gap after the note.
 private func setNoteText(_ text: String) -> some View {
     Text(text)
         .font(.system(size: PlatonType.sub, weight: .medium))
         .foregroundStyle(PlatonColor.muted)
         .lineSpacing(3)
-        .padding(.bottom, 14)
 }
 
 /// `.prow` container: surface fill, radius 18, padding 14/16,

@@ -65,6 +65,11 @@ struct MainTabView: View {
         }
         returnBarCache.json = json
         returnBarCache.info = decoded
+        // Patch 355: decode the FULL snapshot here too, once
+        // per stored-JSON change while the bar is on screen,
+        // so the tap itself does no decoding — it presents
+        // with the cached snapshot in the same runloop.
+        returnBarCache.snapshot = decoded == nil ? nil : decodeInProgressSnapshot(from: json)
         return decoded
     }
 
@@ -98,6 +103,22 @@ struct MainTabView: View {
                 .toolbar(.hidden, for: .tabBar)
                 .tag(4)
         }
+        // Patch 355: while the return bar floats at the
+        // bottom, reserve its height in the content frame.
+        // The safe-area inset below does NOT shrink pushed
+        // pages' scroll viewports (Dec 20 video: Mesocycle's
+        // last row sat under the bar with nowhere left to
+        // scroll), and tab roots only carry `bottomClearance`
+        // for the tab bar itself. Bar is 64pt tall (44pt
+        // trash target + 10pt vertical padding x2). At a tab
+        // root the extra is bar + `PlatonLayout.gap` (9.5pt)
+        // stack spacing, Patch 370 (the tab bar keeps its
+        // own clearance); on a pushed page the
+        // tab bar is gone and the page's own bottom margin
+        // covers part of it, so 56pt leaves the last row
+        // clear above the bar. The field background below
+        // paints the reserved strip, so nothing shows blank.
+        .padding(.bottom, returnBarInfo == nil ? 0 : (tabBarHidden ? 56 : 73.5))
         // Patch 272 (ghost round 3): opaque field behind the
         // whole TabView, so no tab page area is ever
         // transparent to the window or another tab during a
@@ -245,7 +266,9 @@ struct MainTabView: View {
             // disappears with the push / pop. Sheets and
             // full-screen covers present above this inset, so
             // they are unaffected.
-            VStack(spacing: 8) {
+            // Patch 370: return bar sits one uniform `gap`
+            // above the tab bar (reserve above matches).
+            VStack(spacing: PlatonLayout.gap) {
                 // Patch 270: return-to-workout bar above the
                 // floating tab bar on every tab (and alone at
                 // the bottom on pushed pages, where the tab
@@ -346,7 +369,11 @@ struct MainTabView: View {
     /// only on tap. Corrupt/empty storage falls back to the
     /// Workout tab, where there is nothing to resume.
     private func returnToWorkout() {
-        guard let snapshot = decodeInProgressSnapshot(from: inProgressWorkoutJSON) else {
+        // Patch 355: the snapshot was pre-decoded when the
+        // bar rendered (see `returnBarInfo`); only decode
+        // here if the cache somehow lags the stored JSON.
+        let cached = returnBarCache.json == inProgressWorkoutJSON ? returnBarCache.snapshot : nil
+        guard let snapshot = cached ?? decodeInProgressSnapshot(from: inProgressWorkoutJSON) else {
             selectTabWithoutCrossFade(3)
             return
         }
@@ -390,6 +417,9 @@ private struct ReturnBarInfo: Decodable {
 private final class ReturnBarCache {
     var json: String?
     var info: ReturnBarInfo?
+    /// Patch 355: full snapshot pre-decoded alongside `info`
+    /// (same JSON key), so returning is decode-free at tap.
+    var snapshot: InProgressWorkoutSnapshot?
 }
 
 /// Patch 270: the floating return-to-workout bar, modeled on

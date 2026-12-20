@@ -822,8 +822,8 @@ struct WorkoutPreviewView: View {
             .buttonStyle(.plain)
             .accessibilityLabel("Add an exercise from the Exercise Library")
         }
-        .padding(.top, 13)
-        .padding(.bottom, 6)
+        .padding(.top, PlatonLayout.gap)
+        .padding(.bottom, PlatonLayout.gapRow)
     }
 
     /// `.wo-rest-note` (verbatim copy): muted, body, margin-top
@@ -1228,7 +1228,7 @@ struct WorkoutPreviewView: View {
     /// state: v.126 only ever REMOVES the class, never adds
     /// it — the rule is dead code there.
     private var footerView: some View {
-        VStack(spacing: 10) {
+        VStack(spacing: PlatonLayout.gap) {
             // Patch 206 (F166): shared secondary geometry
             // (was a hand-rolled outline pill).
             Button("See warmup") { showWarmup = true }
@@ -1627,13 +1627,11 @@ private struct PlanSupersetPickerSheet: View {
             cancelLabel: "Cancel"
         ) {
             ScrollView {
-                VStack(alignment: .leading, spacing: PlatonLayout.gapRow) {
+                VStack(alignment: .leading, spacing: PlatonLayout.gap) {
                     Text("Group \(sourceName) with another exercise in this workout. They will share one card and one rest timer.")
                         .font(.system(size: PlatonType.sub, weight: .medium))
                         .foregroundStyle(PlatonColor.muted)
                         .lineSpacing(3)
-                        .padding(.top, 8)
-                        .padding(.bottom, 6)
                     if otherIndices.isEmpty {
                         PlatonEmptyState(message: "There are no other exercises in this workout yet — add one first, then group them.", compact: true, showsIcon: false)
                     } else {
@@ -1732,13 +1730,11 @@ private struct SessionSupersetPickerSheet: View {
             cancelLabel: "Cancel"
         ) {
             ScrollView {
-                VStack(alignment: .leading, spacing: PlatonLayout.gapRow) {
+                VStack(alignment: .leading, spacing: PlatonLayout.gap) {
                     Text("Group \(exercises[sourceIndex].exerciseName) with a neighboring exercise in this finished workout. They will share one card. Recorded order never moves.")
                         .font(.system(size: PlatonType.sub, weight: .medium))
                         .foregroundStyle(PlatonColor.muted)
                         .lineSpacing(3)
-                        .padding(.top, 8)
-                        .padding(.bottom, 6)
                     if eligibleIndices.isEmpty {
                         PlatonEmptyState(message: "There is no neighboring exercise to group with yet — add one first, then group them.", compact: true, showsIcon: false)
                     } else {

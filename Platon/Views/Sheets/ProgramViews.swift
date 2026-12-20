@@ -990,7 +990,7 @@ struct ProgramSetupWizardView: View {
                         .buttonStyle(.plain)
                     }
                 }
-                .padding(.top, 11)
+                .padding(.top, PlatonLayout.gap)
                 // One card for the selected day. Training days
                 // reuse `summaryDayCard` unchanged; rest days
                 // get the same-geometry card with no exercise
@@ -1356,7 +1356,6 @@ struct ProgramsView: View {
                                 // new destination. Message split so
                                 // the title carries the headline.
                                 PlatonEmptyState(icon: "philosopher", title: "No programs yet", message: "Build your first with the setup wizard and it will live here.")
-                                    .padding(.top, 13)
                             }
                             ForEach(programs) { program in
                                 programCard(program)
@@ -1876,7 +1875,7 @@ struct ProgramWeekEditorView: View {
                             PlatonChip(text: "Active", kind: .solid)
                         }
                     }
-                    .padding(.top, 13)
+                    .padding(.top, PlatonLayout.gap)
                     // Patch 100.10.2: full-width field (was the 84pt
                     // `PlatonPInput` — the same bug Patch 100 fixed
                     // in the wizard summary: the field could never
@@ -1915,7 +1914,7 @@ struct ProgramWeekEditorView: View {
                             dayCard(day)
                         }
                     }
-                    .padding(.top, 15)
+                    .padding(.top, PlatonLayout.gap)
                 }
                 .padding(PlatonLayout.margin)
                 .padding(.bottom, PlatonLayout.bottomClearance)
@@ -2063,27 +2062,27 @@ struct TemplateWorkoutPickerView: View {
                                 .font(.system(size: PlatonType.sub, weight: .medium))
                                 .foregroundStyle(PlatonColor.muted)
                                 .lineSpacing(3)
-                                .padding(.top, 13)
+                                .padding(.top, PlatonLayout.gap)
                             Text("For \(Calendar.current.weekdaySymbols[weekday - 1])")
                                 .font(.system(size: PlatonType.sub, weight: .medium))
                                 .monospacedDigit()
                                 .foregroundStyle(PlatonColor.muted)
                                 .padding(.top, 4)
                             PlatonSearchField(placeholder: "Search workouts...", text: $query)
-                                .padding(.top, 11)
+                                .padding(.top, PlatonLayout.gap)
                             if sourcePrograms.isEmpty {
                                 PlatonEmptyState(icon: "philosopher", title: "No other programs", message: "No other saved programs have workouts to pick — create a new workout to get started.")
-                                .padding(.top, 13)
+                                .padding(.top, PlatonLayout.gap)
                             } else if filteredPrograms.isEmpty {
                                 PlatonEmptyState(message: "No workouts match that search.", compact: true, showsIcon: false)
-                                    .padding(.top, 13)
+                                    .padding(.top, PlatonLayout.gap)
                             } else {
                                 VStack(spacing: PlatonLayout.gap) {
                                     ForEach(filteredPrograms) { source in
                                         programCard(source)
                                     }
                                 }
-                                .padding(.top, 11)
+                                .padding(.top, PlatonLayout.gap)
                             }
                         }
                         .padding(.horizontal, PlatonLayout.margin)
@@ -2402,13 +2401,11 @@ struct ProgramDayEditorView: View {
                                 .font(.system(size: PlatonType.title3, weight: .bold))
                                 .tracking(PlatonType.trackingCardTitle)
                                 .foregroundStyle(PlatonColor.text)
-                                .padding(.top, 13)
                             PlatonCard(density: .flat, flatFill: PlatonColor.surface) {
                                 Text("Add an exercise to see the muscles this workout targets.")
                                     .font(.system(size: PlatonType.sub, weight: .medium))
                                     .foregroundStyle(PlatonColor.muted)
                             }
-                                .padding(.top, 11)
                         } else {
                             DayTargetMusclesRow(targets: targets)
                         }
@@ -2600,7 +2597,7 @@ struct ProgramDayEditorView: View {
                         Spacer()
                     }
                     .padding(.horizontal, PlatonLayout.margin)
-                    .padding(.top, 15)
+                    .padding(.top, PlatonLayout.gap)
                 }
                 .presentationDetents([.fraction(0.8)])
             }
@@ -3431,7 +3428,7 @@ private struct DayWarmupSheetView: View {
                     .font(.system(size: PlatonType.title2, weight: .bold))
                     .tracking(PlatonType.trackingValue)
                     .foregroundStyle(PlatonColor.text)
-                    .padding(.top, 15)
+                    .padding(.top, PlatonLayout.gap)
                 Text(warmupPlan.subtitle)
                     .font(.system(size: PlatonType.body, weight: .medium))
                     .foregroundStyle(PlatonColor.muted)
@@ -3455,7 +3452,7 @@ private struct DayWarmupSheetView: View {
                         .padding(.vertical, PlatonLayout.gap)
                     }
                 }
-                .padding(.top, 11)
+                .padding(.top, PlatonLayout.gap)
                 Spacer()
             }
             .padding(.horizontal, PlatonLayout.margin)
@@ -3527,31 +3524,31 @@ struct AddWorkoutMenuView: View {
                                 .font(.system(size: PlatonType.sub, weight: .medium))
                                 .foregroundStyle(PlatonColor.muted)
                                 .lineSpacing(3)
-                                .padding(.top, 13)
+                                .padding(.top, PlatonLayout.gap)
                             Text("For \(date.formatted(date: .abbreviated, time: .omitted))")
                                 .font(.system(size: PlatonType.sub, weight: .medium))
                                 .monospacedDigit()
                                 .foregroundStyle(PlatonColor.muted)
                                 .padding(.top, 4)
                             PlatonSearchField(placeholder: "Search workouts...", text: $query)
-                                .padding(.top, 11)
+                                .padding(.top, PlatonLayout.gap)
                             if programs.isEmpty {
                                 // Patch 100 Delta 3 (beauty #11):
                                 // avatar form. Creating a workout
                                 // happens from this screen's own
                                 // flows — no destination invented.
                                 PlatonEmptyState(icon: "philosopher", title: "No saved programs", message: "No saved programs yet — create a new workout to get started.")
-                                .padding(.top, 13)
+                                .padding(.top, PlatonLayout.gap)
                             } else if filteredPrograms.isEmpty {
                                 PlatonEmptyState(message: "No workouts match that search.", compact: true, showsIcon: false)
-                                    .padding(.top, 13)
+                                    .padding(.top, PlatonLayout.gap)
                             } else {
                                 VStack(spacing: PlatonLayout.gap) {
                                     ForEach(filteredPrograms) { program in
                                         programCard(program)
                                     }
                                 }
-                                .padding(.top, 11)
+                                .padding(.top, PlatonLayout.gap)
                             }
                         }
                         .padding(.horizontal, PlatonLayout.margin)
@@ -3889,7 +3886,7 @@ struct AddWorkoutBuilderView: View {
                     Text(addWorkoutDayLabel(for: date))
                         .font(.system(size: PlatonType.sub, weight: .semibold))
                         .foregroundStyle(PlatonColor.muted)
-                        .padding(.top, 13)
+                        .padding(.top, PlatonLayout.gap)
                     // Editable workout-name field, full width.
                     PlatonTextInput(placeholder: "Enter workout name", text: $workoutName)
                         .frame(maxWidth: .infinity)
@@ -3908,13 +3905,13 @@ struct AddWorkoutBuilderView: View {
                             .font(.system(size: PlatonType.title3, weight: .bold))
                             .tracking(PlatonType.trackingCardTitle)
                             .foregroundStyle(PlatonColor.text)
-                            .padding(.top, 13)
+                            .padding(.top, PlatonLayout.gap)
                         PlatonCard(density: .flat, flatFill: PlatonColor.surface) {
                             Text("Add an exercise to see the muscles this workout targets.")
                                 .font(.system(size: PlatonType.sub, weight: .medium))
                                 .foregroundStyle(PlatonColor.muted)
                         }
-                            .padding(.top, 11)
+                            .padding(.top, PlatonLayout.gap)
                     } else {
                         DayTargetMusclesRow(targets: targets)
                     }
@@ -4340,13 +4337,13 @@ struct ProgressReviewsView: View {
                         .font(.system(size: PlatonType.sub, weight: .medium))
                         .foregroundStyle(PlatonColor.muted)
                         .lineSpacing(3)
-                        .padding(.top, 13)
+                        .padding(.top, PlatonLayout.gap)
                     if orderedWorkouts.isEmpty {
                         // Patch 100 Delta 3 (beauty #11): avatar
                         // form; no action — reviews appear once
                         // workouts are finished.
                         PlatonEmptyState(icon: "philosopher", title: "Nothing to review", message: "No workouts have been completed yet, so there is nothing to review. Finish a workout and its completions start counting toward its first review.")
-                            .padding(.top, 13)
+                            .padding(.top, PlatonLayout.gap)
                     }
                     ForEach(orderedWorkouts, id: \.name) { item in
                         reviewSection(name: item.name, count: item.count)
@@ -4425,13 +4422,13 @@ struct ProgressReviewsView: View {
                     .font(.system(size: PlatonType.sub, weight: .medium))
                     .foregroundStyle(PlatonColor.muted)
                     .lineSpacing(3)
-                    .padding(.top, 11)
+                    .padding(.top, PlatonLayout.gap)
             } else if plateaued.isEmpty {
                 Text("Everything in the last block beat or matched its benchmark — no changes suggested; your plan stays as it is.")
                     .font(.system(size: PlatonType.sub, weight: .medium))
                     .foregroundStyle(PlatonColor.muted)
                     .lineSpacing(3)
-                    .padding(.top, 11)
+                    .padding(.top, PlatonLayout.gap)
             } else {
                 VStack(spacing: PlatonLayout.gap) {
                     ForEach(plateaued) { row in
@@ -4442,7 +4439,7 @@ struct ProgressReviewsView: View {
                         )
                     }
                 }
-                .padding(.top, 11)
+                .padding(.top, PlatonLayout.gap)
             }
             if count >= 4, buildingCount > 0 {
                 Text("\(buildingCount) newer exercise\(buildingCount == 1 ? " is" : "s are") still building data — not enough completions to judge yet.")
@@ -4452,7 +4449,7 @@ struct ProgressReviewsView: View {
                     .padding(.top, plateaued.isEmpty ? 14 : 10)
             }
         }
-        .padding(.top, 13)
+        .padding(.top, PlatonLayout.gap)
     }
 
     /// One INLINE `.qo-row` (v.126 L2867–2876; geometry verified
@@ -4629,12 +4626,12 @@ struct PlanEvolvesView: View {
                             .font(.system(size: PlatonType.title3, weight: .bold))
                             .tracking(PlatonType.trackingCardTitle)
                             .foregroundStyle(PlatonColor.text)
-                            .padding(.top, 13)
+                            .padding(.top, PlatonLayout.gap)
                         Text(section.body)
                             .font(.system(size: PlatonType.sub, weight: .medium))
                             .foregroundStyle(PlatonColor.muted)
                             .lineSpacing(3)
-                            .padding(.top, 11)
+                            .padding(.top, PlatonLayout.gap)
                     }
                 }
                 .padding(PlatonLayout.margin)
@@ -4743,7 +4740,7 @@ struct AccessoryWorkoutsView: View {
                                 .font(.system(size: PlatonType.sub, weight: .medium))
                                 .foregroundStyle(PlatonColor.muted)
                                 .lineSpacing(3)
-                                .padding(.top, 13)
+                                .padding(.top, PlatonLayout.gap)
                             if hostProgram != nil {
                                 VStack(alignment: .leading, spacing: PlatonLayout.gap) {
                                     if allRoutines.isEmpty {
@@ -4757,17 +4754,17 @@ struct AccessoryWorkoutsView: View {
                                         accessoryCard(routine)
                                     }
                                 }
-                                .padding(.top, 11)
+                                .padding(.top, PlatonLayout.gap)
                             } else {
                                 // Patch 100 Delta 3 (beauty #11):
                                 // avatar form; the "Set up your
                                 // program" button below is the
                                 // action.
                                 PlatonEmptyState(icon: "philosopher", title: "No accessory routines", message: "Create your first below.")
-                                    .padding(.top, 11)
+                                    .padding(.top, PlatonLayout.gap)
                                 Button("Set up your program") { showWizard = true }
                                     .platonSecondary()
-                                    .padding(.top, 13)
+                                    .padding(.top, PlatonLayout.gap)
                             }
                         }
                         .padding(PlatonLayout.margin)
@@ -5031,7 +5028,7 @@ struct AccessoryRoutineEditorView: View {
                         .font(.system(size: PlatonType.sub, weight: .medium))
                         .foregroundStyle(PlatonColor.muted)
                         .lineSpacing(3)
-                        .padding(.top, 13)
+                        .padding(.top, PlatonLayout.gap)
                     // Patch 100.10.2: full-width field, same 84pt
                     // `PlatonPInput` fix as the program-name field
                     // above — a routine name could never fit either.
@@ -5074,7 +5071,7 @@ struct AccessoryRoutineEditorView: View {
                             showHeader: false,
                             bottomPadding: 0
                         )
-                        .padding(.top, 13)
+                        .padding(.top, PlatonLayout.gap)
                     }
                     // `.logwrap` (L939): 18pt top, 2pt bottom.
                     // Save is BLOCKED when the name is blank or

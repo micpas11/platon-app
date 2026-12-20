@@ -1647,8 +1647,9 @@ private struct BeverageDetailPage: View {
                     }
                 }
                 // `.d2-oz-big` total (Patch 59, D-13): 34/700,
-                // −0.02em tracking, line-height 1, 18pt top margin
-                // (12pt stack spacing + 6pt here); unit 16/600
+                // −0.02em tracking, line-height 1; Patch 370 —
+                // separated by the stack's uniform `gap` only.
+                // Unit 16/600
                 // muted, no "total" word (Patch 91.5,
                 // user-directed). The "Enter an amount" fallback
                 // below is untouched (§10 gap — no reference
@@ -1663,7 +1664,6 @@ private struct BeverageDetailPage: View {
                             .font(.system(size: PlatonType.sub, weight: .semibold))
                             .foregroundStyle(PlatonColor.muted)
                     }
-                    .padding(.top, 6)
                 } else {
                     Text("Enter an amount")
                         .font(.system(size: PlatonType.title3, weight: .bold))
@@ -1747,11 +1747,11 @@ private struct BeverageDetailPage: View {
                     .disabled(!isAmountValid || isBeverageKeyboardUp)
                     .opacity(isBeverageKeyboardUp ? 0 : 1)
                     .accessibilityHidden(isBeverageKeyboardUp)
-                // `.logwrap` top gap (Patch 76, H-21): 12pt stack
-                // spacing + 6pt here = the reference 18pt top
-                // padding. Sticky pinning has no reference value
-                // for a pushed page (U-H2) and is not added.
-                .padding(.top, 6)
+                // `.logwrap` (Patch 76, H-21): Patch 370 — the
+                // stack's uniform `gap` separates the button;
+                // no top padding of its own. Sticky pinning has
+                // no reference value for a pushed page (U-H2)
+                // and is not added.
             }
             .padding(PlatonLayout.margin)
             .padding(.bottom, PlatonLayout.bottomClearance)
@@ -2754,14 +2754,15 @@ private struct BeverageSearchView: View {
     }
 
     /// "Results" header (Patch 117): the shared section
-    /// header with the same top padding the old local
-    /// `sectionHeader` helper carried. Patch 283 (reversing
+    /// header; Patch 370 — no `topPadding`, the parent
+    /// stack's uniform `gap` separates it. Patch 283
+    /// (reversing
     /// Patch 121, F58): the filter Menu is back on this
     /// header at the trailing edge, because the active
     /// filter now applies to typed results — it must stay
     /// visible while typing, including over the empty state.
     private var drinkResultsHeader: some View {
-        PlatonSectionHeader(title: "Results", topPadding: PlatonLayout.gap) {
+        PlatonSectionHeader(title: "Results") {
             drinkFilterControl
         }
     }
@@ -2832,7 +2833,6 @@ private struct BeverageSearchView: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .padding(.top, 6)
     }
 
     /// In-list section label for the picker (Patch 117;
@@ -3009,9 +3009,10 @@ private struct BeverageSearchView: View {
                 // empty), same single `visibleDrinks` evaluation
                 // (`drinks.isEmpty` here — the body's duplicate
                 // evaluation is gone), same centered row opening
-                // the empty form, same 12pt gap to the note via
-                // this VStack's spacing (the row's own top
-                // padding is unchanged). The Patch 128 / 121
+                // the empty form, separated from the note by
+                // this VStack's uniform `gap` (Patch 370: the
+                // row carries no top padding of its own). The
+                // Patch 128 / 121
                 // history of this row lives on
                 // `createCustomDrinkRow`'s doc comment.
                 VStack(alignment: .leading, spacing: PlatonLayout.gap) {
@@ -3903,10 +3904,10 @@ private struct NewDrinkPage: View {
                     .disabled(isNewDrinkKeyboardUp)
                     .opacity(isNewDrinkKeyboardUp ? 0 : 1)
                     .accessibilityHidden(isNewDrinkKeyboardUp)
-                // `.logwrap` top gap (Patch 76, H-21): 12pt stack
-                // spacing + 6pt here = the reference 18pt top
-                // padding, as on the detail page.
-                .padding(.top, 6)
+                // `.logwrap` (Patch 76, H-21): Patch 370 — the
+                // stack's uniform `gap` separates the button;
+                // no top padding of its own, as on the detail
+                // page.
             }
             .padding(PlatonLayout.margin)
             .padding(.bottom, PlatonLayout.bottomClearance)

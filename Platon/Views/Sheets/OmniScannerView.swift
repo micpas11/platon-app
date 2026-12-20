@@ -396,7 +396,6 @@ struct OmniScannerPage: View {
             Text("Or type or paste the barcode digits:")
                 .font(.system(size: PlatonType.sub, weight: .medium))
                 .foregroundStyle(PlatonColor.muted)
-                .padding(.top, 4)
             HStack(spacing: PlatonLayout.gapRow) {
                 PlatonTextInput(placeholder: "Barcode digits", text: $barcodeText)
                     .textInputAutocapitalization(.never)

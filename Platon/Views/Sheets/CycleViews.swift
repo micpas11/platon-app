@@ -208,7 +208,6 @@ struct CycleTrackingView: View {
                         if let phase = currentPhase(starts: starts),
                            let guidance = cycleGuidance[phase.phase] {
                             cycleSetNote(guidance.intro)
-                                .padding(.top, 2)
                             Group {
                                 cycleSection(title: "Training", body: guidance.training, research: guidance.trainingResearch, key: "training")
                                 cycleSection(title: "Nutrition", body: guidance.nutrition, research: guidance.nutritionResearch, key: "nutrition")
@@ -346,7 +345,6 @@ struct CycleTrackingView: View {
         .padding(15)
         .background(PlatonColor.cycleSoft)
         .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS, style: .continuous))
-        .padding(.top, 13)
     }
 
     /// "Calendar & history" `.wk-opt` button (v.126 L39735,
@@ -418,7 +416,7 @@ struct CycleTrackingView: View {
     private var cycleEmptyNotes: some View {
         VStack(alignment: .leading, spacing: 0) {
             cycleSetNote("No period logged yet. Log one from the daily weigh-in — \"Period started? → Log it\" — or set your last period start in Settings → Cycle tracking, and your phase guidance will show here.")
-                .padding(.top, 15)
+                .padding(.top, PlatonLayout.gap)
             cycleSetNote("On hormonal birth control or don't get a period? Pregnancy and postpartum tracking is not available in this build.")
                 .padding(.top, 12)
         }
@@ -543,7 +541,7 @@ struct CycleTrackingView: View {
                 .font(.system(size: PlatonType.title2, weight: .bold))
                 .tracking(PlatonType.trackingValue)
                 .foregroundStyle(PlatonColor.text)
-                .padding(.top, 15)
+                .padding(.top, PlatonLayout.gap)
             LazyVGrid(
                 columns: Array(repeating: GridItem(.flexible(), spacing: 4), count: 7),
                 spacing: 4
@@ -693,7 +691,7 @@ struct CycleTrackingView: View {
                     .font(.system(size: PlatonType.title3, weight: .bold))
                     .tracking(PlatonType.trackingCardTitle)
                     .foregroundStyle(PlatonColor.text)
-                    .padding(.top, 13)
+                    .padding(.top, PlatonLayout.gap)
                 Text("Recent cycles: " + trend.intervalsDays.suffix(6).map { "\($0) days" }.joined(separator: ", "))
                     .font(.system(size: PlatonType.sub, weight: .medium))
                     .foregroundStyle(PlatonColor.text)
@@ -711,7 +709,7 @@ struct CycleTrackingView: View {
             }
         } else {
             cycleSetNote("Log a second period start and your cycle trend — average, shortest, longest, and a predicted window — will show here.")
-                .padding(.top, 13)
+                .padding(.top, PlatonLayout.gap)
         }
     }
 
@@ -726,13 +724,13 @@ struct CycleTrackingView: View {
                 .font(.system(size: PlatonType.title3, weight: .bold))
                 .tracking(PlatonType.trackingCardTitle)
                 .foregroundStyle(PlatonColor.text)
-                .padding(.top, 13)
+                .padding(.top, PlatonLayout.gap)
             VStack(spacing: 0) {
                 ForEach(Array(ordered.enumerated()), id: \.offset) { index, start in
                     cycleHistoryRow(start: start, index: index, ordered: ordered)
                 }
             }
-            .padding(.top, 11)
+            .padding(.top, PlatonLayout.gap)
             Text("Delete a wrong date, then log the correct one, to fix a mistyped start.")
                 .font(.system(size: PlatonType.sub, weight: .medium))
                 .foregroundStyle(PlatonColor.muted)

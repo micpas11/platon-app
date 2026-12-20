@@ -5012,8 +5012,9 @@ private struct LiveProgressHeader: View, Equatable {
         // flex-1 (height 9, link fill) + the count muted
         // 16/600 tabular as "done/total" exercises (Patch
         // 184: the count is exercises, not sets; no word
-        // "exercises"), gap 12. The 4pt top padding + the
-        // parent stack's 12 = the 16pt margin-top. The old
+        // "exercises"), gap 12. Patch 370: no top padding of
+        // its own — the parent stack's uniform `gap` separates
+        // it. The old
         // "Started …" line is gone: the timer row carries
         // the elapsed display instead (Patch 178). In Review
         // mode the timer shows the stored duration in whole
@@ -5035,7 +5036,6 @@ private struct LiveProgressHeader: View, Equatable {
                     .foregroundStyle(PlatonColor.muted)
             }
         }
-        .padding(.top, 4)
     }
 
     /// Live elapsed timer cluster (Patch 178): stopwatch
@@ -6371,8 +6371,9 @@ struct LiveWorkoutView: View {
 
     /// `.live-addrow` (W-41/W-43): the "+ Add exercise" row
     /// after all cards — 700, 52pt min-height, r16, 1.5px
-    /// dashed border, surface background, 14px padding, top
-    /// gap 14 (the parent stack's 12 + 2 here). The dashed
+    /// dashed border, surface background, 14px padding.
+    /// Patch 370: no top padding — the parent stack's uniform
+    /// `gap` separates it from the last card. The dashed
     /// values belong to THIS row, not to "+ Add Set" (which
     /// is a plain `.live-foot` button inside each card).
     private var liveAddExerciseRow: some View {
@@ -6388,7 +6389,6 @@ struct LiveWorkoutView: View {
                     .strokeBorder(PlatonColor.line, style: StrokeStyle(lineWidth: 1.5, dash: [6, 5]))
             )
             .buttonStyle(.plain)
-            .padding(.top, 2)
     }
 
     @ViewBuilder

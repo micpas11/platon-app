@@ -1144,9 +1144,10 @@ struct NutritionView: View {
                 .accessibilityLabel("Add food to \(meal.label)")
             }
             if isExpanded {
-                // D25: expanded items padding 2/0/10, row gap 9;
+                // D25: expanded items padding 2 top, uniform
+                // `gap` bottom, row gap `gapRow` (Patch 370);
                 // the extra "N cal total" line is removed.
-                VStack(alignment: .leading, spacing: 9) {
+                VStack(alignment: .leading, spacing: PlatonLayout.gapRow) {
                     // Patch 278: same-surface sweep — expanded
                     // empty meal drops its "Nothing logged yet."
                     // line too; the empty section is obvious and
@@ -1221,7 +1222,7 @@ struct NutritionView: View {
                     }
                 }
                 .padding(.top, 2)
-                .padding(.bottom, 10)
+                .padding(.bottom, PlatonLayout.gap)
             }
         }
         // Patch 267: a collapsed (or empty) meal section is a
@@ -1731,9 +1732,11 @@ private struct CopyMealsPage: View {
         // chevron discards without copying.
         VStack(alignment: .leading, spacing: PlatonLayout.gap) {
             // `.cm-banner` (L2742–2746): 16/600 link, link-soft
-            // fill, 13/15 padding, gap 9, 17px icon, margin-top 16
-            // (first child — the pushed page's top padding stands
-            // in for the sheet-top row above it).
+            // fill, 13/15 padding, gap 9, 17px icon. Patch 370:
+            // no top padding of its own (first child — the pushed
+            // page's top padding stands in for the sheet-top row
+            // above it); the root stack's uniform `gap` separates
+            // everything below.
             HStack(spacing: 9) {
                 CmBannerIconShape()
                     .stroke(PlatonColor.accent, style: StrokeStyle(lineWidth: 2.2, lineCap: .round, lineJoin: .round))
@@ -1747,9 +1750,9 @@ private struct CopyMealsPage: View {
             .background(PlatonColor.linkSoft)
             .foregroundStyle(PlatonColor.accent)
             .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS, style: .continuous))
-            .padding(.top, 13)
-            // `.cm-monthnav` (L2747): margin-top 20 = the 12pt
-            // stack gap + 8pt here. Month label `.cm-mlabel`
+            // `.cm-monthnav` (L2747): Patch 370 — separated by
+            // the root stack's uniform `gap` only. Month label
+            // `.cm-mlabel`
             // (L2748): 18/700, −0.015em = −0.27pt at 18pt, full
             // month + year ("November 2026"). Nav buttons
             // `.cm-navbtn` (L2749): 36px circles, glass-line,
@@ -1791,12 +1794,11 @@ private struct CopyMealsPage: View {
                 .buttonStyle(.plain)
                 .accessibilityLabel("Next month")
             }
-            .padding(.top, 8)
             // Weekday header + grid, one spacing-0 block:
-            // `.cm-dow` margin-top 16 = the 12pt stack gap + 4pt
-            // here; spans carry 4pt vertical padding (L2756).
-            // `.cm-grid` margin-top 4 (L2757) is the grid's top
-            // padding inside this block.
+            // Patch 370 — separated by the root stack's uniform
+            // `gap` only; spans carry 4pt vertical padding
+            // (L2756). `.cm-grid` margin-top 4 (L2757) stays as
+            // the grid's top padding inside this block.
             VStack(spacing: 0) {
                 LazyVGrid(columns: gridColumns, spacing: 4) {
                     // Patch 295: enumerated identity — "T"/"S"
@@ -1816,11 +1818,11 @@ private struct CopyMealsPage: View {
                 }
                 .padding(.top, 4)
             }
-            .padding(.top, 4)
             // `.cm-legend` (L2770–2773): 2 items, 14/500 muted,
             // gap 20/7, 7px volt dot, 15×15 r5 dashed box, dynamic
-            // destination label ("destination (Nov 30)"). Margin
-            // -top 14 = the 12pt stack gap + 2pt here.
+            // destination label ("destination (Nov 30)"). Patch
+            // 370: separated by the root stack's uniform `gap`
+            // only.
             HStack(spacing: 11) {
                 HStack(spacing: 7) {
                     Circle().fill(PlatonColor.volt).frame(width: 7, height: 7)
@@ -1837,16 +1839,13 @@ private struct CopyMealsPage: View {
                         .foregroundStyle(PlatonColor.muted)
                 }
             }
-            .padding(.top, 2)
-            // `.cm-sec-title` (L2774): 16/700 −0.24pt, margin
-            // 22/0/12 — 22 above = the 12pt stack gap + 10pt
-            // here; 12 below is the stack gap to what follows.
-            // Title date via `dayShortFor` (L33884).
+            // `.cm-sec-title` (L2774): 16/700 −0.24pt. Patch 370:
+            // the root stack's uniform `gap` separates it above
+            // and below. Title date via `dayShortFor` (L33884).
             Text("Select Meals from \(dayShortLabel(sourceDate))")
                 .font(.system(size: PlatonType.body, weight: .bold))
                 .tracking(PlatonType.trackingSection)
                 .foregroundStyle(PlatonColor.text)
-                .padding(.top, 10)
             // Meal rows render ONLY when applicable: on same-day
             // or empty days the JS returns early with only a
             // `.cm-note` (L34013–34029) — no meal cards at all.
@@ -4592,11 +4591,12 @@ private struct FullBreakdownPage: View {
     }
 
     /// One `.bd-card`: the heading sits OUTSIDE the flat card.
-    /// `.bd-sec` (L1020) margin 24px 0 10px: the 10pt below the
-    /// heading is the heading's bottom padding, and the 24pt
-    /// above it is the 12pt stack gap + this 12pt top padding
-    /// (every section, including the first, which follows the
-    /// date line). The card is surface, radius 18, padding 6/16.
+    /// `.bd-sec` (L1020): the 10pt below the heading is the
+    /// heading's bottom padding (internal, kept); Patch 370 —
+    /// above the section is the root stack's uniform `gap`
+    /// only, no top padding of its own (every section,
+    /// including the first, which follows the date line). The
+    /// card is surface, radius 18, padding 6/16.
     private func breakdownSection<Content: View>(title: String, @ViewBuilder content: () -> Content) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             Text(title)
@@ -4610,7 +4610,6 @@ private struct FullBreakdownPage: View {
                 .background(PlatonColor.surface)
                 .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS, style: .continuous))
         }
-        .padding(.top, 12)
     }
 
     private var bdDivider: some View {

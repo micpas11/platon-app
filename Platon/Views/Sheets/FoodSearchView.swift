@@ -1748,7 +1748,6 @@ struct FoodSearchView: View {
         .overlay(alignment: .bottom) {
             Rectangle().fill(PlatonColor.line).frame(height: 1)
         }
-        .padding(.top, 8)
     }
 
     /// Patch 120 (N-17), repositioned by Patch 120.1: the
@@ -1802,7 +1801,6 @@ struct FoodSearchView: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .padding(.top, 6)
     }
 
     /// Patch 335: the inline Describe bar — a meal estimate,
@@ -2039,8 +2037,8 @@ struct FoodSearchView: View {
             // row recycling overlapped row text while
             // scrolling (Patch 344, Meals list; Dec 20 video,
             // Recents/results).
-            VStack(spacing: 10) {
-                PlatonSectionHeader(title: "Often logged together", topPadding: PlatonLayout.gap) {
+            VStack(spacing: PlatonLayout.gapRow) {
+                PlatonSectionHeader(title: "Often logged together") {
                     filterControl
                 }
                 ForEach(filteredPairedItems, id: \.id) { item in
@@ -2053,7 +2051,7 @@ struct FoodSearchView: View {
     private var recentsList: some View {
         let favoriteKeys = historyBundle.expandedFavoriteKeys
         return ScrollView {
-            VStack(alignment: .leading, spacing: 10) {
+            VStack(alignment: .leading, spacing: PlatonLayout.gapRow) {
                 // D29: the shared header is now 16/700 (verified —
                 // not double-applied). Its 12pt top padding plus
                 // the parent stack's 12pt gap gives the reference
@@ -2073,9 +2071,6 @@ struct FoodSearchView: View {
                 PlatonSectionHeader(title: "Recents") {
                     filterControl
                 }
-                    .padding(.top, 12)
-                    // Patch 352: rebased — header bottom pad gone (was -8 against it).
-                    .padding(.bottom, 1.5)
                 if filteredRecentItems.isEmpty {
                     Text(filterEmptyBrowseNote)
                         .font(.system(size: PlatonType.sub, weight: .medium))
@@ -2097,7 +2092,7 @@ struct FoodSearchView: View {
     private var foodResultsList: some View {
         let favoriteKeys = historyBundle.expandedFavoriteKeys
         return ScrollView {
-            VStack(spacing: 10) {
+            VStack(spacing: PlatonLayout.gapRow) {
                 // Patch 206 (F154): one flat ranked list — the
                 // engine order (favorites, boost, often-logged,
                 // tier) with customs merged by rank. No history
@@ -2209,7 +2204,7 @@ struct FoodSearchView: View {
                     // overlapped their text while scrolling the
                     // Meals list (Dec 20 video). Saved meals are
                     // a short list; render them all.
-                    VStack(spacing: 10) {
+                    VStack(spacing: PlatonLayout.gapRow) {
                         ForEach(savedMeals) { meal in
                             // D30: `.librow` geometry, built
                             // locally — the shared PlatonCardRow
@@ -2284,7 +2279,7 @@ struct FoodSearchView: View {
                 }
             } else {
                 ScrollView {
-                    VStack(spacing: 10) {
+                    VStack(spacing: PlatonLayout.gapRow) {
                         ForEach(recipes) { recipe in
                             recipeRow(recipe)
                         }

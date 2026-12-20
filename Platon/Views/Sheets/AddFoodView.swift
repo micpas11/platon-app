@@ -481,8 +481,6 @@ struct AddFoodView: View {
                     statColumn(label: "Carbs", value: scaledCarbs, listed: effectiveFood.carbs != nil, color: PlatonColor.carbs, unitSmall: true)
                     statColumn(label: "Fat", value: scaledFat, listed: effectiveFood.fat != nil, color: PlatonColor.fat, unitSmall: true)
                 }
-                .padding(.top, 10)
-                .padding(.bottom, 6)
 
                 // `.prow` Portion row (surface, radius 18, padding
                 // 14/16, 16/600) with the 84pt centred 16/700
@@ -611,7 +609,6 @@ struct AddFoodView: View {
                             .frame(minHeight: PlatonLayout.hitTarget)
                             .contentShape(Rectangle())
                     }
-                    .padding(.top, 2)
                 }
 
                 if let unavailableText = conversionUnavailableText {
@@ -679,8 +676,6 @@ struct AddFoodView: View {
                 Text("Nutrition facts")
                     .font(.system(size: PlatonType.body, weight: .bold))
                     .foregroundStyle(PlatonColor.text)
-                    .padding(.top, 12)
-                    .padding(.bottom, 2)
                 VStack(spacing: 0) {
                     factRow(label: servingFactLabel, value: servingFactValue, showDivider: false)
                     factRow(label: "Calories", value: factValue(scaledCalories, listed: true, unit: "Cal"))

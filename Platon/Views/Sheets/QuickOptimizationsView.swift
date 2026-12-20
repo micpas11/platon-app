@@ -141,7 +141,7 @@ struct QuickOptimizationsView: View {
                     Text("Based on your last 4 workouts")
                         .platonEyebrow()
                         .textCase(.uppercase)
-                        .padding(.top, 15)
+                        .padding(.top, PlatonLayout.gap)
                     // `.dname` (L900–901): 20/700, −0.02em,
                     // line-height 1.2; inline margin-top 8 in
                     // `openQO` (L38092/L38099). The count span
@@ -310,7 +310,7 @@ struct QuickOptimizationsView: View {
                                 .overlay(RoundedRectangle(cornerRadius: PlatonLayout.radiusS, style: .continuous).stroke(PlatonColor.line, lineWidth: 1))
                             }
                         }
-                        .padding(.top, 11)
+                        .padding(.top, PlatonLayout.gap)
                     }
                     // Building-data footer note (L38104–L38106):
                     // `.set-note`, margin-top 14. Count only —
@@ -320,7 +320,7 @@ struct QuickOptimizationsView: View {
                             .font(.system(size: PlatonType.sub, weight: .medium))
                             .lineSpacing(3)
                             .foregroundStyle(PlatonColor.muted)
-                            .padding(.top, 11)
+                            .padding(.top, PlatonLayout.gap)
                     }
                 }
                 .padding(PlatonLayout.margin)
