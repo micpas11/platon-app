@@ -159,6 +159,15 @@ struct SettingsView: View {
                         subtitle: profileRowSubtitle(profile),
                     detail: .profile)
 
+                    // Patch 371: Your goal is its own section —
+                    // it changes, the profile does not. Sits
+                    // between Profile and Nutrition targets.
+                    settingsRow(
+                        icon: "target",
+                        title: "Your goal",
+                        subtitle: goalSummary(profile),
+                    detail: .goal)
+
                     // Patch 59 (S-01): Nutrition targets is 2nd
                     // (after Profile), Appearance 3rd.
                     settingsRow(
@@ -482,10 +491,13 @@ struct SettingsView: View {
         switch detail {
         case .profile:
             // Pushed with isPushed: true, so ProfileSetupView
-            // renders its step content directly in this stack
-            // (no nested NavigationStack, no nested sheet). Its
-            // per-step inline titles + opaque toolbar are its own.
+            // renders directly in this stack (no nested
+            // NavigationStack, no nested sheet). Patch 371:
+            // locked behind the top-left pencil.
             ProfileSetupView(profile: profile, isPushed: true)
+        case .goal:
+            // Patch 371: goal + pace + activity, its own section.
+            ProfileSetupView(profile: profile, isPushed: true, goalOnly: true)
         case .export:
             // Owned by Worker E (ExportView): a pushed page, no
             // own NavigationStack (converted in Patch 24).
@@ -923,7 +935,7 @@ struct SettingsView: View {
                 }
                 setNoteText(cycleStatusNote(profile))
             }
-        case .profile, .export, .legal, .cycleLog, .peloton, .mesocycle, .nutrition:
+        case .profile, .goal, .export, .legal, .cycleLog, .peloton, .mesocycle, .nutrition:
             // Handled by their own detailDestination branches
             // (.mesocycle renders the shared detail view there;
             // this arm only keeps this switch exhaustive).
@@ -966,6 +978,20 @@ struct SettingsView: View {
                 parts.append("\(String(format: "%.1f", weight)) lbs")
             }
         }
+        return parts.joined(separator: " · ")
+    }
+
+    /// Patch 371: Your goal row subtitle — goal, pace when it
+    /// has one, and activity level.
+    private func goalSummary(_ profile: Profile) -> String {
+        var parts = [profile.goal.label]
+        if profile.goal != .maintain, profile.paceLbsPerWeek > 0 {
+            let pace = profile.unitsWeight == .kilograms
+                ? "\(lbsToKg(profile.paceLbsPerWeek).cleanNumber) kg/week"
+                : "\(profile.paceLbsPerWeek.cleanNumber) lbs/week"
+            parts.append(pace)
+        }
+        parts.append(profile.activityLevel.label)
         return parts.joined(separator: " · ")
     }
 
@@ -3270,7 +3296,7 @@ private struct EquipmentProfileDetailView: View {
 }
 
 private enum SettingsDetail: Identifiable, Hashable {
-    case profile, appearance, mesocycle, dexa, checkin, preferences, health, peloton, cycle, nutrition, export, cycleLog, equipment, calendar
+    case profile, goal, appearance, mesocycle, dexa, checkin, preferences, health, peloton, cycle, nutrition, export, cycleLog, equipment, calendar
     case legal(LegalView.Document)
 
     var id: Self { self }
@@ -3278,6 +3304,7 @@ private enum SettingsDetail: Identifiable, Hashable {
     var title: String {
         switch self {
         case .profile: return "Profile"
+        case .goal: return "Your goal"
         case .appearance: return "Appearance"
         case .mesocycle: return "Mesocycle"
         case .dexa: return "DEXA"

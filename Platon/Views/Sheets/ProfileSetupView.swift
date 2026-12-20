@@ -13,25 +13,17 @@ import UIKit
 /// (`isPushed: true`), which renders the same content directly in
 /// the host stack with no nested stack — a nested NavigationStack
 /// would hide the host back chevron and double the nav bar.
-/// Step 1: sex (Female/Male only, required), age, height, and current
+/// Patch 371: profile page only — locked in edit mode behind
+/// the top-left pencil; goal + pace + activity live in their
+/// own Settings section (`goalOnly`), and the macros step is
+/// gone (Nutrition targets owns macros). First run saves the
+/// profile alone; goal/activity defaults stand until changed
+/// in Settings.
+/// Profile: sex (Female/Male only, required), age, height, and current
 /// weight — the weight field appears ONLY at first-run setup. In edit
 /// mode step 1 shows the 7-day rolling median weight read-only
 /// instead: weight is asked once at setup and afterwards comes from
 /// logged weigh-ins (Dec 6, 2026 decision).
-/// Step 2: goal + pace + activity level (the TDEE picker).
-/// Step 3: macro recommendation — confirm it, or pick your own.
-/// First run has NO skip: there is no "Set up later" / Cancel button
-/// and swipe-to-dismiss is disabled until the macros step is
-/// confirmed. This supersedes the earlier "Set up later leaves the
-/// app fully usable" rule. Settings-initiated editing keeps Cancel
-/// (sheet mode) or the host back chevron (pushed mode).
-/// First-run setup never prefills from a stored profile: drafts start
-/// blank and the onAppear prefill runs in edit mode only. The step-3
-/// recommendation is computed from the entered drafts only at first
-/// run; in edit mode it uses the weigh-in-derived weight (see
-/// `tdeeWeight`), never the stored setup-time weight. Picker-only
-/// in both modes (Mifflin-St Jeor BMR x activity picker, no
-/// measured-activity blend).
 struct ProfileSetupView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.modelContext) private var modelContext
@@ -47,6 +39,26 @@ struct ProfileSetupView: View {
     /// from DashboardView. Never true together with `isFirstRun`:
     /// the pushed path is always edit mode.
     var isPushed: Bool = false
+    /// Patch 371: Settings → Your goal pushes this view in
+    /// goal-only mode — it opens on the goal/pace/activity page
+    /// and never shows the profile fields or the pencil.
+    var goalOnly: Bool = false
+
+    init(profile: Profile, isFirstRun: Bool = false, isPushed: Bool = false, goalOnly: Bool = false) {
+        self.profile = profile
+        self.isFirstRun = isFirstRun
+        self.isPushed = isPushed
+        self.goalOnly = goalOnly
+        _step = State(initialValue: goalOnly ? 2 : 1)
+    }
+
+    /// Patch 371: edit-mode profile fields are locked until the
+    /// top-left pencil is tapped; tapping it again validates,
+    /// saves, and re-locks. First-run setup is never locked.
+    @State private var isEditingProfile = false
+    private var profileFieldsLocked: Bool {
+        !isFirstRun && !goalOnly && !isEditingProfile
+    }
     /// Edit-mode prefill runs once, on first appear: a second
     /// onAppear (e.g. returning to a pushed page) must not reload
     /// stored values over in-progress drafts.
@@ -106,32 +118,9 @@ struct ProfileSetupView: View {
         modelContext.platonSaveChecked()
     }
 
-    /// The weight the step-3 recommendation may use in edit mode:
-    /// the rolling median once at least 3 distinct days in the last
-    /// 7 carry a weigh-in, else nil (then the "few days" message
-    /// shows instead of a recommendation).
-    private var calculationWeight: Double? {
-        Platon.tdeeWeight(
-            weighIns: weighIns.map { (date: $0.date, weightLbs: $0.weightLbs) },
-            endDate: Date()
-        )
-    }
-
-    /// The weight text the step-3 recommendation resolves from: the
-    /// typed field at first-run setup; in edit mode the weigh-in
-    /// derived weight in display units (or blank when there is not
-    /// yet enough weigh-in data, so the recommendation is absent).
-    /// The stored setup-time weight is never reused here.
-    private var recommendationWeightText: String {
-        guard !isFirstRun else { return weightText }
-        guard let weight = calculationWeight else { return "" }
-        let display = profile.unitsWeight == .kilograms ? lbsToKg(weight) : weight
-        return String(format: "%.1f", display)
-    }
-
     /// First-run handoff flag (contract with the program wizard):
-    /// set to true when first-run setup is confirmed on the macros
-    /// step. The wizard (owned by another worker) reads and clears
+    /// set to true when first-run profile setup is saved (Patch 371).
+    /// The wizard reads and clears
     /// it; setup itself never presents the wizard. Edit-mode saves
     /// never touch it.
     static let firstRunNeedsProgramKey = "platon.firstRunNeedsProgram"
@@ -161,29 +150,8 @@ struct ProfileSetupView: View {
     @State private var weightError: String?
     @State private var paceError: String?
     @State private var paceClampMessage: String?
-    @State private var useCustomMacros = false
-    @State private var customCaloriesText: String = ""
-    @State private var customProteinText: String = ""
-    @State private var customCarbsText: String = ""
-    @State private var customFatText: String = ""
-    /// Patch 31 (SM-2): the fingerprint of the draft inputs the
-    /// custom fields were last seeded from, and whether the user
-    /// has hand-edited a custom field since (focus into a field
-    /// marks it — seeding never focuses a field, so seeding
-    /// itself cannot set the flag). Re-seeding happens on step-3
-    /// entry only when the fingerprint changed and the user has
-    /// not hand-edited.
-    @State private var seededFingerprint: String?
-    @State private var customEditedAfterSeed = false
-    /// Patch 31 (UM-18/UH-5): step-3 discard guard state.
-    @State private var showStepThreeDiscardAlert = false
-    /// Patch 206 (W5-21d): confirming "Use recommended" when
-    /// stored customs would be cleared.
-    @State private var showUseRecommendedConfirm = false
-    /// Patch 206 (W5-21b): custom pace as typed, in display
-    /// units; `paceText` stays lb/week internally.
+    /// Custom pace as typed, in display units; `paceText` stays lb/week.
     @State private var customPaceText: String = ""
-
     /// Patch 105: keyboard lift state, mirroring Patch 104.3's
     /// `AddFoodView` wiring — the shared
     /// `KeyboardOverlapReader` reports the overlap and whether
@@ -198,16 +166,6 @@ struct ProfileSetupView: View {
     /// the same 0.5pt threshold Patch 104.3 uses.
     private var setupKeyboardLift: CGFloat {
         setupKeyboardHeight > 0.5 ? setupKeyboardHeight : 0
-    }
-
-    /// Whether the current step's primary action is disabled:
-    /// only step 3's custom-macro save has a validity guard;
-    /// the Continue buttons and "Use recommended" validate in
-    /// their actions instead. Applied per copy so the in-flow
-    /// copy can combine it with the keyboard-up hide in one
-    /// `.disabled` call.
-    private var stepPrimaryDisabled: Bool {
-        step == 3 && useCustomMacros && !customMacrosValid
     }
 
     private var useMetricLength: Bool { profile.unitsLength == .centimeters }
@@ -226,7 +184,7 @@ struct ProfileSetupView: View {
                 }
             }
         }
-        .platonInstantTransition(value: step) // Patch 332: step swap cuts
+        .platonInstantTransition(value: step) // Patch 332: page swap cuts
         .onAppear {
             // Patch 359: stored current weight follows the trend
             // on every edit-mode appear, not only the first.
@@ -250,29 +208,35 @@ struct ProfileSetupView: View {
     /// step 1 in edit mode keeps Cancel.
     /// The step title, shared by sheet and pushed chrome.
     private var stepTitle: String {
-        step == 1 ? (isFirstRun ? "Set up your profile" : "Your profile") : step == 2 ? "Your goal" : "Your macros"
+        step == 2 ? "Your goal" : (isFirstRun ? "Set up your profile" : "Your profile")
     }
 
-    /// Patch 206 (F239): chrome back — step 3 discard guard,
-    /// steps 2–3 step back, edit step 1 dismisses. First-run
-    /// step 1 never shows the control.
+    /// Edit-mode fields auto-save as made once unlocked (Patch
+    /// 371: locked fields never write). Goal-page fields
+    /// auto-save the same way. First-run drafts save only on
+    /// Save profile. Only valid fields write.
     private func setupBackTapped() {
         flushAutoSaveProfileEdits()
-        if step == 3, stepThreeHasUnsavedChanges {
-            showStepThreeDiscardAlert = true
-        } else if step > 1 {
-            step -= 1
-        } else if !isFirstRun {
+        if !isFirstRun {
             dismiss()
         }
     }
 
-    /// Patch 206 (F202) VETO-FLAG: edit-mode step 1/2 fields
-    /// auto-save as made (standing auto-save rule), so Back /
-    /// Cancel no longer silently discards them. First-run
-    /// drafts still save only at finishTargets (gate
-    /// untouched); macro targets still confirm on step 3.
-    /// Only valid fields write (saveProfileFields guards).
+    /// Patch 371: the little pencil at the top left, beside the
+    /// back circle. Locked -> unlock for editing. Editing ->
+    /// validate, save, and lock again; invalid fields stay
+    /// unlocked with their errors showing.
+    private func profilePencilTapped() {
+        if isEditingProfile {
+            guard validateStepOne() else { return }
+            flushAutoSaveProfileEdits()
+            UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+            isEditingProfile = false
+        } else {
+            isEditingProfile = true
+        }
+    }
+
     @State private var autoSaveTask: Task<Void, Never>?
 
     /// Patch 295: debounced — typing "35" used to save age
@@ -282,7 +246,7 @@ struct ProfileSetupView: View {
     /// while the keyboard is still up; flush on back /
     /// Continue / disappear below.
     private func autoSaveProfileEdits() {
-        guard !isFirstRun, didLoadFromProfile else { return }
+        guard !isFirstRun, didLoadFromProfile, !profileFieldsLocked else { return }
         autoSaveTask?.cancel()
         autoSaveTask = Task { @MainActor in
             try? await Task.sleep(nanoseconds: 900_000_000)
@@ -291,7 +255,7 @@ struct ProfileSetupView: View {
                 autoSaveProfileEdits()
                 return
             }
-            saveProfileFields()
+            saveProfileFields(includeGoal: goalOnly)
             modelContext.platonSaveChecked()
         }
     }
@@ -299,16 +263,9 @@ struct ProfileSetupView: View {
     private func flushAutoSaveProfileEdits() {
         autoSaveTask?.cancel()
         autoSaveTask = nil
-        guard !isFirstRun, didLoadFromProfile else { return }
-        saveProfileFields()
+        guard !isFirstRun, didLoadFromProfile, !profileFieldsLocked else { return }
+        saveProfileFields(includeGoal: goalOnly)
         modelContext.platonSaveChecked()
-    }
-
-    private var storedHasCustoms: Bool {
-        profile.customCalorieCenter != nil
-            && profile.customProteinTop != nil
-            && profile.customCarbsTop != nil
-            && profile.customFatTop != nil
     }
 
     private var setupContent: some View {
@@ -319,10 +276,8 @@ struct ProfileSetupView: View {
             VStack(spacing: PlatonLayout.gap) {
                 if step == 1 {
                     stepOne
-                } else if step == 2 {
-                    stepTwo
                 } else {
-                    stepThree
+                    stepTwo
                 }
             }
             .padding(PlatonLayout.margin)
@@ -383,7 +338,6 @@ struct ProfileSetupView: View {
             if isSetupKeyboardUp {
                 HStack(alignment: .bottom, spacing: 10) {
                     stepPrimaryButton
-                        .disabled(stepPrimaryDisabled)
                     setupDonePill
                 }
                 .padding(.horizontal, PlatonLayout.margin)
@@ -395,6 +349,29 @@ struct ProfileSetupView: View {
                 // ghosting/duplicating rows and the in-flow button
                 // (user videos Dec 15, 2026; same root as Patch 129).
                 .animation(PlatonMotion.keyboard, value: setupKeyboardLift)
+            }
+        }
+        // Patch 371: pencil at the top left of the window,
+        // beside the back circle (44pt hit target, 36pt circle
+        // like back). Edit-mode profile only — first run is
+        // unlocked already and the goal page has no lock.
+        .overlay(alignment: .topLeading) {
+            if !isFirstRun, !goalOnly {
+                Button(action: profilePencilTapped) {
+                    Image(systemName: "pencil")
+                        .font(.system(size: PlatonLayout.glyphIconButton, weight: .semibold))
+                        .foregroundStyle(isEditingProfile ? PlatonColor.accent : PlatonColor.muted)
+                        .frame(width: PlatonLayout.iconButtonSize, height: PlatonLayout.iconButtonSize)
+                        .background(PlatonColor.surfaceSecondary)
+                        .clipShape(Circle())
+                        .overlay(Circle().stroke(isEditingProfile ? PlatonColor.accent : PlatonColor.glassLine, lineWidth: 1))
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(isEditingProfile ? "Lock profile" : "Edit profile")
+                .padding(.leading, PlatonLayout.margin + 44 + PlatonLayout.gap)
+                .padding(.top, PlatonLayout.margin)
             }
         }
         // Patch 206 (F202): edit-mode auto-save.
@@ -409,111 +386,28 @@ struct ProfileSetupView: View {
         .onChange(of: paceText) { _, _ in autoSaveProfileEdits() }
         .onChange(of: activityLevel) { _, _ in autoSaveProfileEdits() }
         .onDisappear { flushAutoSaveProfileEdits() }
-        // Patch 126 (P10): the step-3 discard confirm is a
-        // custom centered dialog above the floating pills, not
-        // a system alert.
-        .overlay {
-            if showStepThreeDiscardAlert {
-                PlatonPopDialog(title: "Discard macro changes?", onClose: { showStepThreeDiscardAlert = false }) {
-                    VStack(alignment: .leading, spacing: 0) {
-                        Text(isFirstRun
-                            ? "Your profile and macro edits have not been saved yet. Going back discards the step 3 choice; your step 1 and 2 entries stay in the form."
-                            : "Your macro choice has not been saved yet. Going back discards the step 3 choice; your profile entries are already saved.")
-                            .font(.system(size: PlatonType.body))
-                            .lineSpacing(PlatonType.body * 0.55)
-                            .padding(.top, 8)
-                        Button("Discard changes") {
-                            showStepThreeDiscardAlert = false
-                            step = 2
-                        }
-                        .platonPopStart()
-                        .padding(.top, 11)
-                        Button("Keep editing") { showStepThreeDiscardAlert = false }
-                            .font(.system(size: PlatonType.sub, weight: .semibold))
-                            .foregroundStyle(PlatonColor.text)
-                            .padding(PlatonLayout.dialogButtonPad)
-                            .frame(maxWidth: .infinity, minHeight: 44)
-                            .overlay(RoundedRectangle(cornerRadius: PlatonLayout.radiusM, style: .continuous).stroke(PlatonColor.line, lineWidth: 1))
-                            .padding(.top, 11)
-                    }
-                }
-            }
-        }
-        .overlay { useRecommendedConfirmOverlay }
     }
 
-    /// Patch 206 (W5-21d) dialog, rendered by setupContent's
-    /// second overlay below.
-    private var useRecommendedConfirmOverlay: some View {
-        Group {
-            if showUseRecommendedConfirm {
-                PlatonPopDialog(title: "Use the recommendation instead?", onClose: { showUseRecommendedConfirm = false }) {
-                    VStack(alignment: .leading, spacing: 0) {
-                        Text("Your hand-set macro targets will be cleared and the recommendation used instead.")
-                            .font(.system(size: PlatonType.body))
-                            .lineSpacing(PlatonType.body * 0.55)
-                            .padding(.top, 8)
-                        Button("Use recommended") {
-                            showUseRecommendedConfirm = false
-                            finishTargets()
-                        }
-                        .platonPopStart()
-                        .padding(.top, 11)
-                        Button("Keep my targets") { showUseRecommendedConfirm = false }
-                            .font(.system(size: PlatonType.sub, weight: .semibold))
-                            .foregroundStyle(PlatonColor.text)
-                            .padding(PlatonLayout.dialogButtonPad)
-                            .frame(maxWidth: .infinity, minHeight: 44)
-                            .overlay(RoundedRectangle(cornerRadius: PlatonLayout.radiusM, style: .continuous).stroke(PlatonColor.line, lineWidth: 1))
-                            .padding(.top, 11)
-                    }
-                }
-            }
-        }
-    }
-
-    /// The current step's primary action (Patch 105): step 1
-    /// and 2 "Continue" (validation lives in the actions, as
-    /// before), step 3 "Save my macros" in custom mode or
-    /// "Use recommended" otherwise — shared verbatim between
-    /// the in-flow copy and the floating copy. The disabled
-    /// state is applied per copy via `stepPrimaryDisabled`
-    /// (the in-flow copy also hides while the keyboard is up).
-    /// On step 3 with no recommendation, the manual path (F12)
-    /// renders the fields and the primary button in-flow, so the
-    /// keyboard (and the overlay) can be up there too.
+    /// Patch 371 primary action: first-run Save profile (the
+    /// post-Continue goal/macros flow is gone), goal-page Save.
+    /// Edit-mode profile has no button — fields auto-save while
+    /// unlocked and the pencil re-locks.
     private var stepPrimaryButton: some View {
         Group {
-            if step == 1 {
-                Button("Continue") {
-                    guard validateStepOne() else { return }
-                    step = 2
-                }
-                .platonPrimary()
-            } else if step == 2 {
-                Button("Continue") {
+            if step == 2 {
+                Button("Save") {
                     guard validateStepTwo() else { return }
-                    // Patch 31 (UH-5): NO save here. Steps 1–2 are
-                    // drafts until finishTargets() on step 3 — the
-                    // single save point — so Back/Cancel before then
-                    // discards everything, as the affordances imply.
-                    step = 3
+                    flushAutoSaveProfileEdits()
+                    dismiss()
                 }
                 .platonPrimary()
-            } else if useCustomMacros {
-                Button("Save my macros") {
-                    finishTargets()
-                }
-                .platonPrimary()
-            } else {
-                Button("Use recommended") {
-                    // Patch 206 (W5-21d): clearing stored
-                    // customs asks first.
-                    if !isFirstRun, storedHasCustoms {
-                        showUseRecommendedConfirm = true
-                    } else {
-                        finishTargets()
-                    }
+            } else if isFirstRun {
+                Button("Save profile") {
+                    guard validateStepOne() else { return }
+                    saveProfileFields(includeGoal: false)
+                    guard modelContext.platonSaveChecked() else { return }
+                    Self.recordFirstRunCompletion(isFirstRun: isFirstRun)
+                    dismiss()
                 }
                 .platonPrimary()
             }
@@ -615,7 +509,7 @@ struct ProfileSetupView: View {
             // yours to enter." Edit mode prefills from the stored
             // profile, so the text must not appear there.
             if isFirstRun {
-                Text("Nothing is prefilled — sex, age, height, current weight and activity level are yours to enter.")
+                Text("Nothing is prefilled — sex, age, height, and current weight are yours to enter.")
                     .font(.system(size: PlatonType.sub, weight: .medium))
                     .foregroundStyle(PlatonColor.muted)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -766,6 +660,8 @@ struct ProfileSetupView: View {
                             .foregroundStyle(PlatonColor.danger)
                     }
                 }
+                // Patch 371: locked until the pencil is tapped.
+                .allowsHitTesting(!profileFieldsLocked)
             }
 
             PlatonCard {
@@ -860,6 +756,9 @@ struct ProfileSetupView: View {
                         }
                     }
                 }
+                // Patch 371: locked until the pencil is tapped
+                // (current weight stays read-only either way).
+                .allowsHitTesting(!profileFieldsLocked)
             }
 
             // Edit mode only: the weight row above is read-only, so
@@ -881,7 +780,7 @@ struct ProfileSetupView: View {
                 // stays in the layout, invisible and untappable,
                 // while the keyboard is up; the floating copy
                 // above the keyboard is the live one.
-                .disabled(stepPrimaryDisabled || isSetupKeyboardUp)
+                .disabled(isSetupKeyboardUp)
                 .opacity(isSetupKeyboardUp ? 0 : 1)
                 .accessibilityHidden(isSetupKeyboardUp)
         }
@@ -1133,7 +1032,7 @@ struct ProfileSetupView: View {
                 // stays in the layout, invisible and untappable,
                 // while the keyboard is up; the floating copy
                 // above the keyboard is the live one.
-                .disabled(stepPrimaryDisabled || isSetupKeyboardUp)
+                .disabled(isSetupKeyboardUp)
                 .opacity(isSetupKeyboardUp ? 0 : 1)
                 .accessibilityHidden(isSetupKeyboardUp)
             // Back is the toolbar chevron (steps 2–3); no second
@@ -1141,588 +1040,13 @@ struct ProfileSetupView: View {
         }
     }
 
-    /// The recommendation, computed from the ENTERED DRAFTS only
-    /// (see `SetupRecommendation.resolve`), WITHOUT any saved custom
-    /// targets and WITHOUT reading stored profile values — so step 3
-    /// always shows the true recommendation for what was just
-    /// entered, even when the user previously picked their own, and
-    /// a blank field yields no recommendation instead of silently
-    /// reusing an old stored value. Picker-only by construction:
-    /// `SetupRecommendation.compute` multiplies the Mifflin-St Jeor
-    /// BMR by the activity picker factor and never calls the
-    /// measured-activity blend.
-    private var recommendation: (tdee: Double, center: Double, ranges: (protein: ClosedRange<Int>, fat: ClosedRange<Int>, carbs: ClosedRange<Int>))? {
-        guard let inputs = SetupRecommendation.resolve(
-            sex: sex,
-            ageText: ageText,
-            feetText: feetText,
-            inchesText: inchesText,
-            heightCmText: heightCmText,
-            weightText: recommendationWeightText,
-            goal: goal,
-            paceText: paceText,
-            activityLevel: activityLevel,
-            useMetricLength: useMetricLength,
-            unitsWeight: profile.unitsWeight
-        ) else { return nil }
-        return SetupRecommendation.compute(from: inputs)
-    }
-
-    /// The empty-state text for step 3 when there is no
-    /// recommendation. At first run it names the missing drafts. In
-    /// edit mode the drafts are prefilled, so a missing
-    /// recommendation realistically means too little weigh-in data
-    /// yet — unless the user blanked another field, in which case
-    /// the text names that instead.
-    private var stepThreeEmptyText: String {
-        if isFirstRun {
-            return "Add your age, height, and weight to see a macro recommendation."
-        }
-        let otherDraftsPresent = sex != nil && parsedAgeValue != nil
-            && (!feetText.trimmingCharacters(in: .whitespaces).isEmpty
-                || !inchesText.trimmingCharacters(in: .whitespaces).isEmpty
-                || !heightCmText.trimmingCharacters(in: .whitespaces).isEmpty)
-        if otherDraftsPresent {
-            return "Your calorie and macro recommendations are calculated from your 7-day weight trend. Log your weight for a few days and they'll appear here."
-        }
-        return "Add your age and height to see a macro recommendation."
-    }
-
-    /// Step 3: the macro recommendation from the entered drafts.
-    /// Confirm it, or pick your own numbers (advanced). Either choice
-    /// becomes the Nutrition tab's targets. Back only (toolbar
-    /// chevron) — never a dismiss control on this step.
-    private var stepThree: some View {
-        Group {
-            // A clamped pace is announced here too, not only on
-            // step 2: the user advances immediately after the
-            // clamp, so a step-2-only message would never be seen.
-            if let paceClampMessage {
-                Text(paceClampMessage)
-                    .font(.system(size: PlatonType.sub, weight: .medium))
-                    .foregroundStyle(PlatonColor.amber)
-            }
-            if let rec = recommendation {
-                PlatonCard {
-                VStack(alignment: .leading, spacing: PlatonLayout.gap) {
-                    Text("Based on your profile, here is what we recommend.")
-                        .font(.system(size: PlatonType.sub, weight: .medium))
-                        .foregroundStyle(PlatonColor.muted)
-                    // Picker-only: computed from the entered drafts
-                    // and the activity-level picker alone, with no
-                    // measured-activity blend. Live targets blend in
-                    // logged cardio activity, so they can differ for
-                    // the same profile — this number is labelled as
-                    // the picker-only one.
-                    Text("Starting estimate from your profile and activity level. Logged steps and cardio refine it, and each weekly check-in corrects your target from your actual weight trend and intake.")
-                        .font(.system(size: PlatonType.sub, weight: .medium))
-                        .foregroundStyle(PlatonColor.muted)
-                    PlatonLabeledRow(label: "Estimated daily burn (TDEE)") {
-                        Text("\(cappedInt(rec.tdee)) Cal")
-                            .font(.system(size: PlatonType.body, weight: .semibold))
-                    }
-                    PlatonLabeledRow(label: "Daily calories") {
-                        Text("\(cappedInt(rec.center)) Cal (\(cappedInt(rec.center) - 50)–\(cappedInt(rec.center) + 50))")
-                            .font(.system(size: PlatonType.body, weight: .semibold))
-                    }
-                    PlatonLabeledRow(label: "Protein") {
-                        Text("\(rec.ranges.protein.lowerBound)–\(rec.ranges.protein.upperBound) g")
-                            .font(.system(size: PlatonType.body, weight: .semibold))
-                    }
-                    PlatonLabeledRow(label: "Carbs") {
-                        Text("\(rec.ranges.carbs.lowerBound)–\(rec.ranges.carbs.upperBound) g")
-                            .font(.system(size: PlatonType.body, weight: .semibold))
-                    }
-                    PlatonLabeledRow(label: "Fat") {
-                        Text("\(rec.ranges.fat.lowerBound)–\(rec.ranges.fat.upperBound) g")
-                            .font(.system(size: PlatonType.body, weight: .semibold))
-                    }
-                    Text(goal == .loseFat ? "Protein 0.9–1.2 g per pound to protect muscle in a cut; fat 0.3–0.45 g per pound; carbs fill the remaining calories." : goal == .leanBulk ? "Protein 0.8–1.0 g and fat 0.3–0.45 g per pound of body weight; carbs fill the remaining calories." : "Protein 0.7–1.0 g and fat 0.3–0.45 g per pound of body weight; carbs fill the remaining calories.")
-                        .font(.system(size: PlatonType.sub, weight: .medium))
-                        .foregroundStyle(PlatonColor.muted)
-
-                    if useCustomMacros {
-                        customMacroRow(label: "Calories", text: $customCaloriesText, unit: "Cal")
-                        customLockedMacroRow(label: "Protein", text: customProteinText, unit: "g")
-                        customLockedMacroRow(label: "Carbs", text: customCarbsText, unit: "g")
-                        customLockedMacroRow(label: "Fat", text: customFatText, unit: "g")
-                    }
-                }
-                .onAppear {
-                    if useCustomMacros {
-                        seedCustomFields(center: rec.center, ranges: rec.ranges)
-                    }
-                }
-                }
-                // Exactly ONE primary action and ONE alternative, never
-                // two "Use recommended" controls at once (the in-card
-                // toggle + full-width button duplication is gone):
-                // recommended mode offers primary "Use recommended"
-                // + secondary "Pick my own"; custom mode offers
-                // primary "Save my macros" + secondary "Back to
-                // recommended". Back is the toolbar chevron.
-                if useCustomMacros {
-                    stepPrimaryButton
-                        // Patch 105: one combined disabled call (a
-                        // second `.disabled` would be shadowed) —
-                        // the button stays in the layout, invisible
-                        // and untappable, while the keyboard is up;
-                        // the floating copy above the keyboard is
-                        // the live one.
-                        .disabled(stepPrimaryDisabled || isSetupKeyboardUp)
-                        .opacity(isSetupKeyboardUp ? 0 : 1)
-                        .accessibilityHidden(isSetupKeyboardUp)
-                    Button("Back to recommended") {
-                        useCustomMacros = false
-                    }
-                    .platonSecondary()
-                } else {
-                    stepPrimaryButton
-                        .disabled(stepPrimaryDisabled || isSetupKeyboardUp)
-                        .opacity(isSetupKeyboardUp ? 0 : 1)
-                        .accessibilityHidden(isSetupKeyboardUp)
-                    Button("Pick my own") {
-                        useCustomMacros = true
-                        seedCustomFields(center: rec.center, ranges: rec.ranges)
-                    }
-                    .platonSecondary()
-                }
-            } else {
-                PlatonCard {
-                    Text(stepThreeEmptyText)
-                        .font(.system(size: PlatonType.sub, weight: .medium))
-                        .foregroundStyle(PlatonColor.muted)
-                }
-                // Patch 106 (F12): the manual path — without it
-                // this page was a dead end (notice only, no
-                // fields, no buttons). Calories are editable and
-                // the macros follow the goal split (F18 rule);
-                // saving writes the custom macros and finishes.
-                // `useCustomMacros` is forced on appear so the
-                // primary button reads "Save my macros" and
-                // `finishTargets()` takes the custom branch.
-                PlatonCard {
-                    VStack(alignment: .leading, spacing: PlatonLayout.gap) {
-                        Text("Enter your calories — protein, carbs and fat follow your goal split automatically.")
-                            .font(.system(size: PlatonType.sub, weight: .medium))
-                            .foregroundStyle(PlatonColor.muted)
-                        customMacroRow(label: "Calories", text: $customCaloriesText, unit: "Cal")
-                        customLockedMacroRow(label: "Protein", text: customProteinText, unit: "g")
-                        customLockedMacroRow(label: "Carbs", text: customCarbsText, unit: "g")
-                        customLockedMacroRow(label: "Fat", text: customFatText, unit: "g")
-                    }
-                }
-                .onAppear {
-                    useCustomMacros = true
-                    seedStoredCustomFields()
-                }
-                stepPrimaryButton
-                    .disabled(stepPrimaryDisabled || isSetupKeyboardUp)
-                    .opacity(isSetupKeyboardUp ? 0 : 1)
-                    .accessibilityHidden(isSetupKeyboardUp)
-                // Patch 206 (F159): edit mode can save the
-                // profile alone — no calorie override is
-                // invented when there is no recommendation.
-                // First run keeps no-skip (gate untouched).
-                if !isFirstRun {
-                    Button("Save profile only") {
-                        saveProfileFields()
-                        modelContext.platonSaveChecked()
-                        dismiss()
-                    }
-                    .platonSecondary()
-                }
-            }
-        }
-    }
-
-    /// The Calories custom-macro row, on the shared labeled row
-    /// (Patch 31, UM-32). Patch 59 (F-03/F-05): `.pinput` field
-    /// (84pt) + `.punit` pill. The shared `PlatonPInput` carries
-    /// no focus callback, so the SM-2 hand-edit flag is kept by
-    /// routing the binding through here: any user-typed change
-    /// marks the fields hand-edited, while programmatic writes
-    /// (seeding, save, clear) assign the @State directly and
-    /// bypass this binding, so seeding itself still cannot set
-    /// the flag. Typing — not focus — is now the trigger; a
-    /// focus without typing leaves nothing to protect, so the
-    /// outcome is unchanged.
-    /// Patch 106 (F18/F12): only Calories is editable — the
-    /// macro rows are locked displays recomputed from the goal
-    /// split, so there are no per-macro hand-edit flags.
-    /// Patch 206 (F147): hoisted typed calorie binding.
-    private func customCalorieBinding(_ text: Binding<String>) -> Binding<String> {
-        Binding(
-            get: { text.wrappedValue },
-            set: { newValue in
-                guard newValue != text.wrappedValue else { return }
-                customEditedAfterSeed = true
-                text.wrappedValue = newValue
-                applySplitComputedMacros()
-            }
-        )
-    }
-
-    private func customMacroRow(label: String, text: Binding<String>, unit: String) -> some View {
-        VStack(alignment: .leading, spacing: PlatonLayout.gapRow) {
-        PlatonLabeledRow(label: label) {
-            HStack(spacing: 7) {
-                PlatonPInput(text: customCalorieBinding(text))
-                PlatonUnitPill(text: unit)
-            }
-        }
-        if customCaloriesOutOfRange {
-            Text("Enter calories between 800 and 8,000.")
-                .font(.system(size: PlatonType.sub, weight: .medium))
-                .foregroundStyle(PlatonColor.danger)
-        }
-        }
-    }
-
-    /// One locked macro display row (Patch 106, F18/F12): the
-    /// split-derived value for the entered calories (or the
-    /// seeded value), never typed. Same `.pinput` geometry as
-    /// the editable row, value as text; the unit is plain
-    /// text, not a `.punit` pill (Patch 106.5, F42).
-    private func customLockedMacroRow(label: String, text: String, unit: String) -> some View {
-        PlatonLabeledRow(label: label) {
-            HStack(spacing: 7) {
-                // Patch 106 (F22): the displayed value ceilings to
-                // a whole number, so a fractional stored custom
-                // never shows a decimal here; the stored value
-                // itself is untouched.
-                Text(text.isEmpty ? "—" : (Double(text)?.macroWholeNumber ?? text))
-                    .font(.system(size: PlatonType.body, weight: .semibold))
-                    .foregroundStyle(PlatonColor.text)
-                    .frame(width: 84, alignment: .leading)
-                // Patch 106.5 (F42): plain text, not a unit
-                // pill — a pill reads as editable, and these
-                // values cannot be changed.
-                Text(unit)
-                    .font(.system(size: PlatonType.body, weight: .semibold))
-                    .foregroundStyle(PlatonColor.text)
-            }
-        }
-    }
-
-    private var customMacrosValid: Bool {
-        // Patch 31 (UN-3h): finite check, mirroring `parsed()` in
-        // SettingsView — "inf" must not count as a valid macro.
-        // Patch 206 (F210): calories also within 800–8,000.
-        guard let calories = Double(customCaloriesText),
-              calories.isFinite, (800...8000).contains(calories) else { return false }
-        return [customProteinText, customCarbsText, customFatText]
-            .allSatisfy { text in
-                guard let value = Double(text) else { return false }
-                return value.isFinite && value > 0
-            }
-    }
-
-    private var customCaloriesOutOfRange: Bool {
-        guard let value = Double(customCaloriesText), value.isFinite, value > 0 else { return false }
-        return !(800...8000).contains(value)
-    }
-
-    /// Fingerprint of the current draft inputs (Patch 31, SM-2):
-    /// the hash the re-seed decision keys on. Raw draft texts, so
-    /// a changed weight re-seeds even before it resolves.
-    private var draftFingerprint: String {
-        setupDraftFingerprint(
-            sex: sex,
-            ageText: ageText,
-            feetText: feetText,
-            inchesText: inchesText,
-            heightCmText: heightCmText,
-            weightText: weightText,
-            goal: goal,
-            paceText: paceText,
-            activityLevel: activityLevel
-        )
-    }
-
-    /// True when leaving step 3 would discard unsaved work: any
-    /// draft input differs from the stored profile, or the macro
-    /// choice differs from the stored customs. Used only by the
-    /// step-3 Back discard guard (UM-18/UH-5).
-    private var stepThreeHasUnsavedChanges: Bool {
-        guard let inputs = SetupRecommendation.resolve(
-            sex: sex,
-            ageText: ageText,
-            feetText: feetText,
-            inchesText: inchesText,
-            heightCmText: heightCmText,
-            weightText: recommendationWeightText,
-            goal: goal,
-            paceText: paceText,
-            activityLevel: activityLevel,
-            useMetricLength: useMetricLength,
-            unitsWeight: profile.unitsWeight
-        ) else {
-            // Patch 125 (P9): unresolved drafts. First-run drafts
-            // start blank, so the old "any typed draft" rule stands
-            // there: typed text is a real edit. In edit mode with
-            // no calculation weight, resolve fails on the blank
-            // derived weight alone — the prefilled drafts are
-            // untouched — so compare drafts against the stored
-            // profile instead (see below).
-            if isFirstRun {
-                return !(firstName.trimmingCharacters(in: .whitespaces).isEmpty
-                    && ageText.trimmingCharacters(in: .whitespaces).isEmpty
-                    && weightText.trimmingCharacters(in: .whitespaces).isEmpty)
-            }
-            return unresolvedStepThreeHasUnsavedChanges
-        }
-        let profileDiffers = profile.firstName != firstName.trimmingCharacters(in: .whitespaces)
-            || profile.sex != inputs.sex
-            || profile.ageYears != inputs.ageYears
-            || abs((profile.heightInches ?? 0) - inputs.heightInches) > 0.001
-            // Weight is compared only at first-run setup: in edit
-            // mode the resolved weight is the weigh-in-derived one,
-            // which legitimately differs from the stored setup-time
-            // weight and must never read as an unsaved change.
-            || (isFirstRun && abs((profile.weightLbs ?? 0) - inputs.weightLbs) > 0.001)
-            || profile.goal != inputs.goal
-            || abs(profile.paceLbsPerWeek - inputs.paceLbsPerWeek) > 0.001
-            || profile.activityLevel != inputs.activityLevel
-        let storedHasCustoms = profile.customCalorieCenter != nil
-            && profile.customProteinTop != nil
-            && profile.customCarbsTop != nil
-            && profile.customFatTop != nil
-        let macroDiffers: Bool
-        if useCustomMacros {
-            if storedHasCustoms {
-                let parsed: [Double?] = [Double(customCaloriesText), Double(customProteinText), Double(customCarbsText), Double(customFatText)]
-                let stored: [Double?] = [profile.customCalorieCenter, profile.customProteinTop, profile.customCarbsTop, profile.customFatTop]
-                macroDiffers = zip(parsed, stored).contains { pair in
-                    guard let value = pair.0, value.isFinite, let saved = pair.1 else { return true }
-                    return abs(value - saved) > 0.001
-                }
-            } else {
-                macroDiffers = [customCaloriesText, customProteinText, customCarbsText, customFatText]
-                    .contains { !$0.trimmingCharacters(in: .whitespaces).isEmpty }
-            }
-        } else {
-            // Confirming the recommendation would clear stored customs.
-            macroDiffers = storedHasCustoms
-        }
-        return profileDiffers || macroDiffers
-    }
-
-    /// Draft-vs-profile comparison for the unresolved-inputs case
-    /// (Patch 125, P9): edit mode with no calculation weight, where
-    /// `SetupRecommendation.resolve` fails on the blank derived
-    /// weight alone. Each draft field is compared against what
-    /// `loadFromProfile()` wrote, so untouched prefilled drafts
-    /// read as unchanged. Weight is excluded: edit mode has no
-    /// weight field and never prefills `weightText`. Custom macro
-    /// fields are unseeded in the manual (no-recommendation) path,
-    /// so a blank field is untouched, not a cleared edit — only a
-    /// typed value differing from the stored customs counts.
-    private var unresolvedStepThreeHasUnsavedChanges: Bool {
-        // Height: parse the draft the way `resolve` does (no range
-        // check — an out-of-range entry is still a change), and
-        // compare with a 0.06in tolerance: `loadFromProfile`
-        // formats inches/cm to one decimal, so an untouched
-        // prefill round-trips up to 0.05in from the stored value.
-        let draftHeightInches: Double?
-        if useMetricLength {
-            draftHeightInches = Double(heightCmText.trimmingCharacters(in: .whitespaces)).map { $0 / 2.54 }
-        } else {
-            let feetTrimmed = feetText.trimmingCharacters(in: .whitespaces)
-            let inchesTrimmed = inchesText.trimmingCharacters(in: .whitespaces)
-            if feetTrimmed.isEmpty && inchesTrimmed.isEmpty {
-                draftHeightInches = nil
-            } else if let feet = Double(feetTrimmed.isEmpty ? "0" : feetTrimmed),
-                      let inches = Double(inchesTrimmed.isEmpty ? "0" : inchesTrimmed) {
-                draftHeightInches = feet * 12 + inches
-            } else {
-                draftHeightInches = nil
-            }
-        }
-        let heightTextPresent = useMetricLength
-            ? !heightCmText.trimmingCharacters(in: .whitespaces).isEmpty
-            : !(feetText.trimmingCharacters(in: .whitespaces).isEmpty
-                && inchesText.trimmingCharacters(in: .whitespaces).isEmpty)
-        let heightDiffers: Bool
-        if let draft = draftHeightInches, let stored = profile.heightInches {
-            heightDiffers = abs(draft - stored) > 0.06
-        } else if draftHeightInches == nil, profile.heightInches == nil {
-            heightDiffers = heightTextPresent
-        } else {
-            heightDiffers = true
-        }
-        // Pace: compare against the prefill baseline
-        // (`loadFromProfile` writes "" for Maintain / zero pace).
-        let storedPaceText = (profile.goal == .maintain || profile.paceLbsPerWeek == 0)
-            ? "" : String(profile.paceLbsPerWeek)
-        let paceTrimmed = paceText.trimmingCharacters(in: .whitespaces)
-        let paceDiffers: Bool
-        if paceTrimmed.isEmpty {
-            paceDiffers = !storedPaceText.isEmpty
-        } else if storedPaceText.isEmpty {
-            paceDiffers = true
-        } else if let draft = Double(paceTrimmed), let stored = Double(storedPaceText) {
-            paceDiffers = abs(draft - stored) > 0.001
-        } else {
-            paceDiffers = true
-        }
-        let storedHasCustoms = profile.customCalorieCenter != nil
-            && profile.customProteinTop != nil
-            && profile.customCarbsTop != nil
-            && profile.customFatTop != nil
-        let macroDiffers: Bool
-        if useCustomMacros {
-            if storedHasCustoms {
-                let fields = [customCaloriesText, customProteinText, customCarbsText, customFatText]
-                let stored = [profile.customCalorieCenter, profile.customProteinTop, profile.customCarbsTop, profile.customFatTop]
-                macroDiffers = zip(fields, stored).contains { pair in
-                    let trimmed = pair.0.trimmingCharacters(in: .whitespaces)
-                    guard !trimmed.isEmpty else { return false }
-                    guard let value = Double(trimmed), value.isFinite, let saved = pair.1 else { return true }
-                    return abs(value - saved) > 0.001
-                }
-            } else {
-                macroDiffers = [customCaloriesText, customProteinText, customCarbsText, customFatText]
-                    .contains { !$0.trimmingCharacters(in: .whitespaces).isEmpty }
-            }
-        } else {
-            macroDiffers = storedHasCustoms
-        }
-        return profile.firstName != firstName.trimmingCharacters(in: .whitespaces)
-            || profile.sex != sex
-            || parsedAgeValue != profile.ageYears
-            || heightDiffers
-            || profile.goal != goal
-            || paceDiffers
-            || profile.activityLevel != activityLevel
-            || macroDiffers
-    }
-
-    /// Split-computed macros for the calorie value currently in the
-    /// custom Calories field (Patch 100.11, mirroring Patch 49 in
-    /// the Settings nutrition-targets editor): the goal percentage
-    /// split applied to the entered target, using the DRAFT goal.
-    /// Nil when the calorie field holds no valid positive number.
-    /// The recommendation engine is not involved.
-    private var splitComputedMacros: (protein: Int, carbs: Int, fat: Int)? {
-        let trimmed = customCaloriesText.trimmingCharacters(in: .whitespaces)
-        guard let calories = Double(trimmed), calories.isFinite,
-              (800...8000).contains(calories) else { return nil }
-        return GoalMacroSplit.split(for: goal).macros(calories: cappedInt(calories))
-    }
-
-    /// Recomputes every custom macro field from the current
-    /// calorie field, via the goal split (Patch 106, F18/F12:
-    /// macros are locked to the split — only calories are
-    /// editable). Called only from the Calories row's binding
-    /// (a user edit), never from seeding, which writes the
-    /// @State directly. No-op when the calorie field holds no
-    /// valid number: stale computed text is left alone rather
-    /// than wiped.
-    private func applySplitComputedMacros() {
-        guard let computed = splitComputedMacros else { return }
-        customProteinText = "\(computed.protein)"
-        customCarbsText = "\(computed.carbs)"
-        customFatText = "\(computed.fat)"
-    }
-
-    /// Prefills the custom fields from the recommendation (or from
-    /// saved custom values on the FIRST seed when editing).
-    /// Patch 31 (SM-2): re-seeds on step-3 entry when the draft
-    /// inputs changed (fingerprint), unless the user hand-edited
-    /// a field — hand edits are never overwritten. First-run setup
-    /// never seeds from stored custom values: the fields come from
-    /// the recommendation just computed. On a re-seed after a
-    /// draft change, the CURRENT recommendation wins over stored
-    /// customs, which are stale for the new drafts.
-    private func seedCustomFields(center: Double, ranges: (protein: ClosedRange<Int>, fat: ClosedRange<Int>, carbs: ClosedRange<Int>)) {
-        let fingerprint = draftFingerprint
-        guard fingerprint != seededFingerprint, !customEditedAfterSeed else { return }
-        let isFirstSeed = seededFingerprint == nil
-        seededFingerprint = fingerprint
-        if !isFirstRun, isFirstSeed,
-           let custom = profile.customCalorieCenter,
-           let protein = profile.customProteinTop,
-           let carbs = profile.customCarbsTop,
-           let fat = profile.customFatTop {
-            customCaloriesText = custom.cleanNumber
-            customProteinText = protein.cleanNumber
-            customCarbsText = carbs.cleanNumber
-            customFatText = fat.cleanNumber
-        } else {
-            customCaloriesText = center.cleanNumber
-            customProteinText = Double(ranges.protein.upperBound).cleanNumber
-            customCarbsText = Double(ranges.carbs.upperBound).cleanNumber
-            customFatText = Double(ranges.fat.upperBound).cleanNumber
-        }
-    }
-
-    /// Patch 206 (F159): prefill stored customs in the
-    /// no-recommendation manual path, so editing shows what
-    /// is saved instead of blank fields. Hand edits win.
-    private func seedStoredCustomFields() {
-        guard !isFirstRun, !customEditedAfterSeed else { return }
-        if let custom = profile.customCalorieCenter,
-           let protein = profile.customProteinTop,
-           let carbs = profile.customCarbsTop,
-           let fat = profile.customFatTop {
-            customCaloriesText = custom.cleanNumber
-            customProteinText = protein.cleanNumber
-            customCarbsText = carbs.cleanNumber
-            customFatText = fat.cleanNumber
-        } else if let custom = profile.customCalorieCenter {
-            customCaloriesText = custom.cleanNumber
-            applySplitComputedMacros()
-        }
-    }
-
-    /// Records a confirmed first-run setup for the program wizard.
+    /// Records a confirmed first-run profile save for the program wizard.
     /// Edit-mode calls are no-ops: the flag is neither set nor
     /// cleared by editing (the wizard owns consuming/clearing it).
     /// `defaults` is injectable so tests can use an isolated suite.
     static func recordFirstRunCompletion(isFirstRun: Bool, defaults: UserDefaults = .standard) {
         guard isFirstRun else { return }
         defaults.set(true, forKey: firstRunNeedsProgramKey)
-    }
-
-    /// Commits the step-3 choice: recommended clears any custom
-    /// targets; custom saves the entered numbers. In first-run mode
-    /// the wizard handoff flag is set, then the sheet closes.
-    /// Setup itself never presents the wizard.
-    ///
-    /// Patch 31 (UH-5): THE single save point. This is the only
-    /// place that writes the profile: it first applies the step
-    /// 1–2 drafts (`saveProfileFields`, which saves nothing
-    /// itself), then the step-3 macro choice, then ONE save.
-    /// Nothing is written when advancing between steps, so
-    /// Cancel/back before this point discards everything.
-    private func finishTargets() {
-        // Patch 206 (F159/F210): an invalid custom entry never
-        // falls through to clearing stored customs.
-        if useCustomMacros, !customMacrosValid { return }
-        saveProfileFields()
-        if useCustomMacros,
-           let calories = Double(customCaloriesText), calories.isFinite,
-           let protein = Double(customProteinText), protein.isFinite,
-           let carbs = Double(customCarbsText), carbs.isFinite,
-           let fat = Double(customFatText), fat.isFinite {
-            profile.customCalorieCenter = calories
-            profile.customProteinTop = protein
-            profile.customCarbsTop = carbs
-            profile.customFatTop = fat
-        } else {
-            profile.customCalorieCenter = nil
-            profile.customProteinTop = nil
-            profile.customCarbsTop = nil
-            profile.customFatTop = nil
-        }
-        // Patch 295: a failed save keeps the form (and
-        // does not hand off to the wizard) instead of
-        // dismissing as if saved. The checked-save alert
-        // reports the failure.
-        guard modelContext.platonSaveChecked() else { return }
-        Self.recordFirstRunCompletion(isFirstRun: isFirstRun)
-        dismiss()
     }
 
     private func loadFromProfile() {
@@ -1745,11 +1069,7 @@ struct ProfileSetupView: View {
             }
         }
         // Weight is NEVER prefilled in edit mode: there is no weight
-        // field to fill (the rolling median shows read-only), and
-        // prefilling the draft from the stored setup-time weight
-        // would let the step-3 recommendation silently reuse it.
-        // The recommendation resolves from the weigh-in-derived
-        // weight instead (see `recommendationWeightText`).
+        // field to fill (the rolling trend shows read-only).
         goal = profile.goal
         // Maintain has no pace and the Goal picker clears the
         // stored pace to a 0 sentinel: never prefill "0.0" from
@@ -1757,12 +1077,6 @@ struct ProfileSetupView: View {
         // calorieTargetCenter ignores pace for Maintain.
         paceText = (profile.goal == .maintain || profile.paceLbsPerWeek == 0) ? "" : String(profile.paceLbsPerWeek)
         activityLevel = profile.activityLevel
-        useCustomMacros = profile.customCalorieCenter != nil
-            && profile.customProteinTop != nil
-            && profile.customCarbsTop != nil
-            && profile.customFatTop != nil
-        seededFingerprint = nil
-        customEditedAfterSeed = false
     }
 
     // MARK: - Validation (assistant-chosen bounds)
@@ -1771,7 +1085,7 @@ struct ProfileSetupView: View {
     // as stored, reusing the Dashboard weigh-in range (50–600 lb)
     // for consistency. Sex, age, and height are REQUIRED in both
     // modes: a blank field blocks Continue instead of silently
-    // letting the step-3 recommendation reuse an old stored value
+    // letting calculations reuse an old stored value
     // (Patch 24 — this supersedes the earlier blank-keeps-stored
     // validation rule; `saveProfileFields` still guards its
     // assignments as defence in depth, and edit mode exits without
@@ -1779,7 +1093,7 @@ struct ProfileSetupView: View {
     // setup: edit mode has no weight field (the rolling median
     // shows read-only), so there is nothing to validate there.
     // Activity level is likewise required on
-    // step 2: no level is preselected in first-run setup. A field
+    // the goal page: no level is preselected in first-run setup. A field
     // that does not parse, is negative, or is out of range is an
     // error and blocks advancing. Pace: blank, non-numeric, zero,
     // or negative is an error; over 2.0 is clamped to 2.0 with a
@@ -1909,13 +1223,12 @@ struct ProfileSetupView: View {
         return valid
     }
 
-    /// Applies the step 1 + 2 draft fields to the profile WITHOUT
-    /// saving and WITHOUT dismissing. Patch 31 (UH-5): the single
-    /// save point is `finishTargets()` — this function only stages
-    /// the values in memory, so nothing is persisted if the user
-    /// backs out before confirming step 3. Step 3 computes from
-    /// the entered drafts, not from these staged values.
-    private func saveProfileFields() {
+    /// Applies draft fields to the profile WITHOUT saving.
+    /// Patch 371: `includeGoal` separates the two Settings
+    /// sections — saving the profile must never overwrite the
+    /// goal/pace/activity (its drafts are stale copies), and
+    /// saving the goal page writes them.
+    private func saveProfileFields(includeGoal: Bool) {
         // Trimmed: a spaces-only first name is blank, not a name.
         profile.firstName = firstName.trimmingCharacters(in: .whitespaces)
         profile.sex = sex
@@ -1959,6 +1272,7 @@ struct ProfileSetupView: View {
             let weightLbs = profile.unitsWeight == .kilograms ? kgToLbs(weight) : weight
             if (50...600).contains(weightLbs) { profile.weightLbs = weightLbs }
         }
+        guard includeGoal else { return }
         // Patch 343: changing goal, pace, or activity re-baselines
         // the target. A stored custom/check-in centre otherwise
         // froze the old goal's calories in place indefinitely —
@@ -2006,8 +1320,7 @@ struct ProfileSetupView: View {
         if let activityLevel {
             profile.activityLevel = activityLevel
         }
-        // No save here (UH-5): finishTargets() saves once, after
-        // the step-3 macro choice is applied.
+        // No save here: callers save checked.
     }
 }
 
@@ -2104,7 +1417,7 @@ func parseHeightFeetInches(_ text: String) -> (feet: String, inches: String)? {
     return nil
 }
 
-/// Fingerprint of the step 1–2 draft inputs (Patch 31, SM-2):
+/// Fingerprint of the profile/goal draft inputs (Patch 31, SM-2; kept for tests):
 /// the re-seed decision keys on this string. Raw draft texts are
 /// joined (trimmed), so any changed input — including one that
 /// does not yet resolve — produces a different fingerprint.
@@ -2134,7 +1447,7 @@ func setupDraftFingerprint(
     ].joined(separator: "|")
 }
 
-/// The step-3 recommendation inputs, resolved ONLY from the values
+/// Recommendation inputs, resolved ONLY from the values
 /// entered in setup. There is deliberately no stored-profile fallback:
 /// a missing or invalid draft field resolves to nil, so the
 /// recommendation is absent instead of silently reusing an old
