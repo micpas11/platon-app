@@ -830,10 +830,11 @@ struct NutritionView: View {
     private func mealsCard(_ snap: DaySnapshot) -> some View {
         PlatonCard {
             VStack(alignment: .leading, spacing: 0) {
-                // Patch 340.1: tighter gear-to-copy spacing so
-                // the gear sits right, closer to the copy button
-                // (user Dec 20; supersedes Patch 340's left nudge).
-                HStack(spacing: PlatonLayout.gapRow - 3) {
+                // Patch 340.2: gear-to-copy spacing tightened
+                // further (340.1's 5.5pt was still too wide) so
+                // the gear sits right, close to the copy button
+                // (user Dec 20).
+                HStack(spacing: PlatonLayout.gapRow - 9) {
                     Text("Meals")
                         .font(.system(size: PlatonType.body, weight: .bold))
                         .tracking(PlatonType.trackingSection)
