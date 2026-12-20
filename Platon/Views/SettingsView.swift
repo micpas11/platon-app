@@ -992,6 +992,11 @@ struct SettingsView: View {
             parts.append(pace)
         }
         parts.append(profile.activityLevel.label)
+        // Patch 374: disclose a live custom target here too.
+        if let custom = profile.customCalorieCenter, custom.isFinite,
+           (800...8000).contains(custom) {
+            parts.append("Custom \(cappedInt(custom)) Cal")
+        }
         return parts.joined(separator: " · ")
     }
 
@@ -4006,10 +4011,14 @@ struct NutritionTargetsDetailView: View {
     private static let holdToSaveDuration: TimeInterval = 0.8
 
     private var hasOverride: Bool {
-        profile.customCalorieCenter != nil
-            && profile.customProteinTop != nil
-            && profile.customCarbsTop != nil
-            && profile.customFatTop != nil
+        // Patch 374: same sane test PlatonTargets applies, so
+        // this page never claims an override Nutrition ignores.
+        guard let custom = profile.customCalorieCenter, custom.isFinite,
+              (800...8000).contains(custom),
+              let protein = profile.customProteinTop, protein.isFinite, protein > 0,
+              let carbs = profile.customCarbsTop, carbs.isFinite, carbs > 0,
+              let fat = profile.customFatTop, fat.isFinite, fat > 0 else { return false }
+        return true
     }
 
     /// Patch 206 (W5-24): some-but-not-all custom fields set
@@ -4095,6 +4104,21 @@ struct NutritionTargetsDetailView: View {
         return GoalMacroSplit.split(for: profile.goal).macros(calories: cappedInt(calories))
     }
 
+    /// Patch 374: macros the locked rows display — stored
+    /// values while the calorie field is unchanged, split
+    /// preview once calories are edited.
+    private var displayedOverrideMacros: (protein: Int, carbs: Int, fat: Int)? {
+        if let stored = profile.customCalorieCenter,
+           let entered = parsed(calorieText),
+           abs(entered - stored) < 0.5,
+           let protein = profile.customProteinTop,
+           let carbs = profile.customCarbsTop,
+           let fat = profile.customFatTop {
+            return (cappedInt(protein), cappedInt(carbs), cappedInt(fat))
+        }
+        return splitComputedMacros
+    }
+
     /// Recomputes every macro field from the current calorie
     /// field, via the goal split (Patch 106, F18: macros are
     /// locked to the split — only calories are editable).
@@ -4147,11 +4171,21 @@ struct NutritionTargetsDetailView: View {
         }
         guard let center = recommendationCenter,
               let weight = calculationWeight else { return nil }
-        return Platon.macroTargets(calorieCenter: cappedInt(center), weightLbs: weight, goal: profile.goal)
+        // Patch 374: coherent point, not range tops.
+        let point = recommendedMacroTargets(calorieCenter: cappedInt(center), weightLbs: weight, goal: profile.goal)
+        return (
+            protein: point.protein...point.protein,
+            fat: point.fat...point.fat,
+            carbs: point.carbs...point.carbs
+        )
     }
 
     private var canSave: Bool {
         if hasInvalid { return false }
+        // Patch 374: no edit, no save — a no-edit hold used to
+        // silently rewrite stored check-in macros to split
+        // macros under unchanged calories.
+        if !isDirty { return false }
         if calorieBlank { return hasOverride || hasPartialOverride }
         guard parsed(calorieText) ?? recommendationCenter != nil else { return false }
         // Saving can do nothing only when macros cannot be derived:
@@ -4188,7 +4222,7 @@ struct NutritionTargetsDetailView: View {
             // build (dormant HealthKit, P1-18).
             // Patch 59 (N-04): `.set-note` — faint 14/500,
             // line-height 1.45.
-            setNoteText("Your calorie targets can improve in accuracy over time from your logged cardio and steps. Once you have a week of logged activity in the last 28 days, it gently adjusts the estimate from your activity level — capped, and workout steps are never counted twice. Apple Health is not connected in this build, so log steps by hand for them to count. Override targets here only if you have a specific target in mind.")
+            setNoteText("Your starting estimate comes from your profile and activity level. Logged cardio and steps can only raise it, never drag it down — unlogged activity is unmeasured, not zero. The weekly check-in does the real calibrating, from what you actually ate and how your weight trend moved over 28 days. Apple Health is not connected in this build, so log steps by hand for them to count. Override targets here only if you have a specific target in mind.")
 
             // Patch 67 (V-73): JS `renderNutOverridePanel`
             // (L42258–42273) — four `.prow` rows (Calories /
@@ -4233,7 +4267,7 @@ struct NutritionTargetsDetailView: View {
                             .foregroundStyle(PlatonColor.muted)
                     }
                 }
-                setNoteText("The calorie figure is the center of your target range; protein, carbs and fat are the tops of theirs — the Nutrition bars fill to 100% at the top.")
+                setNoteText("The calorie figure is the center of your target range (±50 Cal). Protein, carbs and fat are one set that adds up to that center; the Full Breakdown shows the flexible range around each.")
             } else {
                 // No recommendation: profile inputs complete but too
                 // little weigh-in data yet, or the profile itself is
@@ -4259,19 +4293,24 @@ struct NutritionTargetsDetailView: View {
             // Patch 106 (F18): protein, carbs, and fat are locked
             // to the goal split at the entered calories — display
             // only, never typed.
+            // Patch 374: when the calorie field still holds the
+            // stored override, show the STORED macros (which may
+            // be check-in macros), not split macros the page
+            // would write on save. Editing calories previews
+            // the split that save would apply.
             overrideLockedField(
                 label: "Protein",
-                value: splitComputedMacros.map { "\($0.protein)" } ?? (proteinText.isEmpty ? "—" : proteinText),
+                value: displayedOverrideMacros.map { "\($0.protein)" } ?? "—",
                 unit: "g"
             )
             overrideLockedField(
                 label: "Carbs",
-                value: splitComputedMacros.map { "\($0.carbs)" } ?? (carbsText.isEmpty ? "—" : carbsText),
+                value: displayedOverrideMacros.map { "\($0.carbs)" } ?? "—",
                 unit: "g"
             )
             overrideLockedField(
                 label: "Fat",
-                value: splitComputedMacros.map { "\($0.fat)" } ?? (fatText.isEmpty ? "—" : fatText),
+                value: displayedOverrideMacros.map { "\($0.fat)" } ?? "—",
                 unit: "g"
             )
             // N-05/N-07 EXCLUDED (unavailable): hint-text styling
@@ -4700,11 +4739,20 @@ struct NutritionTargetsDetailView: View {
             UINotificationFeedbackGenerator().notificationOccurred(.error)
             return false
         }
+        // Patch 374: roll back on save failure, like the
+        // check-in flow — mutated values must not ride a later
+        // unrelated save into storage.
+        let prior = (profile.customCalorieCenter, profile.customProteinTop,
+                     profile.customCarbsTop, profile.customFatTop)
         profile.customCalorieCenter = center
         profile.customProteinTop = Double(derived.protein.upperBound)
         profile.customCarbsTop = Double(derived.carbs.upperBound)
         profile.customFatTop = Double(derived.fat.upperBound)
         guard modelContext.platonSaveChecked() else {
+            profile.customCalorieCenter = prior.0
+            profile.customProteinTop = prior.1
+            profile.customCarbsTop = prior.2
+            profile.customFatTop = prior.3
             savedMessage = "Could not save — your targets were not changed. Try again."
             UINotificationFeedbackGenerator().notificationOccurred(.error)
             return false
@@ -4721,11 +4769,17 @@ struct NutritionTargetsDetailView: View {
 
     @discardableResult
     private func clearOverride() -> Bool {
+        let prior = (profile.customCalorieCenter, profile.customProteinTop,
+                     profile.customCarbsTop, profile.customFatTop)
         profile.customCalorieCenter = nil
         profile.customProteinTop = nil
         profile.customCarbsTop = nil
         profile.customFatTop = nil
         guard modelContext.platonSaveChecked() else {
+            profile.customCalorieCenter = prior.0
+            profile.customProteinTop = prior.1
+            profile.customCarbsTop = prior.2
+            profile.customFatTop = prior.3
             savedMessage = "Could not clear — your override was not changed. Try again."
             UINotificationFeedbackGenerator().notificationOccurred(.error)
             return false

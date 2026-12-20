@@ -4901,9 +4901,10 @@ func cappedInt(_ value: Double) -> Int {
 /// invented targets.
 ///
 /// TDEE follows the delegated blended model: Mifflin-St Jeor BMR x
-/// activity-level picker, blended 50/50 with measured activity
-/// (logged cardio calories + steps at 0.0004 kcal/step/kg), capped
-/// at +/-15% (plus the per-day caps in TDEE.swift). Below 7
+/// activity-level picker, raised (never lowered, Patch 374) by
+/// measured activity above the picker activity — logged cardio
+/// calories + steps at 0.0004 kcal/step/kg — capped at +15%
+/// (plus the per-day caps in TDEE.swift). Below 7
 /// measured active days in the trailing 28, measured is nil and
 /// the picker value is used.
 ///
@@ -5080,9 +5081,11 @@ enum PlatonTargets {
         return Double(calorieTargetCenter(tdee: tdee, goal: profile.goal, paceLbsPerWeek: profile.paceLbsPerWeek))
     }
 
-    /// Macro tops = the TOP of each Logic range (the bar rule: 100%
-    /// fill is the top of the target range). User-picked tops win
-    /// when all four custom values are set.
+    /// Macro targets = ONE coherent point summing to the centre
+    /// (Patch 374: protein/fat at range midpoints, carbs the
+    /// remainder — the three range tops summed ~360 Cal over
+    /// the centre, so filling every bar overshot the target).
+    /// User-picked tops win when all four custom values are set.
     static func macroTargets(
         profile: Profile,
         weightLbs: Double?,
@@ -5098,11 +5101,11 @@ enum PlatonTargets {
         }
         guard let center = calorieCenter(profile: profile, weightLbs: weightLbs, cardioCaloriesByDay: cardioCaloriesByDay, stepsByDay: stepsByDay),
               let weight = weightLbs else { return nil }
-        let ranges = Platon.macroTargets(calorieCenter: cappedInt(center), weightLbs: weight, goal: profile.goal)
+        let point = recommendedMacroTargets(calorieCenter: cappedInt(center), weightLbs: weight, goal: profile.goal)
         return (
-            protein: Double(ranges.protein.upperBound),
-            carbs: Double(ranges.carbs.upperBound),
-            fat: Double(ranges.fat.upperBound)
+            protein: Double(point.protein),
+            carbs: Double(point.carbs),
+            fat: Double(point.fat)
         )
     }
 
@@ -5118,10 +5121,14 @@ enum PlatonTargets {
         cardioCaloriesByDay: [Date: Double] = [:],
         stepsByDay: [Date: Int] = [:]
     ) -> (protein: ClosedRange<Int>, carbs: ClosedRange<Int>, fat: ClosedRange<Int>)? {
-        if profile.customProteinTop != nil,
-           profile.customCarbsTop != nil,
-           profile.customFatTop != nil,
-           profile.customCalorieCenter != nil {
+        // Patch 374: same sane-override test as calorieCenter —
+        // an invalid imported override falls back to the
+        // recommendation ranges instead of suppressing them.
+        if let custom = profile.customCalorieCenter, custom.isFinite,
+           (800...8000).contains(custom),
+           let protein = profile.customProteinTop, protein.isFinite, protein > 0,
+           let carbs = profile.customCarbsTop, carbs.isFinite, carbs > 0,
+           let fat = profile.customFatTop, fat.isFinite, fat > 0 {
             return nil
         }
         guard let center = calorieCenter(profile: profile, weightLbs: weightLbs, cardioCaloriesByDay: cardioCaloriesByDay, stepsByDay: stepsByDay),
@@ -5158,11 +5165,12 @@ enum PlatonTargets {
     static func recommendationMacroTargets(profile: Profile, weightLbs: Double?) -> (protein: Double, carbs: Double, fat: Double)? {
         guard let center = recommendationCalorieCenter(profile: profile, weightLbs: weightLbs),
               let weight = weightLbs else { return nil }
-        let ranges = Platon.macroTargets(calorieCenter: cappedInt(center), weightLbs: weight, goal: profile.goal)
+        // Patch 374: coherent point, not range tops.
+        let point = recommendedMacroTargets(calorieCenter: cappedInt(center), weightLbs: weight, goal: profile.goal)
         return (
-            protein: Double(ranges.protein.upperBound),
-            carbs: Double(ranges.carbs.upperBound),
-            fat: Double(ranges.fat.upperBound)
+            protein: Double(point.protein),
+            carbs: Double(point.carbs),
+            fat: Double(point.fat)
         )
     }
 }

@@ -92,7 +92,7 @@ final class TDEETests: XCTestCase {
             cardioCaloriesByDay: cardio, stepsByDay: [:], weightLbs: 150, endDate: end))
         XCTAssertEqual(measured, 300, accuracy: 0.001)
         let blend = blendedTDEE(bmr: 1694.26, pickerFactor: 1.55, measured: measured)
-        XCTAssertEqual(blend.tdee, 2468.15, accuracy: 1)
+        XCTAssertEqual(blend.tdee, 2626.11, accuracy: 1) // Patch 374: partial measured leg never drags picker down
         XCTAssertTrue(blend.usedBlend)
     }
 
@@ -109,7 +109,7 @@ final class TDEETests: XCTestCase {
             cardioCaloriesByDay: [:], stepsByDay: steps, weightLbs: 150, endDate: end))
         XCTAssertEqual(measured, 272.16, accuracy: 0.01)
         let blend = blendedTDEE(bmr: 1694.26, pickerFactor: 1.55, measured: measured)
-        XCTAssertEqual(blend.tdee, 2461.19, accuracy: 1)
+        XCTAssertEqual(blend.tdee, 2626.11, accuracy: 1) // Patch 374 upward-only
         XCTAssertTrue(blend.usedBlend)
     }
 
@@ -124,7 +124,7 @@ final class TDEETests: XCTestCase {
         let measured = try XCTUnwrap(measuredActivityCalories(
             cardioCaloriesByDay: cardio, stepsByDay: [:], weightLbs: 150, endDate: end))
         let blend = blendedTDEE(bmr: 1694.26, pickerFactor: 1.55, measured: measured)
-        XCTAssertEqual(blend.tdee, 3020.02, accuracy: 1)
+        XCTAssertEqual(blend.tdee, 2892.50, accuracy: 1) // Patch 374: 931.85 + 0.25*(2000-931.85) activity
         XCTAssertTrue(blend.usedBlend)
     }
 
@@ -140,7 +140,7 @@ final class TDEETests: XCTestCase {
         let measured = try XCTUnwrap(measuredActivityCalories(
             cardioCaloriesByDay: [:], stepsByDay: steps, weightLbs: 150, endDate: end))
         let blend = blendedTDEE(bmr: 1694.26, pickerFactor: 1.55, measured: measured)
-        XCTAssertEqual(blend.tdee, 2394.85, accuracy: 1)
+        XCTAssertEqual(blend.tdee, 2626.11, accuracy: 1) // Patch 374: no downward blend
         XCTAssertTrue(blend.usedBlend)
     }
 
@@ -995,6 +995,58 @@ final class CheckInTests: XCTestCase {
         XCTAssertEqual(checkInRecommendedCentre(currentCentre: 1773, step: -50, weightedAvgIntake: 1772), 1773)
     }
 
+    // Patch 374: floor binds every recommended centre; cap
+    // matches override validity.
+    func testCheckInRecommendedCentreFloorEverywhere() {
+        XCTAssertEqual(checkInRecommendedCentre(currentCentre: 1300, step: -300, weightedAvgIntake: 1400), 1200)
+        XCTAssertEqual(checkInRecommendedCentre(currentCentre: 900, step: 150, weightedAvgIntake: nil), 1200)
+        XCTAssertEqual(checkInRecommendedCentre(currentCentre: 7950, step: 300, weightedAvgIntake: nil), 8000)
+    }
+
+    // Patch 374: coherent macro point sums to the centre.
+    // Maintain 2840 at 145 lb: protein 0.85*145=123, fat
+    // 0.375*145=54, carbs (2840-492-486)/4=466 (rounded).
+    func testRecommendedMacroTargetsCoherent() {
+        let point = recommendedMacroTargets(calorieCenter: 2840, weightLbs: 145, goal: .maintain)
+        XCTAssertEqual(point.protein, 123)
+        XCTAssertEqual(point.fat, 54)
+        XCTAssertEqual(point.carbs, 466)
+        XCTAssertLessThanOrEqual(abs(point.protein * 4 + point.carbs * 4 + point.fat * 9 - 2840), 2)
+        // Low centre / high weight: scaled, carbs stay positive.
+        let tight = recommendedMacroTargets(calorieCenter: 1200, weightLbs: 200, goal: .loseFat)
+        XCTAssertGreaterThan(tight.carbs, 0)
+        XCTAssertLessThanOrEqual(abs(tight.protein * 4 + tight.carbs * 4 + tight.fat * 9 - 1200), 2)
+    }
+
+    // Patch 374 calibration: 28 complete days at 2500 Cal,
+    // stable trend, centre/prior 2840 maintain. Observed TDEE
+    // 2500, confidence 75%, calibrated 2585, desired 2590
+    // (bounded move, floored, rounded to 10).
+    func testCheckInCalibration() throws {
+        let intake = (0..<28).map { (daysAgo: $0, kcal: 2500.0) }
+        let calibration = try XCTUnwrap(checkInCalibration(
+            dailyIntake: intake, currentCentre: 2840, priorTDEE: 2840,
+            goal: .maintain, paceLbsPerWeek: 0, ratePerWeek: 0))
+        XCTAssertEqual(calibration.eligibleDays, 28)
+        XCTAssertEqual(calibration.observedTDEE, 2500, accuracy: 0.001)
+        XCTAssertEqual(calibration.calibratedTDEE, 2585, accuracy: 0.001)
+        XCTAssertEqual(calibration.desiredCentre, 2590)
+        // Partial-log days below 80% of centre are excluded;
+        // under 10 eligible days there is no calibration.
+        let partial = (0..<28).map { (daysAgo: $0, kcal: 1000.0) }
+        XCTAssertNil(checkInCalibration(
+            dailyIntake: partial, currentCentre: 2840, priorTDEE: 2840,
+            goal: .maintain, paceLbsPerWeek: 0, ratePerWeek: 0))
+        // Losing 1 lb/week eating 1800 under an 1800 centre:
+        // observed 2300, calibrated 2175, desired 2180.
+        let losing = (0..<28).map { (daysAgo: $0, kcal: 1800.0) }
+        let up = try XCTUnwrap(checkInCalibration(
+            dailyIntake: losing, currentCentre: 1800, priorTDEE: 1800,
+            goal: .maintain, paceLbsPerWeek: 0, ratePerWeek: -1.0))
+        XCTAssertEqual(up.observedTDEE, 2300, accuracy: 0.001)
+        XCTAssertEqual(up.desiredCentre, 2180)
+    }
+
     // Patch 255 (rec 4): days below 80% of the range lower end
     // (centre 1800 -> threshold 1400) count at reduced weight.
     func testCheckInWeightedIntake() {
@@ -1611,7 +1663,7 @@ final class CombinedEndToEndTests: XCTestCase {
             cardioCaloriesByDay: cardio, stepsByDay: [:], weightLbs: 150, endDate: end))
         XCTAssertEqual(measured, 300, accuracy: 0.001)
         let blend = blendedTDEE(bmr: 1694.26, pickerFactor: 1.55, measured: measured)
-        XCTAssertEqual(blend.tdee, 2310.19, accuracy: 1)
+        XCTAssertEqual(blend.tdee, 2626.11, accuracy: 1) // Patch 374 upward-only
         XCTAssertTrue(blend.usedBlend)
     }
 

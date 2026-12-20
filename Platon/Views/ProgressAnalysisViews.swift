@@ -72,11 +72,14 @@ func progressTargetBand(
             let top: Double
             let low: Double
             if let weight = calculationWeight {
-                let pLo = (0.7 * weight).rounded()
-                let fLo = (0.3 * weight).rounded()
-                let pMid = (pLo + (1.0 * weight).rounded()) / 2
-                let fMid = (fLo + (0.45 * weight).rounded()) / 2
-                let cMid = max(0, ((center - pMid * 4 - fMid * 9) / 4).rounded())
+                // Patch 374: goal-based range lows, matching the
+                // recommendation ranges (cut protein floor is
+                // higher than maintain's).
+                let ranges = Platon.macroTargets(calorieCenter: cappedInt(center), weightLbs: weight, goal: profile.goal)
+                let pLo = Double(ranges.protein.lowerBound)
+                let fLo = Double(ranges.fat.lowerBound)
+                let point = recommendedMacroTargets(calorieCenter: cappedInt(center), weightLbs: weight, goal: profile.goal)
+                let cMid = Double(point.carbs)
                 switch metric {
                 case .protein: top = proteinTop; low = pLo
                 case .fat: top = fatTop; low = fLo

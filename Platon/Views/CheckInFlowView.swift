@@ -106,8 +106,16 @@ struct CheckInFlowView: View {
     private struct Snapshot {
         var windows: (current: CheckInWindow, prior: CheckInWindow)
         var loggedFoodDayCount: Int
+        /// Patch 374: days complete enough to guide from (at
+        /// least half the current centre; any logged day when
+        /// no centre exists). Four 100-Cal days used to pass
+        /// the food gate and drive a full step.
+        var completeFoodDayCount: Int
         var averageIntake: Double?
         var evaluation: CheckInEvaluation
+        /// Patch 374: intake + trend calibrated TDEE, when the
+        /// 28-day data supports it.
+        var calibration: CheckInCalibration?
     }
     private let snapshot: Snapshot
 
@@ -129,26 +137,88 @@ struct CheckInFlowView: View {
         self.currentCalorieCenter = currentCalorieCenter
         self.recordWeekStart = recordWeekStart
         self.windowEndDate = windowEndDate
-        let windows = checkInTrailingWindows(weighIns: weighIns, endingOn: windowEndDate ?? Date())
+        let dueDay = windowEndDate ?? Date()
+        let windows = checkInTrailingWindows(weighIns: weighIns, endingOn: dueDay)
         let start = windows.current.start
         let endExclusive = Calendar.current.date(byAdding: .day, value: 1, to: windows.current.end) ?? windows.current.end
         var totals: [Date: Double] = [:]
-        for entry in foodEntries where entry.date >= start && entry.date < endExclusive {
+        // Patch 374: 28 days of intake for calibration, same
+        // single pass; the 7-day summary reads its slice.
+        let calibrationStart = Calendar.current.date(byAdding: .day, value: -27, to: windows.current.end) ?? start
+        for entry in foodEntries where entry.date >= calibrationStart && entry.date < endExclusive {
             totals[entry.date.dayStart, default: 0] += entry.calories
         }
-        let logged = totals.filter { $0.value > 0 }
+        let logged = totals.filter { $0.key >= start && $0.value > 0 }
+        let completeThreshold = currentCalorieCenter.map { $0 * 0.5 } ?? 0
+        let completeCount = logged.values.filter { $0 >= completeThreshold }.count
+        // Patch 374: pace priced at the goal ceiling everywhere,
+        // so an imported 2 lb/week bulk no longer chases a rate
+        // the calorie math never funded.
         let rate: Double? = profile.map {
+            let pace = min(max($0.paceLbsPerWeek, 0), paceCeilingLbsPerWeek(for: $0.goal))
             switch $0.goal {
-            case .loseFat: return -$0.paceLbsPerWeek
-            case .leanBulk: return $0.paceLbsPerWeek
+            case .loseFat: return -pace
+            case .leanBulk: return pace
             case .maintain: return 0
             }
+        }
+        // Patch 374 calibration inputs: trend rate between the
+        // current window and the window ending 21 days earlier
+        // (centres ~21 days apart, both 3+ weigh-in days), and
+        // daily intake over the trailing 28 days.
+        var calibration: CheckInCalibration? = nil
+        if let profile, let centre = currentCalorieCenter {
+            let oldWindows = checkInTrailingWindows(
+                weighIns: weighIns,
+                endingOn: Calendar.current.date(byAdding: .day, value: -21, to: dueDay) ?? dueDay
+            )
+            var rate28: Double? = nil
+            if windows.current.loggedDays >= 3, oldWindows.current.loggedDays >= 3,
+               let currentMedian = windows.current.medianLbs,
+               let oldMedian = oldWindows.current.medianLbs,
+               let currentCentre = windows.current.centreDate,
+               let oldCentre = oldWindows.current.centreDate {
+                let separation = currentCentre.timeIntervalSince(oldCentre) / 86_400
+                if separation >= 14 {
+                    rate28 = checkInWeeklyRate(
+                        lastWeekMedian: currentMedian,
+                        priorWeekMedian: oldMedian,
+                        separationDays: separation
+                    )
+                }
+            }
+            let dailyIntake: [(daysAgo: Int, kcal: Double)] = totals.compactMap { day, kcal in
+                guard let daysAgo = Calendar.current.dateComponents(
+                    [.day], from: day, to: windows.current.end
+                ).day else { return nil }
+                return (daysAgo: daysAgo, kcal: kcal)
+            }
+            // Prior expenditure implied by the live centre and
+            // goal, so a hand-set target calibrates from itself,
+            // not from the formula estimate it replaced.
+            let pace = min(max(profile.paceLbsPerWeek, 0), paceCeilingLbsPerWeek(for: profile.goal))
+            let goalDelta: Double
+            switch profile.goal {
+            case .loseFat: goalDelta = -500 * pace
+            case .maintain: goalDelta = 0
+            case .leanBulk: goalDelta = 500 * pace
+            }
+            calibration = checkInCalibration(
+                dailyIntake: dailyIntake,
+                currentCentre: centre,
+                priorTDEE: centre - goalDelta,
+                goal: profile.goal,
+                paceLbsPerWeek: profile.paceLbsPerWeek,
+                ratePerWeek: rate28
+            )
         }
         snapshot = Snapshot(
             windows: windows,
             loggedFoodDayCount: logged.count,
+            completeFoodDayCount: completeCount,
             averageIntake: checkInWeightedIntake(dailyKcal: Array(logged.values), calorieCenter: currentCalorieCenter),
-            evaluation: evaluateTrailingCheckIn(current: windows.current, prior: windows.prior, targetRateLbsPerWeek: rate)
+            evaluation: evaluateTrailingCheckIn(current: windows.current, prior: windows.prior, targetRateLbsPerWeek: rate),
+            calibration: calibration
         )
     }
 
@@ -183,12 +253,16 @@ struct CheckInFlowView: View {
 
     private var targetRate: Double? {
         guard let profile else { return nil }
+        // Patch 374: ceiling-capped pace, matching the snapshot.
+        let pace = min(max(profile.paceLbsPerWeek, 0), paceCeilingLbsPerWeek(for: profile.goal))
         switch profile.goal {
-        case .loseFat: return -profile.paceLbsPerWeek
-        case .leanBulk: return profile.paceLbsPerWeek
+        case .loseFat: return -pace
+        case .leanBulk: return pace
         case .maintain: return 0
         }
     }
+
+    private var calibration: CheckInCalibration? { snapshot.calibration }
 
     private var verdict: CheckInVerdict { evaluation.verdict }
 
@@ -210,7 +284,14 @@ struct CheckInFlowView: View {
             return "Keep calories as they are — average intake is already past the target, so adherence is the lever this week."
         }
         switch verdict {
-        case .keep: return "Keep calories as they are."
+        case .keep:
+            // Patch 374: calibration can move the centre even
+            // on an on-pace week (eating well under centre with
+            // a stable trend means the centre, not adherence,
+            // is wrong) — wording follows the actual delta.
+            if appliedDelta > 0 { return "Increase calories by \(appliedDelta) Cal/day." }
+            if appliedDelta < 0 { return "Decrease calories by \(-appliedDelta) Cal/day." }
+            return "Keep calories as they are."
         // Patch 280 (D2): wording follows the ACTUAL signed
         // delta — the intake floor can flip/zero it.
         case .increaseCalories, .decreaseCalories:
@@ -268,12 +349,12 @@ struct CheckInFlowView: View {
     /// exists — say exactly when to come back.
     private var returnWhenText: String {
         if case .needFoodLog = guidance {
-            return "Nothing is recorded yet, so this check-in stays due. Log food on at least 4 days in a 7-day window, then come back — the recommendation will be ready."
+            return "Nothing is recorded yet, so this check-in stays due. This check-in reads the 7 days ending on its due day, so backfill any missing food logs in that window — or it re-reads fresh on your next check-in day."
         }
         switch evaluation.block {
         case .latestPartial(let days):
             let needed = max(3 - days, 1)
-            return "Nothing is recorded yet, so this check-in stays due. Weigh in on \(needed) more day\(needed == 1 ? "" : "s"), then come back — the recommendation will be ready."
+            return "Nothing is recorded yet, so this check-in stays due. This check-in reads the 7 days ending on its due day, so backfill any missing weigh-ins in that window — or it re-reads fresh on your next check-in day."
         case .priorPartial:
             return "Nothing is recorded yet, so this check-in stays due. Keep weighing in — once both 7-day windows have 3+ days, come back and the recommendation will be ready."
         case .gapWeek, .stale, .notEnoughWeeks, nil:
@@ -302,6 +383,9 @@ struct CheckInFlowView: View {
         if let averageIntake {
             text += " Average intake \(cappedInt(averageIntake)) Cal/day (weighted toward days at 80% or more of target)."
         }
+        if let calibration {
+            text += " Calibrated TDEE ~\(cappedInt(calibration.calibratedTDEE)) Cal from \(calibration.eligibleDays) complete food-log days over 28 days (average intake \(cappedInt(calibration.averageIntake)) Cal/day)."
+        }
         return text
     }
 
@@ -329,8 +413,19 @@ struct CheckInFlowView: View {
     /// there is no verdict or no current centre to move from.
     private var newCentre: Int? {
         guard let current = currentCalorieCenter else { return nil }
+        if verdict == .notEnoughData { return nil }
+        // Patch 374: calibrated centre wins when the 28-day
+        // intake + trend data supports it — including on an
+        // on-pace week, where it corrects a centre the data
+        // has already disproved. Bounded/floored in Logic.
+        if let calibration {
+            return calibration.desiredCentre
+        }
         switch verdict {
-        case .keep: return roundToTen(current)
+        case .keep:
+            // Floor applies even to Keep: a sub-floor centre is
+            // raised to the recommendation floor, never pinned.
+            return min(max(roundToTen(current), recommendedCalorieFloor), 8000)
         case .increaseCalories, .decreaseCalories:
             // Patch 259 floor: never recommend a centre below
             // actual weighted intake when intake is already
@@ -362,13 +457,21 @@ struct CheckInFlowView: View {
     }
 
     /// Patch 343: intake-aware guidance over the raw verdict.
+    /// Patch 374: the food gate counts complete-enough days,
+    /// and strong calibration data bypasses the adherence
+    /// hold — intake far from target over 28 complete days is
+    /// the measurement, not non-adherence.
     private var guidance: CheckInGuidance {
-        checkInGuidance(
+        let base = checkInGuidance(
             verdict: verdict,
-            loggedFoodDays: loggedFoodDayCount,
+            loggedFoodDays: snapshot.completeFoodDayCount,
             averageIntake: averageIntake,
             currentCentre: currentCalorieCenter
         )
+        if calibration != nil, base != .proceed {
+            return .proceed
+        }
+        return base
     }
 
     private var recommendationState: RecommendationState {
@@ -379,7 +482,10 @@ struct CheckInFlowView: View {
         if case .needFoodLog = guidance { return .noVerdict }
         // Adherence hold and sub-25 deltas keep the target.
         if guidance == .adherenceHold { return .keep }
-        return (verdict == .keep || abs(appliedDelta) < 25) ? .keep : .adjustment
+        // Patch 374: final delta decides, so calibration can
+        // adjust an on-pace week and a floored sub-floor centre
+        // reads as the adjustment it is.
+        return abs(appliedDelta) < 25 ? .keep : .adjustment
     }
 
     // MARK: - Card tiers (Q2 proposal)
@@ -703,7 +809,10 @@ struct CheckInFlowView: View {
                     Button("Accept new target") { acceptRecommendation() }
                         .platonPrimary()
                         .disabled(profile == nil)
-                    Button("Keep current target") { recordAndDismiss(appliedChange: nil) }
+                    // Patch 374: declining pins the current
+                    // centre like Keep does — "keep" must not
+                    // leave the baseline drifting daily.
+                    Button("Keep current target") { keepCurrentTarget() }
                         .platonSecondary()
                         .disabled(profile == nil)
                 case .keep:
@@ -755,7 +864,7 @@ struct CheckInFlowView: View {
                     // the resulting macros BEFORE the user
                     // confirms, never redistribute silently.
                     if recommendationState == .adjustment, let target = newCentre, let macros = recommendedMacros(centre: target) {
-                        Text("New macros: \(macros.protein) g protein · \(macros.carbs)g carbs · \(macros.fat)g fat, from the same goal-based ranges as your recommendation.")
+                        Text("New macros: \(macros.protein) g protein · \(macros.carbs)g carbs · \(macros.fat)g fat — one set that adds up to the new target.")
                             .font(.system(size: PlatonType.sub, weight: .semibold))
                             .lineSpacing(14 * 0.5)
                             .foregroundStyle(PlatonColor.text)
@@ -981,15 +1090,15 @@ struct CheckInFlowView: View {
         return modelContext.platonSaveChecked()
     }
 
-    /// Patch 343: macros for a centre from the goal-based
-    /// recommendation ranges (tops), priced at the current
-    /// window's trend weight — the same shape the Nutrition
-    /// recommendation shows, not a percentage split that could
-    /// contradict it.
+    /// Patch 374: macros for a centre are the coherent point
+    /// target summing to that centre (protein/fat midpoints,
+    /// carbs remainder), priced at the current window's trend
+    /// weight — not the three range tops, which summed ~360
+    /// Cal over the centre and could write 0 carbs at low
+    /// centres, an override validity then silently ignored.
     private func recommendedMacros(centre: Int) -> (protein: Int, carbs: Int, fat: Int)? {
-        guard let profile, let weight = windows.current.medianLbs else { return nil }
-        let ranges = Platon.macroTargets(calorieCenter: centre, weightLbs: weight, goal: profile.goal)
-        return (ranges.protein.upperBound, ranges.carbs.upperBound, ranges.fat.upperBound)
+        guard let profile, let weight = windows.current.medianLbs, weight.isFinite, weight > 0 else { return nil }
+        return recommendedMacroTargets(calorieCenter: centre, weightLbs: weight, goal: profile.goal)
     }
 
     /// Writes centre + macros into the four override fields,
@@ -997,6 +1106,19 @@ struct CheckInFlowView: View {
     /// (Patch 343: a failed save previously left the mutated
     /// target in the context for a later save to persist).
     private func applyCentreAndRecord(centre: Int, appliedChange: Int?) {
+        // Patch 374: keeping the centre an existing override
+        // already holds records only — Keep must not silently
+        // rewrite a hand-set macro split to recommendation
+        // macros under an unchanged calorie target.
+        if let profile,
+           let existing = profile.customCalorieCenter,
+           Int(existing.rounded()) == centre,
+           profile.customProteinTop != nil,
+           profile.customCarbsTop != nil,
+           profile.customFatTop != nil {
+            recordAndDismiss(appliedChange: appliedChange)
+            return
+        }
         guard let profile, let macros = recommendedMacros(centre: centre) else {
             // No trend weight to price macros: record only.
             recordAndDismiss(appliedChange: appliedChange)

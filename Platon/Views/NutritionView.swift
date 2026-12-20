@@ -732,7 +732,11 @@ struct NutritionView: View {
                             .font(.system(size: PlatonType.sub, weight: .medium))
                             .foregroundStyle(PlatonColor.muted)
                     } else {
-                        Text("Set up your profile to see a calorie target.")
+                        // Patch 374: complete profile + too few
+                        // weigh-in days is not a profile problem.
+                        Text(profile?.sex != nil && profile?.heightInches != nil
+                            ? "Log weigh-ins on at least 3 days — your target is calculated from your 7-day weight trend."
+                            : "Set up your profile to see a calorie target.")
                             .font(.system(size: PlatonType.sub, weight: .medium))
                             .foregroundStyle(PlatonColor.muted)
                     }

@@ -385,6 +385,13 @@ extension PhilosopherEngine {
         }
         let whereLabel = mealFilter.map { "\($0.label) \(window.label)" } ?? window.label
         guard !entries.isEmpty else {
+            // Patch 374: "how much do I have left?" on an empty
+            // day answers the remaining target, not a dead end.
+            if mealFilter == nil, window.dayCount == 1, window.label == "today",
+               ctx.has(["remaining", "left", "over", "protein", "carbs", "carb", "fat", "calorie", "calories"]),
+               let remaining = remainingLine(ctx, calories: 0, protein: 0, carbs: 0, fat: 0) {
+                return "Nothing is logged yet today. \(remaining)"
+            }
             return "Nothing is logged for \(whereLabel), so there is nothing to add up. Log food on the Nutrition tab and I can read it back."
         }
         let calories = entries.reduce(0) { $0 + $1.calories }
@@ -442,13 +449,26 @@ extension PhilosopherEngine {
         else { return nil }
         let low = center - 50
         let high = center + 50
+        var line: String
         if calories < low {
-            return "Your target range is \(whole(low))–\(whole(high)) Cal, so \(whole(low - calories)) Cal to reach the range and \(whole(high - calories)) Cal to the top of it."
+            line = "Your target range is \(whole(low))–\(whole(high)) Cal, so \(whole(low - calories)) Cal to reach the range and \(whole(high - calories)) Cal to the top of it."
+        } else if calories > high {
+            line = "Your target range is \(whole(low))–\(whole(high)) Cal, so today is \(whole(calories - high)) Cal over the top of the range."
+        } else {
+            line = "Your target range is \(whole(low))–\(whole(high)) Cal, and today is inside it."
         }
-        if calories > high {
-            return "Your target range is \(whole(low))–\(whole(high)) Cal, so today is \(whole(calories - high)) Cal over the top of the range."
+        // Patch 374: macro remaining answers the macro asked
+        // about, against the coherent point targets.
+        if let macros = PlatonTargets.macroTargets(profile: profile, weightLbs: latestWeightLbs(ctx)) {
+            if ctx.has(["protein"]) {
+                line += " Protein: \(whole(max(0, macros.protein - protein)))g left of \(whole(macros.protein))g."
+            } else if ctx.has(["carbs", "carb"]) {
+                line += " Carbs: \(whole(max(0, macros.carbs - carbs)))g left of \(whole(macros.carbs))g."
+            } else if ctx.has(["fat"]) && !ctx.has(["body"]) {
+                line += " Fat: \(whole(max(0, macros.fat - fat)))g left of \(whole(macros.fat))g."
+            }
         }
-        return "Your target range is \(whole(low))–\(whole(high)) Cal, and today is inside it."
+        return line
     }
 
     static func latestWeightLbs(_ ctx: Context) -> Double? {
@@ -912,13 +932,37 @@ extension PhilosopherEngine {
         }
         let weight = latestWeightLbs(ctx)
         guard let center = PlatonTargets.calorieCenter(profile: profile, weightLbs: weight) else {
-            return "Targets need your profile details (sex, age, height, weight) before they can be calculated. They are in Settings."
+            // Patch 374: name the actual missing input.
+            if profile.sex != nil, profile.effectiveAgeYears != nil, profile.heightInches != nil {
+                return "Your profile is complete, but targets are calculated from your 7-day weight trend — log weigh-ins on at least 3 days and they will appear."
+            }
+            return "Targets need your profile details (sex, age, height) before they can be calculated. They are in Settings."
         }
-        var lines = ["Calorie target: \(whole(center - 50))–\(whole(center + 50)) Cal a day (center \(whole(center)))."]
+        var lines: [String] = []
+        // Patch 374: TDEE and target are different numbers —
+        // a custom override must never be reported as TDEE.
+        if let tdee = PlatonTargets.tdee(profile: profile, weightLbs: weight) {
+            lines.append("Estimated TDEE (daily burn): about \(whole(tdee)) Cal.")
+        }
+        if let custom = profile.customCalorieCenter, custom.isFinite,
+           (800...8000).contains(custom),
+           let recommendation = PlatonTargets.recommendationCalorieCenter(profile: profile, weightLbs: weight) {
+            lines.append("Calorie target: \(whole(center - 50))–\(whole(center + 50)) Cal a day (center \(whole(center))) — a custom target; the recommendation from your goal is \(whole(recommendation)) Cal.")
+        } else {
+            lines.append("Calorie target: \(whole(center - 50))–\(whole(center + 50)) Cal a day (center \(whole(center))).")
+        }
         if let macros = PlatonTargets.macroTargets(profile: profile, weightLbs: weight) {
-            lines.append("Macro tops: \(whole(macros.protein))g protein, \(whole(macros.carbs))g carbs, \(whole(macros.fat))g fat.")
+            lines.append("Macro targets: \(whole(macros.protein))g protein, \(whole(macros.carbs))g carbs, \(whole(macros.fat))g fat.")
         }
-        lines.append("Goal: \(profile.goal.label.lowercased()) at \(oneDecimal(profile.paceLbsPerWeek)) lbs per week, activity \(profile.activityLevel.label.lowercased()).")
+        if profile.goal == .maintain {
+            lines.append("Goal: maintain, activity \(profile.activityLevel.label.lowercased()).")
+        } else {
+            let pace = min(max(profile.paceLbsPerWeek, 0), paceCeilingLbsPerWeek(for: profile.goal))
+            let paceText = profile.unitsWeight == .kilograms
+                ? "\(oneDecimal(pace * 0.45359237)) kg per week"
+                : "\(oneDecimal(pace)) lbs per week"
+            lines.append("Goal: \(profile.goal.label.lowercased()) at \(paceText), activity \(profile.activityLevel.label.lowercased()).")
+        }
         if profile.hydrationGoalOz > 0 {
             lines.append("Hydration goal: \(whole(profile.hydrationGoalOz)) oz. Step goal: \(profile.dailyStepGoal).")
         }

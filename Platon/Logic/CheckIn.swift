@@ -459,11 +459,118 @@ public func checkInDueDate(today: Date, checkInWeekday: Int) -> Date {
 // Increases and at/above-target intake are untouched.
 public func checkInRecommendedCentre(currentCentre: Double, step: Int, weightedAvgIntake: Double?) -> Int {
     let proposed = Int(((currentCentre + Double(step)) / 10).rounded()) * 10
-    guard step < 0, let intake = weightedAvgIntake, intake < currentCentre else { return proposed }
-    let floorCentre = Int((intake / 10).rounded(.up)) * 10
-    // Patch 280 (D2): floor never raises above current centre.
-    // Patch 343: and never below the recommendation floor.
-    return min(max(proposed, floorCentre, recommendedCalorieFloor), Int(currentCentre.rounded()))
+    // Patch 374: the recommendation floor binds EVERY proposed
+    // centre, not only decreases below intake — centre 1,300,
+    // intake 1,400, gaining fast used to recommend 1,000. The
+    // 8,000 cap matches `PlatonTargets` override validity, so an
+    // accepted centre is never written then silently ignored.
+    var result = min(max(proposed, recommendedCalorieFloor), 8000)
+    if step < 0, let intake = weightedAvgIntake, intake < currentCentre {
+        let floorCentre = Int((intake / 10).rounded(.up)) * 10
+        // Patch 280 (D2): intake floor never raises above the
+        // current centre; Patch 374: nor below the floor above.
+        result = min(max(result, floorCentre), max(Int(currentCentre.rounded()), recommendedCalorieFloor))
+    }
+    return result
+}
+
+// MARK: - Calibrated TDEE (Patch 374)
+//
+// BWS-style adaptation, own code: expenditure is estimated from
+// what was actually eaten and how the trend actually moved —
+// observed TDEE = average intake - 500 x rate (lb/week) — over
+// a trailing 28-day window with recency weighting, then blended
+// with the prior estimate by data confidence. Before this, the
+// check-in only nudged the current centre by a rate-error step
+// and used intake as a guard, so eating 1,800 with a stable
+// trend under a 2,840 centre "kept" 2,840 forever: the target
+// was never learned from the data. Days below 80% of the
+// current centre are excluded from the intake average (a
+// partial log is not a low day); at least 10 eligible days and
+// a 21-day-separated trend rate are required, so one unusual
+// week cannot swing the estimate. The desired centre is
+// calibrated TDEE + the goal's pace delta, bounded to a
+// 50...300 Cal move from the current centre (standing step
+// rule), floored at the recommendation floor, and never below
+// actual average intake on a decrease (Patch 259 rule).
+
+public struct CheckInCalibration: Equatable {
+    /// Recency-weighted average intake over eligible days.
+    public let averageIntake: Double
+    /// Eligible (complete-enough) food-log days in the window.
+    public let eligibleDays: Int
+    /// Trend rate over the calibration window, lb/week.
+    public let ratePerWeek: Double
+    /// Intake-implied expenditure before blending with the prior.
+    public let observedTDEE: Double
+    /// Observed blended with the prior by data confidence.
+    public let calibratedTDEE: Double
+    /// Calibrated TDEE + goal pace delta, bounded/floored.
+    public let desiredCentre: Int
+}
+
+public func checkInCalibration(
+    dailyIntake: [(daysAgo: Int, kcal: Double)],
+    currentCentre: Double,
+    priorTDEE: Double,
+    goal: Goal,
+    paceLbsPerWeek: Double,
+    ratePerWeek: Double?
+) -> CheckInCalibration? {
+    guard currentCentre.isFinite, currentCentre > 0,
+          priorTDEE.isFinite, priorTDEE > 0,
+          let ratePerWeek, ratePerWeek.isFinite else { return nil }
+    // Eligible days: inside the 28-day window, finite, and at
+    // least 80% of the current centre (complete-enough logs).
+    let eligible = dailyIntake.filter {
+        (0..<28).contains($0.daysAgo) && $0.kcal.isFinite && $0.kcal >= 0.8 * currentCentre
+    }
+    guard eligible.count >= 10 else { return nil }
+    // Recency weight falls linearly 1.0 -> 0.25 across 28 days,
+    // the same shape as measured activity.
+    var weightedSum = 0.0
+    var weightTotal = 0.0
+    for day in eligible {
+        let weight = 1.0 - 0.75 * (Double(day.daysAgo) / 27)
+        weightedSum += weight * day.kcal
+        weightTotal += weight
+    }
+    guard weightTotal > 0 else { return nil }
+    let averageIntake = weightedSum / weightTotal
+    let observed = averageIntake - 500 * ratePerWeek
+    guard observed.isFinite, observed > 0 else { return nil }
+    // Confidence: 10 eligible days trusts the observation 40%,
+    // a full 28 days 75%; the prior keeps the rest, so the
+    // estimate moves gradually, never in one jump.
+    let observedWeight = min(0.75, 0.4 + 0.35 * Double(eligible.count - 10) / 18)
+    let calibrated = observedWeight * observed + (1 - observedWeight) * priorTDEE
+    let pace = paceLbsPerWeek.isFinite
+        ? min(max(paceLbsPerWeek, 0), paceCeilingLbsPerWeek(for: goal))
+        : 0
+    let goalDelta: Double
+    switch goal {
+    case .loseFat: goalDelta = -500 * pace
+    case .maintain: goalDelta = 0
+    case .leanBulk: goalDelta = 500 * pace
+    }
+    var desired = Int(((calibrated + goalDelta) / 10).rounded()) * 10
+    // Bounded move from the current centre (standing 300 cap),
+    // recommendation floor, override-validity cap, and the
+    // Patch 259 intake floor on decreases.
+    desired = min(max(desired, Int(currentCentre.rounded()) - 300), Int(currentCentre.rounded()) + 300)
+    desired = min(max(desired, recommendedCalorieFloor), 8000)
+    if desired < Int(currentCentre.rounded()), averageIntake < currentCentre {
+        let intakeFloor = Int((averageIntake / 10).rounded(.up)) * 10
+        desired = min(max(desired, intakeFloor), max(Int(currentCentre.rounded()), recommendedCalorieFloor))
+    }
+    return CheckInCalibration(
+        averageIntake: averageIntake,
+        eligibleDays: eligible.count,
+        ratePerWeek: ratePerWeek,
+        observedTDEE: observed,
+        calibratedTDEE: calibrated,
+        desiredCentre: desired
+    )
 }
 
 // MARK: - Visual check-in (Patch 284)

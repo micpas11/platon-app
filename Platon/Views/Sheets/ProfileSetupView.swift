@@ -965,6 +965,17 @@ struct ProfileSetupView: View {
                             .font(.system(size: PlatonType.sub, weight: .medium))
                             .foregroundStyle(PlatonColor.muted)
                     }
+                    // Patch 374: a hand-set/check-in target is
+                    // disclosed here and survives goal changes —
+                    // an exploratory tap used to silently delete
+                    // it (auto-save cleared the override before
+                    // pace validation even ran).
+                    if let custom = profile.customCalorieCenter, custom.isFinite,
+                       (800...8000).contains(custom) {
+                        Text("Custom target active: \(cappedInt(custom)) Cal. Changing your goal updates the recommendation and check-in pace, but your custom target stays until you change it in Nutrition targets or accept a check-in adjustment.")
+                            .font(.system(size: PlatonType.sub, weight: .semibold))
+                            .foregroundStyle(PlatonColor.amber)
+                    }
                 }
             }
             if goal != .maintain {
@@ -1292,24 +1303,16 @@ struct ProfileSetupView: View {
             if (50...600).contains(weightLbs) { profile.weightLbs = weightLbs }
         }
         guard includeGoal else { return }
-        // Patch 343: changing goal, pace, or activity re-baselines
-        // the target. A stored custom/check-in centre otherwise
-        // froze the old goal's calories in place indefinitely —
-        // switch cut to bulk and the cut target stayed. Clearing
-        // the override lets the recommendation follow the new
-        // goal immediately; step 3 can still pick custom numbers.
-        let newPace: Double = goal == .maintain ? 0
-            : min(Double(paceText.trimmingCharacters(in: .whitespaces)) ?? profile.paceLbsPerWeek,
-                  paceCeilingLbsPerWeek(for: goal))
-        if !isFirstRun,
-           profile.goal != goal
-            || abs(profile.paceLbsPerWeek - newPace) > 0.001
-            || (activityLevel != nil && profile.activityLevel != activityLevel) {
-            profile.customCalorieCenter = nil
-            profile.customProteinTop = nil
-            profile.customCarbsTop = nil
-            profile.customFatTop = nil
-        }
+        // Patch 374 (reversing Patch 343's clear): changing goal,
+        // pace, or activity no longer deletes a stored custom /
+        // check-in target. Auto-save fired the clear 900 ms
+        // after an exploratory tap — before pace validation, with
+        // no warning or undo — so looking at another goal could
+        // jump the target by 1,000+ Cal. The override is now
+        // disclosed on this page and stays until Nutrition
+        // targets or an accepted check-in changes it; the
+        // recommendation and check-in pace follow the new goal
+        // immediately either way.
         // Patch 343: never strand goal=Lose/Bulk with pace 0
         // (auto-save on goal tap, back out before pace entry
         // left maintenance calories under a Lose label). An

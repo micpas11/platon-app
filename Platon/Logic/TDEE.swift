@@ -252,10 +252,10 @@ public func measuredActivityCalories(
 /// Blends a picker-based TDEE with measured activity calories.
 ///
 /// pickerTDEE = bmr * pickerFactor. When `measured` is nil the picker
-/// value is returned with usedBlend false. Otherwise the activity
-/// component is the 50/50 blend of the picker activity
-/// (pickerTDEE - bmr) and the measured value, tdee = bmr + activity,
-/// clamped to pickerTDEE +/- 15%, and usedBlend is true.
+/// value is returned with usedBlend false. Otherwise measured
+/// activity above the picker activity raises the estimate at 25%
+/// weight (Patch 374, upward only — see below), clamped to
+/// pickerTDEE +15%, and usedBlend is true.
 public func blendedTDEE(bmr: Double, pickerFactor: Double, measured: Double?) -> (tdee: Double, usedBlend: Bool) {
     let pickerTDEE = bmr * pickerFactor
     // Patch 265: a non-finite measured value is no measurement —
@@ -264,12 +264,18 @@ public func blendedTDEE(bmr: Double, pickerFactor: Double, measured: Double?) ->
         return (tdee: pickerTDEE, usedBlend: false)
     }
     let pickerActivity = pickerTDEE - bmr
-    // Patch 343: measured is a partial leg (cardio + steps; no
-    // NEAT/TEF/lifting), so it corrects the picker at 25%
-    // weight instead of averaging unlike quantities 50/50 and
-    // dragging honest pickers down for logging activity. The
-    // weekly check-in does the real adapting.
-    let blendedActivity = 0.75 * pickerActivity + 0.25 * measured
+    // Patch 374: measured is a partial leg (cardio + steps; no
+    // NEAT/TEF/lifting), so it can only ever raise the picker
+    // estimate, never drag it down. Averaging a partial leg
+    // against the picker's total activity (even at Patch 343's
+    // 25% weight) punished honest logging: 9,000 steps/day cut
+    // a correct Very-active estimate by ~240 Cal. Logged
+    // activity above the picker activity is real evidence the
+    // picker understates; below it proves nothing, because the
+    // unlogged remainder is unmeasured, not zero. Downward
+    // correction belongs to the weekly check-in, which now
+    // calibrates TDEE from intake + weight trend.
+    let blendedActivity = pickerActivity + 0.25 * max(0, measured - pickerActivity)
     let unclamped = bmr + blendedActivity
     let lower = pickerTDEE * 0.85
     let upper = pickerTDEE * 1.15
@@ -365,4 +371,46 @@ public func macroTargets(
         fat: fatLow...fatHigh,
         carbs: carbsLow...carbsHigh
     )
+}
+
+/// Patch 374: ONE coherent macro point target that sums to the
+/// calorie centre — protein and fat at the midpoints of their
+/// goal ranges, carbs filling the remainder. The ranges from
+/// `macroTargets` are a trade-off frontier (carbs high only when
+/// protein/fat are low); taking all three range TOPS as targets
+/// summed to 3,201 Cal against a 2,840 centre, so filling every
+/// Nutrition bar overshot the calorie target by ~360. Bars,
+/// Settings recommendation rows, and check-in writes now use
+/// this point; the ranges remain display-only tolerance in the
+/// Full Breakdown. Feasibility: when midpoint protein + fat
+/// alone would leave under 10% of the centre for carbs (very
+/// low centre, high body weight), both scale down together so
+/// carbs stay positive and the point still sums to the centre —
+/// a written override with 0 carbs was silently ignored by
+/// `PlatonTargets` validity, so Accept claimed success while
+/// nothing applied.
+public func recommendedMacroTargets(
+    calorieCenter: Int,
+    weightLbs: Double,
+    goal: Goal = .maintain
+) -> (protein: Int, carbs: Int, fat: Int) {
+    let centre = max(0, calorieCenter)
+    let weight = weightLbs.isFinite ? max(0, weightLbs) : 0
+    let proteinPerLb: Double
+    switch goal {
+    case .loseFat: proteinPerLb = 1.05
+    case .leanBulk: proteinPerLb = 0.9
+    case .maintain: proteinPerLb = 0.85
+    }
+    var protein = Int((proteinPerLb * weight).rounded())
+    var fat = Int((0.375 * weight).rounded())
+    let proteinFatKcal = protein * 4 + fat * 9
+    let budget = Int((Double(centre) * 0.9).rounded())
+    if proteinFatKcal > budget, proteinFatKcal > 0 {
+        let scale = Double(budget) / Double(proteinFatKcal)
+        protein = Int((Double(protein) * scale).rounded(.down))
+        fat = Int((Double(fat) * scale).rounded(.down))
+    }
+    let carbs = max(0, Int((Double(centre - protein * 4 - fat * 9) / 4).rounded()))
+    return (protein: protein, carbs: carbs, fat: fat)
 }

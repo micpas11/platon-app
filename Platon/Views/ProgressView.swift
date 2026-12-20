@@ -1405,15 +1405,15 @@ struct ProgressView: View {
                 breakdownRow("BMR (Mifflin-St Jeor)", "\(breakdown.bmr.macroWholeNumber) Cal")
                 breakdownRow("Activity picker (\(profile.activityLevel.label))", "\(breakdown.pickerTDEE.macroWholeNumber) Cal")
                 if let measured = breakdown.measured {
-                    breakdownRow("Measured activity — logged cardio only (28 days, recency-weighted, active days only)", "\(measured.macroWholeNumber) Cal/day")
+                    breakdownRow("Measured activity — logged cardio and steps (28 days, recency-weighted)", "\(measured.macroWholeNumber) Cal/day")
                 } else {
                     Text("Fewer than 7 active days logged, so the picker value is used on its own.")
                         .font(.system(size: PlatonType.sub, weight: .medium)).foregroundStyle(PlatonColor.muted)
                 }
                 breakdownRow("Estimated TDEE\(breakdown.usedBlend ? " (blended)" : " (picker-only)")", "\(breakdown.blended.macroWholeNumber) Cal")
                 Text(breakdown.usedBlend
-                    ? "Blended estimate: Mifflin-St Jeor BMR × activity picker, blended 50/50 with measured activity — logged cardio calories only, recency-weighted over the last 28 days, active days only — and capped at ±15% of the picker value. No step data in this build."
-                    : "Picker-only estimate: Mifflin-St Jeor BMR × activity picker, from what you entered in your profile. No step data in this build. With 7 or more active days of logged cardio in the last 28 days, the live estimate blends in measured activity instead.")
+                    ? "Starting estimate: Mifflin-St Jeor BMR × activity picker. Logged cardio and steps can only raise it, never drag it down — unlogged activity is unmeasured, not zero. Your weekly check-in calibrates the real number from what you ate and how your weight trend moved."
+                    : "Picker-only estimate: Mifflin-St Jeor BMR × activity picker, from what you entered in your profile. With 7 or more active days logged in the last 28 days, measured activity above the picker can raise it; your weekly check-in calibrates it from intake and weight trend.")
                     .font(.system(size: PlatonType.sub, weight: .medium)).foregroundStyle(PlatonColor.muted)
             } else {
                 Text("Set up your profile (sex, age, height, weight) to see an estimated TDEE.")
@@ -1750,17 +1750,9 @@ private struct GoalPickerPage: View {
     /// (the in-flow copy also hides while the keyboard is up).
     private var goalSaveButton: some View {
         Button("Save") {
-            // Patch 343: a goal/pace change re-baselines the
-            // target — clear any custom/check-in override so the
-            // recommendation follows the new goal instead of
-            // freezing the old goal's calories.
-            let newPace = goal == .maintain ? 0 : (paceLbsValue ?? profile.paceLbsPerWeek)
-            if profile.goal != goal || abs(profile.paceLbsPerWeek - newPace) > 0.001 {
-                profile.customCalorieCenter = nil
-                profile.customProteinTop = nil
-                profile.customCarbsTop = nil
-                profile.customFatTop = nil
-            }
+            // Patch 374: goal/pace changes preserve a custom /
+            // check-in target (disclosed on the goal page);
+            // deleting it here silently jumped the target.
             profile.goal = goal
             if goal == .maintain {
                 // Clear the stored pace: switching to
@@ -2563,9 +2555,11 @@ private struct CheckInPage: View {
 
     private var targetRate: Double? {
         guard let profile else { return nil }
+        // Patch 374: ceiling-capped pace, same as the flow.
+        let pace = min(max(profile.paceLbsPerWeek, 0), paceCeilingLbsPerWeek(for: profile.goal))
         switch profile.goal {
-        case .loseFat: return -profile.paceLbsPerWeek
-        case .leanBulk: return profile.paceLbsPerWeek
+        case .loseFat: return -pace
+        case .leanBulk: return pace
         case .maintain: return 0
         }
     }
