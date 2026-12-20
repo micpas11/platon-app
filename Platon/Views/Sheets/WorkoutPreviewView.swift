@@ -398,12 +398,12 @@ struct WorkoutPreviewView: View {
         rows.count == 1 ? "1 exercise" : "\(rows.count) exercises"
     }
 
-    /// The reference sets one label, always "Start Workout"
+    /// The reference sets one label, always "Start workout"
     /// (v.126 L36712; no done-day variant exists). The
-    /// completed-day "View Workout" label follows the user's
+    /// completed-day "View workout" label follows the user's
     /// preview screenshot instead — flagged.
     private var ctaLabel: String {
-        isCompleted ? "View Workout" : "Start Workout"
+        isCompleted ? "View workout" : "Start workout"
     }
 
     // MARK: - Warmup (Patch 283, QA W51)
@@ -664,7 +664,7 @@ struct WorkoutPreviewView: View {
             if let planIndex = removePlanIndex {
                 PlatonPopDialog(title: "Remove this exercise?", onClose: { removePlanIndex = nil }) {
                     VStack(alignment: .leading, spacing: 0) {
-                        Text("The exercise and all its sets will be removed from your plan for this workout going forward. A finished workout you already recorded stays as history.")
+                        Text("The exercise and all its sets will be removed from your plan for this workout going forward. A finished workout you already recorded stays in your history.")
                             .font(.system(size: PlatonType.body))
                             .lineSpacing(16 * 0.55)
                             .padding(.top, 8)
@@ -1118,7 +1118,7 @@ struct WorkoutPreviewView: View {
                 menuPlanIndex = nil
                 removePlanIndex = index
             }
-            PlatonMenuRow(title: "Edit Sets & Reps") {
+            PlatonMenuRow(title: "Edit sets & reps") {
                 menuPlanIndex = nil
                 editPlanIndex = index
             }
@@ -1128,7 +1128,7 @@ struct WorkoutPreviewView: View {
                     onUngroupPlanExercise?(index)
                 }
             } else {
-                PlatonMenuRow(title: "Superset with...") {
+                PlatonMenuRow(title: "Create superset with...") {
                     menuPlanIndex = nil
                     supersetSourcePlan = PreviewSupersetSource(index: index)
                 }
@@ -1160,7 +1160,7 @@ struct WorkoutPreviewView: View {
                 menuSessionIndex = nil
                 removeSessionIndex = sessionIndex
             }
-            PlatonMenuRow(title: "Edit Sets & Reps") {
+            PlatonMenuRow(title: "Edit sets & reps") {
                 menuSessionIndex = nil
                 editSessionIndex = sessionIndex
             }
@@ -1170,7 +1170,7 @@ struct WorkoutPreviewView: View {
                     onUngroupSessionExercise?(sessionIndex)
                 }
             } else {
-                PlatonMenuRow(title: "Superset with...") {
+                PlatonMenuRow(title: "Create superset with...") {
                     menuSessionIndex = nil
                     supersetSourceSession = PreviewSupersetSource(index: sessionIndex)
                 }
@@ -1219,7 +1219,7 @@ struct WorkoutPreviewView: View {
     /// safe-area inset — the nested inset never rendered on a
     /// real iPhone (the tab bar already reserves the bottom safe
     /// area; the same defect hid the Add Beverage create-drink
-    /// button). "See Warmup"
+    /// button). "See warmup"
     /// (`.wo-warm`: 1.5px link border, link-light text,
     /// 600/16, r99, min-height 52) + Start (shared
     /// `.platonPrimary()`, 52pt — the reference `.wo-start`
@@ -1231,10 +1231,10 @@ struct WorkoutPreviewView: View {
         VStack(spacing: 10) {
             // Patch 206 (F166): shared secondary geometry
             // (was a hand-rolled outline pill).
-            Button("See Warmup") { showWarmup = true }
+            Button("See warmup") { showWarmup = true }
                 .platonSecondary()
             // Patch 206 (F175): an outside-only completed
-            // day's "View Workout" returns to the schedule
+            // day's "View workout" returns to the schedule
             // (where the outside log is listed) instead of
             // starting a fresh session over it.
             Button(ctaLabel) {
@@ -1334,7 +1334,7 @@ private struct PreviewRow: Identifiable {
     let sessionIndex: Int?
 }
 
-/// Patch 99.6: "Edit Sets & Reps" sheet for one plan
+/// Patch 99.6: "Edit sets & reps" sheet for one plan
 /// exercise. Patch 99.9 REWORK: the sheet now presents the
 /// exercise as the day editor's exercise card (thumbnail +
 /// name + muscle · equipment + the Sets/From/To steppers
@@ -1373,7 +1373,7 @@ private struct EditPlanSetsSheet: View {
 
     var body: some View {
         PlatonSheetScaffold(
-            title: "Edit Sets & Reps",
+            title: "Edit sets & reps",
             onDismiss: onCancel,
             cancelLabel: "Cancel",
             doneLabel: "Done",
@@ -1431,7 +1431,7 @@ private struct EditPlanSetsSheet: View {
     }
 }
 
-/// Patch 99.10: "Edit Sets & Reps" sheet for one RECORDED
+/// Patch 99.10: "Edit sets & reps" sheet for one RECORDED
 /// exercise — the day editor's exercise card (thumbnail +
 /// name + muscle · equipment), with a Sets stepper and a
 /// single Reps stepper. Recorded sets have no rep range:
@@ -1487,7 +1487,7 @@ private struct EditSessionSetsSheet: View {
 
     var body: some View {
         PlatonSheetScaffold(
-            title: "Edit Sets & Reps",
+            title: "Edit sets & reps",
             onDismiss: onCancel,
             cancelLabel: "Cancel",
             doneLabel: "Done",
@@ -1571,7 +1571,7 @@ private struct EditSessionSetsSheet: View {
     }
 }
 
-/// Patch 99.6: "Superset with..." partner picker for one plan
+/// Patch 99.6: "Create superset with..." partner picker for one plan
 /// exercise — the live view's `SupersetPickerSheet` over
 /// program exercises. Rows are the day's other exercises
 /// (any exercise id except the source's), excluding members
@@ -1622,7 +1622,7 @@ private struct PlanSupersetPickerSheet: View {
 
     var body: some View {
         PlatonSheetScaffold(
-            title: "Create Superset",
+            title: "Create superset",
             onDismiss: onCancel,
             cancelLabel: "Cancel"
         ) {
@@ -1667,7 +1667,7 @@ private struct PlanSupersetPickerSheet: View {
         let exercise = exercises[index]
         let entry = ExerciseLibrary.loadAll().first { $0.id == exercise.exerciseId }
         let muscle = entry?.primaryMuscles.first ?? entry?.group
-        let subline = muscle.map { "\($0) · \(exercise.sets) \(exercise.sets == 1 ? "set" : "sets")" } ?? "\(exercise.sets) \(exercise.sets == 1 ? "set" : "sets")"
+        let subline = muscle.map { "\($0.prefix(1).uppercased() + $0.dropFirst()) · \(exercise.sets) \(exercise.sets == 1 ? "set" : "sets")" } ?? "\(exercise.sets) \(exercise.sets == 1 ? "set" : "sets")"
         return PlatonCard(density: .row, minHeight: PlatonLayout.rowCardHeight) {
         HStack(spacing: PlatonLayout.gap) {
             ExerciseThumbnailView(exerciseId: exercise.exerciseId, size: 55)
@@ -1687,7 +1687,7 @@ private struct PlanSupersetPickerSheet: View {
     }
 }
 
-/// Patch 99.10: "Superset with..." partner picker for one
+/// Patch 99.10: "Create superset with..." partner picker for one
 /// RECORDED exercise — the plan picker's twin over recorded
 /// exercises. Only the immediate neighbors are pickable:
 /// recorded order never moves, and a forward link chains
@@ -1727,7 +1727,7 @@ private struct SessionSupersetPickerSheet: View {
 
     var body: some View {
         PlatonSheetScaffold(
-            title: "Create Superset",
+            title: "Create superset",
             onDismiss: onCancel,
             cancelLabel: "Cancel"
         ) {
@@ -1769,7 +1769,7 @@ private struct SessionSupersetPickerSheet: View {
         let logged = exercises[index]
         let entry = ExerciseLibrary.loadAll().first { $0.id == logged.exerciseId }
         let muscle = entry?.primaryMuscles.first ?? entry?.group
-        let subline = muscle.map { "\($0) · \(logged.sets.count) \(logged.sets.count == 1 ? "set" : "sets")" } ?? "\(logged.sets.count) \(logged.sets.count == 1 ? "set" : "sets")"
+        let subline = muscle.map { "\($0.prefix(1).uppercased() + $0.dropFirst()) · \(logged.sets.count) \(logged.sets.count == 1 ? "set" : "sets")" } ?? "\(logged.sets.count) \(logged.sets.count == 1 ? "set" : "sets")"
         return PlatonCard(density: .row, minHeight: PlatonLayout.rowCardHeight) {
         HStack(spacing: PlatonLayout.gap) {
             ExerciseThumbnailView(exerciseId: logged.exerciseId, size: 55)

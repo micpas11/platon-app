@@ -210,8 +210,8 @@ struct CheckInFlowView: View {
         // Patch 280 (D2): wording follows the ACTUAL signed
         // delta — the intake floor can flip/zero it.
         case .increaseCalories, .decreaseCalories:
-            if appliedDelta > 0 { return "Increase calories by \(appliedDelta) cal/day." }
-            if appliedDelta < 0 { return "Decrease calories by \(-appliedDelta) cal/day." }
+            if appliedDelta > 0 { return "Increase calories by \(appliedDelta) Cal/day." }
+            if appliedDelta < 0 { return "Decrease calories by \(-appliedDelta) Cal/day." }
             return "Keep calories as they are."
         case .notEnoughData: return nil
         }
@@ -279,14 +279,14 @@ struct CheckInFlowView: View {
             "\(window.start.formatted(.dateTime.month(.abbreviated).day()))–\(window.end.formatted(.dateTime.month(.abbreviated).day()))"
         }
         let kg = profile?.unitsWeight == .kilograms
-        let unit = kg ? "kg" : "lb"
+        let unit = kg ? "kg" : "lbs"
         func shown(_ lbs: Double) -> Double { kg ? lbs * 0.45359237 : lbs }
         var text = "Trend: prior 7 days (\(range(windows.prior))) \(shown(priorMedian).cleanNumber) \(unit) → last 7 days (\(range(windows.current))) \(shown(currentMedian).cleanNumber) \(unit)."
         if let rate = evaluation.ratePerWeek {
             text += " Rate \(rate >= 0 ? "+" : "")\(shown(rate).cleanNumber) \(unit)/week; target \(target >= 0 ? "+" : "")\(shown(target).cleanNumber) \(unit)/week."
         }
         if let averageIntake {
-            text += " Average intake \(cappedInt(averageIntake)) kcal/day (80%-day weighted)."
+            text += " Average intake \(cappedInt(averageIntake)) Cal/day (weighted toward days at 80% or more of target)."
         }
         return text
     }
@@ -296,9 +296,9 @@ struct CheckInFlowView: View {
     private var evidenceSnapshotText: String {
         var parts: [String] = []
         if let evidenceText { parts.append(evidenceText) }
-        parts.append("\(summaryWeekLabel): \(weighInDayCount) weigh-in days, \(loggedFoodDayCount) food-log days.")
-        if let estimatedTDEE { parts.append("Estimated TDEE ~\(estimatedTDEE.macroWholeNumber) kcal.") }
-        if appliedDelta != 0 { parts.append("Suggested step \(appliedDelta > 0 ? "+" : "")\(appliedDelta) cal/day.") }
+        parts.append("\(summaryWeekLabel): \(weighInDayCount) weigh-in day\(weighInDayCount == 1 ? "" : "s"), \(loggedFoodDayCount) food-log day\(loggedFoodDayCount == 1 ? "" : "s").")
+        if let estimatedTDEE { parts.append("Estimated TDEE ~\(estimatedTDEE.macroWholeNumber) Cal.") }
+        if appliedDelta != 0 { parts.append("Suggested step \(appliedDelta > 0 ? "+" : "")\(appliedDelta) Cal/day.") }
         if let guardReason, verdict == .notEnoughData { parts.append(guardReason) }
         return parts.joined(separator: " ")
     }
@@ -424,9 +424,9 @@ struct CheckInFlowView: View {
         let diff = averageInt - targetInt
         let direction: String
         if diff > 0 {
-            direction = "was \(diff) kcal higher than your daily target of \(targetInt)"
+            direction = "was \(diff) Cal higher than your daily target of \(targetInt)"
         } else if diff < 0 {
-            direction = "was \(-diff) kcal lower than your daily target of \(targetInt)"
+            direction = "was \(-diff) Cal lower than your daily target of \(targetInt)"
         } else {
             direction = "matched your daily target of \(targetInt)"
         }
@@ -513,7 +513,7 @@ struct CheckInFlowView: View {
     private var summaryStep: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: PlatonLayout.gap) {
-                Text("Your Weekly Weight & Nutrition Summary")
+                Text("Your weekly weight & nutrition summary")
                     .font(.system(size: PlatonType.title, weight: .bold))
                     .tracking(PlatonType.trackingPageTitle)
                     .lineSpacing(-2)
@@ -524,7 +524,7 @@ struct CheckInFlowView: View {
 
                 CheckInSummaryCard(
                     systemImage: "scalemass",
-                    label: "Morning Weigh-ins",
+                    label: "Morning weigh-ins",
                     value: "\(weighInDayCount) of 7 days",
                     countBadge: "\(weighInDayCount)/7",
                     pill: pill(for: weighInTier, greatText: "GREAT", goodText: "GOOD", lowText: "LOW"),
@@ -535,7 +535,7 @@ struct CheckInFlowView: View {
                 )
                 CheckInSummaryCard(
                     systemImage: "fork.knife",
-                    label: "Food Logs",
+                    label: "Food logs",
                     value: "\(loggedFoodDayCount) of 7 days",
                     countBadge: "\(loggedFoodDayCount)/7",
                     pill: pill(for: foodLogTier, greatText: "GREAT", goodText: "GOOD", lowText: "LOW"),
@@ -546,8 +546,8 @@ struct CheckInFlowView: View {
                 )
                 CheckInSummaryCard(
                     systemImage: "flame.fill",
-                    label: "Average Calorie Intake",
-                    value: averageIntake.map { "\(cappedInt($0)) kcal/day" } ?? "No logs yet",
+                    label: "Average calorie intake",
+                    value: averageIntake.map { "\(cappedInt($0)) Cal/day" } ?? "No logs yet",
                     pill: pill(for: intakeTier, greatText: "GOOD", goodText: "GOOD", lowText: "OFF PACE"),
                     isExpanded: expandedCards.contains(2),
                     onToggle: { toggleCard(2) },
@@ -557,7 +557,7 @@ struct CheckInFlowView: View {
                 CheckInSummaryCard(
                     systemImage: "bolt.fill",
                     label: "Estimated TDEE",
-                    value: estimatedTDEE.map { "~\( $0.macroWholeNumber) kcal" } ?? "—",
+                    value: estimatedTDEE.map { "~\( $0.macroWholeNumber) Cal" } ?? "—",
                     pill: pill(for: tdeeTier, greatText: "HIGH CONF.", goodText: "LOW CONF.", lowText: "LOW CONF."),
                     isExpanded: expandedCards.contains(3),
                     onToggle: { toggleCard(3) },
@@ -570,7 +570,7 @@ struct CheckInFlowView: View {
                 Button("See recommendation") { step = .recommendation }
                     .platonPrimary()
                     .padding(.top, 6)
-                Button("Review Food Logs") { openFoodLogs() }
+                Button("Review food logs") { openFoodLogs() }
                     .platonSecondary()
             }
             .padding(PlatonLayout.margin)
@@ -672,14 +672,14 @@ struct CheckInFlowView: View {
             VStack(spacing: PlatonLayout.gap) {
                 switch recommendationState {
                 case .adjustment:
-                    Button("Accept New Target") { acceptRecommendation() }
+                    Button("Accept new target") { acceptRecommendation() }
                         .platonPrimary()
                         .disabled(profile == nil)
-                    Button("Keep Current Target") { recordAndDismiss(appliedChange: nil) }
+                    Button("Keep current target") { recordAndDismiss(appliedChange: nil) }
                         .platonSecondary()
                         .disabled(profile == nil)
                 case .keep:
-                    Button("Keep Current Target") { recordAndDismiss(appliedChange: nil) }
+                    Button("Keep current target") { recordAndDismiss(appliedChange: nil) }
                         .platonPrimary()
                         .disabled(profile == nil)
                 case .noVerdict, .noTarget:
@@ -690,7 +690,7 @@ struct CheckInFlowView: View {
                     Button("Not now") { dismiss() }
                         .platonPrimary()
                 }
-                Button("Adjust Target Manually") { adjustManually() }
+                Button("Adjust target manually") { adjustManually() }
                     .font(.system(size: PlatonType.body, weight: .semibold))
                     .foregroundStyle(PlatonColor.accent)
                     .frame(maxWidth: .infinity, minHeight: 44)
@@ -711,7 +711,7 @@ struct CheckInFlowView: View {
                         Image(systemName: "target")
                             .font(.system(size: PlatonType.title2))
                             .foregroundStyle(PlatonColor.accent)
-                        Text(recommendationState == .adjustment ? "New Calorie Target" : "Your Calorie Target")
+                        Text(recommendationState == .adjustment ? "New calorie target" : "Your calorie target")
                             .font(.system(size: PlatonType.sub, weight: .semibold))
                             .foregroundStyle(PlatonColor.muted)
                     }
@@ -728,7 +728,7 @@ struct CheckInFlowView: View {
                     // confirms, never redistribute silently.
                     if recommendationState == .adjustment, let profile, let target = newCentre {
                         let macros = GoalMacroSplit.split(for: profile.goal).macros(calories: target)
-                        Text("New macros: \(macros.protein)g protein · \(macros.carbs)g carbs · \(macros.fat)g fat. Accepting replaces your current macro split with these.")
+                        Text("New macros: \(macros.protein) g protein · \(macros.carbs)g carbs · \(macros.fat)g fat. Accepting replaces your current macro split with these.")
                             .font(.system(size: PlatonType.sub, weight: .semibold))
                             .lineSpacing(14 * 0.5)
                             .foregroundStyle(PlatonColor.text)
@@ -767,7 +767,7 @@ struct CheckInFlowView: View {
                         .background(PlatonColor.voltSoft)
                         .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusM, style: .continuous))
                 case .noVerdict:
-                    Text("No Recommendation Yet")
+                    Text("No recommendation yet")
                         .font(.system(size: PlatonType.sub, weight: .semibold))
                         .foregroundStyle(PlatonColor.muted)
                     if let missingInputBadge {
@@ -776,7 +776,7 @@ struct CheckInFlowView: View {
                     Text(guardReason ?? "Two weeks of weigh-ins are needed for a check-in verdict.")
                         .font(.system(size: PlatonType.body, weight: .medium))
                         .lineSpacing(PlatonType.body * 0.35)
-                    Text("\(summaryWeekLabel): \(weighInDayCount) of 7 weigh-in days · \(loggedFoodDayCount) of 7 food-log days\(averageIntake.map { " · average intake \(cappedInt($0)) kcal/day" } ?? "").")
+                    Text("\(summaryWeekLabel): \(weighInDayCount) of 7 weigh-in days · \(loggedFoodDayCount) of 7 food-log days\(averageIntake.map { " · average intake \(cappedInt($0)) Cal/day" } ?? "").")
                         .font(.system(size: PlatonType.sub, weight: .medium))
                         .lineSpacing(14 * 0.5)
                         .foregroundStyle(PlatonColor.text)
@@ -791,7 +791,7 @@ struct CheckInFlowView: View {
                         .lineSpacing(14 * 0.5)
                         .foregroundStyle(PlatonColor.muted)
                 case .noTarget:
-                    Text("No Target to Adjust Yet")
+                    Text("No target to adjust yet")
                         .font(.system(size: PlatonType.sub, weight: .semibold))
                         .foregroundStyle(PlatonColor.muted)
                     Text("Your calorie target can't be calculated yet — complete your profile and log your weight, then check in again.")
@@ -836,7 +836,7 @@ struct CheckInFlowView: View {
                 HStack(spacing: 6) {
                     Image(systemName: "arrowtriangle.down.fill")
                         .font(.system(size: PlatonType.caption))
-                    Text("\(-delta) cal less than current")
+                    Text("\(-delta) Cal less than current")
                         .font(.system(size: PlatonType.sub, weight: .semibold))
                 }
                 .foregroundStyle(PlatonColor.danger)
@@ -844,7 +844,7 @@ struct CheckInFlowView: View {
                 HStack(spacing: 6) {
                     Image(systemName: "arrowtriangle.up.fill")
                         .font(.system(size: PlatonType.caption))
-                    Text("\(delta) cal more than current")
+                    Text("\(delta) Cal more than current")
                         .font(.system(size: PlatonType.sub, weight: .semibold))
                 }
                 .foregroundStyle(PlatonColor.volt)
@@ -905,7 +905,7 @@ struct CheckInFlowView: View {
         if isHighConsistency {
             return "High confidence comes from consistent weigh-ins (5+ days in each 7-day window) and food logs (5+ days in the last 7 days). Keep logging at this pace and we'll keep refining your target."
         }
-        return "This recommendation uses two 7-day windows of weigh-ins and your weighted average intake. Confidence rises with consistency: 5+ weigh-in days in each 7-day window and 5+ food-log days earns the DIALED IN badge."
+        return "This recommendation uses two 7-day windows of weigh-ins and your weighted average intake. Confidence rises with consistency: 5+ weigh-in days in each 7-day window and 5+ food-log days earn the DIALED IN badge."
     }
 
     // MARK: - Recording and applying (user confirms every change)

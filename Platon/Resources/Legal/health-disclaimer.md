@@ -30,9 +30,9 @@ Stop exercising and seek medical attention promptly if you experience chest pain
 
 Do not push through pain because an app target, streak, program, or recommendation tells you to continue.
 
-## Your inputs and judgement matter
+## Your inputs and judgment matter
 
-Platón's calculations are only as reliable as the information entered and the food, exercise, and third-party data used. Numbers can be estimates and can be wrong. Check labels, portions, weights, repetitions, and targets, and use your own judgement before acting on them.
+Platón's calculations are only as reliable as the information entered and the food, exercise, and third-party data used. Numbers can be estimates and can be wrong. Check labels, portions, weights, repetitions, and targets, and use your own judgment before acting on them.
 
 You are responsible for deciding whether to follow, change, or ignore any suggestion shown by the app.
 

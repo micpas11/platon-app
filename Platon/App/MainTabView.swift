@@ -130,7 +130,7 @@ struct MainTabView: View {
         .onReceive(NotificationCenter.default.publisher(for: .platonWeighInReminderOpened)) { _ in
             selectTabWithoutCrossFade(2)
         }
-        // Patch 119 (P1): the check-in flow's "Review Food Logs"
+        // Patch 119 (P1): the check-in flow's "Review food logs"
         // posts this after dismissing itself; select the
         // Nutrition tab (tag 1) on receipt.
         .onReceive(NotificationCenter.default.publisher(for: .platonOpenNutritionTab)) { _ in
@@ -178,7 +178,7 @@ struct MainTabView: View {
         // first (reference discard-sheet flow: Continue /
         // Discard), naming what is lost.
         .alert("Discard this workout?", isPresented: $showDiscardWorkoutConfirm) {
-            Button("Continue Workout", role: .cancel) {}
+            Button("Continue workout", role: .cancel) {}
             Button("Discard", role: .destructive) { inProgressWorkoutJSON = "" }
         } message: {
             Text("Any progress you've made will be permanently erased.")
@@ -356,7 +356,7 @@ private struct ReturnToWorkoutBar: View {
                                     .monospacedDigit()
                             }
                             if info.totalExercises > 0 {
-                                Text("· \(info.doneExercises)/\(info.totalExercises) exercises")
+                                Text("· \(info.doneExercises)/\(info.totalExercises) exercise\(info.totalExercises == 1 ? "" : "s")")
                             }
                         }
                         .font(.system(size: PlatonType.caption, weight: .semibold))
@@ -369,7 +369,7 @@ private struct ReturnToWorkoutBar: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .accessibilityLabel("Return to \(info.workoutName), \(info.doneExercises) of \(info.totalExercises) exercises done")
+            .accessibilityLabel("Return to \(info.workoutName), \(info.doneExercises) of \(info.totalExercises) exercise\(info.totalExercises == 1 ? "" : "s") done")
             Button(action: onDiscard) {
                 Image(systemName: "trash")
                     .font(.system(size: PlatonType.body, weight: .semibold))

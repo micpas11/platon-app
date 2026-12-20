@@ -15,7 +15,7 @@ Platón does not require a Platón account. Your app data is stored on your devi
 ## Your responsibilities
 
 - Enter accurate information and check calculations, targets, food data, and workout details before relying on them.
-- Use your own judgement about exercise, nutrition, recovery, and whether an activity is appropriate for you.
+- Use your own judgment about exercise, nutrition, recovery, and whether an activity is appropriate for you.
 - Stop exercising and seek appropriate professional help if you feel pain, dizziness, chest pain, shortness of breath, or anything that feels wrong.
 - Use Platón only for lawful, personal purposes and only with information you have the right to use.
 - Do not misuse the app, interfere with its operation, or use it to harm another person.
@@ -32,13 +32,13 @@ Food lookup uses Open Food Facts. Optional Peloton sync uses your own Peloton ac
 
 ## Your data and content
 
-You keep ownership of the information and photos you enter into Platón. Because that content stays on your device except as described in the Privacy Policy, you do not grant Platón a licence to use it on a server.
+You keep ownership of the information and photos you enter into Platón. Because that content stays on your device except as described in the Privacy Policy, you do not grant Platón a license to use it on a server.
 
 If you export or share data, you are responsible for choosing the destination and for what happens to the file after you share it. Deleting the app removes its on-device data, subject to backups and exported files you keep elsewhere.
 
 ## App ownership
 
-Platón, its design, software, original text, and original artwork are owned by their respective owners and are protected by applicable intellectual-property laws. These terms give you a personal, non-exclusive, non-transferable licence to use the app as provided. They do not transfer ownership of the app.
+Platón, its design, software, original text, and original artwork are owned by their respective owners and are protected by applicable intellectual-property laws. These terms give you a personal, non-exclusive, non-transferable license to use the app as provided. They do not transfer ownership of the app.
 
 Open Food Facts database material remains subject to the Open Database License (ODbL), as described in the Privacy Policy.
 

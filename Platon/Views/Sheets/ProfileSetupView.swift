@@ -849,7 +849,7 @@ struct ProfileSetupView: View {
     }
 
     private func paceOptionTitle(for preset: Double) -> String {
-        var title = "\(preset.cleanNumber) lb/week"
+        var title = "\(preset.cleanNumber) lbs/week"
         if profile.unitsWeight == .kilograms {
             title += " · \(String(format: "%.2f", lbsToKg(preset))) kg/week"
         }
@@ -861,16 +861,16 @@ struct ProfileSetupView: View {
         switch goal {
         case .loseFat:
             switch preset {
-            case 0.5: option = ("Gentle Pace", "Easier to stick to, week after week")
-            case 1.0: option = ("Moderate Pace", "The standard rate for a cut")
-            case 1.5: option = ("Fast Pace", "Demanding — best for shorter pushes")
+            case 0.5: option = ("Gentle pace", "Easier to stick to, week after week")
+            case 1.0: option = ("Moderate pace", "The standard rate for a cut")
+            case 1.5: option = ("Fast pace", "Demanding — best for shorter pushes")
             default: option = nil
             }
         case .leanBulk:
             switch preset {
-            case 0.25: option = ("Slow Gain", "The leanest surplus — minimal fat gain")
-            case 0.5: option = ("Steady Gain", "The standard lean-bulk rate")
-            case 0.75: option = ("Faster Gain", "A bigger surplus, with more spillover")
+            case 0.25: option = ("Slow gain", "The leanest surplus — minimal fat gain")
+            case 0.5: option = ("Steady gain", "The standard lean-bulk rate")
+            case 0.75: option = ("Faster gain", "A bigger surplus, with more spillover")
             default: option = nil
             }
         case .maintain:
@@ -883,7 +883,7 @@ struct ProfileSetupView: View {
     /// Patch 206 (W5-21b): display-unit pace text.
     private func paceDisplay(_ lbsPerWeek: Double) -> String {
         let value = profile.unitsWeight == .kilograms ? lbsToKg(lbsPerWeek) : lbsPerWeek
-        let unit = profile.unitsWeight == .kilograms ? "kg" : "lb"
+        let unit = profile.unitsWeight == .kilograms ? "kg" : "lbs"
         return "\(value.cleanNumber) \(unit)"
     }
 
@@ -963,7 +963,7 @@ struct ProfileSetupView: View {
                         )
                     }
                     if goal == .maintain {
-                        Text("Maintain has no weekly pace — your calorie target is your estimated daily burn.")
+                        Text("Maintenance has no weekly pace — your calorie target is your estimated daily burn.")
                             .font(.system(size: PlatonType.sub, weight: .medium))
                             .foregroundStyle(PlatonColor.muted)
                     }
@@ -972,7 +972,7 @@ struct ProfileSetupView: View {
             if goal != .maintain {
                 PlatonCard {
                     VStack(alignment: .leading, spacing: PlatonLayout.gapRow) {
-                        Text(profile.unitsWeight == .kilograms ? "Pace (kg per week)" : "Pace (lb per week)")
+                        Text(profile.unitsWeight == .kilograms ? "Pace (kg per week)" : "Pace (lbs per week)")
                             .font(.system(size: PlatonType.sub, weight: .semibold))
                         // Patch 67 (F-07): pace presets are
                         // `.pg-goal-opt` rows, not side-by-side
@@ -999,7 +999,7 @@ struct ProfileSetupView: View {
                             // Patch 206 (W5-21b): typed in the
                             // display unit; paceText stays lb.
                             PlatonPInput(placeholder: "0.5", text: customPaceBinding)
-                            PlatonUnitPill(text: profile.unitsWeight == .kilograms ? "kg" : "lb")
+                            PlatonUnitPill(text: profile.unitsWeight == .kilograms ? "kg" : "lbs")
                         }
                         .onAppear { syncCustomPaceText() }
                         if let paceError {
@@ -1138,11 +1138,11 @@ struct ProfileSetupView: View {
                         .font(.system(size: PlatonType.sub, weight: .medium))
                         .foregroundStyle(PlatonColor.muted)
                     PlatonLabeledRow(label: "Estimated daily burn (TDEE)") {
-                        Text("\(cappedInt(rec.tdee)) cal")
+                        Text("\(cappedInt(rec.tdee)) Cal")
                             .font(.system(size: PlatonType.body, weight: .semibold))
                     }
                     PlatonLabeledRow(label: "Daily calories") {
-                        Text("\(cappedInt(rec.center)) cal (\(cappedInt(rec.center) - 50)–\(cappedInt(rec.center) + 50))")
+                        Text("\(cappedInt(rec.center)) Cal (\(cappedInt(rec.center) - 50)–\(cappedInt(rec.center) + 50))")
                             .font(.system(size: PlatonType.body, weight: .semibold))
                     }
                     PlatonLabeledRow(label: "Protein") {
@@ -1157,12 +1157,12 @@ struct ProfileSetupView: View {
                         Text("\(rec.ranges.fat.lowerBound)–\(rec.ranges.fat.upperBound) g")
                             .font(.system(size: PlatonType.body, weight: .semibold))
                     }
-                    Text("Protein 0.7–1.0 g and fat 0.3–0.45 g per lb of body weight; carbs fill the remaining calories.")
+                    Text("Protein 0.7–1.0 g and fat 0.3–0.45 g per pound of body weight; carbs fill the remaining calories.")
                         .font(.system(size: PlatonType.sub, weight: .medium))
                         .foregroundStyle(PlatonColor.muted)
 
                     if useCustomMacros {
-                        customMacroRow(label: "Calories", text: $customCaloriesText, unit: "cal")
+                        customMacroRow(label: "Calories", text: $customCaloriesText, unit: "Cal")
                         customLockedMacroRow(label: "Protein", text: customProteinText, unit: "g")
                         customLockedMacroRow(label: "Carbs", text: customCarbsText, unit: "g")
                         customLockedMacroRow(label: "Fat", text: customFatText, unit: "g")
@@ -1226,7 +1226,7 @@ struct ProfileSetupView: View {
                         Text("Enter your calories — protein, carbs and fat follow your goal split automatically.")
                             .font(.system(size: PlatonType.sub, weight: .medium))
                             .foregroundStyle(PlatonColor.muted)
-                        customMacroRow(label: "Calories", text: $customCaloriesText, unit: "cal")
+                        customMacroRow(label: "Calories", text: $customCaloriesText, unit: "Cal")
                         customLockedMacroRow(label: "Protein", text: customProteinText, unit: "g")
                         customLockedMacroRow(label: "Carbs", text: customCarbsText, unit: "g")
                         customLockedMacroRow(label: "Fat", text: customFatText, unit: "g")
@@ -1814,7 +1814,7 @@ struct ProfileSetupView: View {
         }
         let trimmed = paceText.trimmingCharacters(in: .whitespaces)
         guard let pace = Double(trimmed), pace > 0 else {
-            paceError = "Enter a pace greater than 0 \(profile.unitsWeight == .kilograms ? "kg" : "lb") per week."
+            paceError = "Enter a pace greater than 0 \(profile.unitsWeight == .kilograms ? "kg" : "lbs") per week."
             return false
         }
         if pace > 2.0 {

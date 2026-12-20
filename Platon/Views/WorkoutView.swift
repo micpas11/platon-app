@@ -199,7 +199,7 @@ struct WorkoutView: View {
     /// The active program, if one is saved. At most one program is
     /// active: activating one deactivates the rest (see ProgramsView).
     /// No fallback to `programs.first`: a saved-but-inactive
-    /// program (e.g. "Save to Library") is NOT the active program,
+    /// program (e.g. "Save to library") is NOT the active program,
     /// and nil means the setup card, not a silent program.
     private var activeProgram: TrainingProgram? {
         programs.first { $0.isActive }
@@ -340,14 +340,14 @@ struct WorkoutView: View {
                                 .font(.system(size: PlatonType.sub, weight: .medium))
                                 .foregroundStyle(PlatonColor.muted)
                                 .lineSpacing(3)
-                            Button("Set Up Your Program") { showProgramWizard = true }
+                            Button("Set up your program") { showProgramWizard = true }
                                 .platonPrimary()
                                 .padding(.top, 10)
                             if !programs.isEmpty {
                                 // Patch 206 (F166): the shared
                                 // secondary geometry (was a ~76pt
                                 // bespoke ghost button).
-                                Button("See All Programs") { showPrograms = true }
+                                Button("See all programs") { showPrograms = true }
                                     .platonSecondary()
                                     .padding(.top, 6)
                             }
@@ -359,7 +359,7 @@ struct WorkoutView: View {
                         // form. The program-setup card above is
                         // the existing action for the no-program
                         // case — no destination invented here.
-                        PlatonEmptyState(icon: "philosopher", title: "No Workouts This Week", message: "No workouts scheduled this week.")
+                        PlatonEmptyState(icon: "philosopher", title: "No workouts this week", message: "No workouts scheduled this week.")
                     } else {
                         ForEach(weekPlans) { plan in
                             dayRow(plan)
@@ -972,7 +972,7 @@ struct WorkoutView: View {
                                 .font(.system(size: PlatonType.body))
                                 .lineSpacing(16 * 0.55)
                                 .padding(.top, 8)
-                            Button("Delete Workout") {
+                            Button("Delete workout") {
                                 pendingDeletePlan = nil
                                 deleteWorkout(for: plan)
                             }
@@ -1419,7 +1419,7 @@ struct WorkoutView: View {
     }
 
     /// Merges the source exercise's group with the partner
-    /// exercise's group (menu "Superset with..."): the live
+    /// exercise's group (menu "Create superset with..."): the live
     /// view's `groupSuperset` over program flags — the partner
     /// group's items are appended to the source group's items,
     /// the merged run is inserted at the source group's
@@ -1580,7 +1580,7 @@ struct WorkoutView: View {
     }
 
     /// Groups two ADJACENT recorded exercises (menu
-    /// "Superset with..."): the earlier row's forward link
+    /// "Create superset with..."): the earlier row's forward link
     /// is set, so the two share one card. Only adjacent
     /// rows link — recorded order never moves, and a
     /// forward link chains positionally, so a distant
@@ -2748,7 +2748,7 @@ struct WorkoutView: View {
         let hasOutsideFull = activities.contains { $0.date.isSameDay(as: plan.date) && $0.kind == .fullWorkout }
         return PlatonMenuCard {
             PlatonMenuRow(
-                title: "Reorder Workouts",
+                title: "Reorder workouts",
                 description: "Move workouts to different days.",
                 systemImage: "arrow.up.arrow.down"
             ) {
@@ -2757,7 +2757,7 @@ struct WorkoutView: View {
                 showReorder = true
             }
             PlatonMenuRow(
-                title: "Swap Workout",
+                title: "Swap workout",
                 description: "Replace this workout with one from your programs or saved workouts.",
                 systemImage: "arrow.left.arrow.right"
             ) {
@@ -2766,7 +2766,7 @@ struct WorkoutView: View {
             }
             if !(plan.isRest && plan.exercises.isEmpty && !hasSession && !hasOutsideFull) {
                 PlatonMenuRow(
-                    title: "Delete Workout",
+                    title: "Delete workout",
                     description: "Remove this workout and make it a rest day.",
                     systemImage: "trash",
                     isDanger: true
@@ -2813,7 +2813,7 @@ struct WorkoutView: View {
     private func headerMenuCard() -> some View {
         PlatonMenuCard {
             PlatonMenuRow(
-                title: "Reorder Workouts",
+                title: "Reorder workouts",
                 description: "Move workouts to different days.",
                 systemImage: "arrow.up.arrow.down"
             ) {
@@ -2843,7 +2843,7 @@ struct WorkoutView: View {
                 showEvolves = true
             }
             PlatonMenuRow(
-                title: "Accessory Workouts",
+                title: "Accessory workouts",
                 description: "Optional supplementary routines to enhance your training.",
                 systemImage: "plus"
             ) {
@@ -2851,7 +2851,7 @@ struct WorkoutView: View {
                 showAccessory = true
             }
             PlatonMenuRow(
-                title: "See All Programs",
+                title: "See all programs",
                 description: "View your list of previous programs or create a new one.",
                 systemImage: "list.bullet"
             ) {
@@ -3153,7 +3153,7 @@ struct WorkoutView: View {
         let repsPct = Int(profile.mesocycleDeloadRepsPct * 100)
         let setsPct = Int(profile.mesocycleDeloadSetsPct * 100)
         let weightPct = Int(profile.mesocycleDeloadWeightPct * 100)
-        let noStartSubline = "No mesocycle started. Set a start date in Settings to see the current phase here."
+        let noStartSubline = "No mesocycle has started. Set a start date in Settings to see the current phase here."
         func dots(hardDone: Int, hardNow: Int?, deloadDone: Int, deloadNow: Int?) -> [MesoDot] {
             var result: [MesoDot] = []
             for index in 0..<max(0, hardWeeks) {
@@ -3173,7 +3173,7 @@ struct WorkoutView: View {
         }
         guard let start = profile.mesocycleStartDate else {
             return MesoCardState(
-                title: "Mesocycle — not started", pillText: "UPCOMING", pillKind: .open,
+                title: "Mesocycle · Not started", pillText: "UPCOMING", pillKind: .open,
                 subline: noStartSubline,
                 dots: dots(hardDone: 0, hardNow: nil, deloadDone: 0, deloadNow: nil),
                 guidance: nil
@@ -3189,7 +3189,7 @@ struct WorkoutView: View {
         let startLabel = start.formatted(.dateTime.month(.abbreviated).day().year())
         if dayOffset < 0 {
             return MesoCardState(
-                title: "Mesocycle — not started", pillText: "UPCOMING", pillKind: .open,
+                title: "Mesocycle · Not started", pillText: "UPCOMING", pillKind: .open,
                 subline: "Cycle 1 begins \(startLabel) · \(hardWeeks) hard weeks, then \(deloadWeeks == 1 ? "a deload week" : "a \(deloadWeeks)-week deload")",
                 dots: dots(hardDone: 0, hardNow: nil, deloadDone: 0, deloadNow: nil),
                 guidance: "Your cycle hasn't started yet — it begins \(startLabel)."
@@ -3214,7 +3214,7 @@ struct WorkoutView: View {
                 subline: "Cycle 1 · Build phase · Deload in \(weeksLeft) \(weeksLeft == 1 ? "week" : "weeks") (week \(hardWeeks + 1))",
                 dots: dots(hardDone: weekIndex, hardNow: weekIndex, deloadDone: 0, deloadNow: nil),
                 guidance: mesocycleRampPct(profile: profile, phase: phaseNow).map {
-                    "Ramp Week \(week) of \(hardWeeks): Reps: \(Int(($0 * 100).rounded()))%"
+                    "Ramp week \(week) of \(hardWeeks): reps \(Int(($0 * 100).rounded()))%"
                 } ?? (week == 1
                     ? "Week 1 of \(hardWeeks): leave 2–3 reps in reserve on every set."
                     : week == 2
@@ -3227,8 +3227,8 @@ struct WorkoutView: View {
                 subline: "Cycle 1 · Peak phase · Deload next week",
                 dots: dots(hardDone: weekIndex, hardNow: weekIndex, deloadDone: 0, deloadNow: nil),
                 guidance: mesocycleRampPct(profile: profile, phase: phaseNow).map {
-                    "Ramp Week \(hardWeeks) of \(hardWeeks): Reps: \(Int(($0 * 100).rounded()))% — to failure."
-                } ?? "Peak week: push every set to failure — Max Effort on every set, and an AMRAP on each exercise's last set."
+                    "Ramp week \(hardWeeks) of \(hardWeeks): reps \(Int(($0 * 100).rounded()))% — to failure."
+                } ?? "Peak week: push every set to failure — max effort on every set, and an AMRAP on each exercise's last set."
             )
         case .deload:
             let totalDeloadWeeks = deloadWeeks + extraDeloadWeeks
@@ -3481,7 +3481,7 @@ private struct ReorderSheet: View {
             .padding(PlatonLayout.margin)
             .padding(.bottom, PlatonLayout.bottomClearance)
         }
-        .platonSheetTopChrome(title: "Reorder Workouts")
+        .platonSheetTopChrome(title: "Reorder workouts")
         // Patch 295: recorded-day confirmation.
         .overlay {
             if let other = pendingOther {
@@ -3579,7 +3579,7 @@ private struct SwapDaySheet: View {
             .padding(PlatonLayout.margin)
             .padding(.bottom, PlatonLayout.bottomClearance)
         }
-        .platonSheetTopChrome(title: "Swap Workout")
+        .platonSheetTopChrome(title: "Swap workout")
         // Patch 295: recorded-workout deletion confirmation.
         .overlay {
             if let name = pendingName {
@@ -3688,7 +3688,7 @@ struct FatigueCheckInSheet: View {
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("Back")
-                    Text("Check In")
+                    Text("Check-in")
                         .font(.system(size: PlatonType.body, weight: .bold))
                         .tracking(PlatonType.trackingRow)
                         .frame(maxWidth: .infinity, alignment: .center)
@@ -3771,7 +3771,7 @@ struct FatigueCheckInSheet: View {
             // as done, and invalid sleep hours are named
             // instead of silently dropped.
             VStack(spacing: 0) {
-            Button("Save Check-In") {
+            Button("Save check-in") {
                 // Patch 295: drafts commit only here.
                 storedSoreness = soreness
                 storedSleep = sleep
@@ -4097,7 +4097,7 @@ struct AddActivityView: View {
 
     /// Patch 134: Add logs, Edit saves — the sticky footer
     /// button and its floating keyboard copy share this label.
-    private var saveButtonTitle: String { editing == nil ? "Log Activity" : "Save Changes" }
+    private var saveButtonTitle: String { editing == nil ? "Log activity" : "Save changes" }
 
     private var hasNegativeValue: Bool {
         allNumericTexts.compactMap(Double.init).contains { $0 < 0 }
@@ -4243,7 +4243,7 @@ struct AddActivityView: View {
                             // then Calories (W-45/W-46): a `.prow`
                             // with a `.pinput.grow` field, maxlength
                             // 60 — not the bare shared text input.
-                            growRow(label: "What was it?", placeholder: "e.g. Rowing, Swimming, Stair climber", text: $customText, maxLength: 60, focus: .whatWasIt)
+                            growRow(label: "What was it?", placeholder: "e.g. Rowing, swimming, stair climber", text: $customText, maxLength: 60, focus: .whatWasIt)
                             activityRow(label: "Duration", text: $durationText, unit: "min", focus: .duration)
                             activityRow(label: "Calories", text: $caloriesText, unit: "Cal")
                         } else if kind == .bike {
@@ -4330,7 +4330,7 @@ struct AddActivityView: View {
                     .padding(.bottom, 2)
                     .background(PlatonColor.sheetBg)
                 }
-                .platonSheetTopChrome(title: editing == nil ? "Add Activity" : "Edit Activity")
+                .platonSheetTopChrome(title: editing == nil ? "Add activity" : "Edit activity")
                 // Patch 105: the keyboard's overlap with this page
                 // and whether the keyboard is up at all, reported
                 // by `KeyboardOverlapReader` (AddFoodView.swift)
@@ -4401,7 +4401,7 @@ struct AddActivityView: View {
                 }
     }
 
-    /// The floating "Log Activity" copy (Patch 105): the same
+    /// The floating "Log activity" copy (Patch 105): the same
     /// label, action, primary geometry, and guard as the
     /// sticky footer button. It exists only while the keyboard
     /// is up; the footer copy stays in the layout, invisible
@@ -5648,7 +5648,7 @@ struct LiveWorkoutView: View {
                 notesHistoryDestination
             }
             // Patch 99.11: Swap is a partial sheet (the
-            // reference "Select Exercise" sheet), not a push.
+            // reference "Select exercise" sheet), not a push.
             .sheet(isPresented: swapExerciseBinding) {
                 if let index = swapExerciseIndex, exercises.indices.contains(index) {
                     PlatonSheet {
@@ -6019,12 +6019,12 @@ struct LiveWorkoutView: View {
             if exercises.isEmpty {
                 // Empty live workout: a card holding the
                 // shared message-only empty state (Patch 206,
-                // F223) plus the "+ Add Exercise" button in
+                // F223) plus the "+ Add exercise" button in
                 // shared secondary geometry (F166).
                 PlatonCard {
                     VStack(alignment: .leading, spacing: 0) {
                         PlatonEmptyState(message: "No exercises in this workout yet. Add the first one from the Exercise Library.", compact: true, showsIcon: false)
-                        Button("+ Add Exercise") { showAddExercise = true }
+                        Button("+ Add exercise") { showAddExercise = true }
                             .platonSecondary()
                             .padding(.top, 13)
                     }
@@ -6220,14 +6220,14 @@ struct LiveWorkoutView: View {
             index: index, direction: direction))
     }
 
-    /// `.live-addrow` (W-41/W-43): the "+ Add Exercise" row
+    /// `.live-addrow` (W-41/W-43): the "+ Add exercise" row
     /// after all cards — 700, 52pt min-height, r16, 1.5px
     /// dashed border, surface background, 14px padding, top
     /// gap 14 (the parent stack's 12 + 2 here). The dashed
     /// values belong to THIS row, not to "+ Add Set" (which
     /// is a plain `.live-foot` button inside each card).
     private var liveAddExerciseRow: some View {
-        Button("+ Add Exercise") { showAddExercise = true }
+        Button("+ Add exercise") { showAddExercise = true }
             .font(.system(size: PlatonType.body, weight: .bold))
             .foregroundStyle(PlatonColor.accent)
             .padding(11)
@@ -6623,12 +6623,12 @@ struct LiveWorkoutView: View {
                 if case .build(let buildWeek) = currentPhase { week = buildWeek }
                 let pct = Int((rampPct * 100).rounded())
                 return currentPhase == .peak
-                    ? "Ramp Week \(week) of \(profile.mesocycleHardWeeks): Reps: \(pct)% — to failure."
-                    : "Ramp Week \(week) of \(profile.mesocycleHardWeeks): Reps: \(pct)%"
+                    ? "Ramp week \(week) of \(profile.mesocycleHardWeeks): reps \(pct)% — to failure."
+                    : "Ramp week \(week) of \(profile.mesocycleHardWeeks): reps \(pct)%"
             }
             switch currentPhase {
             case nil:
-                return "No mesocycle started. Set a start date in Settings to see the current phase here."
+                return "No mesocycle has started. Set a start date in Settings to see the current phase here."
             case .deload:
                 // Patch 268: exact one line from settings.
                 // Patch 268.1: no "Deload Week:" prefix —
@@ -6639,7 +6639,7 @@ struct LiveWorkoutView: View {
                     setsPct: profile.mesocycleDeloadSetsPct,
                     repsPct: profile.mesocycleDeloadRepsPct)
             case .peak:
-                return "Peak week: push every set to failure — Max Effort on every set, and an AMRAP on each exercise's last set."
+                return "Peak week: push every set to failure — max effort on every set, and an AMRAP on each exercise's last set."
             case .build(let week) where week == 1:
                 return "Week 1 of \(profile.mesocycleHardWeeks): leave 2–3 reps in reserve on every set."
             case .build(let week) where week == 2:
@@ -6647,7 +6647,7 @@ struct LiveWorkoutView: View {
             case .build(let week):
                 return "Week \(week) of \(profile.mesocycleHardWeeks): leave 0–1 reps in reserve — nearly to failure."
             case .off:
-                return "The mesocycle is not in an active week."
+                return "This is not an active mesocycle week."
             }
         }()
         // Peak-week 1RM estimates live PER EXERCISE after the
@@ -6780,9 +6780,9 @@ struct LiveWorkoutView: View {
         if let seconds = set.seconds, seconds > 0 {
             nextSetText += " (\(fmtRestShort(Int(seconds))))"
         } else if weight > 0, reps > 0 {
-            nextSetText += " (\(weight.cleanNumber) lbs x \(reps) reps)"
+            nextSetText += " (\(weight.cleanNumber) lbs × \(reps) rep\(reps == 1 ? "" : "s"))"
         } else if reps > 0 {
-            nextSetText += " (\(reps) reps)"
+            nextSetText += " (\(reps) rep\(reps == 1 ? "" : "s"))"
         }
         return RestActivityAttributes.ContentState(
             deadline: deadline,
@@ -7026,7 +7026,7 @@ struct LiveWorkoutView: View {
     }
 
     /// `.pop` rest wheel (W-38): a centered `PlatonPopDialog`
-    /// ("Rest Timer" / "Scroll to pick your rest") with the
+    /// ("Rest timer" / "Scroll to pick your rest") with the
     /// 200px `.rest-wheel` (surface-2, r16, 40px selection
     /// band, 40px items, top/bottom fade mask) and the
     /// `.pop-start` / `.pop-stop` actions. The wheel is a
@@ -7037,7 +7037,7 @@ struct LiveWorkoutView: View {
     @ViewBuilder
     private var restPickerOverlay: some View {
         if showRestPicker, existingSession == nil {
-            PlatonPopDialog(title: "Rest Timer", subtitle: "Scroll to pick your rest", onClose: { closeLiveOverlays() }) {
+            PlatonPopDialog(title: "Rest timer", subtitle: "Scroll to pick your rest", onClose: { closeLiveOverlays() }) {
                 VStack(spacing: 0) {
                     ZStack {
                         Picker("Rest duration", selection: $restSeconds) {
@@ -8084,16 +8084,16 @@ struct LiveWorkoutView: View {
             // weight/% clause — it truncated to "· 100..."
             // on the card. The strip above already states
             // the week's percentages.
-            return "Deload target: \(target) reps"
+            return "Deload target: \(target) rep\(target == 1 ? "" : "s")"
         }
         if let profile, let rampPct = mesocycleRampPct(profile: profile, phase: phase) {
             let target = singleRepTarget(
                 previousBestReps: previousBest, repRange: range, repsPct: rampPct)
-            return "Ramp target: \(target) reps"
+            return "Ramp target: \(target) rep\(target == 1 ? "" : "s")"
         }
         let target = singleRepTarget(
             previousBestReps: previousBest, repRange: range, repsPct: 1)
-        return "Target: \(target) reps"
+        return "Target: \(target) rep\(target == 1 ? "" : "s")"
     }
 
     /// Status badge specs (Patch 178; shared chips since
@@ -8366,7 +8366,7 @@ struct LiveWorkoutView: View {
                 : "Decrease reps to \(suggestion.reps)")
         }
         if parts.isEmpty {
-            return "Repeat last time: \(suggestion.weight.cleanNumber) pounds for \(suggestion.reps) reps"
+            return "Repeat last time: \(suggestion.weight.cleanNumber) pound\(suggestion.weight == 1 ? "" : "s") for \(suggestion.reps) rep\(suggestion.reps == 1 ? "" : "s")"
         }
         return "Apply suggestion: " + parts.joined(separator: ", ")
     }
@@ -8653,7 +8653,7 @@ struct LiveWorkoutView: View {
     /// popover's size (232pt card, no backdrop dim, no
     /// exercise-name header), anchored to the tapped row's
     /// kebab via `LiveMenuAnchorKey`. The action set is
-    /// unchanged apart from the "Form Guide" rename — Edit
+    /// unchanged apart from the "Form guide" rename — Edit
     /// Sets & Reps is NOT added here (M16 open point: keep
     /// the live actions). Tap-outside dismisses.
     @ViewBuilder
@@ -8695,7 +8695,7 @@ struct LiveWorkoutView: View {
     private func liveMenuCard(index: Int) -> some View {
         let exercise = exercises[index]
         return PlatonMenuCard {
-            PlatonMenuRow(title: "Form Guide") {
+            PlatonMenuRow(title: "Form guide") {
                 liveMenuIndex = nil
                 if let entry = LiveExerciseLookup.byId[exercise.exerciseId] {
                     detailEntry = entry
@@ -8787,10 +8787,10 @@ struct LiveWorkoutView: View {
 
     private func setTypeName(_ type: SetType) -> String {
         switch type {
-        case .working: return "Working Set"
-        case .warmup: return "Warmup"
-        case .drop: return "Drop Set"
-        case .deload: return "Light / Deload Set"
+        case .working: return "Working set"
+        case .warmup: return "Warmup set"
+        case .drop: return "Drop set"
+        case .deload: return "Light / deload set"
         }
     }
 
@@ -8838,7 +8838,7 @@ struct LiveWorkoutView: View {
     }
 
     /// `.pop` effort sheet (W-36): the shared centred
-    /// `PlatonPopDialog` fits (title "Rate Effort Level", sub
+    /// `PlatonPopDialog` fits (title "Rate effort level", sub
     /// "Required to complete the set"). Options carry the
     /// quoted names/descriptions; the `.pop-clear` button
     /// ("Mark set not done") shows only when the set is done
@@ -8859,7 +8859,7 @@ struct LiveWorkoutView: View {
         // card, with a 22pt title and 15pt subtitle. Both
         // parameters are defaulted in `PlatonPopDialog`, so the
         // other 20+ dialogs are unchanged.
-        return PlatonPopDialog(title: "Rate Effort Level", subtitle: "Required to complete the set", onClose: { closeLiveOverlays() }, titleSize: 22, plainCloseButton: true, cardMaxWidth: 358, subtitleSize: 15) {
+        return PlatonPopDialog(title: "Rate effort level", subtitle: "Required to complete the set", onClose: { closeLiveOverlays() }, titleSize: 22, plainCloseButton: true, cardMaxWidth: 358, subtitleSize: 15) {
                 VStack(spacing: 0) {
                     // Patch 203.1: row gaps 10 → 8pt and
                     // top padding 16 → 12pt (rows/circles
@@ -9238,19 +9238,19 @@ struct LiveWorkoutView: View {
             let previousBest = previousWorking.map { estimated1RM(weight: $0.weight, reps: $0.reps) }.max() ?? 0
             let currentBest = currentWorking.map { estimated1RM(weight: $0.weight, reps: $0.reps) }.max() ?? 0
             if currentBest > 0, previousBest > 0, currentBest > previousBest {
-                prs.append("\(exercise.exerciseName): estimated 1RM \(currentBest.cleanNumber) lb")
+                prs.append("\(exercise.exerciseName): estimated 1RM \(currentBest.cleanNumber) lbs")
             } else if currentBest > 0, previousBest == 0 {
                 // First-ever session for this exercise (no prior
                 // completed weighted set in this workout): the
                 // best set IS a record, labelled "first logged
                 // best" so it is never mistaken for beating a
                 // previous best.
-                prs.append("\(exercise.exerciseName): first logged best — estimated 1RM \(currentBest.cleanNumber) lb")
+                prs.append("\(exercise.exerciseName): first logged best — estimated 1RM \(currentBest.cleanNumber) lbs")
             }
             if previousBest > 0, currentBest > 0,
                let previousBestSet = previousWorking.max(by: { estimated1RM(weight: $0.weight, reps: $0.reps) < estimated1RM(weight: $1.weight, reps: $1.reps) }),
                let currentBestSet = currentWorking.max(by: { estimated1RM(weight: $0.weight, reps: $0.reps) < estimated1RM(weight: $1.weight, reps: $1.reps) }) {
-                comparisons.append((exercise.exerciseName, "Best last time \(previousBestSet.weight.cleanNumber) lb × \(previousBestSet.reps). Best this time \(currentBestSet.weight.cleanNumber) lb × \(currentBestSet.reps)."))
+                comparisons.append((exercise.exerciseName, "Best last time \(previousBestSet.weight.cleanNumber) lbs × \(previousBestSet.reps). Best this time \(currentBestSet.weight.cleanNumber) lbs × \(currentBestSet.reps)."))
                 // V-54 volume change, parallel to the comparison
                 // row above. VOLUME DEFINITION (reference
                 // buildWrapData, v.124 counting rule): sum of
@@ -9473,7 +9473,16 @@ private struct SetTypeBadgeButton: View {
         // (32 single) for every set type, matching the table
         // header — non-working group rows no longer shift.
         .frame(width: groupLetter != nil ? 40 : 28, height: 44)
-        .accessibilityLabel("Set type: \(set.type.rawValue). Change set type.")
+        .accessibilityLabel("Set type: \(setTypeDisplayName). Change set type.")
+    }
+
+    private var setTypeDisplayName: String {
+        switch set.type {
+        case .working: return "Working set"
+        case .warmup: return "Warmup set"
+        case .drop: return "Drop set"
+        case .deload: return "Light / deload set"
+        }
     }
 
     /// Whether this chip shows a group letter: working sets
@@ -9599,7 +9608,7 @@ private struct SupersetPickerSheet: View {
             .padding(PlatonLayout.margin)
             .padding(.bottom, PlatonLayout.bottomClearance)
         }
-        .platonSheetTopChrome(title: "Create Superset")
+        .platonSheetTopChrome(title: "Create superset")
     }
 
     /// `.swap-row` (L1907–1916): gap 13, padding 9/16, r24,
@@ -9612,7 +9621,7 @@ private struct SupersetPickerSheet: View {
         let entry = LiveExerciseLookup.byId[exercise.exerciseId]
         let muscle = entry?.primaryMuscles.first ?? entry?.group
         let setCount = exercise.sets.count
-        let subline = muscle.map { "\($0) · \(setCount) \(setCount == 1 ? "set" : "sets")" } ?? "\(setCount) \(setCount == 1 ? "set" : "sets")"
+        let subline = muscle.map { "\($0.prefix(1).uppercased() + $0.dropFirst()) · \(setCount) \(setCount == 1 ? "set" : "sets")" } ?? "\(setCount) \(setCount == 1 ? "set" : "sets")"
         return HStack(spacing: 11) {
             ExerciseThumbnailView(exerciseId: exercise.exerciseId, size: 55)
             VStack(alignment: .leading, spacing: 0) {
@@ -9826,7 +9835,7 @@ private struct CreateCustomExerciseView: View {
                         }
                         Text(standardRange == nil
                             ? "Enter a range like 8 to 12 — the low number can't be above the high one."
-                            : "Your target every set. Adding this exercise to a program or workout starts from this range.")
+                            : "Your target for every set. Adding this exercise to a program or workout starts from this range.")
                             .font(.system(size: PlatonType.sub, weight: standardRange == nil ? .semibold : .medium))
                             .foregroundStyle(standardRange == nil ? PlatonColor.danger : PlatonColor.muted)
                             .lineSpacing(3)
@@ -10182,7 +10191,7 @@ struct SwapExerciseSheet: View {
     // shared by the tiers and the bucket mapping.
 
     // Sheet content (Patch 99.11): the shared browser in swap
-    // mode — the reference "Select Exercise" sheet. Presented
+    // mode — the reference "Select exercise" sheet. Presented
     // as a partial sheet by every call site (preview menus,
     // live menu); the sheet chrome lives at the call site, so
     // this view carries no pushed-page chrome. Tapping a row
@@ -10192,7 +10201,7 @@ struct SwapExerciseSheet: View {
             mode: .swap(currentExerciseId: currentExerciseId, currentExerciseName: currentExerciseName),
             onSelect: { entry in onSwap(entry) },
             bottomPadding: 24,
-            searchPlaceholder: "Search Exercises (e.g. Squats)",
+            searchPlaceholder: "Search exercises (e.g. squats)",
             excludedExerciseIds: excludedExerciseIds,
             swapHistory: sessions.map { (date: $0.date, exercises: $0.exercises) },
             swapEquipmentProfileTags: equipmentProfileTags(
@@ -10306,7 +10315,7 @@ private struct NotesHistoryView: View {
                     // Patch 100 Delta 3 (beauty #11): avatar
                     // form; the note composer above is the
                     // existing action.
-                    PlatonEmptyState(icon: "philosopher", title: "No Notes Yet", message: "No notes recorded for this exercise yet.")
+                    PlatonEmptyState(icon: "philosopher", title: "No notes yet", message: "No notes recorded for this exercise yet.")
                 } else {
                     VStack(spacing: PlatonLayout.gapRow) {
                         ForEach(visibleLocalNotes.indices, id: \.self) { localIndex in
@@ -11138,7 +11147,7 @@ func dayTargetMuscleShares(exerciseIds: [String]) -> [(name: String, percent: In
     return ranked.map { (name: $0.0, percent: $0.1, exerciseId: firstExercise[$0.0] ?? "") }
 }
 
-/// `.tm-row` (N-09): the "Target Muscles" heading (`.wo-sec`)
+/// `.tm-row` (N-09): the "Target muscles" heading (`.wo-sec`)
 /// + a horizontal snap-scroll row of 120px `.tm-chip` cards
 /// (Patch 132, F64: reference-measured size; was 250px).
 /// Heading margin 26/0/14; row gap 10, padding 4/2/12, snap-x
@@ -11151,7 +11160,7 @@ struct DayTargetMusclesRow: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text("Target Muscles")
+            Text("Target muscles")
                 .font(.system(size: PlatonType.title3, weight: .bold))
                 .tracking(PlatonType.trackingSection)
                 .padding(.top, 13)
@@ -11334,8 +11343,8 @@ struct DayTargetMuscleChip: View {
 
 struct TargetMusclesView: View {
     var entry: ExerciseEntry
-    /// Whether the "Target Muscles" heading renders. The detail
-    /// Form tab renders its own `h3.wo-sec` "Muscle Groups"
+    /// Whether the "Target muscles" heading renders. The detail
+    /// Form tab renders its own `h3.wo-sec` "Muscle groups"
     /// heading above the tiles (W-42) and passes false so the
     /// heading does not duplicate.
     var showsHeading: Bool = true
@@ -11386,7 +11395,7 @@ struct TargetMusclesView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: PlatonLayout.gapRow) {
             if showsHeading {
-                Text("Target Muscles")
+                Text("Target muscles")
                     .font(.system(size: PlatonType.sub, weight: .semibold))
             }
             // Patch 170: one blueprint tile per muscle (the shared
@@ -11424,7 +11433,7 @@ struct TargetMusclesView: View {
                     // minWidth — the misalignment comes back.
                     PlatonChip(text: row.isPrimary ? "PRIMARY" : "SECONDARY", color: row.isPrimary ? PlatonColor.accent : PlatonColor.muted)
                         .frame(width: 96, alignment: .leading)
-                    Text(row.name)
+                    Text(row.name.prefix(1).uppercased() + row.name.dropFirst())
                         .font(.system(size: PlatonType.sub, weight: .medium))
                     Spacer()
                     Text("\(row.percent)% of the work")
@@ -11564,7 +11573,7 @@ private struct LibraryDayChooserView: View {
 // MARK: - Exercise browser (Patch 99.11)
 
 /// The three surfaces that browse the exercise library share
-/// one component (the reference "Select Exercise" sheet): the
+/// one component (the reference "Select exercise" sheet): the
 /// standalone Exercise Library (browse), the add-exercise
 /// picker (pick), and the Swap sheet (swap). One search field,
 /// one All / Muscle / Health segment control, one set of
@@ -11709,7 +11718,7 @@ private func healthBucketEntries(label: String, all: [ExerciseEntry]) -> [Exerci
     case "Cardio": return all.filter { $0.group == "CARDIO" }
     // Patch 295: one honest bucket — the data cannot split
     // mobility from rehab, so two identical lists are gone.
-    case "Mobility & Rehab", "Mobility", "Rehab": return all.filter { $0.group == "RECOVERY" }
+    case "Mobility & rehab", "Mobility", "Rehab": return all.filter { $0.group == "RECOVERY" }
     default: return []
     }
 }
@@ -11976,7 +11985,7 @@ struct ExerciseBrowserView: View {
     /// the Cardio row (Cardio exclusion); Mobility and Rehab
     /// share the RECOVERY entries.
     private var healthBuckets: [(label: String, entries: [ExerciseEntry])] {
-        ["Cardio", "Mobility & Rehab"].compactMap { label in
+        ["Cardio", "Mobility & rehab"].compactMap { label in
             if excludeCardio && label == "Cardio" { return nil }
             let entries = healthBucketEntries(label: label, all: modeEntries)
                 .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
@@ -12083,12 +12092,12 @@ struct ExerciseBrowserView: View {
         .onAppear { computeSwapSuggestions() }
     }
 
-    /// The reference sheet header: "Select Exercise" + "Choose
+    /// The reference sheet header: "Select exercise" + "Choose
     /// the exercise you'd like to add." Pick and swap surfaces
     /// only — the Library has the pushed-page chrome title.
     private var headerView: some View {
         VStack(alignment: .leading, spacing: 3) {
-            Text("Select Exercise")
+            Text("Select exercise")
                 .font(.system(size: PlatonType.title, weight: .bold))
                 .foregroundStyle(PlatonColor.text)
             Text(swapHeaderSubtitle)
@@ -12207,8 +12216,8 @@ struct ExerciseBrowserView: View {
         }
     }
 
-    /// The swap All view: "Recommended Alternatives" (tiers
-    /// 0–1) and "Other Alternatives" (tier 2) as collapsible
+    /// The swap All view: "Recommended alternatives" (tiers
+    /// 0–1) and "Other alternatives" (tier 2) as collapsible
     /// sections, both expanded by default — the reference
     /// sheet's composition. An empty section is omitted
     /// entirely; both empty is the honest empty note.
@@ -12223,10 +12232,10 @@ struct ExerciseBrowserView: View {
             } else {
                 VStack(spacing: PlatonLayout.gap) {
                     if !recommended.isEmpty {
-                        sectionBlock(title: "Recommended Alternatives", expanded: $recommendedExpanded, entries: recommended)
+                        sectionBlock(title: "Recommended alternatives", expanded: $recommendedExpanded, entries: recommended)
                     }
                     if !other.isEmpty {
-                        sectionBlock(title: "Other Alternatives", expanded: $otherExpanded, entries: other)
+                        sectionBlock(title: "Other alternatives", expanded: $otherExpanded, entries: other)
                     }
                 }
                 .padding(.horizontal, horizontalPadding)
@@ -12983,7 +12992,7 @@ struct ExerciseDetailView: View {
     // library pushes this onto the tab's single NavigationStack.
     // Back chevron is the exit (UM-22: no Done on pushed pages).
     // Form tab order follows `renderExForm` (W-42): photo,
-    // video facade, "Muscle Groups" + tiles, "Exercise
+    // video facade, "Muscle groups" + tiles, "Exercise
     // Instructions" + steps, facts list. The 64pt-thumbnail
     // header block and the invented "Suggested rep range" row
     // are removed. The segment control sits at the top of both
@@ -13001,36 +13010,36 @@ struct ExerciseDetailView: View {
                         options: [false, true],
                         selection: $showHistory,
                         icon: { $0 ? "clock.arrow.circlepath" : "play.circle" }
-                    ) { $0 ? "History" : "Form Guide" }
+                    ) { $0 ? "History" : "Form guide" }
                         .frame(maxWidth: .infinity)
                         .padding(.top, 8)
 
                     if showHistory {
                         if history.items.isEmpty {
                             // Empty History (W-43): ONLY the
-                            // "Exercise History" heading + the
+                            // "Exercise history" heading + the
                             // `.hist-empty` copy — both headings
                             // appear only when sessions exist.
-                            sectionHeading("Exercise History")
+                            sectionHeading("Exercise history")
                             PlatonEmptyState(message: "No sessions logged for this exercise yet.\nYour history and personal records will appear here once you've trained it.", compact: true, showsIcon: false)
                         } else {
                             // `.wo-sec` headings (W-43): "Personal
                             // Records" above the PR cards (or the
                             // no-counting-sets note), "Exercise
                             // History" above the session cards.
-                            sectionHeading("Personal Records")
+                            sectionHeading("Personal records")
                             if isHold {
                                 // Patch 206 (F177): duration records.
                                 if let best = history.bestHold {
-                                    prCard(kind: "TIME", value: formatHold(best.seconds), small: "", label: "Longest Hold", date: best.date)
-                                    prCard(kind: "TOTAL TIME", value: formatHold(history.totalHoldSeconds), small: "", label: "Total Hold Time", date: best.date)
+                                    prCard(kind: "TIME", value: formatHold(best.seconds), small: "", label: "Longest hold", date: best.date)
+                                    prCard(kind: "TOTAL TIME", value: formatHold(history.totalHoldSeconds), small: "", label: "Total hold time", date: best.date)
                                 }
                             } else {
                                 if let best = history.bestWeight {
-                                    prCard(kind: "WEIGHT", value: "\(historyDisplayWeight(best.weight).cleanNumber) \(historyWeightUnit)", small: "× \(best.reps) reps", label: "Heaviest Lift", date: best.date)
+                                    prCard(kind: "WEIGHT", value: "\(historyDisplayWeight(best.weight).cleanNumber) \(historyWeightUnit)", small: "× \(best.reps) reps", label: "Heaviest lift", date: best.date)
                                 }
                                 if let best = history.bestVolume {
-                                    prCard(kind: "VOLUME", value: "\(historyDisplayWeight(best.volume).cleanNumber) \(historyWeightUnit)", small: "(\(historyDisplayWeight(best.weight).cleanNumber) \(historyWeightUnit) × \(best.reps) reps)", label: "Total Lifted", date: best.date)
+                                    prCard(kind: "VOLUME", value: "\(historyDisplayWeight(best.volume).cleanNumber) \(historyWeightUnit)", small: "(\(historyDisplayWeight(best.weight).cleanNumber) \(historyWeightUnit) × \(best.reps) reps)", label: "Total lifted", date: best.date)
                                 }
                             }
                             if history.countingEmpty {
@@ -13040,7 +13049,7 @@ struct ExerciseDetailView: View {
                                 // below still render.
                                 PlatonEmptyState(message: "No working sets logged yet — warmup and light / deload sets stay in your history below, but they don't set records.", compact: true, showsIcon: false)
                             }
-                            sectionHeading("Exercise History")
+                            sectionHeading("Exercise history")
                             ForEach(history.items.indices, id: \.self) { index in
                                 histCard(item: history.items[index], bestWeight: history.bestWeight, bestHold: history.bestHold)
                             }
@@ -13090,11 +13099,11 @@ struct ExerciseDetailView: View {
                             // for it.
                             VideoFacadeView(entry: entry, url: nil)
                         }
-                        // `h3.wo-sec` "Muscle Groups" + the native
+                        // `h3.wo-sec` "Muscle groups" + the native
                         // muscle tiles (decided override — the
                         // `.mg-tile` vs `TargetMusclesView` layout
                         // difference is NOT re-litigated). The
-                        // tiles' own "Target Muscles" heading is
+                        // tiles' own "Target muscles" heading is
                         // suppressed so the heading does not
                         // duplicate.
                         // Patch 290: start/peak photo block
@@ -13102,11 +13111,11 @@ struct ExerciseDetailView: View {
                         // Groups (user Dec 17: detail showed
                         // only the YouTube card).
                         ExercisePhotoView(exerciseId: displayEntry.id)
-                        sectionHeading("Muscle Groups")
+                        sectionHeading("Muscle groups")
                         TargetMusclesView(entry: displayEntry, showsHeading: false)
-                        // `h3.wo-sec` "Exercise Instructions" +
+                        // `h3.wo-sec` "Exercise instructions" +
                         // `.steps`.
-                        sectionHeading("Exercise Instructions")
+                        sectionHeading("Exercise instructions")
                         if displayEntry.instructions.isEmpty {
                             Text("No written instructions listed for this exercise.")
                                 .font(.system(size: PlatonType.sub, weight: .medium))
@@ -13288,7 +13297,7 @@ struct ExerciseDetailView: View {
         if addedWeekdays.count == 1 {
             return "Added to \(Calendar.current.weekdaySymbols[addedWeekdays[0] - 1]) — add to more days"
         }
-        return "Added to \(addedWeekdays.count) workouts — add to more days"
+        return "Added to \(addedWeekdays.count) workout\(addedWeekdays.count == 1 ? "" : "s") — add to more days"
     }
 
     /// `h3.wo-sec` (L1081): 18/700, −0.015em, margin 26/0/14 —
@@ -13497,7 +13506,7 @@ struct ExerciseDetailView: View {
                                 }
                             }
                             .frame(maxWidth: .infinity, alignment: .leading)
-                            Text(isHold ? (row.set.seconds.map { formatHold($0) } ?? "—") : "\(historyDisplayWeight(row.set.weight).cleanNumber) \(historyWeightUnit) x \(row.set.reps)")
+                            Text(isHold ? (row.set.seconds.map { formatHold($0) } ?? "—") : "\(historyDisplayWeight(row.set.weight).cleanNumber) \(historyWeightUnit) × \(row.set.reps)")
                                 .font(.system(size: PlatonType.body, weight: .medium))
                                 .monospacedDigit()
                                 .frame(maxWidth: .infinity, alignment: .center)
@@ -13902,7 +13911,7 @@ private struct ExRowView: View {
                     // Patch 283 (QA W13): custom exercises say
                     // so in the subline — the user's own rows
                     // never pass as bundled library entries.
-                    Text("\(entry.primaryMuscles.first ?? entry.group.capitalized) · \(entry.equipment)\(entry.isCustomExercise ? " · Custom" : "")")
+                    Text("\((entry.primaryMuscles.first.map { $0.prefix(1).uppercased() + $0.dropFirst() }) ?? entry.group.capitalized) · \(entry.equipment)\(entry.isCustomExercise ? " · Custom" : "")")
                         .font(.system(size: PlatonType.sub, weight: .medium))
                         .monospacedDigit()
                         .foregroundStyle(PlatonColor.muted)

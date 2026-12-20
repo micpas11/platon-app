@@ -293,7 +293,7 @@ final class Patch24WizardTests: XCTestCase {
         XCTAssertFalse(chosenIds.contains("machine-shoulder-press"))
         XCTAssertTrue(chosenIds.contains("barbell-bench-press-flat"))
         XCTAssertTrue(generation.notes.contains(where: { $0.contains("uses equipment outside your Custom selection") && $0.contains("still left out") }))
-        XCTAssertTrue(generation.notes.contains(where: { $0.contains("Exercises that load the Shoulder were left out") }))
+        XCTAssertTrue(generation.notes.contains(where: { $0.contains("Exercises that load the shoulder were left out") }))
     }
 
     // Equipment tags: the previously un-offered tags really are

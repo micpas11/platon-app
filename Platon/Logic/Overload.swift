@@ -499,7 +499,7 @@ func swapSuggestions(
                 score -= 120
                 equipmentMissingCount += 1
                 let names = missing.sorted()
-                    .map { equipmentLabel(forTag: $0).lowercased() }
+                    .map { equipmentLabel(forTag: $0).lowercased().replacingOccurrences(of: "trx", with: "TRX") }
                 profileChip = "Needs " + names.prefix(2).joined(separator: " + ")
             }
             if let profileChip { reasons.append(profileChip) }
@@ -509,10 +509,10 @@ func swapSuggestions(
             reasons.append("Same equipment")
         }
         if stat.sessionsInWindow >= 3 {
-            reasons.append("\(stat.sessionsInWindow)× in 8 wks")
+            reasons.append("\(stat.sessionsInWindow)× in 8 weeks")
         }
         if let weeks = weeksSinceDone, weeks >= 6 {
-            reasons.append("Not done in \(weeks) wks")
+            reasons.append("Not done in \(weeks) weeks")
         } else if stat.lastDone == nil {
             reasons.append("New to you")
         }

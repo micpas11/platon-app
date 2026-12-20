@@ -10,8 +10,8 @@ import UIKit // Patch 269: drag-lift haptic
 // is removed, so the flow has 9 steps) -> muscle
 // priority -> upper/lower emphasis -> training types -> split ->
 // gym -> equipment -> injuries -> summary. Finishing saves a
-// TrainingProgram (active when "Start This Program", library-only
-// when "Save to Library"). The summary shows the generated days
+// TrainingProgram (active when "Start this program", library-only
+// when "Save to library"). The summary shows the generated days
 // and the generation notes.
 //
 // The reference generation mapping (templates, slot filling,
@@ -36,7 +36,7 @@ import UIKit // Patch 269: drag-lift haptic
 // when presented as a sheet (Workout tab, Dashboard first-run)
 // it provides its own. First-run mode (`isFirstRun`) has no
 // Cancel/close control and is interactive-dismiss-disabled: the
-// only way out is finishing via "Start This Program" or "Save to
+// only way out is finishing via "Start this program" or "Save to
 // Library", which clears the first-run flag (see `saveProgram`).
 // Normal launches keep normal dismiss behaviour.
 
@@ -385,8 +385,8 @@ struct ProgramSetupWizardView: View {
     /// `WZ_SUBS` (v.126 L42925–42928), verbatim.
     private var stepSubtitle: String {
         switch step {
-        case .avail: return "Pick the days you'll train — the days you pick are your training days. Your program needs at least 2, and at most 6."
-        case .priority: return "Optional — every muscle you pick gets extra work: ordered first, an extra set, and an extra exercise where it fits. Tap again to undo."
+        case .avail: return "Pick the days you'll train — the days you pick are your training days. Your program needs at least 2 days and at most 6."
+        case .priority: return "Optional — every muscle you pick is ordered first and gets an extra set and, where it fits, an extra exercise. Tap again to undo."
         case .ul: return "Where should the emphasis sit?"
         case .types: return "Pick any that fit — every pick changes your sets or reps, and picks combine."
         case .split: return "How your training days are organized."
@@ -731,7 +731,7 @@ struct ProgramSetupWizardView: View {
             return "\(count) day\(count == 1 ? "" : "s") selected — pick at least 2 to continue."
         }
         if count >= 6 {
-            return "6 days selected — that's the most a program can have. Unpick a day to choose a different one."
+            return "6 days selected — that's the most a program can have. Deselect a day to choose a different one."
         }
         return "\(count) days selected."
     }
@@ -805,9 +805,9 @@ struct ProgramSetupWizardView: View {
     /// reference `ul` step in JS `renderWiz` (v.126 L43007–43011).
     private func emphasisDescription(_ emphasis: ProgramEmphasis) -> String {
         switch emphasis {
-        case .upper: return "Upper-body days get an extra exercise; leg days run one lighter."
+        case .upper: return "Upper-body days get an extra exercise; leg days have one fewer exercise."
         case .balanced: return "Upper and lower body get equal emphasis."
-        case .lower: return "Leg days get an extra exercise; upper-body days run one lighter."
+        case .lower: return "Leg days get an extra exercise; upper-body days have one fewer exercise."
         }
     }
 
@@ -969,7 +969,7 @@ struct ProgramSetupWizardView: View {
                                     .font(.system(size: PlatonType.footnote, weight: .semibold))
                                     .monospacedDigit()
                                 if day.isRest {
-                                    Text("rest")
+                                    Text("Rest")
                                         .font(.system(size: PlatonType.caption, weight: .semibold))
                                         .foregroundStyle(selected ? PlatonColor.linkLight : PlatonColor.muted)
                                 }
@@ -1005,10 +1005,10 @@ struct ProgramSetupWizardView: View {
                     }
                 }
             }
-            Button("Start This Program") { saveProgram(start: true) }
+            Button("Start this program") { saveProgram(start: true) }
                 .platonPrimary()
                 .padding(.top, 11)
-            Button("Save to Library") { saveProgram(start: false) }
+            Button("Save to library") { saveProgram(start: false) }
                 .platonSecondary()
                 .padding(.top, 10)
         }
@@ -1149,7 +1149,7 @@ struct ProgramSetupWizardView: View {
         draftSavedProgram = true
         wizardDraftRaw = ""
         // First-run exit (Patch 24 contract): BOTH finish paths —
-        // "Start This Program" and "Save to Library" — clear the
+        // "Start this program" and "Save to library" — clear the
         // flag and enter the app. Normal launches (isFirstRun
         // false) never touch the flag. A blank name falls back
         // to "My Program" (reference `finishWizard`, L43108).
@@ -1351,11 +1351,11 @@ struct ProgramsView: View {
                             // listed twice.
                             if programs.isEmpty {
                                 // Patch 100 Delta 3 (beauty #11):
-                                // avatar form; the "New Program"
+                                // avatar form; the "New program"
                                 // footer below is the action — no
                                 // new destination. Message split so
                                 // the title carries the headline.
-                                PlatonEmptyState(icon: "philosopher", title: "No Programs Yet", message: "Build your first with the setup wizard and it will live here.")
+                                PlatonEmptyState(icon: "philosopher", title: "No programs yet", message: "Build your first with the setup wizard and it will live here.")
                                     .padding(.top, 13)
                             }
                             ForEach(programs) { program in
@@ -1365,7 +1365,7 @@ struct ProgramsView: View {
                         .padding(PlatonLayout.margin)
                         .padding(.bottom, PlatonLayout.bottomClearance)
                     }
-                    // ONE sticky `.logbtn` "New Program" in `.logwrap`
+                    // ONE sticky `.logbtn` "New program" in `.logwrap`
                     // (v.126 L939 + L43166): 18pt top padding, 2pt
                     // bottom padding, sheet-bg background — the
                     // explicit-footer pattern (Hydration Patch 71),
@@ -1373,7 +1373,7 @@ struct ProgramsView: View {
                     // safe-area inset. The "Build program from
                     // scratch" extra flow is removed (no reference
                     // counterpart); the wizard is the only way in.
-                    Button("New Program") { showWizard = true }
+                    Button("New program") { showWizard = true }
                         .platonPrimary()
                         .padding(.horizontal, PlatonLayout.margin)
                         .padding(.top, 15)
@@ -1413,9 +1413,9 @@ struct ProgramsView: View {
                 // committing Done in the trailing slot (Mesocycle
                 // pattern). `paintsField: false`: this view is
                 // sheet-presented, so the sheet's `sheetBg`
-                // governs. Title "Your Programs" is the
+                // governs. Title "Your programs" is the
                 // reference sheet title (v.126 L4875).
-                .platonSheetTopChrome(title: "Your Programs", paintsField: false) {
+                .platonSheetTopChrome(title: "Your programs", paintsField: false) {
                     Button("Done") { dismiss() }
                         .font(.system(size: PlatonType.body, weight: .semibold))
                         .foregroundStyle(PlatonColor.accent)
@@ -1577,7 +1577,7 @@ struct ProgramsView: View {
     /// on it go too; recorded workouts do not.
     private var deleteProgramWarning: String {
         guard let program = programToDelete else {
-            return "If this was the active program, the newest remaining program becomes active."
+            return "If this is the active program, the newest remaining program becomes active."
         }
         var text = "\(program.name) and its scheduled days will be deleted."
         if !program.accessoryRoutines.isEmpty {
@@ -1613,7 +1613,7 @@ struct ProgramWeekEditorView: View {
     /// way — pick a day from another program to copy in, or
     /// + New for a blank day editor.
     @State private var pickerWeekday: Int?
-    @State private var pickerTitle: String = "Add Workout"
+    @State private var pickerTitle: String = "Add workout"
     /// Patch 295: weekday staged for Delete confirmation.
     @State private var pendingDeleteWeekday: Int?
 
@@ -1698,13 +1698,13 @@ struct ProgramWeekEditorView: View {
                     .buttonStyle(.plain)
                     if day.isRest {
                         Button {
-                            pickerTitle = "Add Workout"
+                            pickerTitle = "Add workout"
                             pickerWeekday = day.weekday
                         } label: {
                             HStack(spacing: 4) {
                                 Image(systemName: "plus.circle.fill")
                                     .font(.system(size: PlatonLayout.glyphChevron, weight: .semibold))
-                                Text("Add Workout")
+                                Text("Add workout")
                                     .font(.system(size: PlatonType.body, weight: .semibold))
                             }
                             .foregroundStyle(PlatonColor.accent)
@@ -1758,26 +1758,26 @@ struct ProgramWeekEditorView: View {
         PlatonMenuCard {
             if day.isRest {
                 PlatonMenuRow(
-                    title: "Add Workout",
+                    title: "Add workout",
                     description: "Copy a workout from another program, or create a new one.",
                     systemImage: "plus"
                 ) {
                     withAnimation(PlatonMotion.spring) { menuWeekday = nil }
-                    pickerTitle = "Add Workout"
+                    pickerTitle = "Add workout"
                     pickerWeekday = day.weekday
                 }
             } else {
                 PlatonMenuRow(
-                    title: "Swap Workout",
+                    title: "Swap workout",
                     description: "Replace this workout with one from your programs or saved workouts.",
                     systemImage: "arrow.left.arrow.right"
                 ) {
                     withAnimation(PlatonMotion.spring) { menuWeekday = nil }
-                    pickerTitle = "Swap Workout"
+                    pickerTitle = "Swap workout"
                     pickerWeekday = day.weekday
                 }
                 PlatonMenuRow(
-                    title: "Delete Workout",
+                    title: "Delete workout",
                     description: "Remove this workout and make it a rest day.",
                     systemImage: "trash",
                     isDanger: true
@@ -1959,7 +1959,7 @@ struct ProgramWeekEditorView: View {
                                 .font(.system(size: PlatonType.body))
                                 .lineSpacing(16 * 0.55)
                                 .padding(.top, 8)
-                            Button("Delete Workout") {
+                            Button("Delete workout") {
                                 if deleteWorkout(weekday: weekday) {
                                     pendingDeleteWeekday = nil
                                 }
@@ -2072,7 +2072,7 @@ struct TemplateWorkoutPickerView: View {
                             PlatonSearchField(placeholder: "Search workouts...", text: $query)
                                 .padding(.top, 11)
                             if sourcePrograms.isEmpty {
-                                PlatonEmptyState(icon: "philosopher", title: "No Other Programs", message: "No other saved programs have workouts to pick — create a new workout to get started.")
+                                PlatonEmptyState(icon: "philosopher", title: "No other programs", message: "No other saved programs have workouts to pick — create a new workout to get started.")
                                 .padding(.top, 13)
                             } else if filteredPrograms.isEmpty {
                                 PlatonEmptyState(message: "No workouts match that search.", compact: true, showsIcon: false)
@@ -2272,7 +2272,7 @@ struct ProgramDayEditorView: View {
     var isPushed: Bool = false
     /// Patch 100: the ORIGINATING DATE this editor was opened
     /// from on the schedule, when there is one. The editor
-    /// receives only the weekday by design, and "Start Workout"
+    /// receives only the weekday by design, and "Start workout"
     /// needs a date — so the schedule caller passes it through
     /// here rather than the editor silently picking one. Nil
     /// in the template context (Programs / week editor), where
@@ -2282,7 +2282,7 @@ struct ProgramDayEditorView: View {
     /// `onSaved` last and every existing trailing-closure call
     /// site still compiles unchanged.
     var originatingDate: Date? = nil
-    /// Patch 100: called when "Start Workout" is tapped in the
+    /// Patch 100: called when "Start workout" is tapped in the
     /// footer pills. The caller owns starting (including the
     /// QO start gate and dismissing this editor) — this view
     /// only persists the draft and forwards the tap. Nil when
@@ -2325,7 +2325,7 @@ struct ProgramDayEditorView: View {
     }
 
     /// Patch 100 footer pills (spec, Dec 5 ~8:23 PM): "See
-    /// Warmup" + "Start Workout" appear in the Edit-day view
+    /// Warmup" + "Start workout" appear in the Edit-day view
     /// once ≥1 exercise exists, hidden at 0 exercises — and
     /// only when an originating date was passed through (the
     /// schedule context). Template editing (no date) never
@@ -2392,13 +2392,13 @@ struct ProgramDayEditorView: View {
                         // field painted a stark black box here.
                         PlatonTextInput(placeholder: "Workout name (e.g. Push)", text: $workoutName)
                             .onSubmit { persist() }
-                        // Patch 100.10: "Target Muscles" card —
+                        // Patch 100.10: "Target muscles" card —
                         // the +New builder's block (same
                         // `DayTargetMusclesRow` + placeholder
                         // card at 0 exercises, so the empty
                         // state needs no separate line).
                         if targets.isEmpty {
-                            Text("Target Muscles")
+                            Text("Target muscles")
                                 .font(.system(size: PlatonType.title3, weight: .bold))
                                 .tracking(PlatonType.trackingCardTitle)
                                 .foregroundStyle(PlatonColor.text)
@@ -2539,7 +2539,7 @@ struct ProgramDayEditorView: View {
             onSaved()
         }
         // Patch 99.11: the exercise picker is a partial
-        // sheet (the reference "Select Exercise" sheet),
+        // sheet (the reference "Select exercise" sheet),
         // reversing the Patch 24 push for this surface only —
         // the day editor itself stays a pushed page.
         .sheet(isPresented: $showPicker) {
@@ -2850,7 +2850,7 @@ struct ProgramDayEditorView: View {
                 let linked = linkedForward || linkedBack
                 if linked || index + 1 < exercises.count {
                     PlatonMenuRow(
-                        title: linked ? "Remove from superset" : "Superset with next",
+                        title: linked ? "Remove from superset" : "Create superset with next",
                         description: linked
                             ? "Ungroup this exercise from its superset."
                             : "Group this exercise with the next one — one card, one rest timer.",
@@ -3075,7 +3075,7 @@ struct ProgramDayEditorView: View {
 
 // MARK: - Add Workout (Patch 100)
 //
-// The "Add Workout" menu + create-new-workout builder (spec,
+// The "Add workout" menu + create-new-workout builder (spec,
 // Dec 5, 2026): schedule adds are DAY-ONLY — they land on the
 // tapped date and never touch the repeating template. The
 // template changes only inside the workout program itself
@@ -3114,8 +3114,8 @@ private func addWorkoutDayLabel(for date: Date) -> String {
 }
 
 /// The pinned footer pills shared by the day editor and the
-/// +New builder (Patch 100, spec Dec 5 ~8:23 PM): "See Warmup"
-/// (outline, accent stroke, link-light text) + "Start Workout"
+/// +New builder (Patch 100, spec Dec 5 ~8:23 PM): "See warmup"
+/// (outline, accent stroke, link-light text) + "Start workout"
 /// (shared primary), side by side as in the reference create
 /// screen, in the preview footer's geometry (52pt, sheet-bg,
 /// top hairline). Shown only once ≥1 exercise exists; the
@@ -3131,10 +3131,10 @@ private struct DayOnlyFooterPills: View {
             // Patch 206 (F166): shared secondary geometry
             // (was a hand-rolled outline pill); the primary
             // style already dims when disabled.
-            Button("See Warmup", action: onWarmup)
+            Button("See warmup", action: onWarmup)
                 .platonSecondary()
                 .frame(maxWidth: .infinity)
-            Button("Start Workout", action: onStart)
+            Button("Start workout", action: onStart)
                 .platonPrimary()
                 .frame(maxWidth: .infinity)
                 .disabled(startDisabled)
@@ -3218,7 +3218,7 @@ enum WarmupPlanner {
         let minutes = max(1, Int((Double(items.reduce(0) { $0 + $1.seconds }) / 60).rounded()))
         return WarmupPlan(
             rows: items.map { ($0.name, $0.dose) },
-            subtitle: "\(focus.label) - about \(minutes) minute\(minutes == 1 ? "" : "s") before your first working set"
+            subtitle: "\(focus.label) — about \(minutes) minute\(minutes == 1 ? "" : "s") before your first working set"
         )
     }
 
@@ -3313,29 +3313,29 @@ enum WarmupPlanner {
                               profileTags: Set<String>, dayEquipment: Set<String>,
                               hasBand: Bool) -> [Item] {
         var items = [opener(focus: focus, profileTags: profileTags, dayEquipment: dayEquipment)]
-        let armCircles = Item(name: "Arm circles", dose: "1 x 10 each way", seconds: 30)
-        let catCow = Item(name: "Cat-cow", dose: "1 x 8 reps", seconds: 45)
+        let armCircles = Item(name: "Arm circles", dose: "1 × 10 each way", seconds: 30)
+        let catCow = Item(name: "Cat-cow", dose: "1 × 8 reps", seconds: 45)
         // Band work only on positive band evidence; the
         // substitute needs no equipment at all.
         func bandOr(_ substitute: Item) -> Item {
             hasBand
-                ? Item(name: "Band pull-aparts", dose: "2 x 12 reps", seconds: 75)
+                ? Item(name: "Band pull-aparts", dose: "2 × 12 reps", seconds: 75)
                 : substitute
         }
-        let scapSqueezes = Item(name: "Standing scapular squeezes", dose: "2 x 10 reps", seconds: 60)
+        let scapSqueezes = Item(name: "Standing scapular squeezes", dose: "2 × 10 reps", seconds: 60)
 
         switch focus {
         case .push:
             items += [armCircles,
-                      bandOr(Item(name: "Scapular push-ups", dose: "2 x 8 reps", seconds: 60)),
+                      bandOr(Item(name: "Scapular push-ups", dose: "2 × 8 reps", seconds: 60)),
                       catCow,
-                      Item(name: "Wrist circles", dose: "1 x 10 each way", seconds: 30)]
+                      Item(name: "Wrist circles", dose: "1 × 10 each way", seconds: 30)]
         case .pull:
             items += [armCircles, bandOr(scapSqueezes), catCow]
             if dayEquipment.contains(where: { $0.contains("pull-up bar") || $0.contains("pull up bar") }) {
-                items.append(Item(name: "Dead hang", dose: "2 x 20 sec", seconds: 70))
+                items.append(Item(name: "Dead hang", dose: "2 × 20 sec", seconds: 70))
             } else {
-                items.append(Item(name: "Overhead lat stretch", dose: "1 x 30 sec each side", seconds: 60))
+                items.append(Item(name: "Overhead lat stretch", dose: "1 × 30 sec each side", seconds: 60))
             }
         case .legs:
             // Activation and mobility follow the day's
@@ -3343,39 +3343,39 @@ enum WarmupPlanner {
             let muscles = Set(entries.flatMap(\.primaryMuscles).map { $0.lowercased() })
             let groups = Set(entries.map { $0.group.uppercased() })
             let calfLed = groups == ["CALVES"]
-            items.append(Item(name: "Bodyweight squats", dose: "2 x 8 reps", seconds: 75))
-            items.append(Item(name: "Leg swings, front-to-back", dose: "1 x 10 each side", seconds: 60))
+            items.append(Item(name: "Bodyweight squats", dose: "2 × 8 reps", seconds: 75))
+            items.append(Item(name: "Leg swings, front-to-back", dose: "1 × 10 each side", seconds: 60))
             if muscles.contains("quadriceps") || groups.contains("QUADRICEPS") {
-                items.append(Item(name: "Ankle rocks", dose: "1 x 10 each side", seconds: 50))
+                items.append(Item(name: "Ankle rocks", dose: "1 × 10 each side", seconds: 50))
             } else {
-                items.append(Item(name: "Hip openers", dose: "1 x 8 each side", seconds: 50))
+                items.append(Item(name: "Hip openers", dose: "1 × 8 each side", seconds: 50))
             }
             if calfLed {
-                items.append(Item(name: "Standing calf raises", dose: "2 x 12 reps", seconds: 75))
+                items.append(Item(name: "Standing calf raises", dose: "2 × 12 reps", seconds: 75))
             } else if muscles.isDisjoint(with: ["glutes", "hamstrings", "gluteus medius"]) {
-                items.append(Item(name: "Reverse lunges", dose: "1 x 6 each side", seconds: 60))
+                items.append(Item(name: "Reverse lunges", dose: "1 × 6 each side", seconds: 60))
             } else {
-                items.append(Item(name: "Glute bridges", dose: "2 x 10 reps", seconds: 75))
+                items.append(Item(name: "Glute bridges", dose: "2 × 10 reps", seconds: 75))
             }
         case .upper:
             items += [armCircles, bandOr(scapSqueezes),
-                      Item(name: "Wall slides", dose: "2 x 8 reps", seconds: 75),
+                      Item(name: "Wall slides", dose: "2 × 8 reps", seconds: 75),
                       catCow]
         case .full:
             items += [catCow,
-                      Item(name: "World's greatest stretch", dose: "1 x 4 each side", seconds: 90),
-                      Item(name: "Bodyweight squats", dose: "1 x 8 reps", seconds: 40),
+                      Item(name: "World's greatest stretch", dose: "1 × 4 each side", seconds: 90),
+                      Item(name: "Bodyweight squats", dose: "1 × 8 reps", seconds: 40),
                       bandOr(scapSqueezes)]
         case .general:
             items += [catCow,
-                      Item(name: "World's greatest stretch", dose: "1 x 4 each side", seconds: 90),
-                      Item(name: "Glute bridges", dose: "2 x 10 reps", seconds: 75),
+                      Item(name: "World's greatest stretch", dose: "1 × 4 each side", seconds: 90),
+                      Item(name: "Glute bridges", dose: "2 × 10 reps", seconds: 75),
                       armCircles]
         }
 
         if let first = entries.first {
             if first.group.uppercased().contains("CARDIO") {
-                items.append(Item(name: "Build-up: \(first.name)", dose: "2 x 1 min", seconds: 150))
+                items.append(Item(name: "Build-up: \(first.name)", dose: "2 × 1 min", seconds: 150))
             } else {
                 items.append(Item(name: "Ramp-up sets: \(first.name)", dose: "2 light sets", seconds: 120))
             }
@@ -3463,10 +3463,10 @@ private struct DayWarmupSheetView: View {
     }
 }
 
-/// The "Add Workout" menu (Patch 100, spec Dec 5, 2026):
+/// The "Add workout" menu (Patch 100, spec Dec 5, 2026):
 /// a partial-sheet menu over the schedule, replacing the
 /// direct open of the day editor from "Add workout". Header
-/// "Add Workout" + subline "Choose from an existing program,
+/// "Add workout" + subline "Choose from an existing program,
 /// or create a new one." + "+ New" + "Search workouts..."
 /// field. Rows are ALL saved `TrainingProgram`s (not only the
 /// active one), expandable by chevron; expanding shows that
@@ -3486,7 +3486,7 @@ private struct DayWarmupSheetView: View {
 struct AddWorkoutMenuView: View {
     var date: Date
     var onSaved: () -> Void = {}
-    /// Called when "Start Workout" is tapped in the builder's
+    /// Called when "Start workout" is tapped in the builder's
     /// footer pills. The schedule caller owns starting (QO
     /// gate + live workout); forwarded to the builder.
     var onStartWorkout: (() -> Void)? = nil
@@ -3540,7 +3540,7 @@ struct AddWorkoutMenuView: View {
                                 // avatar form. Creating a workout
                                 // happens from this screen's own
                                 // flows — no destination invented.
-                                PlatonEmptyState(icon: "philosopher", title: "No Saved Programs", message: "No saved programs yet — create a new workout to get started.")
+                                PlatonEmptyState(icon: "philosopher", title: "No saved programs", message: "No saved programs yet — create a new workout to get started.")
                                 .padding(.top, 13)
                             } else if filteredPrograms.isEmpty {
                                 PlatonEmptyState(message: "No workouts match that search.", compact: true, showsIcon: false)
@@ -3570,7 +3570,7 @@ struct AddWorkoutMenuView: View {
                 // false`: sheet-presented, so the sheet's
                 // `sheetBg` governs. The "+ New" pill (44pt)
                 // opens the builder.
-                .platonSheetTopChrome(title: "Add Workout", paintsField: false) {
+                .platonSheetTopChrome(title: "Add workout", paintsField: false) {
                     Button("+ New") { showBuilder = true }
                         .font(.system(size: PlatonType.body, weight: .semibold))
                         .foregroundStyle(PlatonColor.accent)
@@ -3786,8 +3786,8 @@ struct AddWorkoutMenuView: View {
 /// The +New builder (Patch 100, spec Dec 5, 2026): a pushed
 /// page replacing the day editor for the Add-workout flow.
 /// Day kicker ("Tomorrow's Workout" style), editable
-/// workout-name field, "Target Muscles" card, exercise count +
-/// Undo, "+ Add Exercises" opening the shared library picker,
+/// workout-name field, "Target muscles" card, exercise count +
+/// Undo, "+ Add exercise" opening the shared library picker,
 /// exercise rows with sets/reps + delete, and a Save that
 /// returns to the schedule with the new workout on that date
 /// only. The day editor itself stays for editing existing
@@ -3802,7 +3802,7 @@ struct AddWorkoutBuilderView: View {
     /// stack): render without a NavigationStack of its own.
     var isPushed: Bool = false
     var onSaved: () -> Void = {}
-    /// Called when "Start Workout" is tapped in the footer
+    /// Called when "Start workout" is tapped in the footer
     /// pills, after the draft is persisted day-only. The
     /// caller owns starting; nil disables the pill.
     var onStartWorkout: (() -> Void)? = nil
@@ -3869,13 +3869,13 @@ struct AddWorkoutBuilderView: View {
         if isPushed {
             PlatonSheet {
                 builderContent
-                    .platonSheetTopChrome(title: "New Workout", paintsField: true)
+                    .platonSheetTopChrome(title: "New workout", paintsField: true)
             }
         } else {
             PlatonSheet {
                 PlatonInstantNavigationStack {
                     builderContent
-                        .platonSheetTopChrome(title: "New Workout", paintsField: false)
+                        .platonSheetTopChrome(title: "New workout", paintsField: false)
                 }
             }
         }
@@ -3891,10 +3891,10 @@ struct AddWorkoutBuilderView: View {
                         .foregroundStyle(PlatonColor.muted)
                         .padding(.top, 13)
                     // Editable workout-name field, full width.
-                    PlatonTextInput(placeholder: "Enter Workout Name", text: $workoutName)
+                    PlatonTextInput(placeholder: "Enter workout name", text: $workoutName)
                         .frame(maxWidth: .infinity)
                         .padding(.top, 8)
-                    // "Target Muscles" card: the existing
+                    // "Target muscles" card: the existing
                     // preview row (muscle name + % with the
                     // muscle-art tiles — Platón's own artwork,
                     // nothing invented). NOTE: that row's doc
@@ -3904,7 +3904,7 @@ struct AddWorkoutBuilderView: View {
                     // state: the placeholder card, with no
                     // muscles claimed.
                     if targets.isEmpty {
-                        Text("Target Muscles")
+                        Text("Target muscles")
                             .font(.system(size: PlatonType.title3, weight: .bold))
                             .tracking(PlatonType.trackingCardTitle)
                             .foregroundStyle(PlatonColor.text)
@@ -3943,9 +3943,9 @@ struct AddWorkoutBuilderView: View {
                         }
                     }
                     .padding(.top, 8)
-                    // "+ Add Exercises" opens the shared library
+                    // "+ Add exercise" opens the shared library
                     // in pick mode (the 99.11 browser).
-                    Button("+ Add Exercises") { showPicker = true }
+                    Button("+ Add exercise") { showPicker = true }
                         .platonSecondary()
                         .padding(.top, 12)
                     if exercises.isEmpty {
@@ -3956,7 +3956,7 @@ struct AddWorkoutBuilderView: View {
                             .frame(maxWidth: .infinity)
                             .padding(.top, 8)
                     }
-                    Button("Save Workout") { requestSave(action: "save") }
+                    Button("Save workout") { requestSave(action: "save") }
                         .platonPrimary()
                         .disabled(exercises.isEmpty)
                         .padding(.top, 11)
@@ -4177,7 +4177,7 @@ struct ProgramExercisePickerView: View {
     @Environment(\.dismiss) private var dismiss
 
     // Sheet content (Patch 99.11): the picker list in a
-    // partial sheet — the reference "Select Exercise" sheet.
+    // partial sheet — the reference "Select exercise" sheet.
     // The detents live here, on the sheet content, so the one
     // presentation site (the day editor) needs none. The
     // pushed-page chrome is gone with the push: the browser's
@@ -4227,7 +4227,7 @@ struct ProgramExercisePickerList: View {
     /// (accessory) list already sits inside the page margin,
     /// so it needs none.
     var searchHorizontalPadding: CGFloat = PlatonLayout.margin
-    /// Whether the "Select Exercise" header shows. The page
+    /// Whether the "Select exercise" header shows. The page
     /// shows it; the inline list hides it (the editor page
     /// already has its title).
     var showHeader: Bool = true
@@ -4336,7 +4336,7 @@ struct ProgressReviewsView: View {
         PlatonSheet {
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
-                    Text("After every 4th completion of the same workout, its exercises are checked for a plateau — the best estimated 1RM of the last block against the best from before it. Nothing here changes your plan unless you confirm it.")
+                    Text("After every 4th completion of the same workout, its exercises are checked for a plateau by comparing the best estimated 1RM of the last block with the best from before it. Nothing here changes your plan unless you confirm it.")
                         .font(.system(size: PlatonType.sub, weight: .medium))
                         .foregroundStyle(PlatonColor.muted)
                         .lineSpacing(3)
@@ -4345,7 +4345,7 @@ struct ProgressReviewsView: View {
                         // Patch 100 Delta 3 (beauty #11): avatar
                         // form; no action — reviews appear once
                         // workouts are finished.
-                        PlatonEmptyState(icon: "philosopher", title: "Nothing to Review", message: "No workouts have been completed yet, so there is nothing to review. Finish a workout and its completions start counting toward its first review.")
+                        PlatonEmptyState(icon: "philosopher", title: "Nothing to review", message: "No workouts have been completed yet, so there is nothing to review. Finish a workout and its completions start counting toward its first review.")
                             .padding(.top, 13)
                     }
                     ForEach(orderedWorkouts, id: \.name) { item in
@@ -4427,7 +4427,7 @@ struct ProgressReviewsView: View {
                     .lineSpacing(3)
                     .padding(.top, 11)
             } else if plateaued.isEmpty {
-                Text("Everything in the last block beat or matched its benchmark — no changes suggested, your plan stays as it is.")
+                Text("Everything in the last block beat or matched its benchmark — no changes suggested; your plan stays as it is.")
                     .font(.system(size: PlatonType.sub, weight: .medium))
                     .foregroundStyle(PlatonColor.muted)
                     .lineSpacing(3)
@@ -4479,7 +4479,7 @@ struct ProgressReviewsView: View {
                 .font(.system(size: PlatonType.body, weight: .semibold))
                 .foregroundStyle(PlatonColor.text)
             if let best {
-                Text("Best: \(best.weight.cleanNumber) lb × \(best.reps) — no improvement over the last \(min(4, count)) completions")
+                Text("Best: \(best.weight.cleanNumber) lbs × \(best.reps) — no improvement over the last \(min(4, count)) completions")
                     .font(.system(size: PlatonType.sub, weight: .medium))
                     .foregroundStyle(PlatonColor.muted)
                     .padding(.top, 2)
@@ -4608,7 +4608,7 @@ struct PlanEvolvesView: View {
         ),
         (
             "Every 4th completion: a Progress Review",
-            "Finish the same workout four times and it earns a review. An exercise counts as plateaued when its best set — by estimated 1RM — across the last four completions hasn't beaten its best from before that block. The review proposes one small change per plateaued exercise: an added set, a shifted rep range, a close variation, or a pause. Nothing changes unless you tap Confirm on that change; Keep leaves your plan exactly as it is, and a decision is remembered so the same change can't be applied twice."
+            "Finish the same workout four times and it earns a review. An exercise counts as plateaued when its best set — by estimated 1RM — across the last four completions hasn't beaten its best from before that block. The review proposes one small change per plateaued exercise: an added set, a shifted rep range, a close variation, or a pause. Nothing changes unless you tap Confirm for that change; Keep as is leaves your plan exactly as it is, and a decision is remembered so the same change can't be applied twice."
         ),
         (
             "Deload weeks",
@@ -4662,8 +4662,8 @@ struct PlanEvolvesView: View {
 /// 4966 + JS `renderAccList`/`renderAccEditor`, v.126 L43404+):
 /// verbatim intro, `.pgm-card` list with Edit/Delete only,
 /// "N exercise(s) · name, name, name" subtitles, ONE sticky
-/// `.logbtn` "New Routine" footer, and the "New Routine" /
-/// "Edit Routine" editor with `pgmItemRow`-style rows, the
+/// `.logbtn` "New routine" footer, and the "New routine" /
+/// "Edit routine" editor with `pgmItemRow`-style rows, the
 /// inline picker, Save Routine + Cancel, and the save-blocking
 /// error. No "Open" live-workout launch (no reference
 /// counterpart), no active-program gate.
@@ -4749,9 +4749,9 @@ struct AccessoryWorkoutsView: View {
                                     if allRoutines.isEmpty {
                                         // Patch 100 Delta 3 (beauty
                                         // #11): avatar form; the
-                                        // "New Routine" footer below
+                                        // "New routine" footer below
                                         // is the action.
-                                        PlatonEmptyState(icon: "philosopher", title: "No Accessory Routines", message: "Create your first below.")
+                                        PlatonEmptyState(icon: "philosopher", title: "No accessory routines", message: "Create your first below.")
                                     }
                                     ForEach(allRoutines) { routine in
                                         accessoryCard(routine)
@@ -4763,7 +4763,7 @@ struct AccessoryWorkoutsView: View {
                                 // avatar form; the "Set up your
                                 // program" button below is the
                                 // action.
-                                PlatonEmptyState(icon: "philosopher", title: "No Accessory Routines", message: "Create your first below.")
+                                PlatonEmptyState(icon: "philosopher", title: "No accessory routines", message: "Create your first below.")
                                     .padding(.top, 11)
                                 Button("Set up your program") { showWizard = true }
                                     .platonSecondary()
@@ -4773,7 +4773,7 @@ struct AccessoryWorkoutsView: View {
                         .padding(PlatonLayout.margin)
                         .padding(.bottom, PlatonLayout.bottomClearance)
                     }
-                    // ONE sticky `.logbtn` "New Routine" in `.logwrap`
+                    // ONE sticky `.logbtn` "New routine" in `.logwrap`
                     // (v.126 L939 + L43409): 18pt top, 2pt bottom,
                     // sheet-bg — the explicit-footer pattern
                     // (Hydration Patch 71), last child of the root
@@ -4781,7 +4781,7 @@ struct AccessoryWorkoutsView: View {
                     // to save into; with zero programs the
                     // in-content setup path above applies.
                     if hostProgram != nil {
-                        Button("New Routine") {
+                        Button("New routine") {
                             editingRoutine = nil
                             showEditor = true
                         }
@@ -4995,8 +4995,8 @@ private struct AccessoryItemDraft: Identifiable, Equatable {
 
 /// Creates or edits one accessory routine on the host program.
 /// Always pushed (Patch 24 single-stack rule): the chrome top
-/// bar carries the reference `acc-title` ("New Routine" /
-/// "Edit Routine", L43433–43434) and the back chevron is the
+/// bar carries the reference `acc-title` ("New routine" /
+/// "Edit routine", L43433–43434) and the back chevron is the
 /// exit; Cancel is an in-body secondary button that discards the
 /// draft. Nothing persists until Save Routine — unlike the
 /// day editor's immediate-save model, the reference editor
@@ -5081,7 +5081,7 @@ struct AccessoryRoutineEditorView: View {
                     // the routine has no exercises (reference
                     // L43490–43492); the error shows only after
                     // a failed save attempt and clears on edit.
-                    Button("Save Routine") { save() }
+                    Button("Save routine") { save() }
                         .platonPrimary()
                         .padding(.top, 15)
                     Button("Cancel") { dismiss() }
@@ -5123,7 +5123,7 @@ struct AccessoryRoutineEditorView: View {
             // painted `PlatonField()` itself (the old editor
             // carried `.background(PlatonField())`). No trailing
             // action: Cancel lives in-body, per the reference.
-            .platonSheetTopChrome(title: isNew ? "New Routine" : "Edit Routine", paintsField: true)
+            .platonSheetTopChrome(title: isNew ? "New routine" : "Edit routine", paintsField: true)
             .onAppear {
                 guard !loaded else { return }
                 loaded = true

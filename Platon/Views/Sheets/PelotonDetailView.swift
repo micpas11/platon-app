@@ -374,7 +374,7 @@ struct PelotonDetailView: View {
         var existingIds = Set(activityLogs.compactMap(\.pelotonWorkoutId))
         do {
             let fetch = try await pelotonService.fetchWorkouts(knownWorkoutIds: existingIds)
-            if Task.isCancelled { syncMessage = "Sync cancelled."; return }
+            if Task.isCancelled { syncMessage = "Sync canceled."; return }
             let workouts = fetch.workouts
             guard !workouts.isEmpty else {
                 // A completed fetch counts as a sync even
@@ -413,7 +413,7 @@ struct PelotonDetailView: View {
                     // cancelled sync persists.
                     for log in insertedLogs { modelContext.delete(log) }
                     syncFailed = true
-                    syncMessage = "Sync cancelled."
+                    syncMessage = "Sync canceled."
                     errorMessage = syncMessage
                     return
                 }
@@ -478,7 +478,7 @@ struct PelotonDetailView: View {
             if Task.isCancelled {
                 for log in insertedLogs { modelContext.delete(log) }
                 syncFailed = true
-                syncMessage = "Sync cancelled."
+                syncMessage = "Sync canceled."
                 errorMessage = syncMessage
                 return
             }
@@ -513,7 +513,7 @@ struct PelotonDetailView: View {
         } catch {
             if Task.isCancelled {
                 syncFailed = true
-                syncMessage = "Sync cancelled."
+                syncMessage = "Sync canceled."
                 errorMessage = syncMessage
                 return
             }
@@ -609,7 +609,7 @@ struct PelotonDetailView: View {
     /// wording is built separately from `syncSummaryText`.
     static func malformedSkipSuffix(skippedMalformedCount: Int) -> String {
         guard skippedMalformedCount > 0 else { return "" }
-        return "; skipped \(skippedMalformedCount) that could not be read"
+        return "; skipped \(skippedMalformedCount) workout\(skippedMalformedCount == 1 ? "" : "s") that could not be read"
     }
 
     /// The honest sync summary: the imported count, plus a
@@ -636,13 +636,13 @@ struct PelotonDetailView: View {
             ? "Synced \(importedCount) new workout\(importedCount == 1 ? "" : "s")"
             : "No new workouts"
         if skippedIncompleteCount > 0 {
-            message += "; skipped \(skippedIncompleteCount) not completed"
+            message += "; skipped \(skippedIncompleteCount) incomplete workout\(skippedIncompleteCount == 1 ? "" : "s")"
         }
         if skippedWithoutDatesCount > 0 {
-            message += "; skipped \(skippedWithoutDatesCount) without dates"
+            message += "; skipped \(skippedWithoutDatesCount) workout\(skippedWithoutDatesCount == 1 ? "" : "s") without dates"
         }
         if skippedAlreadyImportedCount > 0 {
-            message += "; skipped \(skippedAlreadyImportedCount) already imported"
+            message += "; skipped \(skippedAlreadyImportedCount) already-imported workout\(skippedAlreadyImportedCount == 1 ? "" : "s")"
         }
         message += malformedSkipSuffix(skippedMalformedCount: skippedMalformedCount)
         if stoppedEarly {

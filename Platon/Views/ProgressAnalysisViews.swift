@@ -841,14 +841,14 @@ struct WorkoutProgressSummaryView: View {
                     }
                 }
             }
-            AnalysisLinkButton(title: "See Full Workout Analysis", action: onOpen)
+            AnalysisLinkButton(title: "See full workout analysis", action: onOpen)
         }
     }
 }
 
 /// One PR row (Patch 306, calmer): thumbnail, name + one
 /// date/delta subline, `W × R` badge. The stacked delta pill
-/// and "Max Weight" caption are gone — the delta rides the
+/// and "Max weight" caption are gone — the delta rides the
 /// subline. Shared by the Workouts card's Recent PRs and the
 /// destination history rows.
 struct AnalysisPRRow: View {
@@ -864,7 +864,7 @@ struct AnalysisPRRow: View {
     private func deltaText(previous: Double) -> String {
         let delta = record.estimate - previous
         let display = isMetric ? lbsToKg(delta) : delta
-        return "+\(display.cleanNumber) \(isMetric ? "kg" : "lb")"
+        return "+\(display.cleanNumber) \(isMetric ? "kg" : "lbs")"
     }
 
     var body: some View {
@@ -893,7 +893,7 @@ struct AnalysisPRRow: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             // Patch 206 (F157): badge weight in the preference
             // unit, labelled — it was unlabelled pounds.
-            Text("\((isMetric ? lbsToKg(record.weight) : record.weight).cleanNumber) \(isMetric ? "kg" : "lb") × \(record.reps)")
+            Text("\((isMetric ? lbsToKg(record.weight) : record.weight).cleanNumber) \(isMetric ? "kg" : "lbs") × \(record.reps)")
                 .font(.system(size: PlatonType.footnote, weight: .bold))
                 .monospacedDigit()
                 .lineLimit(1)
@@ -953,7 +953,7 @@ struct WeightChartView: View {
     /// Patch 206 (F157): plot + callout in the preference unit.
     @Query private var profiles: [Profile]
     private var isMetric: Bool { profiles.first?.unitsWeight == .kilograms }
-    private var weightUnit: String { isMetric ? "kg" : "lb" }
+    private var weightUnit: String { isMetric ? "kg" : "lbs" }
     private func displayWeight(_ lbs: Double) -> Double {
         isMetric ? lbsToKg(lbs) : lbs
     }
@@ -1398,7 +1398,7 @@ struct WeightMiniCardsView: View {
     var body: some View {
         HStack(spacing: PlatonLayout.gap) {
             AnalysisMiniCard(
-                title: "Overall Change",
+                title: "Overall change",
                 valueText: signedWeightText(overallChange, isMetric: isMetric),
                 subline: rangeTitle
             )
@@ -1409,9 +1409,9 @@ struct WeightMiniCardsView: View {
                 // layout; the old "Weekly Trend" whole-range
                 // median delta read as a second, conflicting
                 // overall number.
-                title: "Weekly Change",
+                title: "Weekly change",
                 valueText: signedWeightText(weeklyDelta, isMetric: isMetric),
-                subline: "On Average"
+                subline: "On average"
             )
         }
     }
@@ -1431,7 +1431,7 @@ struct WeightChangeTableView: View {
     /// Patch 206 (F157): preference unit for median + change.
     @Query private var profiles: [Profile]
     private var isMetric: Bool { profiles.first?.unitsWeight == .kilograms }
-    private var weightUnit: String { isMetric ? "kg" : "lb" }
+    private var weightUnit: String { isMetric ? "kg" : "lbs" }
     private func displayWeight(_ lbs: Double) -> Double {
         isMetric ? lbsToKg(lbs) : lbs
     }
@@ -1622,10 +1622,10 @@ struct WeightConfidenceCardView: View {
         let recency = result.recencyDays < 0 ? "no weigh-ins yet"
             : result.recencyDays == 0 ? "weighed in today"
             : result.recencyDays == 1 ? "last weighed in 1 day ago"
-            : "last weighed in \(result.recencyDays) days ago"
+            : "last weighed in \(result.recencyDays) day\(result.recencyDays == 1 ? "" : "s") ago"
         let gapText = result.longestGapDays < 0
             ? "not enough weigh-ins to measure a gap"
-            : "longest gap \(result.longestGapDays) days"
+            : "longest gap \(result.longestGapDays) day\(result.longestGapDays == 1 ? "" : "s")"
         return PlatonCard(density: .flat, flatFill: PlatonColor.surface, verticalPadding: 16, horizontalPadding: 16) {
             VStack(alignment: .leading, spacing: 0) {
                 HStack(spacing: 10) {
@@ -1989,7 +1989,7 @@ struct WeeklyMacroChartView: View {
                 abs(days[$0].timeIntervalSince(date)) < abs(days[$1].timeIntervalSince(date))
             })
         }
-        let unit = metric == .calories ? "kcal" : "g"
+        let unit = metric == .calories ? "Cal" : "g"
         return PlatonCard(density: .flat, flatFill: PlatonColor.surfaceSecondary, verticalPadding: 14, horizontalPadding: 16) {
             VStack(alignment: .leading, spacing: 0) {
                 if foodEntries.isEmpty {
@@ -2006,7 +2006,7 @@ struct WeeklyMacroChartView: View {
                                 .foregroundStyle(PlatonColor.muted)
                         }
                         .buttonStyle(.plain)
-                        Text(weekOffset == 0 ? "This Week" : "Last Week")
+                        Text(weekOffset == 0 ? "This week" : "Last week")
                             .font(.system(size: PlatonType.body, weight: .semibold))
                         Button { weekOffset = max(0, weekOffset - 1) } label: {
                             Image(systemName: "chevron.right")
@@ -2124,19 +2124,19 @@ struct WeeklyMacroChartView: View {
                             Circle()
                                 .fill(PlatonColor.accent)
                                 .frame(width: 9, height: 9)
-                            Text("Target Met")
+                            Text("Target met")
                         }
                         HStack(spacing: 6) {
                             Circle()
                                 .fill(PlatonColor.linkSoft2)
                                 .frame(width: 9, height: 9)
-                            Text("Under Target")
+                            Text("Under target")
                         }
                         HStack(spacing: 6) {
                             RoundedRectangle(cornerRadius: 3, style: .continuous)
                                 .stroke(PlatonColor.accent, style: StrokeStyle(lineWidth: 2, dash: [6, 4]))
                                 .frame(width: 11, height: 11)
-                            Text("Target Range")
+                            Text("Target range")
                         }
                     }
                     .font(.system(size: PlatonType.footnote, weight: .medium))
@@ -2284,7 +2284,7 @@ struct NutritionAverageTilesView: View {
         let lastWeek = analysisWeekSum(sums: sums, weekStart: lastWeekStart)
         VStack(spacing: PlatonLayout.gap) {
             HStack(spacing: PlatonLayout.gap) {
-                tile(title: "Calories", thisValue: thisWeek.calories, lastValue: lastWeek.calories, unit: "cal", thisLoggedDays: thisWeek.loggedDays, lastLoggedDays: lastWeek.loggedDays)
+                tile(title: "Calories", thisValue: thisWeek.calories, lastValue: lastWeek.calories, unit: "Cal", thisLoggedDays: thisWeek.loggedDays, lastLoggedDays: lastWeek.loggedDays)
                 tile(title: "Protein", thisValue: thisWeek.protein, lastValue: lastWeek.protein, unit: "g", thisLoggedDays: thisWeek.loggedDays, lastLoggedDays: lastWeek.loggedDays)
             }
             HStack(spacing: PlatonLayout.gap) {
@@ -2488,7 +2488,7 @@ struct AdherenceCalendarView: View {
                         .font(.system(size: PlatonType.footnote, weight: .medium))
                         .foregroundStyle(PlatonColor.muted)
                 } else if let sum {
-                    detailRow(label: "Calories", value: sum.calories, unit: "cal", band: calorieBand)
+                    detailRow(label: "Calories", value: sum.calories, unit: "Cal", band: calorieBand)
                     if let proteinBand {
                         detailRow(label: "Protein", value: sum.protein, unit: "g", band: proteinBand)
                     }
@@ -2542,7 +2542,7 @@ struct AdherenceCalendarView: View {
         let minOffset = minMonthOffset
         VStack(alignment: .leading, spacing: 10) {
             HStack {
-                Text("Month View")
+                Text("Month view")
                     .font(.system(size: PlatonType.body, weight: .bold))
                 Spacer()
                 Button {
@@ -2669,7 +2669,7 @@ struct TopFoodsView: View {
                             Text("\(food.logCount) ×")
                                 .font(.system(size: PlatonType.body, weight: .bold))
                                 .monospacedDigit()
-                            Text("\(food.totalCalories.macroWholeNumber) cal")
+                            Text("\(food.totalCalories.macroWholeNumber) Cal")
                                 .font(.system(size: PlatonType.footnote, weight: .medium))
                                 .foregroundStyle(PlatonColor.muted)
                                 .monospacedDigit()
@@ -2729,7 +2729,7 @@ struct AnalysisMicroTile: View {
         PlatonCard(density: .flat, flatFill: PlatonColor.surfaceSecondary, verticalPadding: 14, horizontalPadding: 16) {
             VStack(alignment: .leading, spacing: 0) {
                 HStack {
-                    Text("Micro Consumption")
+                    Text("Micro consumption")
                         .font(.system(size: PlatonType.body, weight: .bold))
                         .tracking(PlatonType.trackingSection)
                     Spacer()
@@ -2926,7 +2926,7 @@ struct LastCompletedCardView: View {
     /// the existing `lbsToKg` helper.
     private func volumeText(_ volume: Double) -> String {
         let display = isMetric ? lbsToKg(volume) : volume
-        return "\(display.cleanNumber) \(isMetric ? "kg" : "lb")·reps"
+        return "\(display.cleanNumber) \(isMetric ? "kg" : "lbs")·reps"
     }
 
     private var changePillText: String? {
@@ -2934,9 +2934,9 @@ struct LastCompletedCardView: View {
         let pct = (session.workingVolume - previous.workingVolume) / previous.workingVolume * 100
         let rounded = pct.rounded()
         if rounded == 0, pct != 0 {
-            return String(format: "%+.1f%% vs previous", pct)
+            return String(format: "%+.1f%% vs. previous", pct)
         }
-        return String(format: "%+.0f%% vs previous", pct)
+        return String(format: "%+.0f%% vs. previous", pct)
     }
 
     private var equivalent: (count: Double, object: EquivalentObject)? {
@@ -2969,7 +2969,7 @@ struct LastCompletedCardView: View {
                             .clipShape(Capsule())
                     }
                 }
-                Text("\(session.exercises.count) exercises")
+                Text("\(session.exercises.count) exercise\(session.exercises.count == 1 ? "" : "s")")
                     .font(.system(size: PlatonType.sub, weight: .medium))
                     .foregroundStyle(PlatonColor.muted)
                 HStack(spacing: PlatonLayout.gap) {
@@ -3124,8 +3124,8 @@ struct ExerciseProgressSectionView: View {
     /// stay lbs, display converts via `lbsToKg`.
     @Query private var profiles: [Profile]
     private var isMetric: Bool { profiles.first?.unitsWeight == .kilograms }
-    private var weightUnit: String { isMetric ? "kg" : "lb" }
-    private var volumeUnit: String { isMetric ? "kg·reps" : "lb·reps" }
+    private var weightUnit: String { isMetric ? "kg" : "lbs" }
+    private var volumeUnit: String { isMetric ? "kg·reps" : "lbs·reps" }
     private func convertedValue(_ value: Double?) -> Double? {
         guard let value else { return nil }
         return isMetric ? lbsToKg(value) : value
@@ -3433,19 +3433,19 @@ struct ExerciseProgressSectionView: View {
 
             HStack(spacing: PlatonLayout.gap) {
                 maxTile(
-                    title: "Max Weight",
+                    title: "Max weight",
                     value: convertedValue(maxWeightPoint?.weight),
                     date: maxWeightPoint?.date,
                     unit: weightUnit
                 )
                 maxTile(
-                    title: "Max Volume",
+                    title: "Max volume",
                     value: convertedValue(maxVolumePoint?.volume),
                     date: maxVolumePoint?.date,
                     unit: volumeUnit
                 )
                 maxTile(
-                    title: "Est. 1RM",
+                    title: "Estimated 1RM",
                     value: convertedValue(maxOneRMPoint?.oneRM),
                     date: maxOneRMPoint?.date,
                     unit: weightUnit
@@ -3575,9 +3575,9 @@ struct MuscleFigureBlockView: View {
             // Patch 152 (W4-16): the volume in the preference
             // unit, via the existing `lbsToKg` helper.
             let display = isMetric ? lbsToKg(row.latestVolume) : row.latestVolume
-            return "\(display.cleanNumber) \(isMetric ? "kg" : "lb")·reps"
-        case .sessions: return "\(row.sessionCount) sessions"
-        case .exercises: return "\(row.exerciseCount) exercises"
+            return "\(display.cleanNumber) \(isMetric ? "kg" : "lbs")·reps"
+        case .sessions: return "\(row.sessionCount) session\(row.sessionCount == 1 ? "" : "s")"
+        case .exercises: return "\(row.exerciseCount) exercise\(row.exerciseCount == 1 ? "" : "s")"
         }
     }
 
@@ -3594,7 +3594,7 @@ struct MuscleFigureBlockView: View {
                         .frame(minWidth: 44, minHeight: 44)
                 }
                 .buttonStyle(.plain)
-                Text(weekOffset == 0 ? "This Week" : "Last Week")
+                Text(weekOffset == 0 ? "This week" : "Last week")
                     .font(.system(size: PlatonType.body, weight: .semibold))
                 Button { weekOffset = max(0, weekOffset - 1) } label: {
                     Image(systemName: "chevron.right")
@@ -3841,7 +3841,7 @@ private struct VolumeTrendRowView: View {
 
     private func volumeText(_ volume: Double) -> String {
         let display = isMetric ? lbsToKg(volume) : volume
-        return "\(display.cleanNumber) \(isMetric ? "kg" : "lb")·reps"
+        return "\(display.cleanNumber) \(isMetric ? "kg" : "lbs")·reps"
     }
 
     /// % vs the previous session of the same workout; nil for
@@ -4001,8 +4001,8 @@ struct WorkoutsAnalysisView: View {
                 AnyView(AnalysisSectionDisclosure(
                     title: "HISTORY",
                     summary: lastCompleted.map {
-                        "\(finishedSessions.count) workouts · last \($0.workoutName)"
-                    } ?? "\(finishedSessions.count) workouts",
+                        "\(finishedSessions.count) workout\(finishedSessions.count == 1 ? "" : "s") · last \($0.workoutName)"
+                    } ?? "\(finishedSessions.count) workout\(finishedSessions.count == 1 ? "" : "s")",
                     isExpanded: $historyExpanded,
                     content: AnyView(VStack(alignment: .leading, spacing: PlatonLayout.gap) {
                         if let last = lastCompleted {
@@ -4034,7 +4034,7 @@ struct WorkoutsAnalysisView: View {
                 ))
                 AnyView(AnalysisSectionDisclosure(
                     title: "VOLUME TREND",
-                    summary: "Latest vs previous, by workout",
+                    summary: "Latest vs. previous, by workout",
                     isExpanded: $volumeExpanded,
                     content: AnyView(VolumeTrendSectionView(sessions: finishedSessions))
                 ))
@@ -4064,7 +4064,7 @@ struct ExerciseHistoryView: View {
 
     private func volumeText(_ volume: Double) -> String {
         let display = isMetric ? lbsToKg(volume) : volume
-        return "\(display.cleanNumber) \(isMetric ? "kg" : "lb")·reps"
+        return "\(display.cleanNumber) \(isMetric ? "kg" : "lbs")·reps"
     }
 
     private var matching: [WorkoutSession] {
@@ -4106,7 +4106,7 @@ struct ExerciseHistoryView: View {
                                     HStack(spacing: PlatonLayout.gapRow) {
                                         // Patch 206 (F157): set weight in
                                         // the preference unit, labelled.
-                                        Text("\((isMetric ? lbsToKg(set.weight) : set.weight).cleanNumber) \(isMetric ? "kg" : "lb") × \(set.reps)")
+                                        Text("\((isMetric ? lbsToKg(set.weight) : set.weight).cleanNumber) \(isMetric ? "kg" : "lbs") × \(set.reps)")
                                             .font(.system(size: PlatonType.sub, weight: .semibold))
                                             .monospacedDigit()
                                         if set.type != .working {

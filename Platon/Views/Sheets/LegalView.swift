@@ -40,7 +40,7 @@ struct LegalView: View {
             case .terms:
                 return "The plain rules for using Platón, including estimates, third-party services, and liability."
             case .health:
-                return "Platón is a tracking tool, not medical advice. Your judgement and your clinician come first."
+                return "Platón is a tracking tool, not medical advice. Your judgment and your clinician come first."
             }
         }
 
@@ -294,7 +294,7 @@ struct LegalView: View {
                 } else {
                     PlatonEmptyState(
                         icon: "philosopher",
-                        title: "Not Bundled Yet",
+                        title: "Not bundled yet",
                         message: "This document has not been bundled yet."
                     )
                 }

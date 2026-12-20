@@ -56,7 +56,7 @@ struct OptimizationRow: Identifiable {
 /// The Quick Optimizations check-in (reference `openQO`,
 /// index.html L38084–L38109). Gates at START: the Start action
 /// presents this sheet first when `qoStartGate` fires, and the
-/// sticky "Start Workout" footer dismisses it and then starts
+/// sticky "Start workout" footer dismisses it and then starts
 /// the live session (the footer renders only when
 /// `onStartWorkout` is supplied — the Progress Reviews reuse
 /// passes none and gets no footer). Nothing changes without
@@ -89,7 +89,7 @@ struct QuickOptimizationsView: View {
     /// Start-gate footer action: dismisses this sheet and then
     /// starts the live session. Nil when the view is reused
     /// outside the start gate (Progress Reviews), where no
-    /// "Start Workout" footer exists.
+    /// "Start workout" footer exists.
     var onStartWorkout: (() -> Void)? = nil
     /// Patch 279 (QA W9): returns whether the decision
     /// took effect (Confirm applied / Keep recorded).
@@ -295,7 +295,7 @@ struct QuickOptimizationsView: View {
                                         // this visit or a persisted
                                         // earlier one (Patch 145).
                                         Text(outcome
-                                            ? "Confirmed — this change applies from today's workout."
+                                            ? "Confirmed — this change applies starting with today's workout."
                                             : "Kept as is — your plan is unchanged.")
                                             .font(.system(size: PlatonType.sub, weight: .bold))
                                             .foregroundStyle(PlatonColor.volt)
@@ -316,7 +316,7 @@ struct QuickOptimizationsView: View {
                     // `.set-note`, margin-top 14. Count only —
                     // building exercises are never rows.
                     if buildingCount > 0 {
-                        Text("\(buildingCount)\(buildingCount == 1 ? " newer exercise is" : " newer exercises are") still building data — they'll be part of your next check-in.")
+                        Text("\(buildingCount)\(buildingCount == 1 ? " newer exercise is" : " newer exercises are") still building data — \(buildingCount == 1 ? "it'll" : "they'll") be part of your next check-in.")
                             .font(.system(size: PlatonType.sub, weight: .medium))
                             .lineSpacing(3)
                             .foregroundStyle(PlatonColor.muted)
@@ -328,13 +328,13 @@ struct QuickOptimizationsView: View {
             }
             if let onStartWorkout {
                 // Sticky `.logwrap` footer (L939) + `.logbtn`
-                // "Start Workout" (L4819–L4820, L38136–L38138):
+                // "Start workout" (L4819–L4820, L38136–L38138):
                 // pinned bottom, 18pt top / 2pt bottom padding,
                 // sheet-bg background — the Patch 71 footer
                 // pattern. The closure dismisses this sheet and
                 // THEN starts the live session; this view never
                 // starts a session itself.
-                Button("Start Workout") {
+                Button("Start workout") {
                     onStartWorkout()
                 }
                 .platonPrimary()
@@ -551,7 +551,7 @@ func optimizationSuggestion(for exerciseId: String, rowIndex: Int, workoutName: 
         }
     }
     if kind == "addset", let template {
-        return ("Add a set — go from \(template.sets) to \(template.sets + 1) sets for more weekly volume on this movement.", .addSet, nil)
+        return ("Add a set — go from \(template.sets) to \(template.sets + 1) sets for more weekly volume for this movement.", .addSet, nil)
     }
     if kind == "range", let template {
         let lo = template.repRangeLower

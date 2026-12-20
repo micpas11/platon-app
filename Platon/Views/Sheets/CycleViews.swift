@@ -160,8 +160,8 @@ struct CycleTrackingView: View {
                 VStack(alignment: .leading, spacing: PlatonLayout.gap) {
                     PlatonEmptyState(
                         icon: "philosopher",
-                        title: "Cycle Tracking",
-                        message: "Cycle tracking is available when the profile sex is Female."
+                        title: "Cycle tracking",
+                        message: "Cycle tracking is available when the profile sex is female."
                     )
                 }
                 .padding(PlatonLayout.margin)
@@ -237,15 +237,15 @@ struct CycleTrackingView: View {
         // The `.id` resets the scroll offset on every panel swap,
         // mirroring `cycleShowPanel`'s `scrollTop = 0` (v.126
         // L39716). The chrome title swaps with the panel, as the
-        // reference title does (L39715: "Calendar & History" /
-        // "Your Cycle"); the native main-panel title stays
+        // reference title does (L39715: "Calendar & history" /
+        // "Your cycle"); the native main-panel title stays
         // "Cycle" (Patch 73, SH-02).
         .id(showingCalendarPanel)
         // Patch 31 (UH-1): the pushed-page chrome, owned by
         // this page (entry-point independent, Patch 73, SH-02) —
         // the field background is painted by the chrome wrapper.
         .platonSheetTopChrome(
-            title: showingCalendarPanel ? "Calendar & History" : "Cycle",
+            title: showingCalendarPanel ? "Calendar & history" : "Cycle",
             onBack: cycleBackTapped
         ) { EmptyView() }
         .sheet(isPresented: $showLogSheet) {
@@ -698,7 +698,7 @@ struct CycleTrackingView: View {
                     .font(.system(size: PlatonType.sub, weight: .medium))
                     .foregroundStyle(PlatonColor.text)
                     .padding(.top, 12)
-                Text("Average \(trend.averageDays) days · shortest \(trend.shortestDays) · longest \(trend.longestDays), from \(starts.count) logged periods.")
+                Text("Average \(trend.averageDays) days · shortest \(trend.shortestDays) days · longest \(trend.longestDays) days, from \(starts.count) logged periods.")
                     .font(.system(size: PlatonType.sub, weight: .medium))
                     .foregroundStyle(PlatonColor.muted)
                     .padding(.top, 6)
@@ -859,7 +859,7 @@ struct CyclePhasePill: View {
             // Patch 206 (W7-36): shared card + chip geometry
             // instead of the bespoke pill (own shadow/highlight
             // deleted). Full-width row, cycle dot, phase label,
-            // "Your Cycle" chip trailing.
+            // "Your cycle" chip trailing.
             PlatonCard(density: .flat, verticalPadding: PlatonLayout.gap, minHeight: PlatonLayout.rowCardHeight) {
                 HStack(spacing: 10) {
                     Circle()
@@ -875,7 +875,7 @@ struct CyclePhasePill: View {
                     .tracking(PlatonType.trackingRow)
                     .foregroundStyle(PlatonColor.text)
                     Spacer()
-                    PlatonChip(text: "Your Cycle", kind: .plain)
+                    PlatonChip(text: "Your cycle", kind: .plain)
                 }
             }
         }

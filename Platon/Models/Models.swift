@@ -19,7 +19,7 @@ enum UnitPreference: String, Codable, CaseIterable {
 
     var label: String {
         switch self {
-        case .pounds: return "lb"
+        case .pounds: return "lbs"
         case .kilograms: return "kg"
         case .inches: return "in"
         case .centimeters: return "cm"

@@ -82,7 +82,7 @@ final class ProgramProgressTests: XCTestCase {
         // the note saying so and injury exclusions still applied.
         XCTAssertTrue(chosenIds.contains("barbell-back-squat"))
         XCTAssertTrue(generation.notes.contains(where: { $0.contains("uses equipment outside your Bodyweight selection") && $0.contains("still left out") }))
-        XCTAssertTrue(generation.notes.contains(where: { $0.contains("Exercises that load the Back were left out") }))
+        XCTAssertTrue(generation.notes.contains(where: { $0.contains("Exercises that load the back were left out") }))
         XCTAssertEqual(generation.days.filter { !$0.isRest }.map(\.workoutName), ["Full Body A", "Full Body B"])
     }
 
@@ -100,7 +100,7 @@ final class ProgramProgressTests: XCTestCase {
         let chosenIds = generation.days.flatMap { $0.exercises.map(\.exerciseId) }
         XCTAssertFalse(chosenIds.contains("seated-dumbbell-shoulder-press"))
         XCTAssertFalse(chosenIds.contains("dumbbell-lateral-raise"))
-        XCTAssertTrue(generation.notes.contains(where: { $0.contains("Exercises that load the Shoulder were left out") }))
+        XCTAssertTrue(generation.notes.contains(where: { $0.contains("Exercises that load the shoulder were left out") }))
     }
 
     // H-18: every filtered list (2–6 days × every workout-type

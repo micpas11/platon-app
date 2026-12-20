@@ -27,7 +27,7 @@ Platón includes an on-device food database. When you search for food or scan a 
 - As with any internet request, Open Food Facts and the networks carrying the request can see ordinary connection information, such as your IP address and the time of the request.
 - Product information for a food you open, favorite, or log may be saved on your device so it remains available offline.
 
-Open Food Facts handles requests under its own privacy policy. The built-in food and drink database is derived from Open Food Facts data: © Open Food Facts contributors, shared under the Open Database License (ODbL). The database is shared under the same terms. Licence: https://opendatacommons.org/licenses/odbl/ Source data: https://world.openfoodfacts.org/data
+Open Food Facts handles requests under its own privacy policy. The built-in food and drink database is derived from Open Food Facts data: © Open Food Facts contributors, shared under the Open Database License (ODbL). The database is shared under the same terms. License: https://opendatacommons.org/licenses/odbl/ Source data: https://world.openfoodfacts.org/data
 
 ## Optional Peloton sync
 

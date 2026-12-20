@@ -465,8 +465,8 @@ final class PelotonGatingAndWordingTests: XCTestCase {
             fetchedCount: 5
         )
         XCTAssertTrue(summary.contains("Synced 2 new workouts"))
-        XCTAssertTrue(summary.contains("skipped 1 not completed"))
-        XCTAssertTrue(summary.contains("skipped 2 without dates"))
+        XCTAssertTrue(summary.contains("skipped 1 incomplete workout"))
+        XCTAssertTrue(summary.contains("skipped 2 workouts without dates"))
         XCTAssertTrue(summary.contains("showing the 5 most recent"))
     }
 

@@ -297,7 +297,7 @@ struct ExportView: View {
                     shareSections(exportSections.filter { selectedFilenames.contains($0.filename) })
                 } label: {
                     HStack(spacing: PlatonLayout.gap) {
-                        Text("Share Selected (\(selectedFilenames.count))")
+                        Text("Share selected (\(selectedFilenames.count))")
                             .font(.system(size: PlatonType.body, weight: .bold))
                             .tracking(PlatonType.trackingRow)
                             .foregroundStyle(PlatonColor.text)
@@ -1198,7 +1198,7 @@ struct ExportView: View {
         if rowsRead == 0 {
             return "\(filename): no data rows were read from the file (\(kb) KB; first columns: \(columns)). Nothing was imported from it — in Files, make sure the file is downloaded (tap the cloud icon if one shows), then choose it again."
         }
-        return "\(filename): \(rowsRead) rows were read (\(kb) KB; first columns: \(columns)) but none matched a Platón section entry, so nothing was imported from it."
+        return "\(filename): \(rowsRead) row\(rowsRead == 1 ? " was" : "s were") read (\(kb) KB; first columns: \(columns)) but none matched a Platón section entry, so nothing was imported from it."
     }
 
     /// Patch 304.6: reads one picked CSV, materializing
@@ -1401,7 +1401,7 @@ struct ExportView: View {
             let sectionFilename = CSVImportService.sectionFilename(forHeaderText: text)
                 ?? CSVImportService.normalizedSectionFilename(filename)
             guard let counts = importRows(rows, filename: sectionFilename, state: &state) else {
-                failedLines.append("\(filename): skipped — unknown file name.")
+                failedLines.append("\(filename): skipped — unknown filename.")
                 continue
             }
             if counts.inserted > 0 || counts.updated > 0 {
@@ -1445,7 +1445,7 @@ struct ExportView: View {
                 importSummaryText = allLines.joined(separator: "\n")
                 showImportSummary = true
             } else if let saveError {
-                importErrorText = "The import could not be saved: \(saveError.localizedDescription) Nothing was saved — try importing again."
+                importErrorText = "The import could not be saved (\(saveError.localizedDescription)). Nothing was saved — try importing again."
                 showImportError = true
             }
         } else if lines.isEmpty {

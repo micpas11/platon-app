@@ -255,7 +255,7 @@ struct FoodSearchView: View {
     @State private var liveSearchFailed = false
     /// Patch 295: built-in database health, checked when the
     /// search page appears and when a search runs. A failed
-    /// database must not read as "No Results".
+    /// database must not read as "No results".
     @State private var databaseAvailable = true
     /// Push destinations inside this flow's single NavigationStack
     /// (PATCH24-MENU): one sheet per flow, detail pages push, never
@@ -626,7 +626,7 @@ struct FoodSearchView: View {
         .accessibilityLabel("Filter foods")
     }
 
-    /// "Search Results" header (Patch 116, F53): the title,
+    /// "Search results" header (Patch 116, F53): the title,
     /// pinned above the results list, outside the ScrollView,
     /// so it stays put while the results scroll. Patch 120
     /// (N-15): the list-head sub "From your food database"
@@ -639,7 +639,7 @@ struct FoodSearchView: View {
     private var searchResultsHeader: some View {
         HStack(spacing: PlatonLayout.gapRow) {
             VStack(alignment: .leading, spacing: 2) {
-                Text("Search Results")
+                Text("Search results")
                     .font(.system(size: PlatonType.body, weight: .bold))
                     .tracking(PlatonType.trackingSection)
                     .foregroundStyle(PlatonColor.text)
@@ -696,7 +696,7 @@ struct FoodSearchView: View {
     }
 
     /// Helpful empty-state guidance (Patch 117, approved search
-    /// plan): shown under "No Results" for every empty query,
+    /// plan): shown under "No results" for every empty query,
     /// under any filter. It points at the Barcode tile above
     /// for barcode lookup and at the create-custom button
     /// below. Patch 208: live text search already ran by the
@@ -705,7 +705,7 @@ struct FoodSearchView: View {
     private var searchEmptyGuidance: some View {
         VStack(alignment: .leading, spacing: 6) {
             Text("Check the spelling, or try fewer words.")
-            Text("You can also scan the barcode with the Barcode tile above.")
+            Text("You can also scan the barcode with the Scan tile above.")
             Text("Still can't find it? Add it as a custom food below.")
         }
         .font(.system(size: PlatonType.sub, weight: .medium))
@@ -1208,7 +1208,7 @@ struct FoodSearchView: View {
                 )
             } else {
                 PlatonEmptyState(message: "This saved meal no longer exists.", systemImage: "tray")
-                    .platonSheetTopChrome(title: "Add Meal", paintsField: false)
+                    .platonSheetTopChrome(title: "Add meal", paintsField: false)
             }
         case .editSavedMeal(let id):
             // Patch 92 (E pencil): the (D) editor prefilled with
@@ -1221,7 +1221,7 @@ struct FoodSearchView: View {
                     initialItems: savedMeal.snapshotEntries,
                     otherNames: savedMeals.filter { $0.persistentModelID != id }.map(\.name),
                     saveButtonTitle: "Save meal",
-                    title: "Edit Meal",
+                    title: "Edit meal",
                     paintsField: false,
                     initialEditingItems: true,
                     meal: meal,
@@ -1237,7 +1237,7 @@ struct FoodSearchView: View {
                 )
             } else {
                 PlatonEmptyState(message: "This saved meal no longer exists.", systemImage: "tray")
-                    .platonSheetTopChrome(title: "Edit Meal", paintsField: false)
+                    .platonSheetTopChrome(title: "Edit meal", paintsField: false)
             }
         }
     }
@@ -1365,9 +1365,9 @@ struct FoodSearchView: View {
                                 // not "no such food".
                                 PlatonEmptyState(icon: "philosopher", title: "Database unavailable", message: "The built-in food database couldn't load, so built-in foods can't be searched right now. Custom foods and live results still work.")
                             } else if liveSearchFailed {
-                                PlatonEmptyState(icon: "philosopher", title: "No Results", message: "No local foods found for \"\(trimmedQuery)\", and the live lookup couldn't load — it may exist online. Check your connection and search again.")
+                                PlatonEmptyState(icon: "philosopher", title: "No results", message: "No local foods found for \"\(trimmedQuery)\", and the live lookup couldn't load — it may exist online. Check your connection and search again.")
                             } else {
-                                PlatonEmptyState(icon: "philosopher", title: "No Results", message: emptyResultsMessage)
+                                PlatonEmptyState(icon: "philosopher", title: "No results", message: emptyResultsMessage)
                             }
                             // Patch 117: helpful empty-state
                             // guidance (approved search plan).
@@ -1449,7 +1449,7 @@ struct FoodSearchView: View {
                 // the Meals tab and whenever the queue is empty.
                 .safeAreaInset(edge: .bottom) {
                     if tab == .food || isPickMode, !queuedItems.isEmpty {
-                        Button(isPickMode ? "Add items (\(queuedItems.count))" : "Log items (\(queuedItems.count))") {
+                        Button(isPickMode ? "Add item\(queuedItems.count == 1 ? "" : "s") (\(queuedItems.count))" : "Log item\(queuedItems.count == 1 ? "" : "s") (\(queuedItems.count))") {
                             pushDestination(.itemLog)
                         }
                         .platonPrimary()
@@ -2194,7 +2194,7 @@ struct FoodSearchView: View {
         }
         // Patch 120.2 (F56): do NOT clear the previous query's
         // results here. Patch 99 cleared them so stale hits never
-        // sat on screen — but the clear flashed the "No Results"
+        // sat on screen — but the clear flashed the "No results"
         // empty state on every keystroke while the debounced
         // search ran, and the sheet card jumped up and back with
         // each swing. Michael's call (Dec 9) overrides Patch 99:
@@ -2570,7 +2570,7 @@ private struct SearchTile: View {
 
 // MARK: - Patch 92 (C): Item Log summary
 
-/// The "Item Log" summary window (Patch 92, C): totals row,
+/// The "Item log" summary window (Patch 92, C): totals row,
 /// one block per queued food with a Portion editor, an "Add
 /// foods" link back to search (queue kept), a meal-selector
 /// pill, and the final "Log items (N)" button. Pushed inside
@@ -2600,7 +2600,7 @@ private struct ItemLogSummaryView: View {
     /// Pick mode (Patch 92.1, F4): the summary picks foods
     /// INTO a meal under construction instead of logging
     /// them. The meal pill hides (no meal is chosen here),
-    /// the title reads "Add Foods", and the final button
+    /// the title reads "Add foods", and the final button
     /// calls `onPick` instead of `onLog`.
     var pickMode: Bool
     var onPick: (([QueuedFood]) -> Void)?
@@ -2658,7 +2658,7 @@ private struct ItemLogSummaryView: View {
                             .font(.system(size: PlatonType.body, weight: .bold))
                             .foregroundStyle(PlatonColor.text)
                         ForEach(unmatchedItems, id: \.self) { item in
-                            Text("• \(item) — add it with Add foods below, or as a custom food.")
+                            Text("• \(item) — tap Add foods below to add it, or add it as a custom food.")
                                 .font(.system(size: PlatonType.sub, weight: .medium))
                                 .foregroundStyle(PlatonColor.muted)
                         }
@@ -2673,7 +2673,7 @@ private struct ItemLogSummaryView: View {
                     }
                 }
                 if !allConvert {
-                    Text("One portion can't be converted for its food. Choose a unit it converts with to log.")
+                    Text("One portion can't be converted for its food. Choose a different unit to log.")
                         .font(.system(size: PlatonType.sub, weight: .medium))
                         .foregroundStyle(PlatonColor.muted)
                 }
@@ -2696,7 +2696,7 @@ private struct ItemLogSummaryView: View {
             .padding(PlatonLayout.margin)
             .padding(.bottom, PlatonLayout.bottomClearance)
         }
-        .platonSheetTopChrome(title: pickMode ? "Add Foods" : (isDescribeEstimate ? "Review meal" : "Item Log"), paintsField: false)
+        .platonSheetTopChrome(title: pickMode ? "Add foods" : (isDescribeEstimate ? "Review meal" : "Item log"), paintsField: false)
         .safeAreaInset(edge: .bottom) {
             HStack(spacing: PlatonLayout.gap) {
                 // Pick mode has no meal choice: the foods go
@@ -2723,7 +2723,7 @@ private struct ItemLogSummaryView: View {
                         .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusXS, style: .continuous))
                     }
                 }
-                Button(pickMode ? "Add items (\(queuedItems.count))" : "Log items (\(queuedItems.count))") {
+                Button(pickMode ? "Add item\(queuedItems.count == 1 ? "" : "s") (\(queuedItems.count))" : "Log item\(queuedItems.count == 1 ? "" : "s") (\(queuedItems.count))") {
                     if pickMode {
                         onPick?(queuedItems)
                     } else {
@@ -2813,7 +2813,7 @@ private struct ItemLogSummaryView: View {
 
 /// A saved meal opened from the Meals tab (Patch 92, E):
 /// meal name large, totals row, Meal row, "Meal items"
-/// list, and the floating "Add to Meal Log" pill. The
+/// list, and the floating "Add to meal log" pill. The
 /// pencil in the chrome opens the (D) editor prefilled
 /// with this meal (`onEdit`). Logging writes every item
 /// ×1 to the target meal (`onLog`, owned by the parent,
@@ -2918,7 +2918,7 @@ private struct AddSavedMealView: View {
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
                         VStack(alignment: .trailing, spacing: 1) {
-                            Text("\(cappedInt(item.calories)) cal")
+                            Text("\(cappedInt(item.calories)) Cal")
                                 .font(.system(size: PlatonType.sub, weight: .semibold))
                                 .monospacedDigit()
                                 .foregroundStyle(PlatonColor.text)
@@ -2938,7 +2938,7 @@ private struct AddSavedMealView: View {
             .padding(PlatonLayout.margin)
             .padding(.bottom, PlatonLayout.bottomClearance)
         }
-        .platonSheetTopChrome(title: "Add Meal", paintsField: false) {
+        .platonSheetTopChrome(title: "Add meal", paintsField: false) {
             Button(action: onEdit) {
                 Image(systemName: "pencil")
                     .font(.system(size: PlatonLayout.glyphIconButton, weight: .semibold))
@@ -2949,7 +2949,7 @@ private struct AddSavedMealView: View {
             .accessibilityLabel("Edit \(savedMeal.name)")
         }
         .safeAreaInset(edge: .bottom) {
-            Button("Add to Meal Log") {
+            Button("Add to meal log") {
                 onLog(targetMeal)
             }
             .platonPrimary()
@@ -4227,10 +4227,10 @@ func macroFieldError(_ text: String, fieldName: String) -> String? {
     let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
     if trimmed.isEmpty { return nil }
     guard let value = Double(trimmed), value.isFinite else {
-        return "\(fieldName) must be a number, or leave it blank."
+        return "That \(fieldName.lowercased()) value must be a number, or leave it blank."
     }
-    guard value >= 0 else { return "\(fieldName) must be 0 or more." }
-    guard value <= 1_000_000 else { return "\(fieldName) is too large — check the number." }
+    guard value >= 0 else { return "That \(fieldName.lowercased()) value must be 0 or more." }
+    guard value <= 1_000_000 else { return "That \(fieldName.lowercased()) value is too large — check the number." }
     return nil
 }
 

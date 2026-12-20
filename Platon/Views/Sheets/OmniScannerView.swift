@@ -160,7 +160,7 @@ struct OmniScannerPage: View {
                         Text(message ?? "Camera access is off. Allow camera access in Settings to scan, or pick a photo below.")
                             .font(.system(size: PlatonType.sub, weight: .medium))
                             .foregroundStyle(PlatonColor.muted)
-                        Button("Open Settings") {
+                        Button("Open settings") {
                             if let url = URL(string: UIApplication.openSettingsURLString) {
                                 UIApplication.shared.open(url)
                             }
@@ -418,7 +418,7 @@ struct OmniScannerPage: View {
 
     private var labelBody: some View {
         VStack(alignment: .leading, spacing: PlatonLayout.gap) {
-            Text("The label is read on this device. Check every value before saving — anything the scan could not prove stays blank.")
+            Text("The label is read on this device. Check every value before saving — anything the scan could not read stays blank.")
                 .font(.system(size: PlatonType.sub, weight: .medium))
                 .foregroundStyle(PlatonColor.muted)
             if let labelPrefill {
@@ -607,7 +607,7 @@ struct OmniScannerPage: View {
         guard photoMode == mode else {
             phase = .idle
             status = mode.statusIdle
-            message = "That photo was for \(photoMode.label) mode, so it wasn't used. Take or pick it again in this mode."
+            message = "That photo was for \(photoMode.label.lowercased()) mode, so it wasn't used. Take or pick it again in this mode."
             return
         }
         guard phase == .idle || phase == .capturing else {

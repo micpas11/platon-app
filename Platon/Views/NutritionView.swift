@@ -434,7 +434,7 @@ struct NutritionView: View {
                         showFat: $showFatChip,
                         showSmartSuggestions: $showSmartSuggestions
                     )
-                    .platonSheetTopChrome(title: "Display Settings")
+                    .platonSheetTopChrome(title: "Display settings")
                 case .breakdown(let capturedDate):
                     FullBreakdownPage(entries: dayEntries(on: capturedDate), date: capturedDate, calorieTop: snap.heroCalorieTop, macroTop: snap.macroTop, macroRanges: snap.macroRanges, calorieCenter: snap.calorieCenter, sex: profile?.sex, ageYears: profile?.effectiveAgeYears)
                         .platonSheetTopChrome(title: "Full Breakdown")
@@ -444,7 +444,7 @@ struct NutritionView: View {
                         allEntries: allEntries,
                         onCopy: { source, meals in copyMealsFromDate(source: source, meals: meals, to: capturedDate) }
                     )
-                    .platonSheetTopChrome(title: "Copy Meals")
+                    .platonSheetTopChrome(title: "Copy meals")
                 case .saveMeal(let capturedDate):
                     SaveMealPage(
                         meal: $saveMealMeal,
@@ -464,7 +464,7 @@ struct NutritionView: View {
                         },
                         onSelectMeal: { path.append(.createSavedMeal($0, capturedDate)) }
                     )
-                    .platonSheetTopChrome(title: "Save Meal")
+                    .platonSheetTopChrome(title: "Save meal")
                 case .createSavedMeal(let meal, let capturedDate):
                     // Patch 92 (D): the Create New Meal screen.
                     // The name prefills "{Mon D} {Meal}" from the
@@ -479,7 +479,7 @@ struct NutritionView: View {
                         initialItems: snapshotItems(for: meal, on: capturedDate),
                         otherNames: savedMeals.map(\.name),
                         saveButtonTitle: "Create meal",
-                        title: "Create New Meal",
+                        title: "Create new meal",
                         meal: meal,
                         date: capturedDate,
                         onSave: { name, items in
@@ -630,7 +630,7 @@ struct NutritionView: View {
     // type-checks each section separately.
 
     /// Calorie hero card (Patch 41, reference layout): huge number
-    /// + small "Kcal" unit, the calorie bar, and the three macro
+    /// + small "Cal" unit, the calorie bar, and the three macro
     /// columns inside this card. Values, the bar rule, and the
     /// remaining/over math are unchanged from the pre-Patch-41
     /// hero; only placement moved — Patch 300 put the
@@ -669,7 +669,7 @@ struct NutritionView: View {
                        let high = snap.heroCalorieTop,
                        low > 0, low.isFinite {
                         PlatonChip(
-                            text: "\(low.macroWholeNumber)–\(high.macroWholeNumber) Kcal",
+                            text: "\(low.macroWholeNumber)–\(high.macroWholeNumber) Cal",
                             color: PlatonColor.faint,
                             background: PlatonColor.surfaceSecondary
                         )
@@ -695,7 +695,7 @@ struct NutritionView: View {
                     } else if let top = snap.heroCalorieTop {
                         // Remaining headline mirrors Consumed mode
                         // (Patch 99): just the number + small
-                        // "Kcal" — no "calories remaining"
+                        // "Cal" — no "calories remaining"
                         // wording. Patch 120 (N-01): over the
                         // target the headline reads the OVER amount
                         // in amber. Patch 336 removed the range
@@ -845,6 +845,9 @@ struct NutritionView: View {
                         Image(systemName: "gearshape")
                     }
                     .buttonStyle(NutHeadButtonStyle())
+                    // Patch 340: gear sits a few points left of
+                    // the copy button (user Dec 19).
+                    .padding(.trailing, 3)
                     .accessibilityLabel("Display settings")
                     Button {
                         // Reference toggle (JS L3411–3413). The
@@ -952,13 +955,13 @@ struct NutritionView: View {
                         popoverAnchor = nil
                     }
                 PlatonMenuCard(width: cardWidth) {
-                    PlatonMenuRow(title: "Copy Meals", systemImage: "calendar") {
+                    PlatonMenuRow(title: "Copy meals", systemImage: "calendar") {
                         showCopyPopover = false
                         popoverAnchor = nil
                         path.append(.copyMeals(selectedDate))
                     }
                     Rectangle().fill(PlatonColor.line).frame(height: 1)
-                    PlatonMenuRow(title: "Save Meal", systemImage: "square.and.arrow.down") {
+                    PlatonMenuRow(title: "Save meal", systemImage: "square.and.arrow.down") {
                         showCopyPopover = false
                         popoverAnchor = nil
                         path.append(.saveMeal(selectedDate))
@@ -967,7 +970,7 @@ struct NutritionView: View {
                     // Patch 264: the saved-meals manage page
                     // (rename/delete) existed but nothing pushed
                     // it, so a saved meal could never be removed.
-                    PlatonMenuRow(title: "Saved Meals", systemImage: "tray.full") {
+                    PlatonMenuRow(title: "Saved meals", systemImage: "tray.full") {
                         showCopyPopover = false
                         popoverAnchor = nil
                         path.append(.savedMeals)
@@ -1639,7 +1642,7 @@ private struct CopyMealsPage: View {
 
     /// Sunday-first calendar: lead blanks = `first.getDay()`.
     private var calendar: Calendar {
-        var cal = Calendar.current
+        var Cal = Calendar.current
         cal.firstWeekday = 1
         return cal
     }
@@ -1803,7 +1806,7 @@ private struct CopyMealsPage: View {
             HStack(spacing: 11) {
                 HStack(spacing: 7) {
                     Circle().fill(PlatonColor.volt).frame(width: 7, height: 7)
-                    Text("has logged meals")
+                    Text("Has logged meals")
                         .font(.system(size: PlatonType.sub, weight: .medium))
                         .foregroundStyle(PlatonColor.muted)
                 }
@@ -1811,7 +1814,7 @@ private struct CopyMealsPage: View {
                     RoundedRectangle(cornerRadius: 5, style: .continuous)
                         .stroke(PlatonColor.accent, style: StrokeStyle(lineWidth: 1.5, dash: [4, 3]))
                         .frame(width: 15, height: 15)
-                    Text("destination (\(monthDay(destinationDate)))")
+                    Text("Destination (\(monthDay(destinationDate)))")
                         .font(.system(size: PlatonType.sub, weight: .medium))
                         .foregroundStyle(PlatonColor.muted)
                 }
@@ -2016,7 +2019,7 @@ private struct CopyMealsPage: View {
                         ForEach(items) { item in
                             cmItemRow(
                                 name: item.foodName,
-                                meta: "\(item.servingAmount.cleanNumber) \(item.servingUnit) · \(item.calories.macroWholeNumber) cal"
+                                meta: "\(item.servingAmount.cleanNumber) \(item.servingUnit) · \(item.calories.macroWholeNumber) Cal"
                             )
                         }
                     }
@@ -2172,7 +2175,7 @@ private struct SaveMealPage: View {
                 // Patch 120 (N-16): trailing `.lm1`/`.lm2` meta —
                 // calories + protein for the meal, right-aligned.
                 VStack(alignment: .trailing, spacing: 1) {
-                    Text("\(calories(for: rowMeal).macroWholeNumber) cal")
+                    Text("\(calories(for: rowMeal).macroWholeNumber) Cal")
                         .font(.system(size: PlatonType.sub, weight: .semibold))
                         .foregroundStyle(PlatonColor.text)
                         .monospacedDigit()
@@ -2706,7 +2709,7 @@ struct SavedMealEditorView: View {
     var initialItems: [SavedMealItem]
     var otherNames: [String]
     var saveButtonTitle: String
-    /// The chrome title ("Create New Meal" / "Edit Meal"),
+    /// The chrome title ("Create new meal" / "Edit meal"),
     /// owned by the editor (Patch 93.1, G2) so its back
     /// button can be the two-stage back-as-Done below.
     var title: String
@@ -2930,12 +2933,12 @@ struct SavedMealEditorView: View {
                     editorRow(item: items[index], displayed: displayedItems[index])
                 }
                 if hasUnconvertible {
-                    Text("One portion can't be converted for its food. Choose a unit it converts with to save.")
+                    Text("One portion can't be converted for its food. Choose a different unit to save.")
                         .font(.system(size: PlatonType.sub, weight: .medium))
                         .foregroundStyle(PlatonColor.muted)
                 }
                 if isDuplicateName {
-                    Text("A saved meal with that name already exists. Choose a different name so saved meals stay distinguishable in the relog list.")
+                    Text("A saved meal with that name already exists. Choose a different name so saved meals stay distinguishable in the list.")
                         .font(.system(size: PlatonType.sub, weight: .semibold))
                         .foregroundStyle(PlatonColor.danger)
                 }
@@ -3090,7 +3093,7 @@ struct SavedMealEditorView: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     VStack(alignment: .trailing, spacing: 1) {
                         if let displayed {
-                            Text("\(cappedInt(displayed.calories)) cal")
+                            Text("\(cappedInt(displayed.calories)) Cal")
                                 .font(.system(size: PlatonType.sub, weight: .semibold))
                                 .monospacedDigit()
                                 .foregroundStyle(PlatonColor.text)
@@ -3203,7 +3206,7 @@ private struct SavedMealsManagePage: View {
                                 }
                                 Spacer()
                                 VStack(alignment: .trailing, spacing: 1) {
-                                    Text("\(meal.snapshotEntries.reduce(0) { $0 + $1.calories }.macroWholeNumber) cal")
+                                    Text("\(meal.snapshotEntries.reduce(0) { $0 + $1.calories }.macroWholeNumber) Cal")
                                         .font(.system(size: PlatonType.sub, weight: .semibold))
                                         .foregroundStyle(PlatonColor.text)
                                         .monospacedDigit()
@@ -3307,7 +3310,7 @@ private struct RenameSavedMealPage: View {
             if showDuplicateNameAlert {
                 PlatonPopDialog(title: "A saved meal with that name already exists", onClose: { showDuplicateNameAlert = false }) {
                     VStack(alignment: .leading, spacing: 0) {
-                        Text("Choose a different name so saved meals stay distinguishable in the relog list.")
+                        Text("Choose a different name so saved meals stay distinguishable in the list.")
                             .font(.system(size: PlatonType.body))
                             .lineSpacing(16 * 0.55)
                             .padding(.top, 8)
@@ -3335,7 +3338,7 @@ private struct RecipesPage: View {
         VStack(spacing: PlatonLayout.gap) {
             if recipes.isEmpty {
                 PlatonEmptyState(
-                    message: "No recipes yet. Recipes arrive by CSV import (Settings > Export > Import) and will show up here, ready to log to a meal. Recipes cannot be created in the app yet.",
+                    message: "No recipes yet. Recipes arrive by CSV import (Settings → Import/Export) and will show up here, ready to log to a meal. Recipes cannot be created in the app yet.",
                     compact: true, showsIcon: false
                 )
             } else {
@@ -3366,7 +3369,7 @@ private struct RecipesPage: View {
                 }
                 Spacer()
                 VStack(alignment: .trailing, spacing: 1) {
-                    Text("\(perServingCalories.macroWholeNumber) cal")
+                    Text("\(perServingCalories.macroWholeNumber) Cal")
                         .font(.system(size: PlatonType.sub, weight: .semibold))
                         .foregroundStyle(PlatonColor.text)
                         .monospacedDigit()
@@ -3386,7 +3389,7 @@ private struct RecipesPage: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("\(recipe.name), makes \(servings) servings. Tap to log.")
+        .accessibilityLabel("\(recipe.name), makes \(servings) serving\(servings == 1 ? "" : "s"). Tap to log.")
     }
 }
 
@@ -3441,7 +3444,7 @@ private struct LogRecipePage: View {
             if showSaveFailed {
                 PlatonPopDialog(title: "Couldn't log this recipe", onClose: { showSaveFailed = false }) {
                     VStack(alignment: .leading, spacing: 0) {
-                        Text("That didn't save, so nothing was added to your day. Tap Log again to retry.")
+                        Text("That didn't save, so nothing was added to your day. Tap again to retry.")
                             .font(.system(size: PlatonType.body))
                             .lineSpacing(16 * 0.55)
                             .padding(.top, 8)
@@ -3601,7 +3604,7 @@ private struct LogRecipePage: View {
                     .monospacedDigit()
             }
             Spacer()
-            Text("\((item.calories * scale).macroWholeNumber) cal")
+            Text("\((item.calories * scale).macroWholeNumber) Cal")
                 .font(.system(size: PlatonType.sub, weight: .semibold))
                 .foregroundStyle(PlatonColor.text)
                 .monospacedDigit()
@@ -3832,7 +3835,7 @@ private struct FoodDragPreview: View {
             }
             Spacer()
             VStack(alignment: .trailing, spacing: 1) {
-                Text("\(entry.calories.macroWholeNumber) cal")
+                Text("\(entry.calories.macroWholeNumber) Cal")
                     .font(.system(size: PlatonType.sub, weight: .semibold))
                     .monospacedDigit()
                     .foregroundStyle(PlatonColor.text)
@@ -3979,7 +3982,7 @@ private struct FoodRow: View {
             }
             Spacer()
             VStack(alignment: .trailing, spacing: 1) {
-                Text("\(entry.calories.macroWholeNumber) cal")
+                Text("\(entry.calories.macroWholeNumber) Cal")
                     .font(.system(size: PlatonType.sub, weight: .semibold))
                     .monospacedDigit()
                     .foregroundStyle(PlatonColor.text)
@@ -4016,7 +4019,7 @@ private struct DisplaySettingsPage: View {
         VStack(alignment: .leading, spacing: 0) {
             // V-15 / Patch 67: `.dname` (L900) — 20/700,
             // tracking −0.02em = −0.4pt at 20pt.
-            Text("Nutrition Display Settings")
+            Text("Nutrition display settings")
                 .font(.system(size: PlatonType.title2, weight: .bold))
                 .tracking(PlatonType.trackingValue)
                 .foregroundStyle(PlatonColor.text)
@@ -4042,7 +4045,7 @@ private struct DisplaySettingsPage: View {
             // Often-logged section in food search entirely.
             HStack(spacing: PlatonLayout.gap) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Smart Suggestions")
+                    Text("Smart suggestions")
                         .font(.system(size: PlatonType.body, weight: .semibold))
                         .foregroundStyle(PlatonColor.text)
                     Text("See personal food suggestions based on your logging history")
@@ -4052,7 +4055,7 @@ private struct DisplaySettingsPage: View {
                 Spacer()
                 Toggle(isOn: $showSmartSuggestions) { EmptyView() }
                     .labelsHidden()
-                    .accessibilityLabel("Smart Suggestions")
+                    .accessibilityLabel("Smart suggestions")
                     .platonMesoSwitch()
             }
             .padding(.vertical, 11)
@@ -4210,14 +4213,14 @@ private struct FullBreakdownPage: View {
                     // Patch 295: the value already shows
                     // consumed / target; "Daily Target" as the
                     // row name read as the value's meaning.
-                    name: calorieTop == nil ? "Calories Eaten" : "Calories",
+                    name: calorieTop == nil ? "Calories eaten" : "Calories",
                     consumed: snap.calories,
                     top: calorieTop,
                     // Patch 120 (N-05): the range display when the
                     // calorie centre is known (centre ± 50); the
                     // top-only form is kept when it is not.
                     rangeLow: calorieCenter.map { $0 - 50 },
-                    unit: "cal",
+                    unit: "Cal",
                     fill: PlatonColor.calories,
                     showWarn: calorieTop.map { snap.calories > $0 } ?? false
                 )
@@ -4242,7 +4245,7 @@ private struct FullBreakdownPage: View {
                     breakdownMetricRow(name: "Carbohydrates", consumed: snap.carbs, top: positiveTargetTop(macroTop?.carbs), unit: "g", fill: PlatonColor.carbs, showWarn: positiveTargetTop(macroTop?.carbs).map { snap.carbs > $0 } ?? false)
                 }
             }
-            breakdownSection(title: "Other Nutrients") {
+            breakdownSection(title: "Other nutrients") {
                 microRows(for: [.fiber, .cholesterol, .sugar], snap: snap)
             }
             breakdownSection(title: "Vitamins") {

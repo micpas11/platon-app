@@ -1998,7 +1998,7 @@ enum CSVImportService {
         let text = rawText(row, key)
         guard !text.isEmpty else { return nil }
         guard let value = Double(text), value.isFinite else {
-            throw CSVImportError.malformed("Invalid number in column \(key).")
+            throw CSVImportError.malformed("Invalid number in the "\(key)" column.")
         }
         return value
     }
@@ -2007,7 +2007,7 @@ enum CSVImportService {
         let text = rawText(row, key)
         guard !text.isEmpty else { return nil }
         guard let value = Int(text) else {
-            throw CSVImportError.malformed("Invalid whole number in column \(key).")
+            throw CSVImportError.malformed("Invalid whole number in the "\(key)" column.")
         }
         return value
     }
@@ -2016,7 +2016,7 @@ enum CSVImportService {
         let text = rawText(row, key)
         guard !text.isEmpty else { return nil }
         guard let value = parseBool(text) else {
-            throw CSVImportError.malformed("Invalid true/false in column \(key).")
+            throw CSVImportError.malformed("Invalid true/false value in the "\(key)" column.")
         }
         return value
     }
@@ -2025,7 +2025,7 @@ enum CSVImportService {
         let text = rawText(row, key)
         guard !text.isEmpty else { return nil }
         guard let value = parseDate(text) else {
-            throw CSVImportError.malformed("Invalid date in column \(key).")
+            throw CSVImportError.malformed("Invalid date in the "\(key)" column.")
         }
         return value
     }
@@ -2034,7 +2034,7 @@ enum CSVImportService {
         let text = rawText(row, key)
         guard !text.isEmpty else { return nil }
         guard let value = E(rawValue: text) else {
-            throw CSVImportError.malformed("Unknown value in column \(key).")
+            throw CSVImportError.malformed("Unknown value in the "\(key)" column.")
         }
         return value
     }
@@ -3174,12 +3174,12 @@ enum CSVImportService {
             // unusual-but-real profiles are not.
             func requireSane(_ value: Double?, _ range: ClosedRange<Double>, _ column: String) throws {
                 if let value, !isSane(value, range) {
-                    throw CSVImportError.malformed("Out-of-range value in column \(column).")
+                    throw CSVImportError.malformed("Out-of-range value in the "\(column)" column.")
                 }
             }
             func requireSaneInt(_ value: Int?, _ range: ClosedRange<Int>, _ column: String) throws {
                 if let value, !range.contains(value) {
-                    throw CSVImportError.malformed("Out-of-range value in column \(column).")
+                    throw CSVImportError.malformed("Out-of-range value in the "\(column)" column.")
                 }
             }
             try requireSaneInt(ageYears, 1...120, "age_years")

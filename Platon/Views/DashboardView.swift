@@ -722,9 +722,9 @@ struct DashboardView: View {
         if calories > 0 || selectedDay.isSameDay(as: Date()) {
             if let target {
                 let low = target - 50, high = target + 50
-                return "\(calories.macroWholeNumber) of \(low.macroWholeNumber)\u{2013}\(high.macroWholeNumber) kcal"
+                return "\(calories.macroWholeNumber) of \(low.macroWholeNumber)\u{2013}\(high.macroWholeNumber) Cal"
             }
-            if calories > 0 { return "\(calories.macroWholeNumber) kcal logged" }
+            if calories > 0 { return "\(calories.macroWholeNumber) Cal logged" }
             return ""
         }
         return selectedDay.dayStart < Date().dayStart ? "Not logged" : ""
@@ -1346,7 +1346,7 @@ struct DashboardView: View {
                 // compact geometry preserved (Dashboard must
                 // still fit one screen). Message reworded so the
                 // title carries the "no activity" line.
-                AnyView(PlatonEmptyState(message: "Start with a weigh-in, a meal, or a workout.", systemImage: "philosopher", compact: true, title: "No Activity Yet"))
+                AnyView(PlatonEmptyState(message: "Start with a weigh-in, a meal, or a workout.", systemImage: "philosopher", compact: true, title: "No activity yet"))
             }
             AnyView(checklistCard(snap))
             AnyView(cycleSection)
@@ -1730,11 +1730,11 @@ private struct DailyWeighInSheet: View {
     /// Reference `wUnit()`: "lbs"/"kg".
     private var unitLabel: String { isKg ? "kg" : "lbs" }
 
-    /// Sheet heading (Patch 93.3): "Enter Today's Weight"
+    /// Sheet heading (Patch 93.3): "Enter today's weight"
     /// on today, the viewed day named otherwise.
     private var headingText: String {
         day.isSameDay(as: Date())
-            ? "Enter Today's Weight"
+            ? "Enter today's weight"
             : "Enter Weight for \(day.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day()))"
     }
 
@@ -2277,7 +2277,7 @@ private struct DailyWeighInSheet: View {
 
     private var remindersRow: some View {
         HStack(spacing: 4) {
-            Text("Daily Reminders • \(reminderTimeString)")
+            Text("Daily reminders • \(reminderTimeString)")
                 .font(.system(size: PlatonType.body, weight: .semibold))
                 .foregroundStyle(PlatonColor.text)
             Button("Edit") { showTimePicker = true }
@@ -2320,7 +2320,7 @@ private struct DailyWeighInSheet: View {
     }
 
     private var saveButton: some View {
-        Button("Save Weight") { saveWeight() }
+        Button("Save weight") { saveWeight() }
             .font(.system(size: PlatonType.body, weight: .bold))
             .frame(maxWidth: .infinity, minHeight: 44)
             .background(PlatonGradient.primaryButton)

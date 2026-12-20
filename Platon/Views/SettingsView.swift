@@ -236,7 +236,7 @@ struct SettingsView: View {
                             icon: "calendar.badge.clock",
                             title: "Cycle tracking",
                             subtitle: profile.cycleTrackingEnabled
-                                ? (profile.cycleDiscreetMode ? "On · Discreet" : "On")
+                                ? (profile.cycleDiscreetMode ? "On · discreet mode" : "On")
                                 : "Off — period tracking",
                             showChevron: true,
                         detail: .cycle)
@@ -714,7 +714,7 @@ struct SettingsView: View {
             // Calendar weekday (1 = Sunday).
             VStack(alignment: .leading, spacing: PlatonLayout.gap) {
                 setSectionHeading("Check-in day", isFirst: true)
-                setNoteText("Once a week, a Weekly check-in task appears on the Dashboard. It compares your weight trend with your goal's pace and suggests keeping, raising, or lowering your calories. The suggestion never changes your targets on its own.")
+                setNoteText("Once a week, a weekly check-in task appears on the Dashboard. It compares your weight trend with your goal's pace and suggests keeping, raising, or lowering your calories. The suggestion never changes your targets on its own.")
                 VStack(spacing: PlatonLayout.gapRow) {
                     ForEach(1...7, id: \.self) { weekday in
                         let name = weekdayName(weekday)
@@ -887,7 +887,7 @@ struct SettingsView: View {
             // to cycle tracking at all — removal risks
             // behavior. FLAGGED for a parent call.
             VStack(alignment: .leading, spacing: PlatonLayout.gap) {
-                mesoToggleRow(label: "Cycle tracking on", isOn: cycleEnabledBinding(profile))
+                mesoToggleRow(label: "Cycle tracking", isOn: cycleEnabledBinding(profile))
                 setNoteText("Opt-in, and separate from everything else in your profile. When it's on, you can log a period start from the daily weigh-in, and your Dashboard shows your current cycle phase with guidance for that phase.")
                 if profile.cycleTrackingEnabled {
                     prowRow {
@@ -952,7 +952,7 @@ struct SettingsView: View {
     private func profileSummary(_ profile: Profile) -> String {
         var parts: [String] = []
         if let sex = profile.sex { parts.append(sex == .female ? "Female" : "Male") }
-        if let age = profile.effectiveAgeYears { parts.append("\(age) years") }
+        if let age = profile.effectiveAgeYears { parts.append("\(age) year\(age == 1 ? "" : "s")") }
         // Display only: stored values stay in inches/pounds.
         if let height = profile.heightInches {
             if profile.unitsLength == .centimeters {
@@ -965,7 +965,7 @@ struct SettingsView: View {
             if profile.unitsWeight == .kilograms {
                 parts.append("\(lbsToKg(weight).cleanNumber) kg")
             } else {
-                parts.append("\(weight.cleanNumber) lb")
+                parts.append("\(weight.cleanNumber) lbs")
             }
         }
         return parts.joined(separator: " · ")
@@ -1016,7 +1016,7 @@ struct SettingsView: View {
            profile.customProteinTop != nil,
            profile.customCarbsTop != nil,
            profile.customFatTop != nil {
-            return "Overridden · \(cappedInt(custom)) cal"
+            return "Overridden · \(cappedInt(custom)) Cal"
         }
         if PlatonTargets.calorieCenter(profile: profile, weightLbs: calculationWeight) != nil {
             return "Recommended from your profile"
@@ -1223,7 +1223,7 @@ private struct DexaTrendChartView: View {
     private func display(_ lbs: Double) -> Double {
         isMetric ? lbsToKg(lbs) : lbs
     }
-    private var unit: String { isMetric ? "kg" : "lb" }
+    private var unit: String { isMetric ? "kg" : "lbs" }
 
     var body: some View {
         // Snapshot once per pass, oldest first for the graphs.
@@ -1411,10 +1411,10 @@ private struct DexaDetailContent: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: PlatonLayout.gap) {
-            mesoToggleRow(label: "DEXA countdown on", isOn: dexaEnabledBinding)
+            mesoToggleRow(label: "DEXA countdown", isOn: dexaEnabledBinding)
             if profile.dexaEnabled {
                 prowRow {
-                    PlatonLabeledRow(label: "Next Dexa date") {
+                    PlatonLabeledRow(label: "Next DEXA date") {
                         if profile.dexaDate != nil {
                             // Patch 82 (DEXA picker regression,
                             // user report Dec 1, 2026): the Patch
@@ -1482,7 +1482,7 @@ private struct DexaDetailContent: View {
                         .foregroundStyle(PlatonColor.danger)
                         .padding(.top, 4)
                 } else if profile.dexaDate == nil {
-                    setNoteText("Pick the date of your next Dexa and the countdown appears on the Dashboard.")
+                    setNoteText("Pick the date of your next DEXA and the countdown appears on the Dashboard.")
                         .padding(.top, 4)
                 }
             }
@@ -1979,7 +1979,7 @@ private struct DexaDetailContent: View {
 
     /// Delta line for an expanded core row: change vs the
     /// previous scan and vs the first scan, e.g.
-    /// "−11.3 lbs vs previous · −11.3 lbs vs first scan".
+    /// "−11.3 lbs vs. previous · −11.3 lbs vs. first scan".
     /// Nil when the current value is missing (never a delta
     /// for a missing value); "—" for the baseline scan, which
     /// has nothing to compare against; "—" per part when that
@@ -1989,13 +1989,13 @@ private struct DexaDetailContent: View {
         guard !isBaseline else { return "—" }
         let previousPart: String
         if let previous {
-            previousPart = "\(dexaSignedDelta(current - previous, decimals: decimals, unit: unit)) vs previous"
+            previousPart = "\(dexaSignedDelta(current - previous, decimals: decimals, unit: unit)) vs. previous"
         } else {
             previousPart = "—"
         }
         let baselinePart: String
         if let baseline {
-            baselinePart = "\(dexaSignedDelta(current - baseline, decimals: decimals, unit: unit)) vs first scan"
+            baselinePart = "\(dexaSignedDelta(current - baseline, decimals: decimals, unit: unit)) vs. first scan"
         } else {
             baselinePart = "—"
         }
@@ -3607,7 +3607,7 @@ struct MesocycleDetailView: View {
             // the values directly and honestly. The first
             // section heading moves to the toggle row.
             // Patch 59 (M-03): `.meso-toggle-row` + shared switch.
-            mesoToggleRow(label: "Mesocycle on", isOn: enabledBinding)
+            mesoToggleRow(label: "Mesocycle", isOn: enabledBinding)
 
             if profile.mesocycleEnabled {
                 setSectionHeading("Cycle")
@@ -4184,7 +4184,7 @@ struct NutritionTargetsDetailView: View {
             if let center = recommendationCenter, let macros = recommendationMacros {
                 prowRow {
                     PlatonLabeledRow(label: "Calories") {
-                        Text("\(cappedInt(center)) cal")
+                        Text("\(cappedInt(center)) Cal")
                             .font(.system(size: PlatonType.body, weight: .semibold))
                             .foregroundStyle(PlatonColor.muted)
                     }
@@ -4210,7 +4210,7 @@ struct NutritionTargetsDetailView: View {
                             .foregroundStyle(PlatonColor.muted)
                     }
                 }
-                setNoteText("The calorie figure is the centre of your target range; protein, carbs and fat are the tops of theirs — the Nutrition bars fill to 100% at the top.")
+                setNoteText("The calorie figure is the center of your target range; protein, carbs and fat are the tops of theirs — the Nutrition bars fill to 100% at the top.")
             } else {
                 // No recommendation: profile inputs complete but too
                 // little weigh-in data yet, or the profile itself is
@@ -4228,7 +4228,7 @@ struct NutritionTargetsDetailView: View {
             // + `.punit` right). No card wrapper, no Dividers.
             setSectionHeading("Override")
             overrideField(
-                label: "Override Target Calorie Intake",
+                label: "Override target calorie intake",
                 text: calorieFieldBinding,
                 placeholder: recommendationCenter.map { "\(cappedInt($0))" } ?? "e.g. 1720",
                 unit: "calories"
@@ -4488,7 +4488,7 @@ struct NutritionTargetsDetailView: View {
         }
     }
 
-    /// The "Save Changes (Hold)" button (Patch 105): the tap
+    /// The "Save changes (hold)" button (Patch 105): the tap
     /// alternative, hold-to-save gesture, styling, and
     /// accessibility wording for the in-flow copy. Patch 118.1
     /// (F55) removed the floating copy — while the keyboard is
@@ -4525,7 +4525,7 @@ struct NutritionTargetsDetailView: View {
                 targetsAlert = calorieBlank ? .confirmClear : .confirmOverride
             }
         }) {
-            Text(isHolding ? "Keep holding…" : "Save Changes (Hold)")
+            Text(isHolding ? "Keep holding…" : "Save changes (hold)")
                 .frame(maxWidth: .infinity)
         }
         .platonPrimary()
@@ -4754,7 +4754,7 @@ private struct WorkoutCalendarDetailView: View {
                     weekday: $0.weekday, workoutName: $0.workoutName,
                     isRest: $0.isRest,
                     detailLines: $0.exercises.map {
-                        "\(names[$0.exerciseId] ?? $0.exerciseId) — \($0.sets) sets"
+                        "\(names[$0.exerciseId] ?? $0.exerciseId) — \($0.sets) set\($0.sets == 1 ? "" : "s")"
                     })
             },
             programName: program.name, weeks: weeks,
@@ -4784,7 +4784,7 @@ private struct WorkoutCalendarDetailView: View {
                            onSelect: { durationMinutes = [45, 60, 90][$0] })
                 setNoteText(events.isEmpty
                     ? "No upcoming training days in this range."
-                    : "\(events.count) workouts, first \(events[0].start.formatted(date: .abbreviated, time: .shortened)), last \(events[events.count - 1].start.formatted(date: .abbreviated, time: .shortened)). Rest days are skipped.")
+                    : "\(events.count) workout\(events.count == 1 ? "" : "s"), first \(events[0].start.formatted(date: .abbreviated, time: .shortened)), last \(events[events.count - 1].start.formatted(date: .abbreviated, time: .shortened)). Rest days are skipped.")
                 Button(isAdding ? "Adding…" : "Add to iOS Calendar") {
                     confirmAdd = true
                 }
@@ -4804,10 +4804,10 @@ private struct WorkoutCalendarDetailView: View {
             }
         }
         .confirmationDialog(
-            "Add \(events.count) workouts to iOS Calendar?",
+            "Add \(events.count) workout\(events.count == 1 ? "" : "s") to iOS Calendar?",
             isPresented: $confirmAdd, titleVisibility: .visible
         ) {
-            Button("Add \(events.count) workouts") { addToCalendar() }
+            Button("Add \(events.count) workout\(events.count == 1 ? "" : "s")") { addToCalendar() }
             Button("Cancel", role: .cancel) {}
         } message: {
             Text("Platón will ask for write-only calendar permission. It cannot read your calendar, and adding again later creates duplicates.")
@@ -4846,10 +4846,10 @@ private struct WorkoutCalendarDetailView: View {
                         added += 1
                     }
                     try store.commit()
-                    message = "Added \(added) workouts to \(calendar.title)."
+                    message = "Added \(added) workout\(added == 1 ? "" : "s") to \(calendar.title)."
                 } catch {
                     store.reset()
-                    message = "Adding stopped after \(added) of \(toAdd.count) workouts (\(error.localizedDescription)). Check Calendar before trying again — a retry can duplicate the ones that landed."
+                    message = "Adding stopped after \(added) of \(toAdd.count) workout\(toAdd.count == 1 ? "" : "s") (\(error.localizedDescription)). Check Calendar before trying again — a retry can duplicate the ones that landed."
                 }
             }
         }

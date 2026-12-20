@@ -140,10 +140,10 @@ public enum ProgramGymType: String, CaseIterable, Codable {
 
     public var label: String {
         switch self {
-        case .fullGym: return "Full Gym"
+        case .fullGym: return "Full gym"
         case .limited: return "Limited"
         case .home: return "Home"
-        case .dumbbellsOnly: return "Dumbbells Only"
+        case .dumbbellsOnly: return "Dumbbells only"
         case .bands: return "Bands"
         case .bodyweight: return "Bodyweight"
         case .custom: return "Custom"
@@ -325,7 +325,7 @@ public func splitOptions(daysPerWeek: Int, workoutType: ProgramWorkoutType) -> [
         }
     case 5:
         if !fullBodyOnly {
-            options.append(SplitOption(id: "ulppl5", title: "5-Day UL/Push/Pull/Legs", shortTitle: "UL/Push/Pull/Legs", kinds: [.upper, .lower, .push, .pull, .legs], recommended: true))
+            options.append(SplitOption(id: "ulppl5", title: "5-Day Upper/Lower + Push/Pull/Legs", shortTitle: "UL/Push/Pull/Legs", kinds: [.upper, .lower, .push, .pull, .legs], recommended: true))
         }
         if !targetedOnly {
             options.append(SplitOption(id: "fb5", title: "5-Day Full Body", shortTitle: "Full Body", kinds: [.fullBodyA, .fullBodyB, .fullBodyC, .fullBodyA, .fullBodyB], recommended: false))
@@ -806,7 +806,7 @@ func generateProgram(answers: ProgramAnswers, entries: [ExerciseEntry], split: S
         trainingWeekdays = mondayFirst
     }
     if trainingWeekdays.count < 2 {
-        notes.append("Only \(trainingWeekdays.count) available day(s), so the program trains \(trainingWeekdays.count) day(s) a week.")
+        notes.append("Only \(trainingWeekdays.count) available day\(trainingWeekdays.count == 1 ? "" : "s"), so the program trains \(trainingWeekdays.count) day\(trainingWeekdays.count == 1 ? "" : "s") a week.")
     }
 
     // An empty split has no kinds to assign: return all-rest days
@@ -1005,7 +1005,7 @@ func generateProgram(answers: ProgramAnswers, entries: [ExerciseEntry], split: S
 
     if !answers.injuries.isEmpty {
         let parts = answers.injuries.map(\.label).sorted().joined(separator: ", ")
-        notes.append("Exercises that load the \(parts) were left out. Re-add any of them in the day editor if your clinician clears it.")
+        notes.append("Exercises that load the \(parts.lowercased()) were left out. Re-add any of them in the day editor if your clinician clears you to do them.")
     }
     // Patch 265: say exactly what each answer did, in chip order.
     if !priorities.isEmpty {
@@ -1013,7 +1013,7 @@ func generateProgram(answers: ProgramAnswers, entries: [ExerciseEntry], split: S
         notes.append("Prioritized \(labels): ordered first where they fit, +1 set on their exercises, and an extra exercise on the first day that trains each one that didn't already include it.")
     }
     for muscle in unplacedPriorities {
-        notes.append("Couldn't add extra \(muscle.label) work with your equipment and injury limits — add an exercise by hand in the day editor if you want it.")
+        notes.append("Couldn't add extra \(muscle.label.lowercased()) work with your equipment and injury limits — add an exercise by hand in the day editor if you want it.")
     }
     for type in ProgramTrainingType.allCases where types.contains(type) {
         switch type {
@@ -1022,7 +1022,7 @@ func generateProgram(answers: ProgramAnswers, entries: [ExerciseEntry], split: S
         case .buildMuscle:
             notes.append("Build muscle: accessory exercises (10+ reps) get +1 set.")
         case .athleticPower:
-            notes.append("Athletic power: each day's main lift is 3–6 reps.")
+            notes.append("Athletic power: each day's main lift is set at 3–6 reps.")
         case .generalFitness:
             if generalExtraDays > 0 {
                 notes.append("General fitness: \(generalExtraDays) day\(generalExtraDays == 1 ? "" : "s") got one extra exercise at 2 sets of 10–15.")

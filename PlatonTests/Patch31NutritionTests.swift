@@ -229,9 +229,9 @@ final class Patch31NutritionTests: XCTestCase {
     }
 
     func testVolumeChangeText() {
-        XCTAssertEqual(volumeChangeText(0), "No change vs previous")
-        XCTAssertEqual(volumeChangeText(150), "+150 lb·reps vs previous")
-        XCTAssertEqual(volumeChangeText(-50), "-50 lb·reps vs previous")
-        XCTAssertEqual(volumeChangeText(12.5), "+12.5 lb·reps vs previous")
+        XCTAssertEqual(volumeChangeText(0), "No change vs. previous")
+        XCTAssertEqual(volumeChangeText(150), "+150 lbs·reps vs. previous")
+        XCTAssertEqual(volumeChangeText(-50), "-50 lbs·reps vs. previous")
+        XCTAssertEqual(volumeChangeText(12.5), "+12.5 lbs·reps vs. previous")
     }
 }

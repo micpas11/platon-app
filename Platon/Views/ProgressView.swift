@@ -149,7 +149,7 @@ struct ProgressView: View {
     private var profile: Profile? { profiles.first }
 
     /// Period markers show only when cycle tracking is on AND the
-    /// profile sex is Female (the same gating as every other cycle
+    /// profile sex is female (the same gating as every other cycle
     /// surface). Logged starts only — predictions never mark the chart.
     private var showPeriodMarkers: Bool {
         profile?.cycleTrackingEnabled == true && profile?.sex == .female
@@ -203,7 +203,7 @@ struct ProgressView: View {
     /// every Progress weight surface (hero, pill, pace, check-in
     /// evidence). Stored values stay lbs; display converts.
     private var isMetricWeight: Bool { profile?.unitsWeight == .kilograms }
-    private var weightUnit: String { isMetricWeight ? "kg" : "lb" }
+    private var weightUnit: String { isMetricWeight ? "kg" : "lbs" }
     private func displayWeight(_ lbs: Double) -> Double {
         isMetricWeight ? lbsToKg(lbs) : lbs
     }
@@ -279,7 +279,7 @@ struct ProgressView: View {
         summary.nutritionValue = "\(loggedDays)"
         summary.nutritionUnit = loggedDays == 1 ? "day" : "days"
         summary.nutritionPill = loggedDays > 0
-            ? "\((pastTotal / Double(loggedDays)).macroWholeNumber) cal" : "—"
+            ? "\((pastTotal / Double(loggedDays)).macroWholeNumber) Cal" : "—"
         let finishedCount = finishedSessions.count
         summary.workoutsValue = "\(finishedCount)"
         summary.workoutsUnit = finishedCount == 1 ? "session" : "sessions"
@@ -534,7 +534,7 @@ struct ProgressView: View {
                                             .foregroundStyle(PlatonColor.accent)
                                     }
                                     VStack(alignment: .leading, spacing: 1) {
-                                        Text("Progress Photos")
+                                        Text("Progress photos")
                                             .font(.system(size: PlatonType.body, weight: .bold))
                                         Text("See the progress the scale doesn't show")
                                             .font(.system(size: PlatonType.sub, weight: .medium))
@@ -681,7 +681,7 @@ struct ProgressView: View {
                     }
                 case .progressEntries:
                     ProgressEntriesListView(onOpenForm: { id in path.append(.progressEntryForm(id)) })
-                        .platonSheetTopChrome(title: "Progress Entries")
+                        .platonSheetTopChrome(title: "Progress entries")
                 case .progressEntryForm(let id):
                     // Look the set up by persistent id: nil means a
                     // fresh entry; a missing set (deleted since the
@@ -689,16 +689,16 @@ struct ProgressView: View {
                     // rather than a dead page.
                     let editingSet = id.flatMap { wanted in photoSets.first { $0.persistentModelID == wanted } }
                     ProgressEntryFormView(profile: profile, editingSet: editingSet)
-                        .platonSheetTopChrome(title: editingSet == nil ? "Add Progress" : "Edit Progress Entry")
+                        .platonSheetTopChrome(title: editingSet == nil ? "Add progress" : "Edit progress entry")
                 case .microSettings:
                     MicroSettingsPage(selected: selectedMicrosBinding)
-                        .platonSheetTopChrome(title: "Micro Consumption")
+                        .platonSheetTopChrome(title: "Micro consumption")
                 case .checkIn:
                     CheckInPage(profile: profile, weighIns: weighIns.map { (date: $0.date, weightLbs: $0.weightLbs) }, weighInDates: weighIns.map(\.date), estimatedTDEE: estimatedTDEE, editingRecord: editingCheckInRecord)
                         .platonSheetTopChrome(title: "Weekly check-in")
                 case .stepGoal:
                     StepGoalDetailView(profile: profile)
-                        .platonSheetTopChrome(title: "Daily Step Goal")
+                        .platonSheetTopChrome(title: "Daily step goal")
                 case .weightAnalysis:
                     WeightAnalysisView(onOpenCheckInHistory: { path.append(.checkInHistory) })
                         .platonSheetTopChrome(title: "Weight")
@@ -788,7 +788,7 @@ struct ProgressView: View {
                                     .font(.system(size: PlatonType.value, weight: .bold))
                                     .monospacedDigit()
                                     .foregroundStyle(checkInDirectionColor(delta))
-                                Text("cal/day")
+                                Text("Cal/day")
                                     .font(.system(size: PlatonType.caption, weight: .semibold))
                                     .foregroundStyle(PlatonColor.faint)
                             }
@@ -930,27 +930,27 @@ struct ProgressView: View {
             }
         }
         var tiles: [CheckInEvidenceTile] = []
-        if let trend = groups(#"Trend: prior 7 days \(([^)]*)\) ([\d.]+) (lb|kg) → last 7 days \(([^)]*)\) ([\d.]+) (?:lb|kg)"#) {
+        if let trend = groups(#"Trend: prior 7 days \(([^)]*)\) ([\d.]+) (lbs?|kg) → last 7 days \(([^)]*)\) ([\d.]+) (?:lb|kg)"#) {
             tiles.append(CheckInEvidenceTile(
                 label: "TREND", icon: "chart.line.uptrend.xyaxis",
                 value: "\(trend[1]) → \(trend[4]) \(trend[2])",
                 detail: "\(trend[0]) → \(trend[3])"))
         }
-        if let rate = groups(#"Rate ([+-]?[\d.]+) (lb|kg)/week; target ([+-]?[\d.]+)"#) {
+        if let rate = groups(#"Rate ([+-]?[\d.]+) (lbs?|kg)/week; target ([+-]?[\d.]+)"#) {
             tiles.append(CheckInEvidenceTile(
                 label: "RATE", icon: "speedometer",
                 value: "\(rate[0]) \(rate[1])/wk",
                 detail: "target \(rate[2]) \(rate[1])/wk"))
         }
-        if let intake = groups(#"Average intake ([\d,]+) kcal/day"#) {
+        if let intake = groups(#"Average intake ([\d,]+) (?:kcal|Cal)/day"#) {
             tiles.append(CheckInEvidenceTile(
                 label: "AVG INTAKE", icon: "fork.knife",
-                value: "\(intake[0]) kcal", detail: "per day"))
+                value: "\(intake[0]) Cal", detail: "per day"))
         }
-        if let tdee = groups(#"Estimated TDEE ~([\d,]+) kcal"#) {
+        if let tdee = groups(#"Estimated TDEE ~([\d,]+) (?:kcal|Cal)"#) {
             tiles.append(CheckInEvidenceTile(
                 label: "EST. TDEE", icon: "flame",
-                value: "~\(tdee[0]) kcal", detail: "per day"))
+                value: "~\(tdee[0]) Cal", detail: "per day"))
         }
         if let days = groups(#"(\d+) weigh-in days, (\d+) food-log days"#) {
             tiles.append(CheckInEvidenceTile(
@@ -1065,7 +1065,7 @@ struct ProgressView: View {
     /// Days follow `pgRenderWeight` (L40176): 14d → 14,
     /// F35/Patch 316: the expanded Weight card is the
     /// Overall/Weekly boxes, the chart tile, and the
-    /// "See Full Weight Analysis" button. The rolling-median
+    /// "See full weight analysis" button. The rolling-median
     /// line, weekly table, confidence card, and check-in summary
     /// moved to the Weight destination page. The chart itself is
     /// `WeightChartView` (card mode), shared with the destination.
@@ -1095,7 +1095,7 @@ struct ProgressView: View {
                     .font(.system(size: PlatonType.sub, weight: .medium))
                     .foregroundStyle(PlatonColor.muted)
             }
-            AnalysisLinkButton(title: "See Full Weight Analysis") {
+            AnalysisLinkButton(title: "See full weight analysis") {
                 path.append(.weightAnalysis)
             }
         }
@@ -1123,15 +1123,15 @@ struct ProgressView: View {
                 tile(title: "Streak", value: "\(streak) \(streak == 1 ? "day" : "days")", subline: nil) {
                     showStreakPopover = true
                 }
-                tile(title: "Avg Calories", value: averageCalories.map { "\($0.macroWholeNumber) cal" } ?? "—", subline: "Per logged day") {
+                tile(title: "Average calories", value: averageCalories.map { "\($0.macroWholeNumber) Cal" } ?? "—", subline: "Per logged day") {
                     showAvgCalPopover = true
                 }
-                tile(title: "Est. TDEE", value: estimatedTDEE.map { "\($0.macroWholeNumber) cal" } ?? "—", subline: tdeeBreakdown.map { $0.usedBlend ? "Blended" : "Picker-only" }) {
+                tile(title: "Estimated TDEE", value: estimatedTDEE.map { "\($0.macroWholeNumber) Cal" } ?? "—", subline: tdeeBreakdown.map { $0.usedBlend ? "Blended" : "Picker-only" }) {
                     showTDEEPopover = true
                 }
             }
 
-            AnalysisLinkButton(title: "See Full Nutrition Analysis") {
+            AnalysisLinkButton(title: "See full nutrition analysis") {
                 path.append(.nutritionAnalysis)
             }
         }
@@ -1366,7 +1366,7 @@ struct ProgressView: View {
                     }
                 }
             } else if showAvgCalPopover {
-                PlatonPopDialog(title: "Avg Calories", onClose: closeTileDialogs) {
+                PlatonPopDialog(title: "Average calories", onClose: closeTileDialogs) {
                     VStack(alignment: .leading, spacing: 0) {
                         Text("Average calories per day across days with logged foods only. Days with no logged foods are not counted.")
                             .font(.system(size: PlatonType.body))
@@ -1378,7 +1378,7 @@ struct ProgressView: View {
                     }
                 }
             } else if showTDEEPopover {
-                PlatonPopDialog(title: "Est. TDEE", onClose: closeTileDialogs) {
+                PlatonPopDialog(title: "Estimated TDEE", onClose: closeTileDialogs) {
                     VStack(alignment: .leading, spacing: 0) {
                         tdeeDialogContent
                             .padding(.top, 8)
@@ -1402,15 +1402,15 @@ struct ProgressView: View {
             if let breakdown = tdeeBreakdown, let profile {
                 Text(breakdown.usedBlend ? "Blended estimate" : "Picker-only estimate")
                     .font(.system(size: PlatonType.body, weight: .semibold))
-                breakdownRow("BMR (Mifflin-St Jeor)", "\(breakdown.bmr.macroWholeNumber) cal")
-                breakdownRow("Activity picker (\(profile.activityLevel.label))", "\(breakdown.pickerTDEE.macroWholeNumber) cal")
+                breakdownRow("BMR (Mifflin-St Jeor)", "\(breakdown.bmr.macroWholeNumber) Cal")
+                breakdownRow("Activity picker (\(profile.activityLevel.label))", "\(breakdown.pickerTDEE.macroWholeNumber) Cal")
                 if let measured = breakdown.measured {
-                    breakdownRow("Measured activity — logged cardio only (28 days, recency-weighted, active days only)", "\(measured.macroWholeNumber) cal/day")
+                    breakdownRow("Measured activity — logged cardio only (28 days, recency-weighted, active days only)", "\(measured.macroWholeNumber) Cal/day")
                 } else {
                     Text("Fewer than 7 active days logged, so the picker value is used on its own.")
                         .font(.system(size: PlatonType.sub, weight: .medium)).foregroundStyle(PlatonColor.muted)
                 }
-                breakdownRow("Estimated TDEE\(breakdown.usedBlend ? " (blended)" : " (picker-only)")", "\(breakdown.blended.macroWholeNumber) cal")
+                breakdownRow("Estimated TDEE\(breakdown.usedBlend ? " (blended)" : " (picker-only)")", "\(breakdown.blended.macroWholeNumber) Cal")
                 Text(breakdown.usedBlend
                     ? "Blended estimate: Mifflin-St Jeor BMR × activity picker, blended 50/50 with measured activity — logged cardio calories only, recency-weighted over the last 28 days, active days only — and capped at ±15% of the picker value. No step data in this build."
                     : "Picker-only estimate: Mifflin-St Jeor BMR × activity picker, from what you entered in your profile. No step data in this build. With 7 or more active days of logged cardio in the last 28 days, the live estimate blends in measured activity instead.")
@@ -1549,15 +1549,15 @@ func workoutVolumeTrend(
 }
 
 /// Signed change wording for one volume comparison: "+123
-/// lb·reps vs previous", "-123 lb·reps vs previous", or "No
-/// change vs previous" at exactly zero. Patch 152 (W4-16):
+/// lb·reps vs. previous", "-123 lb·reps vs. previous", or "No
+/// change vs. previous" at exactly zero. Patch 152 (W4-16):
 /// metric users read the change in kg·reps, converted via the
 /// existing `lbsToKg` helper; stored volumes stay lbs.
 func volumeChangeText(_ change: Double, isMetric: Bool = false) -> String {
-    if change == 0 { return "No change vs previous" }
+    if change == 0 { return "No change vs. previous" }
     let displayChange = isMetric ? lbsToKg(change) : change
     let signed = displayChange > 0 ? "+\(displayChange.cleanNumber)" : displayChange.cleanNumber
-    return "\(signed) \(isMetric ? "kg" : "lb")·reps vs previous"
+    return "\(signed) \(isMetric ? "kg" : "lb")·reps vs. previous"
 }
 
 private struct GoalPickerPage: View {
@@ -1595,7 +1595,7 @@ private struct GoalPickerPage: View {
     /// Patch 206 (F157): pace is typed/shown in the profile's
     /// weight unit; storage stays lbs/week. Cap is 2.0 lb/week.
     private var isMetricWeight: Bool { profile.unitsWeight == .kilograms }
-    private var paceUnit: String { isMetricWeight ? "kg" : "lb" }
+    private var paceUnit: String { isMetricWeight ? "kg" : "lbs" }
     private func displayPace(_ lbsPerWeek: Double) -> Double {
         isMetricWeight ? lbsToKg(lbsPerWeek) : lbsPerWeek
     }
@@ -2003,7 +2003,7 @@ private struct StepGoalDetailView: View {
         PlatonCard(density: .flat, flatFill: PlatonColor.surfaceSecondary, verticalPadding: 14, horizontalPadding: 16) {
             HStack(spacing: PlatonLayout.gap) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Daily Goal")
+                    Text("Daily goal")
                         .font(.system(size: PlatonType.body, weight: .bold))
                     Text("Applies to today and going forward")
                         .font(.system(size: PlatonType.sub, weight: .medium))
@@ -2044,7 +2044,7 @@ private struct StepGoalDetailView: View {
         return VStack(alignment: .leading, spacing: PlatonLayout.gapRow) {
             Text("STEP TREND")
                 .platonEyebrow()
-            Text("Last 14 Days")
+            Text("Last 14 days")
                 .font(.system(size: PlatonType.title3, weight: .bold))
             if trendHasEntries {
                 ZStack(alignment: (scrubIndex ?? 0) < 7 ? .topTrailing : .topLeading) {
@@ -2118,7 +2118,7 @@ private struct StepGoalDetailView: View {
                 delta: averageDelta
             )
             statTile(
-                label: "Goal Achieved (at today's goal)",
+                label: "Goal achieved (at today's goal)",
                 value: "\(goalDays(over: trendDays))",
                 unit: goalDays(over: trendDays) == 1 ? "day" : "days",
                 delta: goalDelta
@@ -2560,7 +2560,7 @@ private struct CheckInPage: View {
 
     /// Patch 206 (F157): evidence in the profile's weight unit.
     private var isMetricWeight: Bool { profile?.unitsWeight == .kilograms }
-    private var weightUnit: String { isMetricWeight ? "kg" : "lb" }
+    private var weightUnit: String { isMetricWeight ? "kg" : "lbs" }
     private func displayWeight(_ lbs: Double) -> Double {
         isMetricWeight ? lbsToKg(lbs) : lbs
     }
@@ -2626,8 +2626,8 @@ private struct CheckInPage: View {
         }()
         switch verdict {
         case .keep: return "Keep calories as they are."
-        case .increaseCalories: return "Increase calories by \(step) cal/day."
-        case .decreaseCalories: return "Decrease calories by \(step) cal/day."
+        case .increaseCalories: return "Increase calories by \(step) Cal/day."
+        case .decreaseCalories: return "Decrease calories by \(step) Cal/day."
         case .notEnoughData: return nil
         }
     }
@@ -2741,7 +2741,7 @@ private struct CheckInPage: View {
                                         // changes with the profile.
                                         .contentTransition(.numericText())
                                         .animation(PlatonMotion.spring, value: estimatedTDEE)
-                                    Text(" cal/day")
+                                    Text(" Cal/day")
                                         .font(.system(size: PlatonType.body, weight: .semibold))
                                         .foregroundStyle(PlatonColor.muted)
                                 }
@@ -2961,7 +2961,7 @@ private enum BodyFatMethod: Hashable {
     case measurements
 }
 
-/// "Progress Entries" pushed page (Patch 102): the photo/tape
+/// "Progress entries" pushed page (Patch 102): the photo/tape
 /// history behind the Progress tab's Progress Photos row.
 /// Photo sets newest-first; the create button stays on top
 /// even when the list is empty. Check-in records stay on the
@@ -2989,7 +2989,7 @@ private struct ProgressEntriesListView: View {
                             .font(.system(size: PlatonType.sub, weight: .bold))
                             .foregroundStyle(PlatonColor.buttonInk)
                     }
-                    Text("Create New Progress Entry")
+                    Text("Create new progress entry")
                         .font(.system(size: PlatonType.body, weight: .semibold))
                         .foregroundStyle(PlatonColor.linkLight)
                 }
@@ -3068,19 +3068,19 @@ private struct ProgressEntriesListView: View {
                                 .padding(.top, 15)
                             }
                             if let bodyFatPct = set.bodyFatPct {
-                                measurementRow(label: "Body Fat", value: "\(bodyFatPct.cleanNumber)%")
+                                measurementRow(label: "Body fat", value: "\(bodyFatPct.cleanNumber)%")
                             }
                             if let waist = tapeAverageText(set, site: "Waist") {
-                                measurementRow(label: "Waist Measurement", value: waist)
+                                measurementRow(label: "Waist measurement", value: waist)
                             }
                             if let neck = tapeAverageText(set, site: "Neck") {
-                                measurementRow(label: "Neck Measurement", value: neck)
+                                measurementRow(label: "Neck measurement", value: neck)
                             }
                             if let height = tapeAverageText(set, site: "Height") {
-                                measurementRow(label: "Height Measurement", value: height)
+                                measurementRow(label: "Height measurement", value: height)
                             }
                             if let hip = tapeAverageText(set, site: "Hip") {
-                                measurementRow(label: "Hip Measurement", value: hip)
+                                measurementRow(label: "Hip measurement", value: hip)
                             }
                         }
                     }
@@ -3191,7 +3191,7 @@ private struct ProgressEntryPhotoView: View {
 }
 
 /// Add / edit progress entry form (Patch 102): the reference's
-/// "Add Progress" page. Photos come from the photo library
+/// "Add progress" page. Photos come from the photo library
 /// (PhotosPicker library pick + camera capture, Patch 124), the entry date
 /// caps at today, and body fat comes from the Visual slider
 /// (generated comparison images) or the Measurements estimator
@@ -3392,7 +3392,7 @@ private struct ProgressEntryFormView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: PlatonLayout.gap) {
-            Text("Progress Pictures")
+            Text("Progress photos")
                 .font(.system(size: PlatonType.title2, weight: .bold))
             Text("It is recommended to take at least one progress picture every month to log your journey.")
                 .font(.system(size: PlatonType.sub, weight: .medium))
@@ -3413,10 +3413,10 @@ private struct ProgressEntryFormView: View {
                 photoSlotTile(index: 1, label: "Side")
                 photoSlotTile(index: 2, label: "Back")
             }
-            Text("Body Fat Estimation Methods")
+            Text("Body fat estimation methods")
                 .font(.system(size: PlatonType.title2, weight: .bold))
                 .padding(.top, 6)
-            Text("Adjust the slider to match your body with the comparison images")
+            Text("Adjust the slider to match your body with the comparison images.")
                 .font(.system(size: PlatonType.sub, weight: .medium))
                 .foregroundStyle(PlatonColor.muted)
             // Patch 206 (F168): the shared segment control, not
@@ -3435,7 +3435,7 @@ private struct ProgressEntryFormView: View {
             } else {
                 measurementsSection
             }
-            Button(editingSet == nil ? "Save New Progress Entry" : "Save Changes") { save() }
+            Button(editingSet == nil ? "Save new progress entry" : "Save changes") { save() }
                 .platonPrimary()
                 // Patch 105: one combined disabled call (a second
                 // `.disabled` would be shadowed) — the button
@@ -3506,9 +3506,9 @@ private struct ProgressEntryFormView: View {
             titleVisibility: .visible
         ) {
             if UIImagePickerController.isSourceTypeAvailable(.camera) {
-                Button("Take Photo") { showCamera = true }
+                Button("Take photo") { showCamera = true }
             }
-            Button("Choose from Library") { showPicker = true }
+            Button("Choose from library") { showPicker = true }
             Button("Cancel", role: .cancel) { }
         }
         .sheet(isPresented: $showCamera) {
@@ -3588,7 +3588,7 @@ private struct ProgressEntryFormView: View {
     /// (add vs edit wording included). It exists only while
     /// the keyboard is up.
     private var floatingProgressFormButton: some View {
-        Button(editingSet == nil ? "Save New Progress Entry" : "Save Changes") { save() }
+        Button(editingSet == nil ? "Save new progress entry" : "Save changes") { save() }
             .platonPrimary()
             .disabled(!canSave)
     }

@@ -707,7 +707,7 @@ struct HydrationView: View {
                                     // destination is invented. The
                                     // component's own padding replaces
                                     // the note's 20/8/10 padding.
-                                    PlatonEmptyState(icon: "philosopher", title: "No Drinks Yet", message: "Tap + to add your first beverage.")
+                                    PlatonEmptyState(icon: "philosopher", title: "No drinks yet", message: "Tap + to add your first beverage.")
                                 } else {
                                     // Header-to-first-row gap (Patch
                                     // 91.11, user-directed): the
@@ -1623,7 +1623,7 @@ private struct BeverageDetailPage: View {
         // Shared `.sheet-top` chrome (Patch 158, W6-08: the
         // local HydrationSheetTopBar is deleted — this page uses
         // `platonSheetTopChrome`, Patch 73). The title lives
-        // in the top bar — "Add Beverage" in log mode, "Edit
+        // in the top bar — "Add beverage" in log mode, "Edit
         // Beverage" in edit mode (v.126 L34422–34431). The back
         // circle is also the V-97 fix: surface-2 fill, no shadow.
         // Back closes unconditionally (Patch 76, H-24).
@@ -1761,7 +1761,7 @@ private struct BeverageDetailPage: View {
         }
         .scrollDismissesKeyboard(.interactively)
         }
-        .platonSheetTopChrome(title: isEditMode ? "Edit Beverage" : "Add Beverage", onBack: { dismiss() }) {
+        .platonSheetTopChrome(title: isEditMode ? "Edit beverage" : "Add beverage", onBack: { dismiss() }) {
             // Trailing cluster (Patch 59, D-16; Patch 91.2):
             // the `.favtoggle` star stays outermost trailing
             // (v.126 L4611–4618): 36pt circle, 1pt glass-line
@@ -1915,7 +1915,7 @@ private struct BeverageDetailPage: View {
     /// per copy (the in-flow copy also hides while the
     /// keyboard is up).
     private var beverageSaveButton: some View {
-        Button(isEditMode ? "Save Changes" : "Log Beverage") {
+        Button(isEditMode ? "Save changes" : "Log beverage") {
             saveOrLog()
         }
         .platonPrimary()
@@ -1998,7 +1998,7 @@ private struct DrinkIdleKey: Hashable {
     var historySignature: String
 }
 
-/// Beverage picker (web "Add Beverage" page pattern, Patch 59):
+/// Beverage picker (web "Add beverage" page pattern, Patch 59):
 /// a pushed page with a pill search field, `.foodrow` drink rows
 /// in ONE list (Patch 76, H-26: the reference has a single
 /// `#drink-list`; custom drinks join it in place), and
@@ -3045,14 +3045,14 @@ private struct BeverageSearchView: View {
             } else {
                 LazyVStack(spacing: PlatonLayout.gapRow) {
                     if !prev.isEmpty {
-                        drinkSectionHeader("Previously Logged")
+                        drinkSectionHeader("Previously logged")
                         ForEach(prev) { row in
                             drinkRow(row)
                         }
                     }
                     if !rest.isEmpty {
                         if !prev.isEmpty {
-                            drinkSectionHeader("Other Results")
+                            drinkSectionHeader("Other results")
                         }
                         ForEach(rest) { row in
                             drinkRow(row)
@@ -3097,7 +3097,7 @@ private struct BeverageSearchView: View {
         // HydrationSheetTopBar is deleted); the back circle
         // here is the fix for the page's missing back control —
         // the page previously showed only the system chevron.
-        // Title "Add Beverage" matches the destination title this
+        // Title "Add beverage" matches the destination title this
         // replaces (v.126 L4596).
         VStack(spacing: 0) {
             // Patch 130 (F62): the search field + header are PINNED
@@ -3170,7 +3170,7 @@ private struct BeverageSearchView: View {
         // Patch 158 (W6-08): the shared chrome paints the
         // glass field background, matching the Hydration root
         // and the other pushed pages.
-        .platonSheetTopChrome(title: "Add Beverage", onBack: { dismiss() }) { EmptyView() }
+        .platonSheetTopChrome(title: "Add beverage", onBack: { dismiss() }) { EmptyView() }
         // "+ Create custom drink" lives inside the scroll content
         // above (Patch 85) — the pinned footer never rendered on
         // a real iPhone.
@@ -3694,7 +3694,7 @@ private struct RenameDrinkEntryPage: View {
                     .font(.system(size: PlatonType.sub, weight: .semibold))
                     .foregroundStyle(PlatonColor.danger)
             }
-            Button("Save Changes") {
+            Button("Save changes") {
                 onSaved(nameText.trimmingCharacters(in: .whitespacesAndNewlines))
             }
             .platonPrimary()
@@ -3764,8 +3764,8 @@ private struct NewDrinkPage: View {
     /// when creating. The edit surface reuses this form — no
     /// second form exists. The reference has no
     /// drink-definition editing; every edit-mode string is
-    /// assistant-chosen (flagged): top-bar "Edit Drink", hero
-    /// "Edit drink", button "Save Changes".
+    /// assistant-chosen (flagged): top-bar "Edit drink", hero
+    /// "Edit drink", button "Save changes".
     var editingDrink: CustomDrink? = nil
     /// Edit-mode save (Patch 91.2): the parent pops this page
     /// and refreshes the detail page beneath. Nil in create
@@ -3811,7 +3811,7 @@ private struct NewDrinkPage: View {
         // Shared `.sheet-top` chrome (Patch 158, W6-08:
         // `platonSheetTopChrome`, Patch 73 — the local
         // HydrationSheetTopBar is deleted); the top-bar
-        // title is "Custom Drink" (v.126 L5345 `.sheet-title`,
+        // title is "Custom drink" (v.126 L5345 `.sheet-title`,
         // Patch 76, H-33), while the hero below is "New drink"
         // (V-98). In edit mode (Patch 91.2) the title is "Edit
         // Drink" and the hero "Edit drink" (assistant-chosen,
@@ -3916,7 +3916,7 @@ private struct NewDrinkPage: View {
         }
         .scrollDismissesKeyboard(.interactively)
         }
-        .platonSheetTopChrome(title: isEditing ? "Edit Drink" : "Custom Drink", onBack: { dismiss() }) { EmptyView() }
+        .platonSheetTopChrome(title: isEditing ? "Edit drink" : "Custom drink", onBack: { dismiss() }) { EmptyView() }
         // Patch 105: the keyboard's overlap with this page and
         // whether the keyboard is up at all, reported by
         // `KeyboardOverlapReader` (AddFoodView.swift) from
@@ -4070,7 +4070,7 @@ private struct NewDrinkPage: View {
     /// state (H-34); the in-flow copy adds the
     /// keyboard-up hide per copy.
     private var newDrinkSaveButton: some View {
-        Button(isEditing ? "Save Changes" : "Create Drink") {
+        Button(isEditing ? "Save changes" : "Create drink") {
             saveNewDrink()
         }
         .platonPrimary()

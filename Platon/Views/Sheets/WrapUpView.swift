@@ -230,10 +230,10 @@ struct WrapUpView: View {
                     // Patch 186: the count header from the
                     // user's target shot ("7 Exercises").
                     if onFeedback != nil {
-                        setNote("How did each exercise feel? Your answer shapes next time's suggested weight — tap again to clear.")
+                        setNote("How did each exercise feel? Your answers shape next time's suggested weight — tap again to clear.")
                             .padding(.top, 13)
                     }
-                    Text("\(rowModels.count) Exercises")
+                    Text("\(rowModels.count) exercise\(rowModels.count == 1 ? "" : "s")")
                         .font(.system(size: PlatonType.title3, weight: .bold))
                         .tracking(PlatonType.trackingCardTitle)
                         .padding(.top, 13)
@@ -334,8 +334,8 @@ struct WrapUpView: View {
                     // every checked-off set was warmup/deload
                     // vs no sets checked off at all.
                     setNote(anyLoggedSets == true
-                        ? "Every checked-off set was a warmup or light / deload set, so no working volume was counted — the workout is saved on the day either way."
-                        : "No sets were checked off in this session, so there is nothing to break down yet — the workout is saved on the day either way.")
+                        ? "Every checked-off set was a warmup or light / deload set, so no working volume was counted — the workout is saved for that day either way."
+                        : "No sets were checked off in this session, so there is nothing to break down yet — the workout is saved for that day either way.")
                         .padding(.top, 13)
                 }
             }
@@ -590,7 +590,7 @@ struct WrapUpView: View {
     /// volume — Pull-Up, Dead Hang and friends.
     private func bodyweightWorkText(sets: [WrapUpSetDetail]) -> String {
         let reps = sets.reduce(0) { $0 + $1.reps }
-        if reps > 0 { return "\(reps) reps" }
+        if reps > 0 { return "\(reps) rep\(reps == 1 ? "" : "s")" }
         let seconds = Int(sets.reduce(0.0) { $0 + ($1.seconds ?? 0) })
         if seconds > 0 { return "\(seconds / 60):\(String(format: "%02d", seconds % 60)) total" }
         return "Bodyweight"
@@ -654,7 +654,8 @@ struct WrapUpView: View {
             parts.append("\(excludedDeloadSets) light / deload set\(excludedDeloadSets == 1 ? "" : "s")")
         }
         guard !parts.isEmpty else { return nil }
-        return parts.joined(separator: " and ") + " not counted in the volume above."
+        let verb = (excludedWarmupSets + excludedDeloadSets) == 1 ? "was" : "were"
+        return parts.joined(separator: " and ") + " \(verb) not counted in the volume above."
     }
 
     /// Whether any exercise with counting sets exists
@@ -742,7 +743,7 @@ struct WrapUpView: View {
             let pct = Int(floor((vol / prevVol - 1) * 100 + 0.5))
             HStack(spacing: 6) {
                 if pct == 0 {
-                    Text("no change")
+                    Text("No change")
                         .font(.system(size: PlatonType.sub, weight: .semibold))
                         .padding(.vertical, 3)
                         .padding(.horizontal, PlatonLayout.compactPadH)

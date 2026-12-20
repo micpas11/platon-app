@@ -20,7 +20,7 @@ struct PhilosopherStubView: View {
     /// word, so moving this entry first misroutes no other topic.
     private static let answers: [(keywords: [String], answer: String)] = [
         (["sore", "pain"], "Soreness after hard training is common; sharp or persistent pain is different. Rest, and ask a clinician about pain that does not settle."),
-        (["train", "muscle", "growth", "workout", "lift", "strength"], "Training guidance lives in the Workout tab: each exercise has a Form Guide with steps and coaching cues, and your logged sets build the history shown on the Progress tab. Progression arrows suggest your next weight from last session's feedback — tap an arrow to apply it; nothing changes on its own."),
+        (["train", "muscle", "growth", "workout", "lift", "strength"], "Training guidance lives in the Workout tab: each exercise has a Form Guide with steps and coaching cues, and your logged sets build the history shown on the Progress tab. Progression arrows suggest your next weight from last session's feedback — the arrows only show the suggestion; they are not buttons; nothing changes on its own."),
         (["protein"], "Protein supports muscle repair and fullness. Aim for the protein target shown on the Nutrition tab, spread across your meals."),
         (["sleep"], "Sleep is when recovery happens. A regular bedtime and a dark, cool room help more than any supplement."),
         (["plateau", "stuck"], "A plateau is a signal to check the trend, not one day. Look at the rolling trend on the Progress tab and the weekly check-in before changing anything."),
@@ -80,7 +80,7 @@ struct PhilosopherStubView: View {
         } else {
             PlatonEmptyState(
                 icon: "philosopher",
-                title: "No Question Yet",
+                title: "No question yet",
                 message: "No question asked yet."
             )
         }

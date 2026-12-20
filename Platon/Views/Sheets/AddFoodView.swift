@@ -680,9 +680,9 @@ struct AddFoodView: View {
                     .padding(.bottom, 2)
                 VStack(spacing: 0) {
                     factRow(label: servingFactLabel, value: servingFactValue, showDivider: false)
-                    factRow(label: "Calories", value: factValue(scaledCalories, listed: true, unit: "cal"))
-                    factRow(label: "Total Fat", value: factValue(scaledFat, listed: effectiveFood.fat != nil, unit: "g"), isSub: true)
-                    factRow(label: "Total Carbs", value: factValue(scaledCarbs, listed: effectiveFood.carbs != nil, unit: "g"), isSub: true)
+                    factRow(label: "Calories", value: factValue(scaledCalories, listed: true, unit: "Cal"))
+                    factRow(label: "Total fat", value: factValue(scaledFat, listed: effectiveFood.fat != nil, unit: "g"), isSub: true)
+                    factRow(label: "Total carbs", value: factValue(scaledCarbs, listed: effectiveFood.carbs != nil, unit: "g"), isSub: true)
                     factRow(label: "Protein", value: factValue(scaledProtein, listed: true, unit: "g"), isSub: true)
                     factRow(label: "Sodium", value: factValue(scale.flatMap { $0 * (effectiveFood.sodium ?? 0) }, listed: effectiveFood.sodium != nil, unit: "mg"), isSub: true)
                     factRow(label: "Fiber", value: factValue(scale.flatMap { $0 * (effectiveFood.fiber ?? 0) }, listed: effectiveFood.fiber != nil, unit: "g"), isSub: true)
@@ -896,7 +896,7 @@ struct AddFoodView: View {
             if showSaveFailedAlert {
                 PlatonPopDialog(title: "Couldn't save", onClose: { showSaveFailedAlert = false }) {
                         VStack(alignment: .leading, spacing: 0) {
-                            Text("That didn't save, so nothing was logged. Your entries are still here — tap again to retry.")
+                            Text("That didn't save, so nothing changed. Your entry is still here — tap again to retry.")
                                 .font(.system(size: PlatonType.body))
                                 .lineSpacing(16 * 0.55)
                                 .padding(.top, 8)
@@ -961,10 +961,10 @@ struct AddFoodView: View {
     /// the audit: primary geometry, 44pt capsule). In pick mode
     /// the label reads "Add item": nothing is logged to the meal
     /// — the portion joins the meal under construction. Patch
-    /// 120 (N-09): a fresh add reads "Log Item" (the reference
-    /// label), an edit reads "Save Changes".
+    /// 120 (N-09): a fresh add reads "Log item" (the reference
+    /// label), an edit reads "Save changes".
     private var saveButton: some View {
-        Button(existingEntry == nil ? (onPick != nil ? "Add item" : "Log Item") : "Save Changes") {
+        Button(existingEntry == nil ? (onPick != nil ? "Add item" : "Log item") : "Save changes") {
             save()
         }
         .platonPrimary()
