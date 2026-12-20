@@ -29,6 +29,18 @@ struct MainTabView: View {
     @AppStorage("platon.inProgressWorkout.v1") private var inProgressWorkoutJSON = ""
     @State private var returnBarCache = ReturnBarCache()
     @State private var showDiscardWorkoutConfirm = false
+    /// Patch 354: the return bar presents the live workout
+    /// straight from this root cover. The old path switched
+    /// to the Workout tab, waited 0.4s, then posted a
+    /// notification for WorkoutView to resume — the schedule
+    /// sat on screen for seconds (Dec 20 video: Dashboard →
+    /// schedule → workout). Now the tap decodes the snapshot
+    /// and presents here; the Workout tab is selected only
+    /// when the cover dismisses, so backing out still lands
+    /// on the schedule.
+    @State private var showReturnWorkout = false
+    @State private var returnWorkoutSnapshot: InProgressWorkoutSnapshot?
+    @State private var returnReviewedSession: WorkoutSession?
     /// Patch 304.3: root-level CSV import host. Presented
     /// here, above every tab's navigation stack, so picking
     /// a file can never pop Settings/Export (304/304.1/304.2
@@ -159,6 +171,39 @@ struct MainTabView: View {
             }
             .presentationBackground(PlatonColor.bg)
         }
+        // Patch 354: return-bar live workout, presented from
+        // the root so no tab switch or schedule flash comes
+        // first. The snapshot seeds the live view exactly as
+        // WorkoutView's resume did (name/date/accessory from
+        // the snapshot, reviewed session resolved at tap);
+        // the snapshot's own exercises stand in as the
+        // template baseline, since the snapshot wins seeding
+        // and a fresh workout's marker rewrites on any edit.
+        // Dismiss (back or Finish) selects the Workout tab,
+        // matching the old landing, and ends the rest Live
+        // Activity like WorkoutView's cover handlers did.
+        .fullScreenCover(isPresented: $showReturnWorkout, onDismiss: {
+            // Snapshot/session clear only after dismissal, so
+            // the cover content never blanks mid-dismiss.
+            returnWorkoutSnapshot = nil
+            returnReviewedSession = nil
+            RestLiveActivity.end()
+            selectTabWithoutCrossFade(3)
+        }) {
+            if let snapshot = returnWorkoutSnapshot {
+                LiveWorkoutView(
+                    workoutName: snapshot.workoutName,
+                    date: returnReviewedSession?.date ?? snapshot.date,
+                    existingSession: returnReviewedSession,
+                    profile: profiles.first,
+                    templateExercises: snapshot.exercises,
+                    resumeSnapshot: snapshot,
+                    isAccessory: snapshot.isAccessory
+                )
+                .presentationBackground(PlatonColor.sheetBg)
+            }
+        }
+        .platonInstantTransition(value: showReturnWorkout)
         .background(PlatonNavigationCutConfigurator())
         .platonInstantTransition(value: showCSVImport) // Patch 324
         // Patch 80: re-assert on every foreground return, matching
@@ -244,13 +289,6 @@ struct MainTabView: View {
         // (input-accessory placement) is unaffected.
         .ignoresSafeArea(.keyboard)
     }
-    /// Patch 270: tap on the return bar — select the Workout
-    /// tab, then post the existing resume notification
-    /// (`.platonOpenRestWorkout`, Patch 195) once the tab has
-    /// had a beat to appear, so WorkoutView's observer is
-    /// live even if that tab was never visited this launch.
-    /// Its handler resumes the snapshot (state + timer) or
-    /// no-ops if the live cover is already showing.
     /// Patch 272 (ghost round 3): tab switches must be
     /// instant cuts, never cross-fades. The floating bar's
     /// selection spring (`.animation(value: selection)` in
@@ -297,10 +335,35 @@ struct MainTabView: View {
         withTransaction(transaction) { selection = tag }
     }
 
+    /// Patch 354: tap on the return bar goes STRAIGHT into
+    /// the workout — decode the snapshot and present the
+    /// root live cover in the same tap, no tab switch, no
+    /// delay, no notification round-trip through the
+    /// schedule. A snapshot taken in Review resolves its
+    /// recorded session here (same date + name match,
+    /// preferring a non-empty record, as WorkoutView's
+    /// resume did) so it reopens as Review; the fetch runs
+    /// only on tap. Corrupt/empty storage falls back to the
+    /// Workout tab, where there is nothing to resume.
     private func returnToWorkout() {
-        selectTabWithoutCrossFade(3)
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
-            NotificationCenter.default.post(name: .platonOpenRestWorkout, object: nil)
+        guard let snapshot = decodeInProgressSnapshot(from: inProgressWorkoutJSON) else {
+            selectTabWithoutCrossFade(3)
+            return
+        }
+        if let reviewedDate = snapshot.reviewedSessionDate {
+            let sessions = (try? modelContext.fetch(FetchDescriptor<WorkoutSession>())) ?? []
+            returnReviewedSession = sessions
+                .filter { $0.date.isSameDay(as: reviewedDate) && $0.workoutName == snapshot.workoutName }
+                .sorted(by: { !$0.exercises.isEmpty && $1.exercises.isEmpty })
+                .first
+        } else {
+            returnReviewedSession = nil
+        }
+        var transaction = Transaction()
+        transaction.animation = nil
+        withTransaction(transaction) {
+            returnWorkoutSnapshot = snapshot
+            showReturnWorkout = true
         }
     }
 }

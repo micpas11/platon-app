@@ -4782,7 +4782,10 @@ extension InProgressWorkoutSnapshot {
 }
 
 /// Decode a snapshot JSON string ("" = none, or corrupt = none).
-private func decodeInProgressSnapshot(from json: String) -> InProgressWorkoutSnapshot? {
+/// Patch 354: internal — MainTabView's return bar decodes the
+/// snapshot itself so it can present the live workout straight
+/// from the root, without routing through the Workout tab.
+func decodeInProgressSnapshot(from json: String) -> InProgressWorkoutSnapshot? {
     guard !json.isEmpty, let data = json.data(using: .utf8) else { return nil }
     return JSONStore.decode(InProgressWorkoutSnapshot.self, from: data)
 }
