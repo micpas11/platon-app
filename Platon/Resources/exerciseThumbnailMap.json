@@ -474,6 +474,11 @@
   "peak": "inverted-row-peak.jpg",
   "start": "inverted-row-start.jpg"
  },
+ "jump-rope": {
+  "muscle": "Calves",
+  "peak": "jump-rope-main.jpg",
+  "start": null
+ },
  "lateral-band-walk-resistance-band": {
   "muscle": "Gluteus Medius",
   "peak": "banded-lateral-walk-peak.jpg",
