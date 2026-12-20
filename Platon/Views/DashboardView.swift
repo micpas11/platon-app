@@ -1392,7 +1392,9 @@ struct DashboardView: View {
                     profile: profile,
                     cycleState: cycleState
                 )
-                .presentationDetents([.medium])
+                // Patch 348: the detent lives in
+                // DailyWeighInSheet, sized to its content —
+                // .medium left a tall blank below Save.
                 .presentationDragIndicator(.visible)
             }
             .platonInstantTransition(value: showWeighIn) // Patch 324
@@ -2051,6 +2053,20 @@ private struct DailyWeighInSheet: View {
         periodLoggedForDay = false
     }
 
+    /// Patch 348: content-sized sheet height (see the
+    /// detent in `body`). Fixed type tokens make the row
+    /// heights predictable; estimates err a few points
+    /// tall so text never clips.
+    private var sheetHeight: CGFloat {
+        var height: CGFloat = 335
+        if isFutureDay { height += 26 }
+        if typedWeightInvalid { height += 41 }
+        if notificationsDenied { height += 89 }
+        if dayWeighIn != nil { height += 55 }
+        if cycleVisible { height += 55 }
+        return height
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 11) {
             header
@@ -2091,9 +2107,18 @@ private struct DailyWeighInSheet: View {
             if cycleVisible {
                 periodRow
             }
-            Spacer()
+            Spacer(minLength: 0)
         }
         .padding(PlatonLayout.margin)
+        // Patch 348: sheet height fits the content instead
+        // of the fixed .medium detent, which left a large
+        // blank below Save (user, Dec 20, 2026: "too much
+        // blank space... make it lower"). Base covers
+        // header, heading, stepper, reminders, Save, gaps,
+        // padding, and the bottom safe area; each extra row
+        // that can appear adds its own height so nothing
+        // clips when it shows.
+        .presentationDetents([.height(sheetHeight)])
         .animation(PlatonMotion.spring, value: notificationsDenied)
         // Patch 100 (M38): the denied state is checked when
         // the sheet opens and on every foreground return, so
