@@ -184,3 +184,49 @@ public func cycleTrend(starts: [Date], today: Date = Date()) -> CycleTrend? {
                       shortestDays: shortest, longestDays: longest,
                       predictedEarliest: earliest, predictedLatest: latestEdge)
 }
+
+// MARK: - Patch 376: female-only gate, one place
+
+/// Cycle tracking is offered only when the profile sex is
+/// female (Michael, Dec 20 2026): every surface — Settings row
+/// and detail page, Dashboard pill, weigh-in row, weight-chart
+/// markers, export section, philosopher — asks this one helper,
+/// so no caller can forget the gate and no menu shows for a
+/// male or unset profile. Logged starts are never deleted by
+/// the gate; they simply stay hidden until the profile is
+/// female and tracking is switched on again.
+public func cycleTrackingAvailable(sex: Sex?) -> Bool {
+    sex == .female
+}
+
+/// Tracking actually running: available AND opted in. A stored
+/// enabled flag on a non-female profile (sex changed, imported
+/// profile) reads as off everywhere through this helper.
+public func cycleTrackingActive(sex: Sex?, enabled: Bool) -> Bool {
+    cycleTrackingAvailable(sex: sex) && enabled
+}
+
+/// Short phase name shared by the Dashboard pill, the Settings
+/// subtitle, and the philosopher, so the three never drift.
+public func cyclePhaseName(_ phase: CyclePhase2) -> String {
+    switch phase {
+    case .period: return "Your period"
+    case .follicular: return "Follicular phase"
+    case .ovulation: return "Ovulation window"
+    case .luteal: return "Luteal phase"
+    }
+}
+
+/// One-line scale context for phases where water retention can
+/// move the morning number, nil where it cannot. Used by the
+/// philosopher so a luteal/period weigh-in is read as water
+/// first, matching the guidance copy — targets never change
+/// by phase.
+public func cycleScaleContextNote(_ phase: CyclePhase2) -> String? {
+    switch phase {
+    case .period, .luteal:
+        return "Scale weight often runs a little higher in this phase from fluid retention — judge the trend, not one morning."
+    case .follicular, .ovulation:
+        return nil
+    }
+}

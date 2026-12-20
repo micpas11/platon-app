@@ -3314,6 +3314,12 @@ enum CSVImportService {
                 clearIfPresentEmpty("equipment_profile_tags") { profile.equipmentProfileTags = "" }
                 clearIfPresentEmpty("injury_areas") { profile.injuryAreasRaw = "" }
                 clearIfPresentEmpty("age_recorded_at") { profile.ageRecordedAt = nil }
+                // Patch 376: an imported profile can never land
+                // with cycle tracking on for a non-female sex.
+                if profile.sex != .female {
+                    profile.cycleTrackingEnabled = false
+                    profile.cycleDiscreetMode = false
+                }
             }
             if let existingProfile = existing.first {
                 outcome.toUpdate.append((existing: existingProfile, apply: apply))

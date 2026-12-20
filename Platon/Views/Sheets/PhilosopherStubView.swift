@@ -29,6 +29,7 @@ struct PhilosopherStubView: View {
     @Query(sort: \Recipe.name) private var recipes: [Recipe]
     @Query private var customFoods: [CustomFood]
     @Query private var customDrinks: [CustomDrink]
+    @Query private var cycleStates: [CycleState]
     @AppStorage(dailyCheckInHistoryStorageKey) private var dailyCheckInHistoryRaw = ""
 
     @State private var question = ""
@@ -36,7 +37,7 @@ struct PhilosopherStubView: View {
 
     /// Example questions that show the data answers. Tapping one
     /// asks it immediately.
-    private static let topicChips: [(label: String, question: String)] = [
+    private static let baseTopicChips: [(label: String, question: String)] = [
         ("Yesterday", "How much did I eat yesterday?"),
         ("Today", "How much have I eaten today?"),
         ("Weight", "What is my weight trend?"),
@@ -47,6 +48,20 @@ struct PhilosopherStubView: View {
         ("Targets", "What are my targets?"),
     ]
 
+    /// Patch 376: the Cycle chip exists only while cycle
+    /// tracking is actually running (female + opted in) — the
+    /// philosopher follows the same hidden-menu gate as
+    /// Settings, so it never advertises the feature to a
+    /// profile it is hidden from.
+    private var topicChips: [(label: String, question: String)] {
+        var chips = Self.baseTopicChips
+        if let profile = profiles.first,
+           cycleTrackingActive(sex: profile.sex, enabled: profile.cycleTrackingEnabled) {
+            chips.append(("Cycle", "What phase of my cycle am I in?"))
+        }
+        return chips
+    }
+
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: PlatonLayout.gap) {
@@ -56,7 +71,7 @@ struct PhilosopherStubView: View {
 
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: PlatonLayout.gapRow) {
-                        ForEach(Self.topicChips, id: \.label) { chip in
+                        ForEach(topicChips, id: \.label) { chip in
                             Button { question = chip.question; answerQuestion() } label: {
                                 PlatonChip(text: chip.label)
                                     .frame(minHeight: 44)
@@ -109,6 +124,7 @@ struct PhilosopherStubView: View {
         data.recipes = recipes
         data.customFoods = customFoods
         data.customDrinks = customDrinks
+        data.cycleStates = cycleStates
         data.dailyCheckIns = dailyCheckInHistory(from: dailyCheckInHistoryRaw)
         data.exercises = ExerciseLibrary.loadAll()
         answer = PhilosopherEngine.answer(question: question, data: data, now: Date())
@@ -132,6 +148,7 @@ struct PhilosopherData {
     var recipes: [Recipe] = []
     var customFoods: [CustomFood] = []
     var customDrinks: [CustomDrink] = []
+    var cycleStates: [CycleState] = []
     var dailyCheckIns: [DailyCheckInEntry] = []
     var exercises: [ExerciseEntry] = []
 }
@@ -331,6 +348,16 @@ extension PhilosopherEngine {
         if ctx.has(["checkin"]) || (ctx.has(["check"]) && ctx.has(["in"]))
             || ctx.has(["soreness", "sore", "readiness", "sleep", "slept"]) {
             return checkInAnswer(ctx)
+        }
+        // Patch 376: menstrual cycle before mesocycle, so
+        // "what phase of my cycle" never reads as training.
+        // Bare "cycle" routes here only while tracking is
+        // running; otherwise it stays a mesocycle word.
+        if ctx.has(["period", "menstrual", "ovulation", "ovulating", "luteal", "follicular"])
+            || (ctx.has(["cycle"])
+                && cycleTrackingActive(sex: ctx.profile?.sex,
+                                       enabled: ctx.profile?.cycleTrackingEnabled ?? false)) {
+            return cycleAnswer(ctx)
         }
         if ctx.has(["mesocycle", "deload"]) || (ctx.has(["program"]) && !ctx.has(["saved"])) {
             return programAnswer(ctx)
@@ -865,6 +892,44 @@ extension PhilosopherEngine {
         if lines.isEmpty {
             return "No check-ins are recorded yet. The weekly check-in lives on the Dashboard, and the daily soreness and sleep check-in runs while a mesocycle is on."
         }
+        return lines.joined(separator: " ")
+    }
+
+    // MARK: Cycle (Patch 376)
+
+    /// Reads the logged period starts only. Female-only gate
+    /// first: a non-female profile gets the plain availability
+    /// line, never phase data. Discreet mode hides the
+    /// Dashboard pill, not an answer the user just asked for.
+    static func cycleAnswer(_ ctx: Context) -> String {
+        guard let profile = ctx.profile,
+              cycleTrackingAvailable(sex: profile.sex) else {
+            return "Cycle tracking only appears when the profile sex is female, so there is nothing to read here."
+        }
+        guard profile.cycleTrackingEnabled else {
+            return "Cycle tracking is off. Turn it on in Settings \u{2192} Cycle tracking and log a period start, and I can read your phase and next predicted period from it."
+        }
+        let starts = ctx.data.cycleStates.first?.periodStarts ?? []
+        guard let last = starts.max(),
+              let result = phaseForCycle(
+                lastPeriodStart: last,
+                averageCycleLengthDays: starts.count >= 2
+                    ? ctx.data.cycleStates.first?.averageCycleLengthDays : nil,
+                today: ctx.now)
+        else {
+            return "Cycle tracking is on, but no period start is logged yet. Log one from the daily weigh-in or Settings \u{2192} Cycle tracking."
+        }
+        var lines = ["Day \(result.cycleDay) of your cycle \u{2014} \(cyclePhaseName(result.phase).lowercased()). Last period started \(dateLabel(last))."]
+        if let average = averageCycleLengthDays(starts: starts) {
+            lines.append("Your logged cycles average \(average) days.")
+        }
+        if let next = predictedNextStart(starts: starts, today: ctx.now) {
+            lines.append("Next period predicted around \(dateLabel(next)) \u{2014} a prediction from your logged cycles, never certain.")
+        }
+        if let note = cycleScaleContextNote(result.phase) {
+            lines.append(note)
+        }
+        lines.append("Your calorie and macro targets do not change by phase.")
         return lines.joined(separator: " ")
     }
 

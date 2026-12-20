@@ -531,7 +531,12 @@ struct ExportView: View {
     /// placeholder row for an empty one), and tape rows count
     /// one placeholder row per tape-less photo/tape set.
     private var exportSections: [ExportSection] {
-        [
+        // Patch 376: the Cycle starts section follows the
+        // female-only gate — hidden for a male/unset profile,
+        // unless starts were actually logged earlier, because
+        // hiding a user's own data from export would trap it.
+        // Export All still carries the file either way.
+        let sections: [ExportSection] = [
             ExportSection(name: "Weigh-ins", filename: "weigh-ins.csv", rowCount: weighIns.count) {
                 CSVExportService.weighInsCSV(weighIns)
             },
@@ -601,6 +606,10 @@ struct ExportView: View {
                 CSVExportService.userDefaultsCSV()
             },
         ]
+        let cycleVisible = cycleTrackingAvailable(sex: profiles.first?.sex)
+            || !cycleStates.flatMap { $0.periodStarts }.isEmpty
+        return cycleVisible ? sections
+            : sections.filter { $0.filename != "cycle-starts.csv" }
     }
 
     /// Data rows in user-defaults.csv (header excluded).

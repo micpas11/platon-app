@@ -239,17 +239,16 @@ struct SettingsView: View {
                         subtitle: pelotonSubtitle(profile),
                     detail: .peloton)
 
-                    // Cycle tracking: only visible when sex == female.
-                    if profile.sex == .female {
+                    // Cycle tracking: female only (Patch 376) —
+                    // no row at all for a male/unset profile.
+                    if cycleTrackingAvailable(sex: profile.sex) {
                         // Patch 67 (V-69): the row carries BOTH the
                         // shared `.meso-switch` toggle AND the
                         // chevron (static HTML L4397–4402).
                         settingsRow(
                             icon: "calendar.badge.clock",
                             title: "Cycle tracking",
-                            subtitle: profile.cycleTrackingEnabled
-                                ? (profile.cycleDiscreetMode ? "On · discreet mode" : "On")
-                                : "Off — period tracking",
+                            subtitle: cycleRowSubtitle(profile),
                             showChevron: true,
                         detail: .cycle)
                     }
@@ -882,6 +881,12 @@ struct SettingsView: View {
             // hidden, so without it there is no on-screen path
             // to cycle tracking at all — removal risks
             // behavior. FLAGGED for a parent call.
+            // Patch 376: the detail page gates itself too — a
+            // stale navigation path or a sex change while this
+            // page is open can never show the toggle to a
+            // non-female profile. Empty, not an explainer: the
+            // menu is hidden, full stop.
+            if cycleTrackingAvailable(sex: profile.sex) {
             VStack(alignment: .leading, spacing: PlatonLayout.gap) {
                 mesoToggleRow(label: "Cycle tracking", isOn: cycleEnabledBinding(profile))
                 setNoteText("Opt-in, and separate from everything else in your profile. When it's on, you can log a period start from the daily weigh-in, and your Dashboard shows your current cycle phase with guidance for that phase.")
@@ -907,21 +912,24 @@ struct SettingsView: View {
                     setNoteText("Optional — the date your most recent period began. You can change it any time, or log a new period from the daily weigh-in instead.")
                     mesoToggleRow(label: "Discreet mode", isOn: cycleDiscreetBinding(profile))
                     setNoteText("Discreet mode hides the cycle phase from your Dashboard. Tracking and logging keep working exactly the same.")
-                    if profile.cycleDiscreetMode,
-                       let starts = cycleStates.first?.periodStarts, !starts.isEmpty {
-                        Divider()
-                        NavigationLink {
-                            CycleTrackingView()
-                        } label: {
-                            Text("Open cycle tracking")
-                                .font(.system(size: PlatonType.body, weight: .semibold))
-                                .foregroundStyle(PlatonColor.accent)
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel("Open cycle tracking")
+                    // Patch 376: always offer the way in while
+                    // tracking is on — before, a non-discreet
+                    // user with no period logged yet had no path
+                    // to the guidance/calendar page at all (the
+                    // Dashboard pill needs a logged start).
+                    Divider()
+                    NavigationLink {
+                        CycleTrackingView()
+                    } label: {
+                        Text("Open cycle tracking")
+                            .font(.system(size: PlatonType.body, weight: .semibold))
+                            .foregroundStyle(PlatonColor.accent)
                     }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Open cycle tracking")
                 }
                 setNoteText(cycleStatusNote(profile))
+            }
             }
         case .profile, .goal, .export, .legal, .cycleLog, .peloton, .mesocycle, .nutrition:
             // Handled by their own detailDestination branches
@@ -1071,6 +1079,24 @@ struct SettingsView: View {
         case .unreadable:
             return "On — sign-in could not be read"
         }
+    }
+
+    /// Patch 376: the Settings row reads the live cycle —
+    /// day and phase when a period is logged, discreet named,
+    /// plain On/Off otherwise — so the row itself carries the
+    /// incorporation, not just a switch state.
+    private func cycleRowSubtitle(_ profile: Profile) -> String {
+        guard profile.cycleTrackingEnabled else { return "Off — period tracking" }
+        let discreet = profile.cycleDiscreetMode ? " · discreet mode" : ""
+        guard let starts = cycleStates.first?.periodStarts,
+              let last = starts.max(),
+              let result = phaseForCycle(
+                lastPeriodStart: last,
+                averageCycleLengthDays: starts.count >= 2
+                    ? cycleStates.first?.averageCycleLengthDays : nil,
+                today: Date())
+        else { return "On\(discreet)" }
+        return "Day \(result.cycleDay) · \(cyclePhaseName(result.phase))\(discreet)"
     }
 
     /// Cycle panel status note (JS `renderCycleSettings`,

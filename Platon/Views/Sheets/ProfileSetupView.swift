@@ -1262,6 +1262,15 @@ struct ProfileSetupView: View {
         // Trimmed: a spaces-only first name is blank, not a name.
         profile.firstName = firstName.trimmingCharacters(in: .whitespaces)
         profile.sex = sex
+        // Patch 376: cycle tracking is female only. Saving a
+        // non-female sex switches tracking (and discreet mode)
+        // off in the same save; logged starts are kept, hidden,
+        // and tracking must be opted into again if the profile
+        // becomes female later.
+        if sex != .female {
+            profile.cycleTrackingEnabled = false
+            profile.cycleDiscreetMode = false
+        }
         // Only assign age when a value was entered and parsed.
         // Validation blocks blank/invalid input before this runs;
         // the guard here is defence in depth so a blank field can

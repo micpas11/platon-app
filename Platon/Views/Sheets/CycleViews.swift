@@ -27,7 +27,8 @@ import SwiftData
 /// Whether cycle tracking may render for a profile. Pure helper,
 /// kept at file scope so tests can pin the gate without views.
 func cycleTrackingVisible(sex: Sex?) -> Bool {
-    sex == .female
+    // Patch 376: one gate in Logic, asked by every surface.
+    cycleTrackingAvailable(sex: sex)
 }
 
 /// Phase guidance copy, verbatim from the v.126 test build's
@@ -894,14 +895,7 @@ func cyclePhaseLabel(lastPeriodStart: Date, averageCycleLengthDays: Int?) -> Str
         averageCycleLengthDays: averageCycleLengthDays,
         today: Date()
     ) else { return "—" }
-    let name: String
-    switch result.phase {
-    case .period: name = "Your period"
-    case .follicular: name = "Follicular phase"
-    case .ovulation: name = "Ovulation window"
-    case .luteal: name = "Luteal phase"
-    }
-    return "Day \(result.cycleDay) · \(name)"
+    return "Day \(result.cycleDay) · \(cyclePhaseName(result.phase))"
 }
 
 private struct CycleLogSheet: View {

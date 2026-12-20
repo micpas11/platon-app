@@ -1397,6 +1397,24 @@ final class CycleLogicTests: XCTestCase {
         XCTAssertEqual(try XCTUnwrap(predictedNextStart(starts: starts)), expected)
     }
 
+    // Patch 376: female-only gate. Available only for female;
+    // active only when available AND opted in, so a stored
+    // enabled flag on a male/unset profile reads as off.
+    func testCycleTrackingFemaleOnlyGate() {
+        XCTAssertTrue(cycleTrackingAvailable(sex: .female))
+        XCTAssertFalse(cycleTrackingAvailable(sex: .male))
+        XCTAssertFalse(cycleTrackingAvailable(sex: nil))
+        XCTAssertTrue(cycleTrackingActive(sex: .female, enabled: true))
+        XCTAssertFalse(cycleTrackingActive(sex: .female, enabled: false))
+        XCTAssertFalse(cycleTrackingActive(sex: .male, enabled: true))
+        XCTAssertFalse(cycleTrackingActive(sex: nil, enabled: true))
+        XCTAssertEqual(cyclePhaseName(.luteal), "Luteal phase")
+        XCTAssertNotNil(cycleScaleContextNote(.luteal))
+        XCTAssertNotNil(cycleScaleContextNote(.period))
+        XCTAssertNil(cycleScaleContextNote(.follicular))
+        XCTAssertNil(cycleScaleContextNote(.ovulation))
+    }
+
     // Period days are offsets 0-4 from a logged start: Nov 1-5 true,
     // Nov 6 false, Oct 31 (before the start) false. The predicted
     // window is NOT counted: Nov 29-30 (around the predicted Nov 29
