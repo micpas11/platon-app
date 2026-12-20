@@ -3445,6 +3445,10 @@ struct LogRecipePage: View {
     /// opens (not per render — these are database lookups).
     @State private var enrichedItems: [SavedMealItem]
     @State private var editingStepIndex: Int?
+    /// Patch 351.1 (user call): adding a step reuses the
+    /// same editor as editing one; this flag is what tells
+    /// Save to append instead of replace.
+    @State private var isAddingStep = false
     @State private var editingStepText = ""
     @State private var showStepSaveFailed = false
 
@@ -3504,10 +3508,11 @@ struct LogRecipePage: View {
                     title: "Ingredients",
                     trailing: "\(items.count) " + (items.count == 1 ? "ingredient" : "ingredients"))
                 ingredientRows
-                if !steps.isEmpty {
-                    PlatonSectionHeader(title: "Instructions")
-                    instructionsCard
-                }
+                // Patch 351.1: the section always shows, even
+                // with no steps yet — the Add step row is how
+                // the first step gets in.
+                PlatonSectionHeader(title: "Instructions")
+                instructionsCard
                 if !nutritionFactRows.isEmpty {
                     PlatonSectionHeader(title: "Nutrition facts")
                     nutritionFactsCard
@@ -3543,12 +3548,17 @@ struct LogRecipePage: View {
     /// Patch 351: swipe Edit on an instruction step opens
     /// this editor; Save writes the step back to the recipe
     /// immediately (auto-save rule, no second confirmation).
+    /// Patch 351.1: the Add step row opens the same editor
+    /// empty, and Save appends the new step instead.
     @ViewBuilder
     private var stepEditorOverlay: some View {
-        if editingStepIndex != nil {
+        if editingStepIndex != nil || isAddingStep {
             PlatonPopDialog(
-                title: "Edit instruction",
-                onClose: { editingStepIndex = nil }
+                title: isAddingStep ? "Add instruction" : "Edit instruction",
+                onClose: {
+                    editingStepIndex = nil
+                    isAddingStep = false
+                }
             ) {
                 VStack(alignment: .leading, spacing: PlatonLayout.gapRow) {
                     TextEditor(text: $editingStepText)
@@ -3564,7 +3574,9 @@ struct LogRecipePage: View {
                                 .stroke(PlatonColor.line, lineWidth: 1)
                         )
                         .accessibilityLabel("Instruction text")
-                    Button("Save changes") { saveEditedStep() }
+                    Button(isAddingStep ? "Add step" : "Save changes") {
+                        saveStepEditor()
+                    }
                         .platonPopStart()
                         .disabled(editingStepText
                             .trimmingCharacters(in: .whitespacesAndNewlines)
@@ -3587,16 +3599,26 @@ struct LogRecipePage: View {
         }
     }
 
-    private func saveEditedStep() {
-        guard let index = editingStepIndex, steps.indices.contains(index) else {
+    private func saveStepEditor() {
+        let text = editingStepText
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else { return }
+        var updated = steps
+        if isAddingStep {
+            // Patch 351.1: a new step lands at the end,
+            // numbered after the existing steps.
+            updated.append(text)
+        } else if let index = editingStepIndex,
+                  steps.indices.contains(index) {
+            updated[index] = text
+        } else {
             editingStepIndex = nil
+            isAddingStep = false
             return
         }
-        var updated = steps
-        updated[index] = editingStepText
-            .trimmingCharacters(in: .whitespacesAndNewlines)
         if persistSteps(updated) {
             editingStepIndex = nil
+            isAddingStep = false
         }
     }
 
@@ -3633,11 +3655,14 @@ struct LogRecipePage: View {
     }
 
     /// Patch 347: numbered instruction steps (Patch 275
-    /// first showed them, in the header). A recipe with no
-    /// instructions shows no section. Patch 351 (user call):
-    /// each step is its own swipe row — swipe left for Edit
-    /// and Delete, same motion and blocks as the Nutrition
-    /// food rows; tapping a closed step edits it too.
+    /// first showed them, in the header). Patch 351 (user
+    /// call): each step is its own swipe row — swipe left
+    /// for Edit and Delete, same motion and blocks as the
+    /// Nutrition food rows; tapping a closed step edits it
+    /// too. Patch 351.1 (user call): an Add step row under
+    /// the steps appends a new one through the same editor,
+    /// and the section shows even when a recipe has no
+    /// steps yet, so the first step can be added.
     private var instructionsCard: some View {
         VStack(spacing: PlatonLayout.gapRow) {
             ForEach(Array(steps.enumerated()), id: \.offset) { index, step in
@@ -3646,12 +3671,42 @@ struct LogRecipePage: View {
                     step: step,
                     onEdit: {
                         editingStepText = step
+                        isAddingStep = false
                         editingStepIndex = index
                     },
                     onDelete: { deleteStep(at: index) }
                 )
             }
+            addStepRow
         }
+    }
+
+    /// Patch 351.1: "+ Add step" card row, same card style
+    /// as the step rows above it. Opens the step editor
+    /// empty; the new step appends at the end.
+    private var addStepRow: some View {
+        Button {
+            editingStepText = ""
+            editingStepIndex = nil
+            isAddingStep = true
+        } label: {
+            HStack(spacing: 7) {
+                Image(systemName: "plus")
+                    .font(.system(size: PlatonType.body, weight: .semibold))
+                Text("Add step")
+                    .font(.system(size: PlatonType.body, weight: .semibold))
+            }
+            .foregroundStyle(PlatonColor.accent)
+            .frame(maxWidth: .infinity)
+            .padding(.horizontal, PlatonLayout.cardPadH)
+            .padding(.vertical, PlatonLayout.cardPadV)
+            .frame(minHeight: PlatonLayout.hitTarget)
+            .background(PlatonColor.surface)
+            .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS, style: .continuous))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Add instruction step")
     }
 
     /// Patch 347: nutrition facts for the picked portion —
