@@ -1063,3 +1063,63 @@ final class DescribeMealParserTests: XCTestCase {
         XCTAssertTrue(parseDescribedMeal("for breakfast").isEmpty)
     }
 }
+
+// MARK: - Patch 351: database micros for recipe ingredients
+
+final class Patch351DatabaseMicrosTests: XCTestCase {
+    private func bananaFood() -> FoodItem {
+        FoodItem(
+            name: "Banana", brand: nil, serving: 100, servingUnit: "g",
+            calories: 89, protein: 1.1, carbs: 22.8, fat: 0.3,
+            fiber: 2.6, sugar: 12.2, sodium: 1,
+            barcode: nil, source: "test", servingWeightGrams: 100,
+            vitaminC: 8.7, calcium: 5, iron: 0.26,
+            magnesium: 27, potassium: 358, zinc: 0.15)
+    }
+
+    func testMissingMicrosScaleByGramWeight() {
+        // 240 g of banana, micros blank (the imported shape);
+        // zinc carries the shifted-file gram weight.
+        let item = SavedMealItem(
+            name: "Banana", calories: 214, protein: 3, carbs: 55,
+            fat: 1, servingAmount: 240, servingUnit: "g",
+            fiber: 6.2, sugar: 29.3, sodium: 2.4, zinc: 240)
+        let filled = item.fillingMissingNutrients(from: bananaFood())
+        XCTAssertEqual(filled.potassium ?? 0, 358 * 2.4, accuracy: 0.001)
+        XCTAssertEqual(filled.magnesium ?? 0, 27 * 2.4, accuracy: 0.001)
+        XCTAssertEqual(filled.vitaminC ?? 0, 8.7 * 2.4, accuracy: 0.001)
+        // Shifted zinc (240 = gram weight) is replaced, not kept.
+        XCTAssertEqual(filled.zinc ?? 0, 0.15 * 2.4, accuracy: 0.001)
+        // Listed values win over the database.
+        XCTAssertEqual(filled.fiber ?? 0, 6.2, accuracy: 0.001)
+        XCTAssertEqual(filled.sodium ?? 0, 2.4, accuracy: 0.001)
+    }
+
+    func testUnitWeightBridgeScales() {
+        // 2 eggs at 50 g each against a 50 g database serving.
+        let egg = FoodItem(
+            name: "Egg", brand: nil, serving: 1, servingUnit: "egg",
+            calories: 72, protein: 6.3, carbs: 0.4, fat: 5,
+            fiber: 0, sugar: 0.2, sodium: 71,
+            barcode: nil, source: "test", servingWeightGrams: 50,
+            cholesterol: 186, vitaminD: 1.1, calcium: 28, iron: 0.9)
+        let item = SavedMealItem(
+            name: "Egg", calories: 144, protein: 12.6, carbs: 0.8,
+            fat: 10, servingAmount: 2, servingUnit: "egg",
+            weightPerServingUnit: 50)
+        let filled = item.fillingMissingNutrients(from: egg)
+        XCTAssertEqual(filled.cholesterol ?? 0, 372, accuracy: 0.001)
+        XCTAssertEqual(filled.iron ?? 0, 1.8, accuracy: 0.001)
+    }
+
+    func testNoHonestScaleLeavesMissing() {
+        // No gram bridge and no calories to price by: the
+        // values stay missing rather than being invented.
+        let item = SavedMealItem(
+            name: "Mystery", calories: 0, protein: 0, carbs: 0,
+            fat: 0, servingAmount: 1, servingUnit: "packet")
+        let filled = item.fillingMissingNutrients(from: bananaFood())
+        XCTAssertNil(filled.potassium)
+        XCTAssertNil(filled.zinc)
+    }
+}

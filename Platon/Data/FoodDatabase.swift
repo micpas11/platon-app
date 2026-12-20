@@ -3179,3 +3179,165 @@ static let foodRemapV2: [String: String] = [
         return true
     }
 }
+
+// MARK: - Patch 351: recipe/snapshot micros from the database
+
+/// Patch 351 (user, Dec 20, 2026): recipe ingredients imported
+/// from CSV carry macros + fiber/sugar/sodium, but the
+/// micronutrient columns arrive blank, so the recipe page's
+/// Nutrition facts showed only three rows. The foods are in
+/// the bundled database — retrieve the missing nutrients from
+/// there instead of leaving them blank. Only missing values
+/// are filled (a listed value always wins; zinc goes through
+/// `listedZinc`, so the shifted-file gram weights count as
+/// missing and are replaced). Lookup is by the ingredient's
+/// stored `foodKey` (barcode = exact product) first, then by
+/// exact name, with a brand guard on the name path so a
+/// same-named different product never donates its numbers.
+/// Scaling is by gram weight (ingredient grams over the
+/// database serving's grams); when either side has no gram
+/// bridge, the calorie ratio prices it — the same way the
+/// imported macros were derived. No match or no honest scale
+/// leaves the value missing, never invented.
+extension SavedMealItem {
+    var isMissingListedNutrients: Bool {
+        fiber == nil || sugar == nil || sodium == nil
+            || cholesterol == nil || vitaminC == nil
+            || vitaminD == nil || vitaminB12 == nil
+            || calcium == nil || iron == nil
+            || magnesium == nil || potassium == nil
+            || listedZinc == nil
+    }
+
+    /// Grams in the ingredient amount as listed, when a bridge
+    /// is known; nil when the unit has no verified weight.
+    var listedGramWeight: Double? {
+        guard servingAmount.isFinite, servingAmount > 0 else { return nil }
+        let unit = servingUnit.lowercased()
+            .trimmingCharacters(in: .whitespaces)
+            .trimmingCharacters(in: CharacterSet(charactersIn: "."))
+        switch unit {
+        case "g", "gr", "gm", "gram", "grams", "ml":
+            return servingAmount
+        case "kg":
+            return servingAmount * 1000
+        case "oz", "oza":
+            return servingAmount * 28.3495
+        case "lb", "lbs":
+            return servingAmount * 453.592
+        default:
+            break
+        }
+        if let bridge = weightPerServingUnit, bridge > 0, bridge.isFinite {
+            return servingAmount * bridge
+        }
+        if let weights = unitWeightsGrams {
+            for (key, grams) in weights where grams > 0 && grams.isFinite {
+                let normalized = key.lowercased()
+                    .trimmingCharacters(in: .whitespaces)
+                    .trimmingCharacters(in: CharacterSet(charactersIn: "."))
+                if normalized == unit {
+                    return servingAmount * grams
+                }
+            }
+        }
+        return nil
+    }
+
+    func fillingMissingNutrients(from food: FoodItem) -> SavedMealItem {
+        let dbGrams: Double? = {
+            if let grams = food.servingWeightGrams, grams > 0, grams.isFinite {
+                return grams
+            }
+            let unit = food.servingUnit.lowercased()
+                .trimmingCharacters(in: .whitespaces)
+                .trimmingCharacters(in: CharacterSet(charactersIn: "."))
+            guard food.serving.isFinite, food.serving > 0 else { return nil }
+            switch unit {
+            case "g", "gr", "gm", "gram", "grams", "ml":
+                return food.serving
+            case "kg":
+                return food.serving * 1000
+            case "oz", "oza":
+                return food.serving * 28.3495
+            case "lb", "lbs":
+                return food.serving * 453.592
+            default:
+                return nil
+            }
+        }()
+        let factor: Double?
+        if let ingredientGrams = listedGramWeight, let dbGrams {
+            factor = ingredientGrams / dbGrams
+        } else if calories > 0, calories.isFinite,
+                  food.calories > 0, food.calories.isFinite {
+            factor = calories / food.calories
+        } else {
+            factor = nil
+        }
+        guard let factor, factor.isFinite,
+              factor >= 0.0001, factor <= 1000 else { return self }
+        func scaled(_ value: Double?) -> Double? {
+            guard let value, value.isFinite, value >= 0 else { return nil }
+            let result = value * factor
+            return result.isFinite ? result : nil
+        }
+        var filled = self
+        if filled.fiber == nil { filled.fiber = scaled(food.fiber) }
+        if filled.sugar == nil { filled.sugar = scaled(food.sugar) }
+        if filled.sodium == nil { filled.sodium = scaled(food.sodium) }
+        if filled.cholesterol == nil { filled.cholesterol = scaled(food.cholesterol) }
+        if filled.vitaminC == nil { filled.vitaminC = scaled(food.vitaminC) }
+        if filled.vitaminD == nil { filled.vitaminD = scaled(food.vitaminD) }
+        if filled.vitaminB12 == nil { filled.vitaminB12 = scaled(food.vitaminB12) }
+        if filled.calcium == nil { filled.calcium = scaled(food.calcium) }
+        if filled.iron == nil { filled.iron = scaled(food.iron) }
+        if filled.magnesium == nil { filled.magnesium = scaled(food.magnesium) }
+        if filled.potassium == nil { filled.potassium = scaled(food.potassium) }
+        if filled.listedZinc == nil { filled.zinc = scaled(food.zinc) }
+        return filled
+    }
+}
+
+extension Array where Element == SavedMealItem {
+    /// Patch 351: fill every ingredient's missing nutrients
+    /// from the bundled database (see `SavedMealItem` above).
+    /// Name lookups batch into one query; ingredients that
+    /// already list everything are never looked up.
+    func fillingMissingNutrientsFromDatabase() -> [SavedMealItem] {
+        var resolved: [Int: FoodItem] = [:]
+        var namesToResolve: [String] = []
+        for (index, item) in enumerated() where item.isMissingListedNutrients {
+            if let key = item.foodKey,
+               !key.trimmingCharacters(in: .whitespaces).isEmpty,
+               let food = FoodDatabase.lookupByFoodKey(key) {
+                resolved[index] = food
+            } else {
+                namesToResolve.append(item.name)
+            }
+        }
+        let byName = namesToResolve.isEmpty
+            ? [:]
+            : FoodDatabase.lookupItemsByNames(namesToResolve)
+        return enumerated().map { index, item in
+            guard item.isMissingListedNutrients else { return item }
+            if let food = resolved[index] {
+                return item.fillingMissingNutrients(from: food)
+            }
+            guard let food = byName[item.name] else { return item }
+            // Brand guard on the name path: a same-named
+            // different product must not donate its numbers.
+            // "Generic" (the imported placeholder) and a
+            // missing brand on either side pass.
+            if let brand = item.brand?.trimmingCharacters(in: .whitespaces),
+               !brand.isEmpty, brand.lowercased() != "generic",
+               let foodBrand = food.brand?.trimmingCharacters(in: .whitespaces),
+               !foodBrand.isEmpty {
+                let lhs = brand.lowercased()
+                let rhs = foodBrand.lowercased()
+                guard lhs.contains(rhs) || rhs.contains(lhs) else { return item }
+            }
+            return item.fillingMissingNutrients(from: food)
+        }
+    }
+}

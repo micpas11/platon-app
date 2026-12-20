@@ -1547,7 +1547,10 @@ struct NutritionView: View {
 /// goes through `listedZinc`, so the shifted-file gram
 /// weights stored as zinc never reach the day.
 func platonLogRecipe(_ recipe: Recipe, to meal: Meal, servings: Double, on date: Date, context modelContext: ModelContext) -> Bool {
-    let items = recipe.ingredientItems
+    // Patch 351: missing micros retrieved from the bundled
+    // database, so the logged row carries them even for
+    // recipes stored before import-time enrichment.
+    let items = recipe.ingredientItems.fillingMissingNutrientsFromDatabase()
     guard servings > 0, servings.isFinite, recipe.servings >= 1, !items.isEmpty else { return false }
     let scale = servings / Double(recipe.servings)
     guard scale.isFinite, scale > 0 else { return false }
@@ -3429,12 +3432,38 @@ struct LogRecipePage: View {
     /// for — the meal the recipe logs to, with no picker.
     var initialMeal: Meal = .breakfast
 
+    @Environment(\.modelContext) private var modelContext
+
     @State private var servings: Double = 1
     @State private var showSaveFailed = false
+    /// Patch 351: instruction steps are editable/deletable by
+    /// swipe (user call), so the page holds them in state and
+    /// writes every change straight back to the recipe.
+    @State private var steps: [String]
+    /// Patch 351: ingredients with missing micros retrieved
+    /// from the bundled database, resolved once when the page
+    /// opens (not per render — these are database lookups).
+    @State private var enrichedItems: [SavedMealItem]
+    @State private var editingStepIndex: Int?
+    @State private var editingStepText = ""
+    @State private var showStepSaveFailed = false
+
+    init(recipe: Recipe, date: Date,
+         onLog: @escaping (_ meal: Meal, _ servings: Double) -> Bool,
+         initialMeal: Meal = .breakfast) {
+        self.recipe = recipe
+        self.date = date
+        self.onLog = onLog
+        self.initialMeal = initialMeal
+        _steps = State(initialValue: recipe.instructionSteps)
+        _enrichedItems = State(
+            initialValue: recipe.ingredientItems
+                .fillingMissingNutrientsFromDatabase())
+    }
 
     private var recipeServings: Int { max(recipe.servings, 1) }
     private var scale: Double { servings / Double(recipeServings) }
-    private var items: [SavedMealItem] { recipe.ingredientItems }
+    private var items: [SavedMealItem] { enrichedItems }
 
     private func scaledTotal(_ keyPath: KeyPath<SavedMealItem, Double>) -> Double {
         items.reduce(0) { $0 + $1[keyPath: keyPath] } * scale
@@ -3475,7 +3504,7 @@ struct LogRecipePage: View {
                     title: "Ingredients",
                     trailing: "\(items.count) " + (items.count == 1 ? "ingredient" : "ingredients"))
                 ingredientRows
-                if !recipe.instructionSteps.isEmpty {
+                if !steps.isEmpty {
                     PlatonSectionHeader(title: "Instructions")
                     instructionsCard
                 }
@@ -3493,6 +3522,7 @@ struct LogRecipePage: View {
             .disabled(items.isEmpty)
         }
         .platonPushedPage()
+        .overlay { stepEditorOverlay }
         .overlay {
             if showSaveFailed {
                 PlatonPopDialog(title: "Couldn't log this recipe", onClose: { showSaveFailed = false }) {
@@ -3510,43 +3540,118 @@ struct LogRecipePage: View {
         }
     }
 
+    /// Patch 351: swipe Edit on an instruction step opens
+    /// this editor; Save writes the step back to the recipe
+    /// immediately (auto-save rule, no second confirmation).
+    @ViewBuilder
+    private var stepEditorOverlay: some View {
+        if editingStepIndex != nil {
+            PlatonPopDialog(
+                title: "Edit instruction",
+                onClose: { editingStepIndex = nil }
+            ) {
+                VStack(alignment: .leading, spacing: PlatonLayout.gapRow) {
+                    TextEditor(text: $editingStepText)
+                        .font(.system(size: PlatonType.body))
+                        .foregroundStyle(PlatonColor.text)
+                        .scrollContentBackground(.hidden)
+                        .padding(PlatonLayout.gapRow)
+                        .frame(minHeight: 140)
+                        .background(PlatonColor.surface2)
+                        .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS, style: .continuous))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: PlatonLayout.radiusS, style: .continuous)
+                                .stroke(PlatonColor.line, lineWidth: 1)
+                        )
+                        .accessibilityLabel("Instruction text")
+                    Button("Save changes") { saveEditedStep() }
+                        .platonPopStart()
+                        .disabled(editingStepText
+                            .trimmingCharacters(in: .whitespacesAndNewlines)
+                            .isEmpty)
+                }
+                .padding(.top, 8)
+            }
+        } else if showStepSaveFailed {
+            PlatonPopDialog(title: "Couldn't save that change", onClose: { showStepSaveFailed = false }) {
+                VStack(alignment: .leading, spacing: 0) {
+                    Text("That didn't save, so the instructions are unchanged. Tap again to retry.")
+                        .font(.system(size: PlatonType.body))
+                        .lineSpacing(16 * 0.55)
+                        .padding(.top, 8)
+                    Button("OK") { showStepSaveFailed = false }
+                        .platonPopStart()
+                        .padding(.top, 11)
+                }
+            }
+        }
+    }
+
+    private func saveEditedStep() {
+        guard let index = editingStepIndex, steps.indices.contains(index) else {
+            editingStepIndex = nil
+            return
+        }
+        var updated = steps
+        updated[index] = editingStepText
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        if persistSteps(updated) {
+            editingStepIndex = nil
+        }
+    }
+
+    private func deleteStep(at index: Int) {
+        guard steps.indices.contains(index) else { return }
+        var updated = steps
+        updated.remove(at: index)
+        persistSteps(updated)
+    }
+
+    /// Writes the steps to the stored recipe and saves at
+    /// once. On failure the stored steps are restored and a
+    /// plain dialog says so — never a silent no-op.
+    @discardableResult
+    private func persistSteps(_ updated: [String]) -> Bool {
+        let previous = steps
+        recipe.instructionSteps = updated
+        if modelContext.platonSave() {
+            steps = updated
+            return true
+        }
+        recipe.instructionSteps = previous
+        modelContext.platonSave()
+        showStepSaveFailed = true
+        return false
+    }
+
     private var header: some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(recipe.name)
                 .font(.system(size: PlatonType.title2, weight: .bold))
                 .foregroundStyle(PlatonColor.text)
-            Text("Makes \(recipeServings) \(recipeServings == 1 ? "serving" : "servings")\(recipe.totalWeightGrams.map { " · \($0.cleanNumber) g total" } ?? "") · \(items.count) \(items.count == 1 ? "ingredient" : "ingredients")")
-                .font(.system(size: PlatonType.sub, weight: .medium))
-                .foregroundStyle(PlatonColor.muted)
-            Text("Logging adds one \(recipe.name) row to \(initialMeal.label) on \(date.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day())), scaled to the portion.")
-                .font(.system(size: PlatonType.sub, weight: .medium))
-                .foregroundStyle(PlatonColor.muted)
         }
     }
 
-    /// Patch 347: numbered instruction steps in their own
-    /// card (Patch 275 first showed them, in the header).
-    /// A recipe with no instructions shows no section.
+    /// Patch 347: numbered instruction steps (Patch 275
+    /// first showed them, in the header). A recipe with no
+    /// instructions shows no section. Patch 351 (user call):
+    /// each step is its own swipe row — swipe left for Edit
+    /// and Delete, same motion and blocks as the Nutrition
+    /// food rows; tapping a closed step edits it too.
     private var instructionsCard: some View {
-        VStack(alignment: .leading, spacing: PlatonLayout.gapRow) {
-            ForEach(Array(recipe.instructionSteps.enumerated()), id: \.offset) { index, step in
-                HStack(alignment: .top, spacing: PlatonLayout.gapRow) {
-                    Text("\(index + 1)")
-                        .font(.system(size: PlatonType.sub, weight: .bold))
-                        .foregroundStyle(PlatonColor.accent)
-                        .monospacedDigit()
-                        .frame(minWidth: 18, alignment: .trailing)
-                    Text(step)
-                        .font(.system(size: PlatonType.sub, weight: .medium))
-                        .foregroundStyle(PlatonColor.text)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                }
+        VStack(spacing: PlatonLayout.gapRow) {
+            ForEach(Array(steps.enumerated()), id: \.offset) { index, step in
+                RecipeInstructionRow(
+                    number: index + 1,
+                    step: step,
+                    onEdit: {
+                        editingStepText = step
+                        editingStepIndex = index
+                    },
+                    onDelete: { deleteStep(at: index) }
+                )
             }
         }
-        .padding(.horizontal, PlatonLayout.cardPadH)
-        .padding(.vertical, PlatonLayout.cardPadV)
-        .background(PlatonColor.surface)
-        .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS, style: .continuous))
     }
 
     /// Patch 347: nutrition facts for the picked portion —
@@ -3706,6 +3811,80 @@ struct LogRecipePage: View {
         .padding(.vertical, PlatonLayout.cardPadV)
         .background(PlatonColor.surface)
         .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS, style: .continuous))
+    }
+}
+
+/// Patch 351: one instruction step as a swipe row — Edit
+/// (accent, pencil) and Delete (the shared block), built on
+/// the same `SwipeRowHost` translate-content motion as the
+/// Nutrition food rows, so the swipe feels identical
+/// everywhere. Tap-when-open closes; tap-when-closed edits.
+private struct RecipeInstructionRow: View {
+    var number: Int
+    var step: String
+    var onEdit: () -> Void
+    var onDelete: () -> Void
+
+    @State private var isOpen = false
+    private let actionsWidth: CGFloat = PlatonLayout.swipeActionWidth * 2
+
+    var body: some View {
+        SwipeRowHost(
+            actionsWidth: actionsWidth,
+            layout: .translateContent,
+            settleRule: .food,
+            settleDuration: 0.22,
+            settleDelay: 0,
+            cornerRadius: PlatonLayout.radiusS,
+            isOpen: $isOpen
+        ) {
+            HStack(alignment: .top, spacing: PlatonLayout.gapRow) {
+                Text("\(number)")
+                    .font(.system(size: PlatonType.sub, weight: .bold))
+                    .foregroundStyle(PlatonColor.accent)
+                    .monospacedDigit()
+                    .frame(minWidth: 18, alignment: .trailing)
+                Text(step)
+                    .font(.system(size: PlatonType.sub, weight: .medium))
+                    .foregroundStyle(PlatonColor.text)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .padding(.horizontal, PlatonLayout.cardPadH)
+            .padding(.vertical, PlatonLayout.cardPadV)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            // Opaque fill: a translucent one would let the
+            // actions ghost through the content (FoodRow rule).
+            .background(PlatonColor.surfaceSolid)
+            .contentShape(Rectangle())
+            .onTapGesture {
+                if isOpen {
+                    withAnimation(PlatonMotion.spring) { isOpen = false }
+                } else {
+                    onEdit()
+                }
+            }
+            .accessibilityLabel("Instruction \(number). \(step)")
+            .accessibilityHint("Swipe left to edit or delete")
+        } actions: {
+            HStack(spacing: 0) {
+                Button(action: onEdit) {
+                    VStack(spacing: 3) {
+                        Image(systemName: "pencil")
+                            .font(.system(size: PlatonType.body, weight: .semibold))
+                        Text("Edit")
+                            .font(.system(size: PlatonType.footnote, weight: .semibold))
+                            .tracking(PlatonType.trackingCaption)
+                    }
+                }
+                .frame(width: actionsWidth / 2)
+                .frame(maxHeight: .infinity)
+                .background(PlatonColor.accent)
+                .foregroundStyle(PlatonColor.buttonInk)
+                PlatonSwipeDeleteButton(width: actionsWidth / 2, action: onDelete)
+            }
+            .frame(width: actionsWidth)
+            .disabled(!isOpen)
+        }
     }
 }
 

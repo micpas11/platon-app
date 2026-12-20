@@ -3604,6 +3604,13 @@ enum CSVImportService {
             }
             groups[groupIndex].items.append(item)
         }
+        // Patch 351: missing micros are retrieved from the
+        // bundled database at import, so they persist and
+        // round-trip on export instead of staying blank.
+        for index in groups.indices {
+            groups[index].items =
+                groups[index].items.fillingMissingNutrientsFromDatabase()
+        }
         for group in groups {
             if let match = existing.first(where: {
                 $0.name == group.name
@@ -3974,6 +3981,14 @@ enum CSVImportService {
                 continue
             }
             groups[groupIndex].items.append(item)
+        }
+        // Patch 351: missing micros are retrieved from the
+        // bundled database at import (the Dec 20 recipes file
+        // carries them blank), so they persist and round-trip
+        // on export instead of staying blank.
+        for index in groups.indices {
+            groups[index].items =
+                groups[index].items.fillingMissingNutrientsFromDatabase()
         }
         // Patch 346: each stored recipe is matched at most
         // once per import, so two same-named groups update
