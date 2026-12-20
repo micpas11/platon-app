@@ -1642,7 +1642,7 @@ private struct CopyMealsPage: View {
 
     /// Sunday-first calendar: lead blanks = `first.getDay()`.
     private var calendar: Calendar {
-        var Cal = Calendar.current
+        var cal = Calendar.current
         cal.firstWeekday = 1
         return cal
     }
