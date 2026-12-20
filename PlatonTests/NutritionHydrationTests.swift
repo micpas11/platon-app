@@ -1008,3 +1008,58 @@ final class MicroTargetsTests: XCTestCase {
         XCTAssertEqual(microDaySums(entries: []).count, 12)
     }
 }
+
+// MARK: - Patch 335: Describe meal estimate parser
+
+final class DescribeMealParserTests: XCTestCase {
+    func testParsesMealIntoItemsWithPortions() {
+        let components = parseDescribedMeal(
+            "2 eggs, toast with butter and a cup of coffee"
+        )
+        XCTAssertEqual(components.count, 4)
+        XCTAssertEqual(components[0].quantity, 2)
+        XCTAssertNil(components[0].unit)
+        XCTAssertEqual(components[0].foodQuery, "eggs")
+        XCTAssertEqual(components[1].foodQuery, "toast")
+        XCTAssertNil(components[1].quantity)
+        XCTAssertEqual(components[2].foodQuery, "butter")
+        XCTAssertEqual(components[3].quantity, 1)
+        XCTAssertEqual(components[3].unit, "cup")
+        XCTAssertEqual(components[3].foodQuery, "coffee")
+    }
+
+    func testQuantitiesUnitsAndCompounds() {
+        let components = parseDescribedMeal(
+            "200g grilled chicken breast, 1 1/2 cups rice and mac and cheese"
+        )
+        XCTAssertEqual(components.count, 3)
+        XCTAssertEqual(components[0].quantity, 200)
+        XCTAssertEqual(components[0].unit, "g")
+        XCTAssertEqual(components[0].foodQuery, "grilled chicken breast")
+        XCTAssertEqual(components[1].quantity, 1.5)
+        XCTAssertEqual(components[1].unit, "cup")
+        XCTAssertEqual(components[1].foodQuery, "rice")
+        XCTAssertEqual(components[2].foodQuery, "mac and cheese")
+    }
+
+    func testTrailingAmountsAndNumberWords() {
+        let components = parseDescribedMeal(
+            "chicken 200g, two slices of toast, half a cup of oats"
+        )
+        XCTAssertEqual(components.count, 3)
+        XCTAssertEqual(components[0].quantity, 200)
+        XCTAssertEqual(components[0].unit, "g")
+        XCTAssertEqual(components[0].foodQuery, "chicken")
+        XCTAssertEqual(components[1].quantity, 2)
+        XCTAssertEqual(components[1].unit, "slice")
+        XCTAssertEqual(components[1].foodQuery, "toast")
+        XCTAssertEqual(components[2].quantity, 0.5)
+        XCTAssertEqual(components[2].unit, "cup")
+        XCTAssertEqual(components[2].foodQuery, "oats")
+    }
+
+    func testBlankAndOccasionOnlyParseEmpty() {
+        XCTAssertTrue(parseDescribedMeal("   ").isEmpty)
+        XCTAssertTrue(parseDescribedMeal("for breakfast").isEmpty)
+    }
+}

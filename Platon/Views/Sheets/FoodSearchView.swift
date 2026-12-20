@@ -201,18 +201,29 @@ struct FoodSearchView: View {
     @State private var searchTask: Task<Void, Never>?
     /// Patch 120 (N-18): the inline Describe bar's state. The
     /// pushed Describe page is gone; the bar lives on this root
-    /// page below the tiles, and its matches take over the list
-    /// area while active. The debounce task mirrors the
-    /// Describe page's 0.3s delay.
+    /// page below the tiles. Patch 335: Describe is a meal
+    /// estimate, not a search — the typed meal is parsed into
+    /// items with portions, each matched against the on-device
+    /// database, and the result opens the Item Log review
+    /// (totals, editable portions, meal picker) before anything
+    /// logs. No microphone (Patch 334), no server: parsing and
+    /// matching run entirely on this device.
     @State private var describeExpanded = false
     @State private var describeText = ""
-    @State private var describeResults: [FoodItem] = []
-    @State private var describeDidSearch = false
-    /// Patch 295: true from a Describe keystroke until its
-    /// search lands — stale matches stay visible but
-    /// untappable, like typed search (Patch 280).
-    @State private var describePending = false
-    @State private var describeSearchTask: Task<Void, Never>?
+    /// True while a meal estimate is being matched.
+    @State private var describeEstimating = false
+    /// Plain-language outcome shown under the bar when an
+    /// estimate matched nothing (partial matches are named on
+    /// the review page instead).
+    @State private var describeEstimateMessage: String?
+    /// Components of the last estimate that matched no food,
+    /// carried into the review page so they are never silently
+    /// dropped. Cleared with the queue.
+    @State private var describeUnmatched: [String] = []
+    /// True when the queue holds a Describe estimate, so the
+    /// review page says the items are estimated and to check
+    /// them. Cleared with the queue.
+    @State private var queueIsDescribeEstimate = false
     /// Monotonic generation of `runSearch` invocations: a detached
     /// bundled scan that finishes after a newer search started is
     /// stale and must not publish, even if its query string happens
@@ -452,13 +463,6 @@ struct FoodSearchView: View {
         return bundle
     }
 
-    /// Patch 120 (N-18): the inline Describe bar owns the list
-    /// area while expanded with non-blank text. Expanded but
-    /// blank, the normal branches show.
-    private var describeActive: Bool {
-        describeExpanded && !describeText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-    }
-
     // Patch 116 (F53): the active filter applied to the
     // browse lists — paired foods and Recents — and, since
     // Patch 283, to typed search results too. Filtering is
@@ -469,9 +473,8 @@ struct FoodSearchView: View {
     // off the search state and left typed results
     // unfiltered; the user approved filtering typed results
     // again, with the control visible on the Search Results
-    // header while typing. (The Describe flow keeps its own
-    // unfiltered list — Patch 117 settled Describe as
-    // unfiltered, and Patch 283 does not reopen it.)
+    // header while typing. (Describe is a meal estimate
+    // since Patch 335 and has no list to filter.)
     // Smart/All pass everything; see
     // `FoodSearchFilter.passes`.
     private var filteredPairedItems: [FoodItem] {
@@ -558,7 +561,7 @@ struct FoodSearchView: View {
         ].joined(separator: "|")
     }
 
-    /// In-list section label ("Describe matches"): the shared
+    /// In-list section label: the shared
     /// section header (Patch 206, F222). The typed-results
     /// Previously Logged / Other Results split is REMOVED
     /// (Patch 206, F154): it partitioned the engine's ranked
@@ -967,6 +970,10 @@ struct FoodSearchView: View {
 
     private func removeQueued(id: UUID) {
         queuedItems.removeAll { $0.id == id }
+        if queuedItems.isEmpty {
+            queueIsDescribeEstimate = false
+            describeUnmatched = []
+        }
     }
 
     /// Foods logged together with the queued foods, derived
@@ -1066,6 +1073,8 @@ struct FoodSearchView: View {
             storeLastUsedServing(foodKey: logged.foodKey, serving: logged.serving, in: .standard)
         }
         queuedItems = []
+        queueIsDescribeEstimate = false
+        describeUnmatched = []
         onLogged?(targetMeal)
         dismiss()
     }
@@ -1179,6 +1188,8 @@ struct FoodSearchView: View {
             ItemLogSummaryView(
                 queuedItems: $queuedItems, meal: meal, date: date,
                 onLog: { items, targetMeal in logQueuedItems(items, to: targetMeal) },
+                isDescribeEstimate: queueIsDescribeEstimate,
+                unmatchedItems: describeUnmatched,
                 pickMode: isPickMode,
                 onPick: { items in
                     onPickItems?(items)
@@ -1263,8 +1274,7 @@ struct FoodSearchView: View {
                             }
                             // Patch 120 (N-18): typing in the
                             // main field collapses the inline
-                            // Describe bar — the two searches
-                            // never share the list area.
+                            // Describe bar.
                             if describeExpanded { collapseDescribe() }
                             scheduleSearch()
                         }
@@ -1313,11 +1323,7 @@ struct FoodSearchView: View {
                         if !queuedItems.isEmpty {
                             selectedFoodsStrip
                         }
-                        if describeActive {
-                            // Patch 120 (N-18): the Describe
-                            // matches take over the list area.
-                            describeResultsList
-                        } else if showSmartSuggestions, !queuedItems.isEmpty, trimmedQuery.isEmpty, !filteredPairedItems.isEmpty {
+                        if showSmartSuggestions, !queuedItems.isEmpty, trimmedQuery.isEmpty, !filteredPairedItems.isEmpty {
                             pairedFoodsList
                         } else if trimmedQuery.isEmpty {
                             if recentItems.isEmpty {
@@ -1608,9 +1614,9 @@ struct FoodSearchView: View {
                 if describeExpanded {
                     collapseDescribe()
                 } else {
-                    // Patch 207: Describe results live in the
-                    // food list, so opening the bar from the
-                    // Meals tab switches to Food.
+                    // Patch 207: opening the bar from the
+                    // Meals tab switches to Food, where the
+                    // estimate review logs.
                     if tab == .meals { tab = .food }
                     describeExpanded = true
                 }
@@ -1664,10 +1670,7 @@ struct FoodSearchView: View {
     /// row — now renders at the BOTTOM of the typed-search
     /// results list and the no-results empty state, only once
     /// a query is typed (never in the empty-query browse
-    /// state, never in the Describe list — except the Describe
-    /// EMPTY state, which Patch 150 (F103) gives this same row,
-    /// prefilled with the described text, mirroring the typed
-    /// empty state). Patch 128.1
+    /// state). Patch 128.1
     /// (user decision, Dec 10, 2026): the empty-state
     /// instance opens the form PREFILLED with the searched
     /// name (the removed pill's behavior, restored) via the
@@ -1716,21 +1719,16 @@ struct FoodSearchView: View {
         .padding(.top, 6)
     }
 
-    /// Patch 120 (N-18): the inline Describe bar — the pushed
-    /// Describe page's label + text area, living on the root
-    /// page below the tiles. The label copy is the pushed
-    /// page's; Patch 206 (W2-15) rewrote the label/placeholder
-    /// so the example obeys the all-words-in-one-food rule
-    /// ("two eggs and toast" could never match one food). The text area is 64pt min-height (about two
-    /// lines — assistant-chosen, the reference height is
-    /// unquoted). The placeholder sits at the text's first
-    /// line: 18pt horizontal (14pt padding + the text view's
-    /// ~4pt line-fragment inset) and 20pt vertical (12pt
-    /// padding + the ~8pt top text-container inset) — the
-    /// exact inset is device-only to confirm.
+    /// Patch 335: the inline Describe bar — a meal estimate,
+    /// BWS-style, built only from the on-device database.
+    /// Describe the whole meal ("2 eggs, toast with butter and
+    /// a cup of coffee"), tap Estimate meal, and the parsed
+    /// items with their portions and macros open in the Item
+    /// Log review to check and edit before logging. Nothing
+    /// logs from the bar itself, and no text leaves the phone.
     private var describeBar: some View {
         VStack(alignment: .leading, spacing: PlatonLayout.gapRow) {
-            Text("Describe one food — every word must match it. Matches come from the food database only.")
+            Text("Describe your meal. Each item is estimated from the food database on this device — you review and fix portions before anything logs.")
                 .font(.system(size: PlatonType.sub, weight: .medium))
                 .foregroundStyle(PlatonColor.muted)
             ZStack(alignment: .topLeading) {
@@ -1740,158 +1738,92 @@ struct FoodSearchView: View {
                     .scrollContentBackground(.hidden)
                     .padding(.horizontal, PlatonLayout.pillPadH)
                     .padding(.vertical, PlatonLayout.gap)
-                    .frame(minHeight: 44)
+                    .frame(minHeight: 64)
                     .background(PlatonColor.surface)
                     .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusMD, style: .continuous))
                 if describeText.isEmpty {
-                    Text("e.g. grilled chicken breast")
+                    Text("e.g. 2 eggs and toast with butter")
                         .font(.system(size: PlatonType.body))
                         .foregroundStyle(PlatonColor.muted)
-                        // Patch 295: match the editor's text
-                        // start (pillPadH + TextEditor inset)
-                        // so the placeholder does not jump when
-                        // typing begins.
                         .padding(.horizontal, PlatonLayout.pillPadH + 5)
                         .padding(.vertical, PlatonLayout.gap + 8)
                         .allowsHitTesting(false)
                 }
             }
+            if let describeEstimateMessage {
+                Text(describeEstimateMessage)
+                    .font(.system(size: PlatonType.sub, weight: .medium))
+                    .foregroundStyle(PlatonColor.muted)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            Button(describeEstimating ? "Estimating…" : "Estimate meal") {
+                estimateDescribedMeal()
+            }
+            .platonPrimary()
+            .disabled(describeEstimating
+                || describeText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            .opacity(describeText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? 0.55 : 1)
         }
-        .onChange(of: describeText) { _, newValue in
-            describeSearchTask?.cancel()
-            if newValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                describeResults = []
-                describeDidSearch = false
-                describePending = false
-                return
-            }
-            // Patch 295: stale matches dim/disable at once.
-            describePending = true
-            describeSearchTask = Task {
-                try? await Task.sleep(nanoseconds: 300_000_000)
-                guard !Task.isCancelled else { return }
-                runDescribeSearch()
-            }
+        .onChange(of: describeText) { _, _ in
+            // A new description invalidates the last outcome.
+            describeEstimateMessage = nil
         }
     }
 
-    /// Patch 120 (N-18): the Describe matches list — the same
-    /// `foodRow` as typed search (tap opens the detail; Back
-    /// returns to search with the bar state intact), under a
-    /// "Describe matches" header. Rows carry the queue circle
-    /// like any list row (the pushed page's rows had decorative
-    /// circles). No filter applies (Patch 117 settled Describe
-    /// as unfiltered). Empty: the reference copy, plus — Patch
-    /// 150 (F103) — the typed-search create-custom row,
-    /// prefilled with the described text.
-    private var describeResultsList: some View {
-        // Patch 261: favorite keys once per list.
-        let favoriteKeys = historyBundle.expandedFavoriteKeys
-        return ScrollView {
-            LazyVStack(spacing: 10) {
-                resultsSectionHeader("Describe matches")
-                if describePending {
-                    Text("Searching…")
-                        .font(.system(size: PlatonType.sub, weight: .medium))
-                        .foregroundStyle(PlatonColor.muted)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                }
-                if describeDidSearch, !describePending, describeResults.isEmpty {
-                    Text("No foods in the database match that description.")
-                        .font(.system(size: PlatonType.sub, weight: .medium))
-                        .foregroundStyle(PlatonColor.muted)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                    // Patch 150 (F103): the Describe empty state
-                    // gains the same create-custom row the typed
-                    // search shows — prefilled with the described
-                    // text, exactly as the typed empty state
-                    // prefills with the searched query. A
-                    // description with no matches must not
-                    // dead-end either.
-                    createCustomRow(
-                        centered: true,
-                        prefillName: describeText.trimmingCharacters(in: .whitespacesAndNewlines)
-                    )
-                }
-                ForEach(describeResults, id: \.id) { item in
-                    foodRow(item, favoriteKeys: favoriteKeys)
-                }
-            }
-        }
-        // Patch 295: previous description's rows cannot be
-        // tapped into logging the wrong food.
-        .disabled(describePending)
-        .opacity(describePending ? 0.55 : 1)
-    }
-
-    /// Patch 120 (N-18): the Describe search, moved from the
-    /// removed pushed page — same token matching over the
-    /// bundled database + the user's custom foods, same
-    /// favorite-first ordering. The root's `@Query` custom
-    /// foods and favorites feed it directly.
-    /// Patch 188 (F129): custom foods are filtered by the SAME
-    /// token/whole-query rule typed search uses (see
-    /// `runSearch`) — every described token in the name/brand,
-    /// or the whole described text as a substring of the name
-    /// or brand. Previously every custom food was merged in
-    /// unfiltered (`mergeCustomFoods` only dedupes), so
-    /// unrelated customs appeared for every description and
-    /// the no-match empty state could never show while any
-    /// custom food existed. Patch 206 (F154/F185): history
-    /// (boost/often) now feeds Describe and the search runs
-    /// detached over capped fetches; customs merge by rank.
-    private func runDescribeSearch() {
-        describeDidSearch = true
-        let text = describeText
-        let tokens = descriptionTokens(text)
-        guard !tokens.isEmpty else {
-            describeResults = []
-            describePending = false
+    /// Patch 335: parse the described meal into components,
+    /// match each against the user's own foods plus the
+    /// bundled database (the same pool and ranking typed
+    /// search uses), price each at its described portion, and
+    /// open the Item Log review. Matched items join the queue
+    /// (nothing already queued is lost); unmatched components
+    /// are named on the review page, never silently dropped.
+    /// When nothing matches, the bar says so plainly and no
+    /// review opens.
+    private func estimateDescribedMeal() {
+        let text = describeText.trimmingCharacters(in: .whitespacesAndNewlines)
+        let components = parseDescribedMeal(text)
+        guard !components.isEmpty else {
+            describeEstimateMessage = "Describe the meal first — for example, \"2 eggs and toast with butter\"."
             return
         }
-        // Patch 206 (F154): Describe gets the same history as
-        // typed search — expanded favorites, log-count boost,
-        // often-logged keys — where before it passed no boost
-        // and no often-logged at all. Snapshot on the main
-        // actor; Patch 206 (F185) the bundled search itself
-        // runs detached like typed search (it ran inline on
-        // the main actor over an uncapped fetch), publishing
-        // only if the text is still current.
+        describeEstimating = true
+        describeEstimateMessage = nil
         let bundle = historyBundle
         let favoriteSet = bundle.expandedFavoriteKeys
         let boost = bundle.logCountBoost
         let often = bundle.oftenLoggedKeys
-        // Patch 214: the user's own foods (customs + cached
-        // live + log history), same pool as typed search.
-        let customsSnapshot = ownFoodsSnapshot()
+        let ownFoods = ownFoodsSnapshot()
         Task {
-            let bundled = await Task.detached(priority: .userInitiated) {
-                FoodDatabase.searchByTokens(text, favorites: favoriteSet, oftenLogged: often, boost: boost)
+            let estimate = await Task.detached(priority: .userInitiated) {
+                describeMealEstimate(
+                    components: components,
+                    ownFoods: ownFoods,
+                    favorites: favoriteSet,
+                    boost: boost,
+                    oftenLogged: often
+                )
             }.value
-            guard text == describeText, describeExpanded else { return }
-            describePending = false
-            let q = foldedSearchText(text)
-            let customs = customsSnapshot
-                .filter {
-                    matchesDescriptionTokens(name: $0.name, brand: $0.brand, tokens: tokens)
-                        || foldedSearchText($0.name).contains(q)
-                        || foldedSearchText($0.brand ?? "").contains(q)
+            describeEstimating = false
+            guard text == describeText.trimmingCharacters(in: .whitespacesAndNewlines),
+                  describeExpanded else { return }
+            guard !estimate.items.isEmpty else {
+                describeEstimateMessage = "Couldn't match any of that to the food database. Try naming each food plainly, or add it as a custom food."
+                return
+            }
+            for item in estimate.items {
+                LiveFoodCache.store(item.item)
+                if let index = queuedItems.firstIndex(where: {
+                    $0.item.id == item.item.id && $0.unit == item.unit
+                }), let existing = queuedItems[index].parsedAmount,
+                   let added = item.parsedAmount {
+                    queuedItems[index].amountText = exactNumberText(existing + added)
+                } else {
+                    queuedItems.append(item)
                 }
-            describeResults = orderSearchResults(
-                mergeRankedResults(
-                    bundled: bundled,
-                    // Patch 228: dedupe own foods among
-                    // themselves only — an edited copy of a
-                    // database food shares its id and must
-                    // REPLACE the bundled row (mergeRankedResults
-                    // drops the bundled twin), not be hidden by it.
-                    customs: mergeCustomFoods(customs, into: []),
-                    favorites: favoriteSet, boost: boost, oftenLogged: often,
-                    query: text
-                ),
-                query: text,
-                favoriteKeys: favoriteSet
-            )
+            }
+            describeUnmatched = estimate.unmatched
+            queueIsDescribeEstimate = true
+            pushDestination(.itemLog)
         }
     }
 
@@ -1899,12 +1831,10 @@ struct FoodSearchView: View {
     /// (fresh bar on the next expand). Called by the Describe
     /// tile toggle and by typing in the main search field.
     private func collapseDescribe() {
-        describeSearchTask?.cancel()
         describeExpanded = false
         describeText = ""
-        describeResults = []
-        describeDidSearch = false
-        describePending = false
+        describeEstimating = false
+        describeEstimateMessage = nil
     }
 
     /// Toggles the favorite state for one searchable food: the
@@ -2660,6 +2590,13 @@ private struct ItemLogSummaryView: View {
     var meal: Meal
     var date: Date
     var onLog: (_ items: [QueuedFood], _ meal: Meal) -> Void
+    /// Patch 335: the queue came from a Describe meal
+    /// estimate — the review says so and asks for a check
+    /// before logging, BWS-style.
+    var isDescribeEstimate: Bool = false
+    /// Patch 335: described components that matched no food,
+    /// named on the review so nothing is silently dropped.
+    var unmatchedItems: [String] = []
     /// Pick mode (Patch 92.1, F4): the summary picks foods
     /// INTO a meal under construction instead of logging
     /// them. The meal pill hides (no meal is chosen here),
@@ -2671,11 +2608,13 @@ private struct ItemLogSummaryView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var selectedMeal: Meal
 
-    init(queuedItems: Binding<[QueuedFood]>, meal: Meal, date: Date, onLog: @escaping (_ items: [QueuedFood], _ meal: Meal) -> Void, pickMode: Bool = false, onPick: (([QueuedFood]) -> Void)? = nil) {
+    init(queuedItems: Binding<[QueuedFood]>, meal: Meal, date: Date, onLog: @escaping (_ items: [QueuedFood], _ meal: Meal) -> Void, isDescribeEstimate: Bool = false, unmatchedItems: [String] = [], pickMode: Bool = false, onPick: (([QueuedFood]) -> Void)? = nil) {
         _queuedItems = queuedItems
         self.meal = meal
         self.date = date
         self.onLog = onLog
+        self.isDescribeEstimate = isDescribeEstimate
+        self.unmatchedItems = unmatchedItems
         self.pickMode = pickMode
         self.onPick = onPick
         _selectedMeal = State(initialValue: meal)
@@ -2707,6 +2646,25 @@ private struct ItemLogSummaryView: View {
                     carbs: totals.carbs,
                     fat: totals.fat
                 )
+                if isDescribeEstimate {
+                    Text("Estimated from your description. Check each item and portion — tap a portion to fix it, or remove an item that isn't right — then log.")
+                        .font(.system(size: PlatonType.sub, weight: .medium))
+                        .foregroundStyle(PlatonColor.muted)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                if !unmatchedItems.isEmpty {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("Couldn't match")
+                            .font(.system(size: PlatonType.body, weight: .bold))
+                            .foregroundStyle(PlatonColor.text)
+                        ForEach(unmatchedItems, id: \.self) { item in
+                            Text("• \(item) — add it with Add foods below, or as a custom food.")
+                                .font(.system(size: PlatonType.sub, weight: .medium))
+                                .foregroundStyle(PlatonColor.muted)
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
                 Rectangle().fill(PlatonColor.line).frame(height: 1)
                 ForEach($queuedItems) { queued in
                     summaryBlock(queued: queued)
@@ -2738,7 +2696,7 @@ private struct ItemLogSummaryView: View {
             .padding(PlatonLayout.margin)
             .padding(.bottom, PlatonLayout.bottomClearance)
         }
-        .platonSheetTopChrome(title: pickMode ? "Add Foods" : "Item Log", paintsField: false)
+        .platonSheetTopChrome(title: pickMode ? "Add Foods" : (isDescribeEstimate ? "Review meal" : "Item Log"), paintsField: false)
         .safeAreaInset(edge: .bottom) {
             HStack(spacing: PlatonLayout.gap) {
                 // Pick mode has no meal choice: the foods go
@@ -2819,6 +2777,19 @@ private struct ItemLogSummaryView: View {
                         .foregroundStyle(PlatonColor.muted)
                         .lineLimit(1)
                 }
+                // Patch 335: a wrong estimate (or a wrong queue
+                // pick) can be removed right on the review.
+                Button {
+                    queuedItems.removeAll { $0.id == queued.wrappedValue.id }
+                } label: {
+                    Image(systemName: "trash")
+                        .font(.system(size: PlatonType.body, weight: .semibold))
+                        .foregroundStyle(PlatonColor.muted)
+                        .frame(width: PlatonLayout.hitTarget, height: PlatonLayout.hitTarget)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Remove \(item.name)")
             }
             PortionEditorRow(
                 amountText: queued.amountText,
@@ -3890,7 +3861,7 @@ struct CustomFoodPage: View {
 /// @State; nothing about it is persisted or modelled).
 /// Internal (not private): the meal editor's pick mode
 /// receives queued portions across files (Patch 92.1, F4).
-struct QueuedFood: Identifiable, Equatable {
+struct QueuedFood: Identifiable, Equatable, Sendable {
     var id = UUID()
     var item: FoodItem
     var amountText: String
@@ -4345,6 +4316,508 @@ func customFoodValidationError(
     if let error = macroFieldError(sugarText, fieldName: "Sugar") { return error }
     if let error = macroFieldError(sodiumText, fieldName: "Sodium") { return error }
     return nil
+}
+
+// MARK: - Patch 335: Describe meal estimate (parse + match)
+
+/// One item parsed out of a described meal: the words as
+/// written, the quantity and unit when stated, and the food
+/// words left to match against the database. Pure value, so
+/// the parser is unit-testable without the bundle.
+struct DescribedMealComponent: Equatable, Sendable {
+    var text: String
+    var quantity: Double?
+    var unit: String?
+    var foodQuery: String
+}
+
+/// The outcome of estimating a described meal: review-ready
+/// queued items (food + described portion) and the components
+/// that matched nothing, named so the review can show them.
+struct DescribeMealEstimateResult: Sendable {
+    var items: [QueuedFood]
+    var unmatched: [String]
+}
+
+/// Splits a described meal into components with portions:
+/// "2 eggs, toast with butter and a cup of coffee" becomes
+/// 2 × eggs, toast, butter, 1 cup coffee. Quantities may be
+/// digits, decimals, fractions ("1/2", "1 1/2", "½"), ranges
+/// ("2-3", read as the midpoint — it is an estimate the
+/// review can fix), or number words ("two", "a", "half").
+/// Units may lead ("200g chicken", "a cup of rice") or trail
+/// ("chicken 200g", "rice 1 cup"). Compound dishes whose
+/// "and" is part of the name (mac and cheese) stay whole.
+/// No quantity stated means quantity nil — the matcher then
+/// prices one listed serving, never an invented weight.
+func parseDescribedMeal(_ text: String) -> [DescribedMealComponent] {
+    var working = text.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !working.isEmpty else { return [] }
+    // Protect compound dishes: their "and" is not a separator.
+    let compounds = [
+        "macaroni and cheese", "mac and cheese",
+        "peanut butter and jelly", "fish and chips",
+        "biscuits and gravy", "salt and pepper",
+    ]
+    for compound in compounds {
+        while let range = working.range(of: compound, options: .caseInsensitive) {
+            let protected = compound.replacingOccurrences(of: " and ", with: " \u{241F} ")
+            working.replaceSubrange(range, with: protected)
+        }
+    }
+    // Split on list punctuation first, then joining words.
+    var segments: [String] = []
+    for chunk in working.components(separatedBy: CharacterSet(charactersIn: ",;\n+")) {
+        segments.append(contentsOf: splitDescribedSegment(chunk))
+    }
+    return segments.compactMap { parseDescribedComponent($0) }
+}
+
+/// Splits one comma-free chunk on " and " / " with " /
+/// " plus " / " & " (case-insensitive).
+private func splitDescribedSegment(_ chunk: String) -> [String] {
+    guard let regex = try? NSRegularExpression(
+        pattern: "\\s+(?:and|with|plus|&)\\s+",
+        options: [.caseInsensitive]
+    ) else { return [chunk] }
+    let nsChunk = chunk as NSString
+    var parts: [String] = []
+    var cursor = 0
+    for match in regex.matches(in: chunk, range: NSRange(location: 0, length: nsChunk.length)) {
+        parts.append(nsChunk.substring(with: NSRange(location: cursor, length: match.range.location - cursor)))
+        cursor = match.range.location + match.range.length
+    }
+    parts.append(nsChunk.substring(from: cursor))
+    return parts
+}
+
+/// Canonical unit for a written unit word, or nil when the
+/// word is not a unit this parser prices.
+private func describedCanonicalUnit(_ word: String) -> String? {
+    switch word.lowercased() {
+    case "g", "gram", "grams", "gr", "gm": return "g"
+    case "oz", "ounce", "ounces": return "oz"
+    case "lb", "lbs", "pound", "pounds": return "lb"
+    case "kg", "kilogram", "kilograms": return "kg"
+    case "ml", "milliliter", "milliliters", "millilitre", "millilitres": return "ml"
+    case "l", "liter", "liters", "litre", "litres": return "l"
+    case "cup", "cups": return "cup"
+    case "tbsp", "tablespoon", "tablespoons": return "tbsp"
+    case "tsp", "teaspoon", "teaspoons": return "tsp"
+    case "slice", "slices": return "slice"
+    case "piece", "pieces": return "piece"
+    case "serving", "servings": return "serving"
+    case "scoop", "scoops": return "scoop"
+    case "can", "cans": return "can"
+    case "bottle", "bottles": return "bottle"
+    case "packet", "packets": return "packet"
+    case "bar", "bars": return "bar"
+    case "cookie", "cookies": return "cookie"
+    case "tortilla", "tortillas": return "tortilla"
+    case "patty", "patties": return "patty"
+    case "stick", "sticks": return "stick"
+    case "container", "containers": return "container"
+    case "pouch", "pouches": return "pouch"
+    default: return nil
+    }
+}
+
+/// A quantity written as one token: digits, a decimal, a
+/// fraction, a unicode fraction, a range midpoint, or a
+/// number word. Nil when the token is not a quantity.
+private func describedQuantity(_ token: String) -> Double? {
+    let word = token.lowercased()
+    let words: [String: Double] = [
+        "a": 1, "an": 1, "one": 1, "two": 2, "three": 3,
+        "four": 4, "five": 5, "six": 6, "seven": 7,
+        "eight": 8, "nine": 9, "ten": 10, "eleven": 11,
+        "twelve": 12, "half": 0.5, "quarter": 0.25,
+        "½": 0.5, "¼": 0.25, "¾": 0.75, "⅓": 1.0 / 3.0, "⅔": 2.0 / 3.0,
+    ]
+    if let value = words[word] { return value }
+    if let slash = word.firstIndex(of: "/") {
+        let numerator = Double(word[word.startIndex..<slash])
+        let denominator = Double(word[word.index(after: slash)...])
+        if let numerator, let denominator, denominator > 0 {
+            return numerator / denominator
+        }
+        return nil
+    }
+    for separator in ["-", "–"] where word.contains(separator) {
+        let parts = word.components(separatedBy: separator)
+        if parts.count == 2,
+           let low = Double(parts[0]), let high = Double(parts[1]),
+           low > 0, high >= low {
+            return (low + high) / 2
+        }
+    }
+    return Double(word)
+}
+
+/// An amount glued to its unit ("200g", "8oz", "500ml").
+private func describedAttachedAmount(_ token: String) -> (quantity: Double, unit: String)? {
+    let word = token.lowercased()
+    for suffix in ["kg", "ml", "oz", "lb", "g", "l"] where word.hasSuffix(suffix) {
+        let numberPart = String(word.dropLast(suffix.count))
+        if let quantity = Double(numberPart), quantity > 0,
+           let unit = describedCanonicalUnit(suffix) {
+            return (quantity, unit)
+        }
+    }
+    return nil
+}
+
+/// Parses one segment into a component, or nil when nothing
+/// food-like remains ("for breakfast", stray punctuation).
+private func parseDescribedComponent(_ segment: String) -> DescribedMealComponent? {
+    var cleaned = segment
+        .replacingOccurrences(of: "\u{241F}", with: "and")
+        .trimmingCharacters(in: .whitespacesAndNewlines)
+    while cleaned.hasSuffix(".") { cleaned.removeLast() }
+    cleaned = cleaned.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !cleaned.isEmpty else { return nil }
+    var tokens = cleaned.split(separator: " ").map {
+        String($0).trimmingCharacters(in: CharacterSet(charactersIn: ".,;:()"))
+    }.filter { !$0.isEmpty }
+    // Lead-ins that name the occasion, not a food.
+    // Single occasion words are NOT lead-ins: "breakfast
+    // sausage" is a food. A segment that is only an occasion
+    // phrase strips to nothing and parses to nil below.
+    let leadIns: [[String]] = [
+        ["i", "had"], ["i", "ate"], ["i", "eat"], ["had"], ["ate"],
+        ["for", "breakfast"], ["for", "lunch"], ["for", "dinner"],
+        ["for", "a", "snack"], ["some"],
+    ]
+    var stripped = true
+    while stripped {
+        stripped = false
+        for leadIn in leadIns where tokens.count >= leadIn.count
+            && Array(tokens.prefix(leadIn.count)).map({ $0.lowercased() }) == leadIn {
+            tokens.removeFirst(leadIn.count)
+            stripped = true
+        }
+    }
+    guard !tokens.isEmpty else { return nil }
+
+    var quantity: Double?
+    var unit: String?
+
+    // Leading quantity (+ optional unit, optional "of").
+    if let attached = describedAttachedAmount(tokens[0]) {
+        quantity = attached.quantity
+        unit = attached.unit
+        tokens.removeFirst()
+    } else if let leading = describedQuantity(tokens[0]) {
+        quantity = leading
+        tokens.removeFirst()
+        // Mixed fraction: "1 1/2 cups".
+        if leading == leading.rounded(), let first = tokens.first,
+           first.contains("/"), let fraction = describedQuantity(first),
+           fraction < 1 {
+            quantity = leading + fraction
+            tokens.removeFirst()
+        }
+        // "half a cup": the article after half/quarter is not
+        // a second quantity.
+        if (leading == 0.5 || leading == 0.25),
+           let first = tokens.first?.lowercased(),
+           first == "a" || first == "an" {
+            tokens.removeFirst()
+        }
+    }
+    if quantity != nil, tokens.count >= 2,
+       tokens[0].lowercased() == "fl",
+       describedCanonicalUnit(tokens[1]) == "oz" {
+        unit = "fl oz"
+        tokens.removeFirst(2)
+    } else if quantity != nil, let first = tokens.first,
+              let canonical = describedCanonicalUnit(first) {
+        unit = canonical
+        tokens.removeFirst()
+    } else if quantity == nil, let first = tokens.first,
+              let canonical = describedCanonicalUnit(first),
+              tokens.count > 1 {
+        // "cup of rice": a bare unit means one of it.
+        quantity = 1
+        unit = canonical
+        tokens.removeFirst()
+    }
+    if let first = tokens.first?.lowercased(), first == "of" {
+        tokens.removeFirst()
+    }
+
+    // Trailing quantity/unit: "chicken 200g", "rice 1 cup",
+    // "eggs 2". Only when the lead carried none.
+    if quantity == nil, tokens.count >= 2 {
+        if let attached = describedAttachedAmount(tokens[tokens.count - 1]) {
+            quantity = attached.quantity
+            unit = attached.unit
+            tokens.removeLast()
+        } else if tokens.count >= 3,
+                  let trailing = describedQuantity(tokens[tokens.count - 2]),
+                  let canonical = describedCanonicalUnit(tokens[tokens.count - 1]) {
+            quantity = trailing
+            unit = canonical
+            tokens.removeLast(2)
+        } else if let trailing = describedQuantity(tokens[tokens.count - 1]),
+                  tokens[tokens.count - 1].lowercased() != "a",
+                  tokens[tokens.count - 1].lowercased() != "an" {
+            quantity = trailing
+            tokens.removeLast()
+        }
+    }
+
+    // Articles and occasion tails are not food words.
+    while let first = tokens.first?.lowercased(),
+          first == "a" || first == "an" || first == "the" || first == "some" {
+        tokens.removeFirst()
+    }
+    let tails: [[String]] = [
+        ["for", "breakfast"], ["for", "lunch"], ["for", "dinner"],
+        ["for", "a", "snack"],
+    ]
+    for tail in tails where tokens.count > tail.count
+        && Array(tokens.suffix(tail.count)).map({ $0.lowercased() }) == tail {
+        tokens.removeLast(tail.count)
+    }
+    let foodQuery = tokens.joined(separator: " ")
+        .trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !foodQuery.isEmpty,
+          !descriptionTokens(foodQuery).isEmpty else { return nil }
+    if let quantity, !(quantity > 0 && quantity.isFinite && quantity <= 10_000) {
+        return DescribedMealComponent(
+            text: cleaned, quantity: nil, unit: nil, foodQuery: foodQuery
+        )
+    }
+    return DescribedMealComponent(
+        text: cleaned, quantity: quantity, unit: unit, foodQuery: foodQuery
+    )
+}
+
+/// "eggs" → "egg", "berries" → "berry", "tomatoes" →
+/// "tomato": the singular the catalogue names use, so an
+/// all-tokens match can find them. Only a search attempt —
+/// the written form is tried first.
+private func singularizedFoodWord(_ word: String) -> String {
+    let lower = word.lowercased()
+    if lower.hasSuffix("ies"), lower.count > 3 {
+        return String(lower.dropLast(3)) + "y"
+    }
+    if lower.hasSuffix("oes"), lower.count > 3 {
+        return String(lower.dropLast(2))
+    }
+    for suffix in ["ches", "shes", "sses", "xes", "zes"] where lower.hasSuffix(suffix) {
+        return String(lower.dropLast(2))
+    }
+    if lower.hasSuffix("s"), !lower.hasSuffix("ss"),
+       !lower.hasSuffix("us"), !lower.hasSuffix("is"),
+       lower.count > 2 {
+        return String(lower.dropLast())
+    }
+    return lower
+}
+
+/// Search attempts for one component, best first: as written,
+/// singularized, then dropping leading descriptive words
+/// ("large eggs" → "egg") down to the last word. Known
+/// shorthand expands first ("oj", "pb").
+private func describedSearchAttempts(_ foodQuery: String) -> [String] {
+    var query = foodQuery.lowercased()
+    let shorthand: [String: String] = [
+        "oj": "orange juice",
+        "pb": "peanut butter",
+        "pb&j": "peanut butter and jelly sandwich",
+    ]
+    if let expanded = shorthand[query] { query = expanded }
+    var attempts: [String] = []
+    func add(_ attempt: String) {
+        let trimmed = attempt.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmed.isEmpty, !attempts.contains(trimmed) {
+            attempts.append(trimmed)
+        }
+    }
+    add(query)
+    let words = query.split(separator: " ").map(String.init)
+    add(words.map(singularizedFoodWord).joined(separator: " "))
+    if words.count > 1 {
+        for drop in 1..<words.count {
+            let suffix = Array(words.dropFirst(drop))
+            add(suffix.joined(separator: " "))
+            add(suffix.map(singularizedFoodWord).joined(separator: " "))
+        }
+    }
+    return attempts
+}
+
+/// The review-ready portion for a matched component. A stated
+/// amount in a unit the food converts with is priced exactly
+/// through the shared scale engine. A count with no unit (or
+/// a count unit the food has no verified weight for) prices
+/// each as one listed serving — the estimate the review
+/// shows and can fix. A mass/volume amount the food cannot
+/// convert prices one listed serving rather than guessing a
+/// density. No stated quantity prices one listed serving.
+private func describedPortion(
+    component: DescribedMealComponent,
+    item: FoodItem
+) -> QueuedFood {
+    let serving = item.serving.isFinite && item.serving > 0 ? item.serving : 1
+    if let quantity = component.quantity, let unit = component.unit {
+        let stated = QueuedFood(
+            item: item, amountText: exactNumberText(quantity), unit: unit
+        )
+        if stated.scale != nil { return stated }
+        let countUnits: Set<String> = [
+            "slice", "piece", "serving", "scoop", "can", "bottle",
+            "packet", "bar", "cookie", "tortilla", "patty",
+            "stick", "container", "pouch",
+        ]
+        if countUnits.contains(unit) {
+            return QueuedFood(
+                item: item,
+                amountText: exactNumberText(quantity * serving),
+                unit: item.servingUnit
+            )
+        }
+        return QueuedFood(
+            item: item,
+            amountText: exactNumberText(serving),
+            unit: item.servingUnit
+        )
+    }
+    if let quantity = component.quantity {
+        return QueuedFood(
+            item: item,
+            amountText: exactNumberText(quantity * serving),
+            unit: item.servingUnit
+        )
+    }
+    return QueuedFood(
+        item: item,
+        amountText: exactNumberText(serving),
+        unit: item.servingUnit
+    )
+}
+
+/// Picks the estimate's food for one component from ranked
+/// candidates: exact/generic/favorite matches and a portion
+/// that converts beat a merely-first branded row, because
+/// the review shows ONE item per component, not a list.
+private func bestDescribedMatch(
+    candidates: [FoodItem],
+    component: DescribedMealComponent,
+    favorites: Set<String>,
+    boost: [String: Int],
+    oftenLogged: [String]
+) -> FoodItem? {
+    guard !candidates.isEmpty else { return nil }
+    let queryTokens = descriptionTokens(component.foodQuery)
+        .map(singularizedFoodWord)
+    let foldedQuery = foldedSearchText(component.foodQuery)
+    let singularQuery = queryTokens.joined(separator: " ")
+    let oftenIndex: [String: Int] = Dictionary(
+        oftenLogged.enumerated().map { ($0.element, $0.offset) },
+        uniquingKeysWith: { first, _ in first }
+    )
+    func score(_ item: FoodItem) -> Double {
+        var value = 0.0
+        let foldedName = foldedSearchText(item.name)
+        let nameTokens = descriptionTokens(item.name).map(singularizedFoodWord)
+        if foldedName == foldedQuery || foldedName == singularQuery {
+            value += 60
+        }
+        if !queryTokens.isEmpty {
+            let covered = queryTokens.filter { nameTokens.contains($0) }.count
+            value += 30 * Double(covered) / Double(queryTokens.count)
+            let extra = max(0, nameTokens.count - queryTokens.count)
+            value -= min(20, Double(extra) * 2)
+        }
+        if isGenericFood(item) { value += 18 }
+        if favorites.contains(where: { foodKeysAreEquivalent($0, item.foodKey) }) {
+            value += 25
+        } else if let brand = item.brand,
+                  !brand.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+                  brand.lowercased() != "generic" {
+            value -= 8
+        }
+        value += min(15, Double(boost[item.foodKey] ?? 0) * 1.5)
+        if let often = oftenIndex[item.foodKey] {
+            value += max(0, 10 - Double(often))
+        }
+        if describedPortion(component: component, item: item).scale != nil {
+            value += 25
+        }
+        return value
+    }
+    // Stable: equal scores keep the engine's ranked order.
+    return candidates.enumerated()
+        .max { a, b in
+            let scoreA = score(a.element)
+            let scoreB = score(b.element)
+            if scoreA != scoreB { return scoreA < scoreB }
+            return a.offset > b.offset
+        }?
+        .element
+}
+
+/// Estimates a described meal entirely on-device: each
+/// component is matched against the user's own foods plus
+/// the bundled database with the same pool and ranking typed
+/// search uses, then priced at its described portion.
+/// Components beyond fifteen, and any that match nothing,
+/// come back unmatched by name. No network, no AI service:
+/// the numbers are the database's own, scaled.
+func describeMealEstimate(
+    components: [DescribedMealComponent],
+    ownFoods: [FoodItem],
+    favorites: Set<String>,
+    boost: [String: Int],
+    oftenLogged: [String]
+) -> DescribeMealEstimateResult {
+    var items: [QueuedFood] = []
+    var unmatched: [String] = []
+    for (index, component) in components.enumerated() {
+        guard index < 15 else {
+            unmatched.append(component.text)
+            continue
+        }
+        var matched: FoodItem?
+        for attempt in describedSearchAttempts(component.foodQuery) {
+            let tokens = descriptionTokens(attempt)
+            guard !tokens.isEmpty else { continue }
+            let bundled = FoodDatabase.searchByTokens(
+                attempt, favorites: favorites,
+                oftenLogged: oftenLogged, boost: boost
+            )
+            let foldedAttempt = foldedSearchText(attempt)
+            let own = ownFoods.filter {
+                matchesDescriptionTokens(name: $0.name, brand: $0.brand, tokens: tokens)
+                    || foldedSearchText($0.name).contains(foldedAttempt)
+                    || foldedSearchText($0.brand ?? "").contains(foldedAttempt)
+            }
+            let candidates = mergeRankedResults(
+                bundled: bundled,
+                customs: mergeCustomFoods(own, into: []),
+                favorites: favorites, boost: boost,
+                oftenLogged: oftenLogged, query: attempt
+            )
+            if let best = bestDescribedMatch(
+                candidates: Array(candidates.prefix(40)),
+                component: component,
+                favorites: favorites, boost: boost,
+                oftenLogged: oftenLogged
+            ) {
+                matched = best
+                break
+            }
+        }
+        if let matched {
+            items.append(describedPortion(component: component, item: matched))
+        } else {
+            unmatched.append(component.text)
+        }
+    }
+    return DescribeMealEstimateResult(items: items, unmatched: unmatched)
 }
 
 // MARK: - SEAM notes for the coordinator (service / model changes this file must not make)
