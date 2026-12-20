@@ -11330,7 +11330,7 @@ struct DayTargetMuscleChip: View {
         // (measured ~9pt arc; radiusS 18 was far rounder).
         .padding(EdgeInsets(top: 9, leading: 9, bottom: 9, trailing: 8))
         .frame(width: 120)
-        .background(AnyShapeStyle(Material.ultraThin))
+        // Patch 352: opaque card background only, no material.
         .background(PlatonCardBackground())
         .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusXS, style: .continuous))
         .overlay(

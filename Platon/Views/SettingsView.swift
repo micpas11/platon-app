@@ -270,7 +270,8 @@ struct SettingsView: View {
                 // negative bottom pad preserves the 16pt
                 // heading-to-row gap inside the 12pt stack.
                 PlatonSectionHeader(title: "Legal", topPadding: 14)
-                    .padding(.bottom, -PlatonLayout.gapRow)
+                    // Patch 352: rebased — header bottom pad gone.
+                    .padding(.bottom, 1)
                 // Patch 59 (S-12): three distinct glyphs — shield /
                 // document / heart. The reference Health glyph is a
                 // heart outline + "!", which the shared row's
@@ -3043,7 +3044,8 @@ private struct DexaResultEntryView: View {
 /// 20 = 4 below, as the old `.set-sec` margins rendered.
 private func setSectionHeading(_ title: String, isFirst: Bool = false) -> some View {
     PlatonSectionHeader(title: title, topPadding: isFirst ? 26 : 14)
-        .padding(.bottom, -20)
+        // Patch 352: rebased — header bottom pad gone (was -20 against it).
+        .padding(.bottom, -10.5)
 }
 
 /// `.set-note` explainer: faint 14/500, line-height 1.45

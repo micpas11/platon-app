@@ -239,6 +239,9 @@ struct PlatonApp: App {
                     }
                 }
             }
+            // Patch 352 (ghost scroll, app-wide): no iOS 26
+            // scroll-edge fade under chrome, any tab/sheet.
+            .platonNoScrollEdgeGhost()
             .modelContainer(sharedModelContainer)
             // Patch 195: tap-back from the rest Live Activity.
             // The widget URL is `platon://rest` (the `platon`

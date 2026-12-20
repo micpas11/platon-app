@@ -941,8 +941,9 @@ struct DashboardView: View {
                         .font(.system(size: PlatonType.title2))
                         .frame(width: 44, height: 44)
                         .background {
+                            // Patch 352: opaque, no material (ghost scroll).
                             Circle()
-                                .fill(AnyShapeStyle(Material.ultraThin))
+                                .fill(PlatonColor.surfaceSolid)
                         }
                         .background {
                             PlatonCardBackground()

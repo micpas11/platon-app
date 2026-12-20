@@ -1313,9 +1313,24 @@ struct PlatonCardBackground: View {
         LinearGradient(
             stops: [
                 // Patch 293.1: flatter — near-solid, no nested-box sheen.
-                .init(color: Color.white.opacity(colorScheme == .dark ? 0.055 : 0.44), location: 0),
-                .init(color: Color.white.opacity(colorScheme == .dark ? 0.045 : 0.40), location: 0.55),
-                .init(color: Color.white.opacity(colorScheme == .dark ? 0.04 : 0.37), location: 1),
+                // Patch 352 (ghost scroll, app-wide): OPAQUE
+                // stops — the old translucent white (0.04 Dark /
+                // 0.37-0.44 Light) composited over the moving
+                // field on every scroll frame and left ghost
+                // trails/doubling behind scrolling cards. These
+                // stops are that composite precomputed over the
+                // mid-field/sheetBg, so the resting look is the
+                // same family and scrolling is a plain opaque
+                // layer move.
+                .init(color: colorScheme == .dark
+                      ? Color(red: 0.110, green: 0.176, blue: 0.278)
+                      : Color(red: 0.894, green: 0.937, blue: 0.984), location: 0),
+                .init(color: colorScheme == .dark
+                      ? Color(red: 0.102, green: 0.168, blue: 0.267)
+                      : Color(red: 0.878, green: 0.925, blue: 0.980), location: 0.55),
+                .init(color: colorScheme == .dark
+                      ? Color(red: 0.098, green: 0.165, blue: 0.263)
+                      : Color(red: 0.867, green: 0.918, blue: 0.976), location: 1),
             ],
             startPoint: UnitPoint(x: 0.35, y: 0),
             endPoint: UnitPoint(x: 0.65, y: 1)
@@ -1437,11 +1452,10 @@ private struct PlatonCardChrome: ViewModifier {
                 // backdrop blur; clear fill costs no pass).
                 // Flip that token to A/B or revert — see
                 // PlatonGlass for how to judge it on device.
-                .background(
-                    PlatonGlass.usesBackdropMaterial
-                        ? AnyShapeStyle(Material.ultraThin)
-                        : AnyShapeStyle(Color.clear)
-                )
+                // Patch 352: material branch removed outright
+                // (was gated off since Patch 265) — no backdrop
+                // blur anywhere in card chrome.
+                .background(Color.clear)
                 .background(PlatonCardBackground())
                 .clipShape(RoundedRectangle(cornerRadius: radius, style: .continuous))
                 // Patch 206 (W7-32): the shared `.card` shadow
@@ -1729,7 +1743,18 @@ struct PlatonSectionHeader: View {
         }
         .frame(minHeight: PlatonLayout.hitTarget)
         .padding(.top, topPadding)
-        .padding(.bottom, PlatonLayout.gap)
+        // Patch 352 (user video, Dec 20, 2026): NO built-in
+        // bottom padding. The header row is 44pt with the
+        // title centred, so the title already sits ~13pt
+        // above the row's bottom edge; the old extra `gap`
+        // bottom pad stacked on every caller's stack spacing
+        // and made header-to-rows read far wider than
+        // rows-to-next-header (Log recipe: Macros/Portion/
+        // Ingredients/Instructions). Stack spacing alone now
+        // governs both sides symmetrically. Call sites that
+        // compensated with negative bottom padding had those
+        // compensations removed/rebased in the same patch,
+        // so their geometry is unchanged.
     }
 }
 
@@ -2439,6 +2464,8 @@ struct PlatonSheet<Content: View>: View {
             // pushed pages included, sheetBg.
             .presentationBackground(PlatonColor.sheetBg)
             .background(PlatonNavigationCutConfigurator())
+            // Patch 352: no scroll-edge ghost inside sheets.
+            .platonNoScrollEdgeGhost()
     }
 }
 
@@ -2775,6 +2802,24 @@ extension View {
             self
                 .padding(PlatonLayout.margin)
                 .padding(.bottom, PlatonLayout.margin)
+        }
+        .platonNoScrollEdgeGhost()
+    }
+
+    /// Patch 352 (ghost scroll, app-wide): iOS 26+'s scroll
+    /// edge effect fades/blurs scrolling content under chrome
+    /// edges — on this app's opaque field it reads as a ghost
+    /// double of the rows passing under the top bar / tab bar.
+    /// Hidden everywhere: applied at the app root and on
+    /// sheets (environment-propagated to contained scroll
+    /// views), and directly on the shared pushed-page scroll
+    /// view. No-op below iOS 26.
+    @ViewBuilder
+    func platonNoScrollEdgeGhost() -> some View {
+        if #available(iOS 26.0, *) {
+            scrollEdgeEffectHidden(true, for: .all)
+        } else {
+            self
         }
     }
 }
@@ -3689,16 +3734,35 @@ final class SwipeRowHostCoordinator: NSObject, UIGestureRecognizerDelegate, Swip
         // first, frames second, transform last: the layout is
         // then a pure function of `revealedWidth` again.
         contentHost.view.transform = .identity
+        // Patch 352 (swipe bars leaking, Dec 20 video): the
+        // host can be taller than the content's fitted height
+        // (tall wrapped instruction step: sizeThatFits priced
+        // more lines than the final width wraps to), and the
+        // actions filled the full host height — Edit/Delete
+        // bars peeked out above and below the card while
+        // closed. Actions and content now share the content's
+        // FITTED height, centred in the host, and the actions
+        // are hidden outright while nothing is revealed, so
+        // no bar can show outside the card at any height.
+        let fittedHeight = min(
+            bounds.height,
+            max(0, contentHost.view.sizeThatFits(
+                CGSize(width: bounds.width, height: .greatestFiniteMagnitude)
+            ).height)
+        )
+        let rowHeight = fittedHeight > 0 ? fittedHeight : bounds.height
+        let rowY = (bounds.height - rowHeight) / 2
+        actionsHost.view.isHidden = revealed <= 0.5
         switch layout {
         case .growSlot:
             let contentWidth = max(0, bounds.width - revealed)
-            contentHost.view.frame = CGRect(x: 0, y: 0, width: contentWidth, height: bounds.height)
-            actionsHost.view.frame = CGRect(x: contentWidth, y: 0, width: revealed, height: bounds.height)
+            contentHost.view.frame = CGRect(x: 0, y: rowY, width: contentWidth, height: rowHeight)
+            actionsHost.view.frame = CGRect(x: contentWidth, y: rowY, width: revealed, height: rowHeight)
         case .translateContent:
             actionsHost.view.frame = CGRect(
-                x: bounds.width - actionsWidth, y: 0, width: actionsWidth, height: bounds.height
+                x: bounds.width - actionsWidth, y: rowY, width: actionsWidth, height: rowHeight
             )
-            contentHost.view.frame = bounds
+            contentHost.view.frame = CGRect(x: 0, y: rowY, width: bounds.width, height: rowHeight)
             contentHost.view.transform = CGAffineTransform(translationX: -revealed, y: 0)
         }
     }

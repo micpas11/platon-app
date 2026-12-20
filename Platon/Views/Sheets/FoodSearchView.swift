@@ -585,7 +585,6 @@ struct FoodSearchView: View {
     /// results list now renders the one ranked order flat.
     private func resultsSectionHeader(_ title: String) -> some View {
         PlatonSectionHeader(title: title, topPadding: 0)
-            .padding(.bottom, -PlatonLayout.gap)
     }
 
     /// The note under a browse header when the active filter
@@ -2012,7 +2011,6 @@ struct FoodSearchView: View {
                 PlatonSectionHeader(title: "Often logged together", topPadding: PlatonLayout.gap) {
                     filterControl
                 }
-                .padding(.bottom, -PlatonLayout.gap)
                 ForEach(filteredPairedItems, id: \.id) { item in
                     foodRow(item, favoriteKeys: favoriteKeys)
                 }
@@ -2044,7 +2042,8 @@ struct FoodSearchView: View {
                     filterControl
                 }
                     .padding(.top, 12)
-                    .padding(.bottom, -8)
+                    // Patch 352: rebased — header bottom pad gone (was -8 against it).
+                    .padding(.bottom, 1.5)
                 if filteredRecentItems.isEmpty {
                     Text(filterEmptyBrowseNote)
                         .font(.system(size: PlatonType.sub, weight: .medium))

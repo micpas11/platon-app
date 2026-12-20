@@ -3910,6 +3910,11 @@ private struct RecipeInstructionRow: View {
             // Opaque fill: a translucent one would let the
             // actions ghost through the content (FoodRow rule).
             .background(PlatonColor.surfaceSolid)
+            // Patch 352: clip to the card radius — the host
+            // clip only binds at host height, and a tall step's
+            // content is shorter than its host, so square
+            // corners showed (Dec 20 video).
+            .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS, style: .continuous))
             .contentShape(Rectangle())
             .onTapGesture {
                 if isOpen {

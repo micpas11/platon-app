@@ -480,8 +480,11 @@ private struct PlatonFloatingTabBar: View {
         // tint sits directly behind the content with the
         // material behind it, so the field blurs through the
         // 0.55 tint as in the reference.
+        // Patch 352 (ghost scroll): no ultraThin material —
+        // the backdrop blur over scrolling content ghosted.
+        // Opaque surfaceSolid under the tabbar tint instead.
         .background(PlatonColor.tabbarBg, in: RoundedRectangle(cornerRadius: PlatonLayout.radiusL, style: .continuous))
-        .background(AnyShapeStyle(Material.ultraThin), in: RoundedRectangle(cornerRadius: PlatonLayout.radiusL, style: .continuous))
+        .background(PlatonColor.surfaceSolid, in: RoundedRectangle(cornerRadius: PlatonLayout.radiusL, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: PlatonLayout.radiusL, style: .continuous)
                 .stroke(PlatonFloatingTabBarStyle.borderColor(isDark: isDark), lineWidth: 1)

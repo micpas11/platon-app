@@ -136,7 +136,6 @@ struct ExportView: View {
             PlatonColor.bg.ignoresSafeArea()
             VStack(alignment: .leading, spacing: PlatonLayout.gap) {
             PlatonSectionHeader(title: "Import from CSV")
-                .padding(.bottom, -PlatonLayout.gap)
             HStack(spacing: PlatonLayout.gapRow) {
                 ProgressView()
                 Text(isImporting ? "Importing…" : "Opening Files…")
@@ -174,7 +173,6 @@ struct ExportView: View {
                 // intro (it duplicates the page title, as the
                 // Appearance heading does).
                 PlatonSectionHeader(title: "Import/Export")
-                    .padding(.bottom, -PlatonLayout.gap)
                 // Patch 67 (V-81): `.set-note` — faint 14/500,
                 // line-height 1.45. Wording is unchanged: the
                 // reference wording says "in this session"
@@ -335,7 +333,6 @@ struct ExportView: View {
                 // deleted. Files are matched by filename, so only
                 // CSV files exported by Platón are read.
                 PlatonSectionHeader(title: "Import from CSV")
-                    .padding(.bottom, -PlatonLayout.gap)
                 Text("Import merges into your existing data: entries for a day you already have update that day, everything else is added, and nothing is deleted. Choose CSV files exported by Platón — individual files are matched by name, and the single merged export file is recognized by its contents, so it imports even if renamed. Unknown files are skipped. Files import as soon as you choose them.")
                     .font(.system(size: PlatonType.sub, weight: .medium))
                     .foregroundStyle(PlatonColor.muted)
