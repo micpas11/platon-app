@@ -1590,10 +1590,18 @@ private struct DexaDetailContent: View {
     /// ONE tap on Done saves the picked date AND dismisses,
     /// atomically. Done without picking a date saves nothing,
     /// preserving the Patch 93.4 no-silent-today rule.
-    /// `.medium` detent: the graphical calendar needs more height
-    /// than the wheel time picker's fraction(0.4) — flagged.
+    /// Patch 326.1 (user, Dec 19, 2026): fraction(0.85)
+    /// detent, not `.medium` — the graphical calendar plus
+    /// Clear/Cancel/Done is far taller than half the screen,
+    /// so at `.medium` the stack overflowed both ends: the
+    /// month header clipped under the drag indicator and
+    /// the buttons crammed against the bottom edge
+    /// ("looks crammed"). Top padding clears the drag
+    /// indicator; the trailing Spacer anchors the group to
+    /// the top instead of floating it centred in the
+    /// taller sheet.
     private var dexaDatePickerSheet: some View {
-        VStack(spacing: 11) {
+        VStack(spacing: PlatonLayout.gap) {
             DatePicker("", selection: draftDexaDateBinding, displayedComponents: .date)
             .datePickerStyle(.graphical)
             .labelsHidden()
@@ -1626,9 +1634,12 @@ private struct DexaDetailContent: View {
                 // Patch 106.7 (F45): the whole capsule is the hit
                 // area — without an explicit content shape only
                 // the "Done" text responded to taps.
+            Spacer(minLength: 0)
         }
-        .padding(PlatonLayout.margin)
-        .presentationDetents([.medium])
+        .padding(.horizontal, PlatonLayout.margin)
+        .padding(.top, PlatonLayout.dialogPad)
+        .padding(.bottom, PlatonLayout.margin)
+        .presentationDetents([.fraction(0.85)])
         .presentationDragIndicator(.visible)
         // Patch 206 (W5-22): a picked-but-uncommitted date is
         // not silently discarded by swipe; Done/Clear commit.
