@@ -14,8 +14,8 @@ import UIKit
 /// the host stack with no nested stack — a nested NavigationStack
 /// would hide the host back chevron and double the nav bar.
 /// Patch 371: profile page only — locked in edit mode behind
-/// the top-left pencil; goal + pace + activity live in their
-/// own Settings section (`goalOnly`), and the macros step is
+/// the top-right pencil (Patch 371.1); goal + pace +
+/// activity live in their own Settings section (`goalOnly`), and the macros step is
 /// gone (Nutrition targets owns macros). First run saves the
 /// profile alone; goal/activity defaults stand until changed
 /// in Settings.
@@ -53,7 +53,7 @@ struct ProfileSetupView: View {
     }
 
     /// Patch 371: edit-mode profile fields are locked until the
-    /// top-left pencil is tapped; tapping it again validates,
+    /// top-right pencil is tapped; tapping it again validates,
     /// saves, and re-locks. First-run setup is never locked.
     @State private var isEditingProfile = false
     private var profileFieldsLocked: Bool {
@@ -222,8 +222,9 @@ struct ProfileSetupView: View {
         }
     }
 
-    /// Patch 371: the little pencil at the top left, beside the
-    /// back circle. Locked -> unlock for editing. Editing ->
+    /// Patch 371: the little pencil at the top right, in the
+    /// chrome bar's trailing slot (Patch 371.1). Locked ->
+    /// unlock for editing. Editing ->
     /// validate, save, and lock again; invalid fields stay
     /// unlocked with their errors showing.
     private func profilePencilTapped() {
@@ -234,6 +235,29 @@ struct ProfileSetupView: View {
             isEditingProfile = false
         } else {
             isEditingProfile = true
+        }
+    }
+
+    /// Patch 371.1: pencil in the top bar's trailing slot, at
+    /// the top right of the window (44pt hit target, 36pt
+    /// circle like back). Edit-mode profile only — first run
+    /// is unlocked already and the goal page has no lock.
+    @ViewBuilder
+    private var profilePencilButton: some View {
+        if !isFirstRun, !goalOnly {
+            Button(action: profilePencilTapped) {
+                Image(systemName: "pencil")
+                    .font(.system(size: PlatonLayout.glyphIconButton, weight: .semibold))
+                    .foregroundStyle(isEditingProfile ? PlatonColor.accent : PlatonColor.muted)
+                    .frame(width: PlatonLayout.iconButtonSize, height: PlatonLayout.iconButtonSize)
+                    .background(PlatonColor.surfaceSecondary)
+                    .clipShape(Circle())
+                    .overlay(Circle().stroke(isEditingProfile ? PlatonColor.accent : PlatonColor.glassLine, lineWidth: 1))
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(isEditingProfile ? "Lock profile" : "Edit profile")
         }
     }
 
@@ -321,7 +345,9 @@ struct ProfileSetupView: View {
             showsBack: !(isFirstRun && step == 1),
             paintsField: isPushed,
             onBack: setupBackTapped
-        )
+        ) {
+            profilePencilButton
+        }
         // Patch 105: the floating copy of the current step's
         // primary action plus the Done pill, offset to sit
         // directly above the keyboard — the reported overlap
@@ -349,29 +375,6 @@ struct ProfileSetupView: View {
                 // ghosting/duplicating rows and the in-flow button
                 // (user videos Dec 15, 2026; same root as Patch 129).
                 .animation(PlatonMotion.keyboard, value: setupKeyboardLift)
-            }
-        }
-        // Patch 371: pencil at the top left of the window,
-        // beside the back circle (44pt hit target, 36pt circle
-        // like back). Edit-mode profile only — first run is
-        // unlocked already and the goal page has no lock.
-        .overlay(alignment: .topLeading) {
-            if !isFirstRun, !goalOnly {
-                Button(action: profilePencilTapped) {
-                    Image(systemName: "pencil")
-                        .font(.system(size: PlatonLayout.glyphIconButton, weight: .semibold))
-                        .foregroundStyle(isEditingProfile ? PlatonColor.accent : PlatonColor.muted)
-                        .frame(width: PlatonLayout.iconButtonSize, height: PlatonLayout.iconButtonSize)
-                        .background(PlatonColor.surfaceSecondary)
-                        .clipShape(Circle())
-                        .overlay(Circle().stroke(isEditingProfile ? PlatonColor.accent : PlatonColor.glassLine, lineWidth: 1))
-                        .frame(width: 44, height: 44)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(isEditingProfile ? "Lock profile" : "Edit profile")
-                .padding(.leading, PlatonLayout.margin + 44 + PlatonLayout.gap)
-                .padding(.top, PlatonLayout.margin)
             }
         }
         // Patch 206 (F202): edit-mode auto-save.
@@ -1326,18 +1329,22 @@ struct ProfileSetupView: View {
 
 /// Patch 206 (F239): conditional setup chrome — shared
 /// sheet-top chrome with back, or the bare page title when
-/// no back affordance may show (first-run step 1).
+/// no back affordance may show (first-run step 1). Patch
+/// 371.1: the trailing slot carries the profile pencil at
+/// the top right; it is empty on first run (bare title, no
+/// chrome bar) and on the goal page.
 private extension View {
     @ViewBuilder
-    func setupChrome(
+    func setupChrome<Trailing: View>(
         title: String,
         showsBack: Bool,
         paintsField: Bool,
-        onBack: @escaping () -> Void
+        onBack: @escaping () -> Void,
+        @ViewBuilder trailing: () -> Trailing
     ) -> some View {
         if showsBack {
             platonSheetTopChrome(title: title, onBack: onBack, paintsField: paintsField) {
-                EmptyView()
+                trailing()
             }
         } else {
             platonPageTitle(title)

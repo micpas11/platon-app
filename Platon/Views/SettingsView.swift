@@ -493,7 +493,7 @@ struct SettingsView: View {
             // Pushed with isPushed: true, so ProfileSetupView
             // renders directly in this stack (no nested
             // NavigationStack, no nested sheet). Patch 371:
-            // locked behind the top-left pencil.
+            // locked behind the top-right pencil.
             ProfileSetupView(profile: profile, isPushed: true)
         case .goal:
             // Patch 371: goal + pace + activity, its own section.
