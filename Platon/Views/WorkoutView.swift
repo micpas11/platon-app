@@ -3014,11 +3014,13 @@ struct WorkoutView: View {
                     }
                 }
             }
-            // W-11: `#meso-block.card` bottom margin 4 (L1958).
-            // The parent stack's gap is 12, so −8pt here leaves
-            // exactly 4pt below this card only; no global
-            // spacing changes.
-            .padding(.bottom, -8)
+            // Patch 368 (user, Dec 20, 2026): no bottom
+            // padding tweak here — the parent stack's
+            // `PlatonLayout.gap` (9.5pt) is the same spacing
+            // used between every day row below, so the gap
+            // between this card and the Monday row matches
+            // the gaps between all the pills. The old −8pt
+            // (W-11) left only ~1.5pt there.
     }
 
     /// Exact `evalCheckin` suggestion copy (L38553–38557).
