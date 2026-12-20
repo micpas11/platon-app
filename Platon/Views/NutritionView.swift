@@ -1527,18 +1527,8 @@ struct NutritionView: View {
         return modelContext.platonSaveChecked()
     }
 
-    /// Logs a recipe to a meal (Patch 265). A recipe's
-    /// ingredient items are the WHOLE recipe's amounts and
-    /// `recipe.servings` is how many servings it makes, so
-    /// logging `servings` servings scales every ingredient by
-    /// servings ÷ recipe.servings: one FoodEntry per ingredient
-    /// on the viewed day, with amount, calories, macros, fiber/
-    /// sugar/sodium, every micronutrient, and serving weight
-    /// scaled by the same factor (nil micros stay nil — "not
-    /// listed", never zero). Checked save: returns false on an
-    /// unusable recipe/servings or a failed save (which rolls
-    /// the inserts back, so a retry cannot duplicate them), and
-    /// the caller keeps the page open with a plain message.
+    /// Logs a recipe to a meal (Patch 265; one recipe row
+    /// since Patch 350 — see `platonLogRecipe`).
     private func logRecipe(_ recipe: Recipe, to meal: Meal, servings: Double, on date: Date) -> Bool {
         platonLogRecipe(recipe, to: meal, servings: servings, on: date, context: modelContext)
     }
@@ -1546,6 +1536,16 @@ struct NutritionView: View {
 
 /// Patch 345: shared by the Nutrition Recipes page and the
 /// Add Food Recipes tab — one log path, one scaling rule.
+/// Patch 350: logging a recipe adds ONE row named for the
+/// recipe (the reference flow), not one row per ingredient.
+/// The row carries the scaled totals — macros plus every
+/// listed fiber/sugar/sodium/micronutrient summed over the
+/// ingredients that list it (nil stays nil, "not listed",
+/// never zero) — at the picked number of servings, so the
+/// meal list reads "Banana Bread · 1 serving" and editing
+/// the row rescales the totals like any other food. Zinc
+/// goes through `listedZinc`, so the shifted-file gram
+/// weights stored as zinc never reach the day.
 func platonLogRecipe(_ recipe: Recipe, to meal: Meal, servings: Double, on date: Date, context modelContext: ModelContext) -> Bool {
     let items = recipe.ingredientItems
     guard servings > 0, servings.isFinite, recipe.servings >= 1, !items.isEmpty else { return false }
@@ -1558,28 +1558,35 @@ func platonLogRecipe(_ recipe: Recipe, to meal: Meal, servings: Double, on date:
             .map { $0 * scale }
         guard scaled.allSatisfy({ $0.isFinite }) else { return false }
     }
-    for item in items {
-        modelContext.insert(FoodEntry(
-            date: date, meal: meal, foodName: item.name, brand: item.brand,
-            calories: item.calories * scale, protein: item.protein * scale,
-            carbs: item.carbs * scale, fat: item.fat * scale,
-            fiber: item.fiber.map { $0 * scale },
-            sugar: item.sugar.map { $0 * scale },
-            sodium: item.sodium.map { $0 * scale },
-            servingAmount: item.servingAmount * scale, servingUnit: item.servingUnit,
-            servingWeightGrams: item.servingWeightGrams.map { $0 * scale },
-            foodKey: item.foodKey,
-            cholesterol: item.cholesterol.map { $0 * scale },
-            vitaminC: item.vitaminC.map { $0 * scale },
-            vitaminD: item.vitaminD.map { $0 * scale },
-            vitaminB12: item.vitaminB12.map { $0 * scale },
-            calcium: item.calcium.map { $0 * scale },
-            iron: item.iron.map { $0 * scale },
-            magnesium: item.magnesium.map { $0 * scale },
-            potassium: item.potassium.map { $0 * scale },
-            zinc: item.zinc.map { $0 * scale }
-        ))
+    func total(_ keyPath: KeyPath<SavedMealItem, Double>) -> Double {
+        items.reduce(0) { $0 + $1[keyPath: keyPath] } * scale
     }
+    func listedTotal(_ keyPath: KeyPath<SavedMealItem, Double?>) -> Double? {
+        let listed = items.compactMap { $0[keyPath: keyPath] }
+        guard !listed.isEmpty else { return nil }
+        return listed.reduce(0, +) * scale
+    }
+    let listedZinc = items.compactMap(\.listedZinc)
+    modelContext.insert(FoodEntry(
+        date: date, meal: meal, foodName: recipe.name, brand: nil,
+        calories: total(\.calories), protein: total(\.protein),
+        carbs: total(\.carbs), fat: total(\.fat),
+        fiber: listedTotal(\.fiber),
+        sugar: listedTotal(\.sugar),
+        sodium: listedTotal(\.sodium),
+        servingAmount: servings, servingUnit: "serving",
+        servingWeightGrams: recipe.totalWeightGrams.map { $0 * scale },
+        foodKey: nil,
+        cholesterol: listedTotal(\.cholesterol),
+        vitaminC: listedTotal(\.vitaminC),
+        vitaminD: listedTotal(\.vitaminD),
+        vitaminB12: listedTotal(\.vitaminB12),
+        calcium: listedTotal(\.calcium),
+        iron: listedTotal(\.iron),
+        magnesium: listedTotal(\.magnesium),
+        potassium: listedTotal(\.potassium),
+        zinc: listedZinc.isEmpty ? nil : listedZinc.reduce(0, +) * scale
+    ))
     // Patch 295: plain save — the Log recipe page shows
     // its own failure dialog; the checked variant would
     // stack the global alert on top of it.
@@ -3402,23 +3409,26 @@ struct RecipesPage: View {
     }
 }
 
-/// Log one recipe (Patch 265, pushed page): choose the meal and
-/// how many servings, see the scaled totals and ingredients,
-/// then log. The caller owns persistence + navigation via
-/// `onLog` (true = saved and popped); a false return keeps this
-/// page open with a plain failure message — never a silent
-/// no-op or a dismiss that looks like success.
+/// Log one recipe (Patch 265, pushed page): pick how many
+/// servings, see the scaled totals and ingredients, then log.
+/// Patch 350: no Meal section (user call, reference flow) —
+/// the recipe logs to the meal the page was opened from
+/// (`initialMeal`: the Add Food origin meal; Breakfast from
+/// the Nutrition menu's Recipes page, which has no origin
+/// meal), and the Log button names that meal. The caller owns
+/// persistence + navigation via `onLog` (true = saved and
+/// popped); a false return keeps this page open with a plain
+/// failure message — never a silent no-op or a dismiss that
+/// looks like success.
 struct LogRecipePage: View {
     var recipe: Recipe
     /// The viewed Nutrition day the entries land on.
     var date: Date
     var onLog: (_ meal: Meal, _ servings: Double) -> Bool
-    /// Patch 345: the meal the Add Food sheet was opened for,
-    /// so logging from the Recipes tab defaults to that meal
-    /// instead of always Breakfast.
+    /// Patch 345/350: the meal the Add Food sheet was opened
+    /// for — the meal the recipe logs to, with no picker.
     var initialMeal: Meal = .breakfast
 
-    @State private var meal: Meal = .breakfast
     @State private var servings: Double = 1
     @State private var showSaveFailed = false
 
@@ -3445,9 +3455,10 @@ struct LogRecipePage: View {
 
     var body: some View {
         // Patch 347: recipe detail in sections, like the
-        // reference — macros, portion, meal, ingredients,
-        // instructions, nutrition facts. Everything below
-        // the portion scales with the servings picked.
+        // reference — macros, portion, ingredients,
+        // instructions, nutrition facts (Meal section
+        // removed in Patch 350). Everything below the
+        // portion scales with the servings picked.
         VStack(alignment: .leading, spacing: PlatonLayout.gap) {
             header
             if items.isEmpty {
@@ -3460,8 +3471,6 @@ struct LogRecipePage: View {
                 totalsRow
                 PlatonSectionHeader(title: "Portion")
                 servingsRow
-                PlatonSectionHeader(title: "Meal")
-                mealPicker
                 PlatonSectionHeader(
                     title: "Ingredients",
                     trailing: "\(items.count) " + (items.count == 1 ? "ingredient" : "ingredients"))
@@ -3475,8 +3484,8 @@ struct LogRecipePage: View {
                     nutritionFactsCard
                 }
             }
-            Button("Log to \(meal.label)") {
-                if !onLog(meal, servings) {
+            Button("Log to \(initialMeal.label)") {
+                if !onLog(initialMeal, servings) {
                     showSaveFailed = true
                 }
             }
@@ -3484,7 +3493,6 @@ struct LogRecipePage: View {
             .disabled(items.isEmpty)
         }
         .platonPushedPage()
-        .onAppear { meal = initialMeal }
         .overlay {
             if showSaveFailed {
                 PlatonPopDialog(title: "Couldn't log this recipe", onClose: { showSaveFailed = false }) {
@@ -3510,7 +3518,7 @@ struct LogRecipePage: View {
             Text("Makes \(recipeServings) \(recipeServings == 1 ? "serving" : "servings")\(recipe.totalWeightGrams.map { " · \($0.cleanNumber) g total" } ?? "") · \(items.count) \(items.count == 1 ? "ingredient" : "ingredients")")
                 .font(.system(size: PlatonType.sub, weight: .medium))
                 .foregroundStyle(PlatonColor.muted)
-            Text("Logging adds each ingredient to the meal you pick on \(date.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day())), scaled to the portion.")
+            Text("Logging adds one \(recipe.name) row to \(initialMeal.label) on \(date.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day())), scaled to the portion.")
                 .font(.system(size: PlatonType.sub, weight: .medium))
                 .foregroundStyle(PlatonColor.muted)
         }
@@ -3557,13 +3565,21 @@ struct LogRecipePage: View {
             ("Iron", \.iron, "mg"),
             ("Magnesium", \.magnesium, "mg"),
             ("Potassium", \.potassium, "mg"),
-            ("Zinc", \.zinc, "mg"),
         ]
-        return facts.compactMap { name, keyPath, unit in
+        var rows = facts.compactMap { name, keyPath, unit in
             scaledListedTotal(keyPath).map {
                 (name: name, value: "\($0.cleanNumber) \(unit)")
             }
         }
+        // Patch 350: zinc through listedZinc — the shifted
+        // recipes file stored gram weights as zinc (540 mg
+        // on Banana Bread); those read as not listed.
+        let zincValues = items.compactMap(\.listedZinc)
+        if !zincValues.isEmpty {
+            rows.append((name: "Zinc",
+                         value: "\((zincValues.reduce(0, +) * scale).cleanNumber) mg"))
+        }
+        return rows
     }
 
     private var nutritionFactsCard: some View {
@@ -3588,53 +3604,6 @@ struct LogRecipePage: View {
         .padding(.horizontal, PlatonLayout.cardPadH)
         .background(PlatonColor.surface)
         .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS, style: .continuous))
-    }
-
-    /// Meal choice: the Save Meal page's icon-tile rows, with a
-    /// checkmark on the chosen meal.
-    private var mealPicker: some View {
-        VStack(spacing: PlatonLayout.gapRow) {
-            ForEach(Meal.allCases, id: \.self) { rowMeal in
-                mealRow(rowMeal)
-            }
-        }
-    }
-
-    private func mealRow(_ rowMeal: Meal) -> some View {
-        let icons: [Meal: String] = [
-            .breakfast: "sunrise", .lunch: "sun.max",
-            .dinner: "moon", .snacks: "star",
-        ]
-        return Button {
-            meal = rowMeal
-        } label: {
-            HStack(spacing: PlatonLayout.gap) {
-                ZStack {
-                    RoundedRectangle(cornerRadius: PlatonLayout.radiusM, style: .continuous)
-                        .fill(PlatonColor.surfaceSecondary)
-                        .frame(width: PlatonLayout.tileStandard, height: PlatonLayout.tileStandard)
-                    Image(systemName: icons[rowMeal] ?? "fork.knife")
-                        .font(.system(size: PlatonLayout.tileStandardGlyph))
-                        .foregroundStyle(PlatonColor.accent)
-                }
-                Text(rowMeal.label)
-                    .font(.system(size: PlatonType.body, weight: .semibold))
-                    .foregroundStyle(PlatonColor.text)
-                Spacer()
-                if meal == rowMeal {
-                    Image(systemName: "checkmark")
-                        .font(.system(size: PlatonType.body, weight: .semibold))
-                        .foregroundStyle(PlatonColor.accent)
-                }
-            }
-            .padding(.horizontal, PlatonLayout.cardPadH)
-            .padding(.vertical, PlatonLayout.cardPadV)
-            .background(PlatonColor.surface)
-            .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS, style: .continuous))
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel("\(rowMeal.label)\(meal == rowMeal ? ", selected" : "")")
     }
 
     private var servingsRow: some View {

@@ -570,7 +570,9 @@ enum CSVExportService {
             optionalNumber(item.iron),
             optionalNumber(item.magnesium),
             optionalNumber(item.potassium),
-            optionalNumber(item.zinc),
+            // Patch 350: never re-export the shifted-file
+            // gram weight sitting in zinc (see listedZinc).
+            optionalNumber(item.listedZinc),
             optionalNumber(item.servingWeightGrams),
             optionalNumber(item.weightPerServingUnit),
             unitWeights,
@@ -3539,7 +3541,7 @@ enum CSVImportService {
                 return nil
             }
         }
-        return SavedMealItem(
+        var item = SavedMealItem(
             name: name, calories: calories, protein: protein, carbs: carbs, fat: fat,
             servingAmount: servingAmount, servingUnit: servingUnit,
             fiber: optionalDouble(row, "fiber_g"), sugar: optionalDouble(row, "sugar_g"),
@@ -3557,6 +3559,12 @@ enum CSVImportService {
             magnesium: optionalDouble(row, "magnesium_mg"),
             potassium: optionalDouble(row, "potassium_mg"),
             zinc: optionalDouble(row, "zinc_mg"))
+        // Patch 350: a zinc cell equal to the ingredient's
+        // gram weight is the Dec 20 shifted-column file,
+        // not a nutrient — store it as not listed so the
+        // bad value never lands (or re-lands on re-import).
+        item.zinc = item.listedZinc
+        return item
     }
 
     static func importSavedMeals(_ rows: [[String: String]], existing: [SavedMeal]) -> ImportOutcome<SavedMeal> {

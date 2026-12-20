@@ -2284,6 +2284,60 @@ extension PlatonNavigationDelegateProxy {
     }
 }
 
+/// Patch 350 (ghost, sheet slide): the Dec 20 1:20 AM video
+/// frames show the Add Food sheet halfway up over Nutrition
+/// on open, and sliding back down over it after Log — the
+/// sheet PRESENTATION slide, which neither the nav cut
+/// animator (344/349, push/pop only) nor the animation=nil
+/// transaction (324) stops: UIKit animates the presentation
+/// itself. (The same video's Recents still read listed
+/// servings, so Patch 349's delegate swizzle was not on
+/// that phone yet — the push/pop ghost in it is not
+/// evidence against 349.) Forcing animated=false on
+/// present/dismiss cuts sheets and covers the same way
+/// pushes cut. Drag-to-dismiss still works; the sheet
+/// follows the finger and is gone on release instead of
+/// sliding the rest of the way. Completion handlers still
+/// run. Armed from the same configurator as the nav cut.
+extension PlatonNavigationDelegateProxy {
+    private static let installPresentationSwizzleOnce: Void = {
+        let pairs: [(Selector, Selector)] = [
+            (#selector(UIViewController.present(_:animated:completion:)),
+             #selector(UIViewController.platon_present(_:animated:completion:))),
+            (#selector(UIViewController.dismiss(animated:completion:)),
+             #selector(UIViewController.platon_dismiss(animated:completion:))),
+        ]
+        for (originalSelector, swizzledSelector) in pairs {
+            guard let original = class_getInstanceMethod(
+                    UIViewController.self, originalSelector),
+                  let swizzled = class_getInstanceMethod(
+                    UIViewController.self, swizzledSelector)
+            else { continue }
+            method_exchangeImplementations(original, swizzled)
+        }
+    }()
+
+    static func installPresentationSwizzle() {
+        _ = installPresentationSwizzleOnce
+    }
+}
+
+extension UIViewController {
+    @objc func platon_present(_ viewControllerToPresent: UIViewController,
+                              animated flag: Bool,
+                              completion: (() -> Void)? = nil) {
+        // After the exchange this selector is the original
+        // present, so this call presents for real — cut,
+        // never slide (Patch 350).
+        platon_present(viewControllerToPresent, animated: false, completion: completion)
+    }
+
+    @objc func platon_dismiss(animated flag: Bool,
+                              completion: (() -> Void)? = nil) {
+        platon_dismiss(animated: false, completion: completion)
+    }
+}
+
 extension UINavigationController {
     @objc func platon_setDelegate(_ delegate: UINavigationControllerDelegate?) {
         // After the exchange this selector is the original
@@ -2319,6 +2373,8 @@ struct PlatonNavigationCutConfigurator: UIViewRepresentable {
         // controllers created later (sheet stacks) and delegate
         // resets by SwiftUI keep the cut animator.
         PlatonNavigationDelegateProxy.installDelegateSwizzle()
+        // Patch 350: sheet/cover presentations cut too.
+        PlatonNavigationDelegateProxy.installPresentationSwizzle()
         guard let window = view.window else { return }
         var controllers: [UINavigationController] = []
         func walk(_ vc: UIViewController) {

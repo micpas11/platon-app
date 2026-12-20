@@ -277,6 +277,68 @@ struct SavedMealItem: Codable, Identifiable {
         self.potassium = potassium
         self.zinc = zinc
     }
+
+    /// Patch 350: zinc that is safe to show/log, or nil
+    /// ("not listed"). The Dec 20 recipes.csv rows carry
+    /// one fewer field than their header, so every
+    /// ingredient's gram weight landed in `zinc_mg`
+    /// (Banana 240 g read as 240 mg zinc; the recipe
+    /// totalled 540 mg). A stored zinc exactly equal to
+    /// the ingredient's gram weight is that column-shift
+    /// signature, not a nutrient value, so it is treated
+    /// as not listed everywhere it would surface —
+    /// recipe facts, the logged row, and re-export —
+    /// including recipes already stored on the phone.
+    /// A real zinc value that happens to equal the gram
+    /// weight is dropped the same way: showing nothing
+    /// beats showing a made-up number.
+    var listedZinc: Double? {
+        guard let zinc, zinc.isFinite, zinc > 0,
+              servingAmount.isFinite, servingAmount > 0 else { return zinc }
+        let unit = servingUnit.lowercased()
+            .trimmingCharacters(in: .whitespaces)
+            .trimmingCharacters(in: CharacterSet(charactersIn: "."))
+        var gramWeights: [Double] = []
+        switch unit {
+        case "g", "gr", "gm", "gram", "grams", "ml":
+            gramWeights.append(servingAmount)
+        case "kg":
+            gramWeights.append(servingAmount * 1000)
+        case "oz", "oza":
+            gramWeights.append(servingAmount * 28.3495)
+        case "lb", "lbs":
+            gramWeights.append(servingAmount * 453.592)
+        default:
+            break
+        }
+        if let bridge = weightPerServingUnit, bridge > 0, bridge.isFinite {
+            gramWeights.append(servingAmount * bridge)
+        }
+        if let weights = unitWeightsGrams {
+            for (key, grams) in weights where grams > 0 && grams.isFinite {
+                let normalized = key.lowercased()
+                    .trimmingCharacters(in: .whitespaces)
+                    .trimmingCharacters(in: CharacterSet(charactersIn: "."))
+                if normalized == unit {
+                    gramWeights.append(servingAmount * grams)
+                }
+            }
+        }
+        if let stored = servingWeightGrams, stored > 0, stored.isFinite {
+            // Portion grams under the current definition;
+            // amount x stored covers rows imported from
+            // the shifted file, where the column held the
+            // per-unit weight instead.
+            gramWeights.append(stored)
+            gramWeights.append(servingAmount * stored)
+        }
+        for grams in gramWeights where grams > 0 {
+            if abs(zinc - grams) <= max(0.001, grams * 0.001) {
+                return nil
+            }
+        }
+        return zinc
+    }
 }
 
 struct TapeMeasurement: Codable, Identifiable {
