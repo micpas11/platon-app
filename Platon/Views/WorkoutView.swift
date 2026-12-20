@@ -7356,9 +7356,12 @@ struct LiveWorkoutView: View {
                 // arrow directly right of each box. Weight
                 // label follows units.
                 Text(profile?.unitsWeight == .kilograms ? "KG" : "LBS").frame(width: 50, alignment: .center)
-                Text("").frame(width: 20)
+                // Patch 353.1: arrow slots 20 → 15, closing
+                // the LBS–REPS gap by a handful of points
+                // (user Dec 20, 2026).
+                Text("").frame(width: 15)
                 Text("REPS").frame(width: 50, alignment: .center)
-                Text("").frame(width: 20)
+                Text("").frame(width: 15)
                 Spacer(minLength: 4)
                 // `span.r` (L1669 + JS L37131): right-aligned
                 // with 4px right padding, inside the 52pt
@@ -8239,7 +8242,7 @@ struct LiveWorkoutView: View {
     /// down to decrease — accent while the suggestion is
     /// live, muted on a done row. No Button, no tap
     /// action, no hit testing (Patch 320.1). A repeat /
-    /// no-suggestion field leaves the 20pt slot empty so
+    /// no-suggestion field leaves the 15pt slot empty so
     /// the columns never jump between rows.
     @ViewBuilder
     private func suggestionArrow(direction: SugArrowDirection?, highlighted: Bool) -> some View {
@@ -8248,14 +8251,14 @@ struct LiveWorkoutView: View {
                 // Arrows 1pt smaller (user Dec 17, 2026).
                 .font(.system(size: PlatonType.sub - 1, weight: .bold))
                 .foregroundStyle(highlighted ? PlatonColor.accent : PlatonColor.muted)
-                .frame(width: 20, height: 40)
+                .frame(width: 15, height: 40)
                 .background(PlatonColor.linkSoft)
                 .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusXS, style: .continuous))
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)
         } else {
             Color.clear
-                .frame(width: 20, height: 40)
+                .frame(width: 15, height: 40)
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)
         }
