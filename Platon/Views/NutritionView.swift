@@ -830,7 +830,10 @@ struct NutritionView: View {
     private func mealsCard(_ snap: DaySnapshot) -> some View {
         PlatonCard {
             VStack(alignment: .leading, spacing: 0) {
-                HStack(spacing: PlatonLayout.gapRow) {
+                // Patch 340.1: tighter gear-to-copy spacing so
+                // the gear sits right, closer to the copy button
+                // (user Dec 20; supersedes Patch 340's left nudge).
+                HStack(spacing: PlatonLayout.gapRow - 3) {
                     Text("Meals")
                         .font(.system(size: PlatonType.body, weight: .bold))
                         .tracking(PlatonType.trackingSection)
@@ -845,9 +848,6 @@ struct NutritionView: View {
                         Image(systemName: "gearshape")
                     }
                     .buttonStyle(NutHeadButtonStyle())
-                    // Patch 340: gear sits a few points left of
-                    // the copy button (user Dec 19).
-                    .padding(.trailing, 3)
                     .accessibilityLabel("Display settings")
                     Button {
                         // Reference toggle (JS L3411–3413). The
@@ -3427,19 +3427,50 @@ struct LogRecipePage: View {
         items.reduce(0) { $0 + $1[keyPath: keyPath] } * scale
     }
 
+    /// Sum of the values ingredients actually list (nil =
+    /// not listed, never zero), scaled to the portion.
+    /// Nil when no ingredient lists the nutrient, so the
+    /// nutrition-facts row is omitted rather than showing
+    /// a false 0.
+    private func scaledListedTotal(
+        _ keyPath: KeyPath<SavedMealItem, Double?>
+    ) -> Double? {
+        let listed = items.compactMap { $0[keyPath: keyPath] }
+        guard !listed.isEmpty else { return nil }
+        return listed.reduce(0, +) * scale
+    }
+
     var body: some View {
+        // Patch 347: recipe detail in sections, like the
+        // reference — macros, portion, meal, ingredients,
+        // instructions, nutrition facts. Everything below
+        // the portion scales with the servings picked.
         VStack(alignment: .leading, spacing: PlatonLayout.gap) {
             header
-            mealPicker
-            servingsRow
             if items.isEmpty {
                 PlatonEmptyState(
                     message: "This recipe has no ingredients, so there's nothing to log.",
                     compact: true, showsIcon: false
                 )
             } else {
+                PlatonSectionHeader(title: "Macros")
                 totalsRow
+                PlatonSectionHeader(title: "Portion")
+                servingsRow
+                PlatonSectionHeader(title: "Meal")
+                mealPicker
+                PlatonSectionHeader(
+                    title: "Ingredients",
+                    trailing: "\(items.count) " + (items.count == 1 ? "ingredient" : "ingredients"))
                 ingredientRows
+                if !recipe.instructionSteps.isEmpty {
+                    PlatonSectionHeader(title: "Instructions")
+                    instructionsCard
+                }
+                if !nutritionFactRows.isEmpty {
+                    PlatonSectionHeader(title: "Nutrition facts")
+                    nutritionFactsCard
+                }
             }
             Button("Log to \(meal.label)") {
                 if !onLog(meal, servings) {
@@ -3473,25 +3504,87 @@ struct LogRecipePage: View {
             Text(recipe.name)
                 .font(.system(size: PlatonType.title2, weight: .bold))
                 .foregroundStyle(PlatonColor.text)
-            Text("Makes \(recipeServings) \(recipeServings == 1 ? "serving" : "servings")\(recipe.totalWeightGrams.map { " · \($0.cleanNumber) g total" } ?? ""). Logging adds each ingredient to the meal below on \(date.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day())), scaled to the servings you pick.")
+            Text("Makes \(recipeServings) \(recipeServings == 1 ? "serving" : "servings")\(recipe.totalWeightGrams.map { " · \($0.cleanNumber) g total" } ?? "") · \(items.count) \(items.count == 1 ? "ingredient" : "ingredients")")
                 .font(.system(size: PlatonType.sub, weight: .medium))
                 .foregroundStyle(PlatonColor.muted)
-            // Patch 275: imported instructions are readable
-            // here (they were stored/exported, never shown).
-            if !recipe.instructionSteps.isEmpty {
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("Instructions")
-                        .font(.system(size: PlatonType.body, weight: .bold))
+            Text("Logging adds each ingredient to the meal you pick on \(date.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day())), scaled to the portion.")
+                .font(.system(size: PlatonType.sub, weight: .medium))
+                .foregroundStyle(PlatonColor.muted)
+        }
+    }
+
+    /// Patch 347: numbered instruction steps in their own
+    /// card (Patch 275 first showed them, in the header).
+    /// A recipe with no instructions shows no section.
+    private var instructionsCard: some View {
+        VStack(alignment: .leading, spacing: PlatonLayout.gapRow) {
+            ForEach(Array(recipe.instructionSteps.enumerated()), id: \.offset) { index, step in
+                HStack(alignment: .top, spacing: PlatonLayout.gapRow) {
+                    Text("\(index + 1)")
+                        .font(.system(size: PlatonType.sub, weight: .bold))
+                        .foregroundStyle(PlatonColor.accent)
+                        .monospacedDigit()
+                        .frame(minWidth: 18, alignment: .trailing)
+                    Text(step)
+                        .font(.system(size: PlatonType.sub, weight: .medium))
                         .foregroundStyle(PlatonColor.text)
-                    ForEach(Array(recipe.instructionSteps.enumerated()), id: \.offset) { index, step in
-                        Text("\(index + 1). \(step)")
-                            .font(.system(size: PlatonType.sub, weight: .medium))
-                            .foregroundStyle(PlatonColor.muted)
-                    }
+                        .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                .padding(.top, 10)
             }
         }
+        .padding(.horizontal, PlatonLayout.cardPadH)
+        .padding(.vertical, PlatonLayout.cardPadV)
+        .background(PlatonColor.surface)
+        .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS, style: .continuous))
+    }
+
+    /// Patch 347: nutrition facts for the picked portion —
+    /// fiber, sugar, sodium, and every listed micronutrient,
+    /// summed over the ingredients that list them.
+    private var nutritionFactRows: [(name: String, value: String)] {
+        let facts: [(String, KeyPath<SavedMealItem, Double?>, String)] = [
+            ("Fiber", \.fiber, "g"),
+            ("Sugar", \.sugar, "g"),
+            ("Sodium", \.sodium, "mg"),
+            ("Cholesterol", \.cholesterol, "mg"),
+            ("Vitamin C", \.vitaminC, "mg"),
+            ("Vitamin D", \.vitaminD, "mcg"),
+            ("Vitamin B12", \.vitaminB12, "mcg"),
+            ("Calcium", \.calcium, "mg"),
+            ("Iron", \.iron, "mg"),
+            ("Magnesium", \.magnesium, "mg"),
+            ("Potassium", \.potassium, "mg"),
+            ("Zinc", \.zinc, "mg"),
+        ]
+        return facts.compactMap { name, keyPath, unit in
+            scaledListedTotal(keyPath).map {
+                (name: name, value: "\($0.cleanNumber) \(unit)")
+            }
+        }
+    }
+
+    private var nutritionFactsCard: some View {
+        VStack(spacing: 0) {
+            ForEach(Array(nutritionFactRows.enumerated()), id: \.offset) { index, row in
+                if index > 0 {
+                    Rectangle().fill(PlatonColor.line).frame(height: 1)
+                }
+                HStack {
+                    Text(row.name)
+                        .font(.system(size: PlatonType.body, weight: .medium))
+                        .foregroundStyle(PlatonColor.text)
+                    Spacer()
+                    Text(row.value)
+                        .font(.system(size: PlatonType.body, weight: .semibold))
+                        .foregroundStyle(PlatonColor.text)
+                        .monospacedDigit()
+                }
+                .padding(.vertical, PlatonLayout.gapRow)
+            }
+        }
+        .padding(.horizontal, PlatonLayout.cardPadH)
+        .background(PlatonColor.surface)
+        .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS, style: .continuous))
     }
 
     /// Meal choice: the Save Meal page's icon-tile rows, with a
@@ -3543,9 +3636,20 @@ struct LogRecipePage: View {
 
     private var servingsRow: some View {
         HStack(spacing: PlatonLayout.gap) {
-            Text("Servings to log")
-                .font(.system(size: PlatonType.body, weight: .semibold))
-                .foregroundStyle(PlatonColor.text)
+            VStack(alignment: .leading, spacing: 1) {
+                Text("Servings to log")
+                    .font(.system(size: PlatonType.body, weight: .semibold))
+                    .foregroundStyle(PlatonColor.text)
+                // Patch 347: the portion in grams when the
+                // finished weight is known; blank total weight
+                // shows nothing, never a made-up gram figure.
+                if let totalWeight = recipe.totalWeightGrams, totalWeight > 0 {
+                    Text("\((totalWeight * scale).cleanNumber) g of \(totalWeight.cleanNumber) g total")
+                        .font(.system(size: PlatonType.footnote, weight: .medium))
+                        .foregroundStyle(PlatonColor.muted)
+                        .monospacedDigit()
+                }
+            }
             Spacer()
             Stepper(
                 value: $servings,
@@ -3569,7 +3673,7 @@ struct LogRecipePage: View {
     /// style; values update as servings change.
     private var totalsRow: some View {
         HStack {
-            totalCell(label: "Calories", value: scaledTotal(\.calories).macroWholeNumber)
+            totalCell(label: "Cal", value: scaledTotal(\.calories).macroWholeNumber)
             Spacer()
             totalCell(label: "Protein", value: "\(scaledTotal(\.protein).macroWholeNumber)g")
             Spacer()
@@ -3615,10 +3719,16 @@ struct LogRecipePage: View {
                     .monospacedDigit()
             }
             Spacer()
-            Text("\((item.calories * scale).macroWholeNumber) Cal")
-                .font(.system(size: PlatonType.sub, weight: .semibold))
-                .foregroundStyle(PlatonColor.text)
-                .monospacedDigit()
+            VStack(alignment: .trailing, spacing: 1) {
+                Text("\((item.calories * scale).macroWholeNumber) Cal")
+                    .font(.system(size: PlatonType.sub, weight: .semibold))
+                    .foregroundStyle(PlatonColor.text)
+                    .monospacedDigit()
+                Text("\((item.protein * scale).macroWholeNumber)g protein")
+                    .font(.system(size: PlatonType.footnote, weight: .medium))
+                    .foregroundStyle(PlatonColor.muted)
+                    .monospacedDigit()
+            }
         }
         .padding(.horizontal, PlatonLayout.cardPadH)
         .padding(.vertical, PlatonLayout.cardPadV)

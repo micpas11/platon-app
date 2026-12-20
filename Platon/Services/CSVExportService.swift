@@ -577,16 +577,35 @@ enum CSVExportService {
         ]
     }
 
-    /// Recipes: one row per ingredient, with the instruction steps
-    /// joined by " | " on every row. A recipe with no ingredients
-    /// still gets one placeholder row carrying its instructions, so
-    /// the recipe itself is never lost. (No recipe UI exists in
-    /// this build and zero Recipe constructions exist in app code,
-    /// so no user recipe data can exist yet — the section is
-    /// exported so the schema type is covered if one is created.)
+    /// Recipes: one row per ingredient, instructions repeated on
+    /// every row. A recipe with no ingredients still gets one
+    /// placeholder row carrying its instructions, so the recipe
+    /// itself is never lost. Patch 346: append-only
+    /// `recipe_index` (1-based occurrence among recipes sharing
+    /// a name, in the deterministic order below) so two
+    /// same-named recipes — even with identical servings,
+    /// weight, and instructions — stay two recipes on import
+    /// instead of merging into one. Older exports lack the
+    /// column; import then groups by the repeated fields, as
+    /// before.
     static func recipesCSV(_ recipes: [Recipe]) -> String {
-        var rows = ["recipe_name,servings,total_weight_grams,ingredient_name,calories,protein_g,carbs_g,fat_g,serving_amount,serving_unit,fiber_g,sugar_g,sodium_mg,brand,food_key,instructions,\(snapshotAppendHeader)"]
-        for recipe in recipes.sorted(by: { $0.name < $1.name }) {
+        var rows = ["recipe_name,servings,total_weight_grams,ingredient_name,calories,protein_g,carbs_g,fat_g,serving_amount,serving_unit,fiber_g,sugar_g,sodium_mg,brand,food_key,instructions,\(snapshotAppendHeader),recipe_index"]
+        let ordered = recipes.sorted(by: {
+            if $0.name != $1.name { return $0.name < $1.name }
+            if $0.servings != $1.servings { return $0.servings < $1.servings }
+            let weight0 = $0.totalWeightGrams ?? -1
+            let weight1 = $1.totalWeightGrams ?? -1
+            if weight0 != weight1 { return weight0 < weight1 }
+            let steps0 = $0.instructionSteps.joined(separator: "\u{1F}")
+            let steps1 = $1.instructionSteps.joined(separator: "\u{1F}")
+            if steps0 != steps1 { return steps0 < steps1 }
+            return $0.ingredientItems.map(\.name).joined(separator: "\u{1F}")
+                < $1.ingredientItems.map(\.name).joined(separator: "\u{1F}")
+        })
+        var indexByName: [String: Int] = [:]
+        for recipe in ordered {
+            indexByName[recipe.name, default: 0] += 1
+            let recipeIndex = String(indexByName[recipe.name] ?? 1)
             // Patch 331: JSON-encode steps — a step containing
             // " | " used to split into multiple steps on import.
             let instructions = (try? JSONEncoder().encode(recipe.instructionSteps))
@@ -603,7 +622,7 @@ enum CSVExportService {
                     // column and losing them on round trip.
                     "", "", "", "", "", "", "", "", "", "", "", "",
                     instructions,
-                ] + snapshotAppendFields(nil)).map(escape).joined(separator: ","))
+                ] + snapshotAppendFields(nil) + [recipeIndex]).map(escape).joined(separator: ","))
             }
             for item in recipe.ingredientItems {
                 rows.append(([
@@ -623,7 +642,7 @@ enum CSVExportService {
                     item.brand ?? "",
                     item.foodKey ?? "",
                     instructions,
-                ] + snapshotAppendFields(item)).map(escape).joined(separator: ","))
+                ] + snapshotAppendFields(item) + [recipeIndex]).map(escape).joined(separator: ","))
             }
         }
         return rows.joined(separator: "\n")
@@ -1178,7 +1197,10 @@ enum CSVExportService {
 // training programs: upsert by name+created_at (Patch 206,
 // W6-12 — two same-named records created at different times
 // are different records); recipes by
-// name+servings+total weight+instructions; custom drinks by
+// name+recipe_index (Patch 346; legacy files by
+// name+servings+total weight+instructions, and a unique
+// name updates in place when those fields were edited);
+// custom drinks by
 // name+brand. Snapshots / ingredients / days+routines are
 // replaced on upsert; an imported active program deactivates
 // the others (not counted). Favorite foods: insert missing
@@ -3440,6 +3462,18 @@ enum CSVImportService {
     /// an unparseable or invalid map drops just that field,
     /// never the item. Absent append columns (older export)
     /// leave those fields nil, as before.
+    ///
+    /// Patch 347: `weight_per_serving_unit` also accepts the
+    /// JSON unit map (`{"g": 1, "tsp": 4.6}`) a hand-authored
+    /// file may put there instead of in `unit_weights_grams`.
+    /// Before, every non-g/ml recipe ingredient written that
+    /// way failed the numeric range check and was skipped
+    /// (40 of 90 rows in the Dec 20 recipes file). The map
+    /// merges into `unitWeightsGrams`, the serving unit's
+    /// entry becomes the per-unit bridge, and a
+    /// `serving_weight_grams` that merely repeats the
+    /// per-unit weight is read as the listed serving's total
+    /// (amount x per-unit) instead of one unit's weight.
     private static func snapshotItem(
         _ row: [String: String], name: String
     ) -> SavedMealItem? {
@@ -3450,20 +3484,60 @@ enum CSVImportService {
               let servingAmount = parseDouble(row["serving_amount"]),
               let servingUnit = nonEmptyString(row, "serving_unit"),
               // Patch 206 (W6-14): range validation, extended
-              // by Patch 265 to the append columns.
+              // by Patch 265 to the append columns. The weight
+              // bridge is validated below (Patch 347), since
+              // it may be a JSON map rather than a number.
               isSane(calories, 0...100_000),
               isSane(protein, 0...10_000), isSane(carbs, 0...10_000),
               isSane(fat, 0...10_000),
               isSane(servingAmount, 0.000_001...100_000),
-              optionalCellsSane(row, nutrientCells) else {
+              optionalCellsSane(row, nutrientCells.filter {
+                  $0.key != "weight_per_serving_unit"
+              }) else {
             return nil
         }
         var unitWeights: [String: Double]?
         if let raw = optionalString(row, "unit_weights_grams"),
            let data = raw.data(using: .utf8),
            let decoded = try? JSONDecoder().decode([String: Double].self, from: data) {
-            let valid = decoded.filter { !$0.key.isEmpty && $0.value > 0 && $0.value.isFinite }
+            let valid = decoded.filter {
+                !$0.key.isEmpty && isSane($0.value, 0.000_001...100_000)
+            }
             unitWeights = valid.isEmpty ? nil : valid
+        }
+        var weightPerServingUnit: Double?
+        var servingWeightGrams = optionalDouble(row, "serving_weight_grams")
+        let bridgeText = rawText(row, "weight_per_serving_unit")
+        if !bridgeText.isEmpty {
+            if let numeric = parseDouble(bridgeText) {
+                guard isSane(numeric, 0.000_001...100_000) else { return nil }
+                weightPerServingUnit = numeric
+            } else if let data = bridgeText.data(using: .utf8),
+                      let decoded = try? JSONDecoder().decode(
+                          [String: Double].self, from: data) {
+                let valid = decoded.filter {
+                    !$0.key.isEmpty && isSane($0.value, 0.000_001...100_000)
+                }
+                guard !valid.isEmpty else { return nil }
+                // The dedicated column wins per unit; the map
+                // fills in the rest.
+                var merged = valid
+                for (unit, grams) in unitWeights ?? [:] {
+                    merged[unit] = grams
+                }
+                unitWeights = merged
+                weightPerServingUnit = valid[servingUnit]
+                    ?? valid.first(where: {
+                        $0.key.lowercased() == servingUnit.lowercased()
+                    })?.value
+                if let perUnit = weightPerServingUnit,
+                   let listed = servingWeightGrams,
+                   abs(listed - perUnit) <= max(0.001, perUnit * 0.001) {
+                    servingWeightGrams = servingAmount * perUnit
+                }
+            } else {
+                return nil
+            }
         }
         return SavedMealItem(
             name: name, calories: calories, protein: protein, carbs: carbs, fat: fat,
@@ -3471,8 +3545,8 @@ enum CSVImportService {
             fiber: optionalDouble(row, "fiber_g"), sugar: optionalDouble(row, "sugar_g"),
             sodium: optionalDouble(row, "sodium_mg"),
             brand: optionalString(row, "brand"), foodKey: optionalString(row, "food_key"),
-            servingWeightGrams: optionalDouble(row, "serving_weight_grams"),
-            weightPerServingUnit: optionalDouble(row, "weight_per_serving_unit"),
+            servingWeightGrams: servingWeightGrams,
+            weightPerServingUnit: weightPerServingUnit,
             unitWeightsGrams: unitWeights,
             cholesterol: optionalDouble(row, "cholesterol_mg"),
             vitaminC: optionalDouble(row, "vitamin_c_mg"),
@@ -3836,13 +3910,12 @@ enum CSVImportService {
     static func importRecipes(_ rows: [[String: String]], existing: [Recipe]) -> ImportOutcome<Recipe> {
         var outcome = ImportOutcome<Recipe>()
         var groups: [PendingRecipeGroup] = []
-        // Patch 206 (W6-12): recipes carry no created_at, so
-        // the distinguishing key is name + servings + total
-        // weight + instructions — everything the export
-        // repeats on every row of one recipe. Two recipes
-        // identical in all four but different in ingredients
-        // still cannot be told apart in this format and merge;
-        // that residual is flagged in the Patch 206 report.
+        // Patch 346: exports carry `recipe_index` (occurrence
+        // among same-named recipes), so grouping is name +
+        // index and same-named recipes never merge. Legacy /
+        // hand-authored files without the column group by
+        // name + servings + total weight + instructions —
+        // everything the old export repeated on every row.
         var groupIndexes: [String: Int] = [:]
         for row in rows {
             guard let name = nonEmptyString(row, "recipe_name"),
@@ -3853,8 +3926,12 @@ enum CSVImportService {
                 outcome.counts.skipped += 1
                 continue
             }
-            let groupKey = [name, String(servings), row["total_weight_grams"] ?? "",
-                            row["instructions"] ?? ""].joined(separator: "\u{1F}")
+            let recipeIndex = (row["recipe_index"] ?? "")
+                .trimmingCharacters(in: .whitespaces)
+            let groupKey = recipeIndex.isEmpty
+                ? [name, String(servings), row["total_weight_grams"] ?? "",
+                   row["instructions"] ?? ""].joined(separator: "\u{1F}")
+                : [name, "index", recipeIndex].joined(separator: "\u{1F}")
             let groupIndex: Int
             if let found = groupIndexes[groupKey] {
                 groupIndex = found
@@ -3865,9 +3942,20 @@ enum CSVImportService {
                                                  totalWeightGrams: optionalDouble(row, "total_weight_grams"),
                                                  items: [], instructions: [], instructionsSet: false))
             }
+            // Patch 346: first NON-EMPTY instructions / total
+            // weight across the group wins — a hand-authored
+            // file may carry them on any one row, not only
+            // the first.
+            if groups[groupIndex].totalWeightGrams == nil {
+                groups[groupIndex].totalWeightGrams =
+                    optionalDouble(row, "total_weight_grams")
+            }
             if !groups[groupIndex].instructionsSet {
-                groups[groupIndex].instructions = splitInstructions(row["instructions"])
-                groups[groupIndex].instructionsSet = true
+                let steps = splitInstructions(row["instructions"])
+                if !steps.isEmpty {
+                    groups[groupIndex].instructions = steps
+                    groups[groupIndex].instructionsSet = true
+                }
             }
             guard let itemName = nonEmptyString(row, "ingredient_name") else {
                 // Placeholder row for a recipe with no ingredients.
@@ -3879,12 +3967,40 @@ enum CSVImportService {
             }
             groups[groupIndex].items.append(item)
         }
+        // Patch 346: each stored recipe is matched at most
+        // once per import, so two same-named groups update
+        // two stored recipes instead of both landing on the
+        // first. Among exact-metadata candidates, prefer the
+        // one whose ingredient names match the file group.
+        var matchedIDs: Set<ObjectIdentifier> = []
         for group in groups {
-            if let match = existing.first(where: {
-                $0.name == group.name && $0.servings == group.servings
+            let metaCandidates = existing.filter {
+                !matchedIDs.contains(ObjectIdentifier($0))
+                    && $0.name == group.name && $0.servings == group.servings
                     && $0.totalWeightGrams == group.totalWeightGrams
                     && $0.instructionSteps == group.instructions
-            }) {
+            }
+            let fileNames = group.items.map(\.name).sorted()
+            var match = metaCandidates.first(where: {
+                $0.ingredientItems.map(\.name).sorted() == fileNames
+            }) ?? metaCandidates.first
+            if match == nil {
+                // Patch 346: an edited servings / weight /
+                // instructions cell in a hand-authored file
+                // updates the one stored recipe of that name
+                // instead of inserting a same-named duplicate.
+                // Only when the name is unambiguous on both
+                // sides.
+                let sameName = existing.filter {
+                    !matchedIDs.contains(ObjectIdentifier($0)) && $0.name == group.name
+                }
+                if sameName.count == 1,
+                   groups.filter({ $0.name == group.name }).count == 1 {
+                    match = sameName.first
+                }
+            }
+            if let match {
+                matchedIDs.insert(ObjectIdentifier(match))
                 let servings = group.servings
                 let totalWeight = group.totalWeightGrams
                 // Patch 295: partial group merges.

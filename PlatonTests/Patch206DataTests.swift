@@ -634,4 +634,99 @@ final class Patch206DataTests: XCTestCase {
         XCTAssertFalse(results.isEmpty)
     }
 
+    // MARK: Patch 346 recipes CSV round-trip
+
+    private func recipeItem(_ name: String) -> SavedMealItem {
+        SavedMealItem(name: name, calories: 100, protein: 10, carbs: 5,
+                      fat: 2, servingAmount: 1, servingUnit: "serving")
+    }
+
+    func testSameNamedRecipesRoundTripAsTwo() throws {
+        // Identical name/servings/weight/instructions, different
+        // ingredients: recipe_index keeps them apart.
+        let a = Recipe(name: "Soup", servings: 2, totalWeightGrams: 800,
+                       ingredientItems: [recipeItem("Chicken")],
+                       instructionSteps: ["Boil"])
+        let b = Recipe(name: "Soup", servings: 2, totalWeightGrams: 800,
+                       ingredientItems: [recipeItem("Beef")],
+                       instructionSteps: ["Boil"])
+        let rows = try CSVImportService.parseRows(
+            CSVExportService.recipesCSV([a, b]))
+        let outcome = CSVImportService.importRecipes(rows, existing: [])
+        XCTAssertEqual(outcome.counts.inserted, 2)
+        XCTAssertEqual(outcome.counts.skipped, 0)
+        let ingredientNames = outcome.toInsert
+            .map { $0.ingredientItems.map(\.name) }
+            .sorted { $0.first ?? "" < $1.first ?? "" }
+        XCTAssertEqual(ingredientNames, [["Beef"], ["Chicken"]])
+
+        // Re-importing the same file updates both, adds none.
+        let again = CSVImportService.importRecipes(
+            rows, existing: outcome.toInsert)
+        XCTAssertEqual(again.counts.inserted, 0)
+        XCTAssertEqual(again.counts.updated, 2)
+    }
+
+    func testEditedRecipeCellsUpdateUniqueName() throws {
+        let stored = Recipe(name: "Soup", servings: 2,
+                            ingredientItems: [recipeItem("Chicken")],
+                            instructionSteps: ["Boil"])
+        // Hand-authored edit: servings 2 -> 4, no recipe_index.
+        let csv = """
+        recipe_name,servings,total_weight_grams,ingredient_name,calories,protein_g,carbs_g,fat_g,serving_amount,serving_unit,instructions
+        Soup,4,,Chicken,100,10,5,2,1,serving,"[""Boil""]"
+        """
+        let rows = try CSVImportService.parseRows(csv)
+        let outcome = CSVImportService.importRecipes(rows, existing: [stored])
+        XCTAssertEqual(outcome.counts.inserted, 0)
+        XCTAssertEqual(outcome.counts.updated, 1)
+        outcome.toUpdate.forEach { $0.apply($0.existing) }
+        XCTAssertEqual(stored.servings, 4)
+    }
+
+    func testInstructionsOnLaterRowAreKept() throws {
+        let csv = """
+        recipe_name,servings,total_weight_grams,ingredient_name,calories,protein_g,carbs_g,fat_g,serving_amount,serving_unit,instructions,recipe_index
+        Soup,2,,Chicken,100,10,5,2,1,serving,,1
+        Soup,2,800,Carrot,25,1,6,0,1,serving,"[""Boil"",""Serve""]",1
+        """
+        let rows = try CSVImportService.parseRows(csv)
+        let outcome = CSVImportService.importRecipes(rows, existing: [])
+        XCTAssertEqual(outcome.counts.inserted, 1)
+        XCTAssertEqual(outcome.toInsert.first?.instructionSteps,
+                       ["Boil", "Serve"])
+        XCTAssertEqual(outcome.toInsert.first?.totalWeightGrams, 800)
+        XCTAssertEqual(outcome.toInsert.first?.ingredientItems.count, 2)
+    }
+
+    /// Patch 347: a hand-authored file may carry the unit
+    /// map in `weight_per_serving_unit` (the Dec 20 recipes
+    /// file did, for every non-g/ml ingredient). Those rows
+    /// import instead of skipping: the map lands in
+    /// `unitWeightsGrams`, the serving unit's entry is the
+    /// per-unit bridge, and a `serving_weight_grams` that
+    /// repeats the per-unit weight reads as the listed
+    /// amount's total.
+    func testRecipeUnitMapInWeightBridgeImports() throws {
+        let csv = """
+        recipe_name,servings,total_weight_grams,ingredient_name,calories,protein_g,carbs_g,fat_g,serving_amount,serving_unit,instructions,serving_weight_grams,weight_per_serving_unit,unit_weights_grams
+        Bread,1,,Eggs,140,12,1,10,2,egg,"[""Bake""]",50,"{""g"": 1, ""egg"": 50}",
+        Bread,1,,Flour,364,10,76,1,100,g,"[""Bake""]",,,
+        Bread,1,,Salt,0,0,0,0,0.25,tsp,"[""Bake""]",6,"{""g"": 1, ""tsp"": 6}",
+        """
+        let rows = try CSVImportService.parseRows(csv)
+        let outcome = CSVImportService.importRecipes(rows, existing: [])
+        XCTAssertEqual(outcome.counts.inserted, 1)
+        XCTAssertEqual(outcome.counts.skipped, 0)
+        let items = outcome.toInsert.first?.ingredientItems ?? []
+        XCTAssertEqual(items.count, 3)
+        let eggs = items.first { $0.name == "Eggs" }
+        XCTAssertEqual(eggs?.weightPerServingUnit, 50)
+        XCTAssertEqual(eggs?.unitWeightsGrams?["egg"], 50)
+        XCTAssertEqual(eggs?.servingWeightGrams, 100)
+        let salt = items.first { $0.name == "Salt" }
+        XCTAssertEqual(salt?.weightPerServingUnit, 6)
+        XCTAssertEqual(salt?.servingWeightGrams, 1.5)
+    }
+
 }
