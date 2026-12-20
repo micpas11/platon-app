@@ -2257,6 +2257,47 @@ final class PlatonNavigationDelegateProxy: NSObject, UINavigationControllerDeleg
 
 private var platonNavProxyKey: UInt8 = 0
 
+/// Patch 349 (ghost, Add Food detail/back): installing the
+/// proxy by walking the hierarchy was not enough — SwiftUI
+/// can reset a navigation controller's delegate after the
+/// walk (path writes, sheet-stack creation), silently
+/// dropping the proxy, so the next push/pop slid again and
+/// both screens showed together. Swizzling the delegate
+/// setter wraps every delegate SwiftUI installs, whenever it
+/// installs it, so the cut animator can never be dropped.
+/// The walk in the configurator below still covers
+/// controllers whose delegate was set before the swizzle.
+extension PlatonNavigationDelegateProxy {
+    private static let installSwizzleOnce: Void = {
+        guard let original = class_getInstanceMethod(
+                UINavigationController.self,
+                #selector(setter: UINavigationController.delegate)),
+              let swizzled = class_getInstanceMethod(
+                UINavigationController.self,
+                #selector(UINavigationController.platon_setDelegate(_:)))
+        else { return }
+        method_exchangeImplementations(original, swizzled)
+    }()
+
+    static func installDelegateSwizzle() {
+        _ = installSwizzleOnce
+    }
+}
+
+extension UINavigationController {
+    @objc func platon_setDelegate(_ delegate: UINavigationControllerDelegate?) {
+        // After the exchange this selector is the original
+        // setter, so these calls set the delegate for real.
+        if let delegate, !(delegate is PlatonNavigationDelegateProxy) {
+            let proxy = PlatonNavigationDelegateProxy(forward: delegate)
+            objc_setAssociatedObject(self, &platonNavProxyKey, proxy, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
+            platon_setDelegate(proxy)
+        } else {
+            platon_setDelegate(delegate)
+        }
+    }
+}
+
 /// Invisible background probe: on appear/update it finds every
 /// navigation controller in the window (tab stacks, sheet
 /// stacks) and installs the cut animator once per controller.
@@ -2274,6 +2315,10 @@ struct PlatonNavigationCutConfigurator: UIViewRepresentable {
         DispatchQueue.main.async { Self.install(from: uiView) }
     }
     private static func install(from view: UIView) {
+        // Patch 349: arm the delegate-setter swizzle first, so
+        // controllers created later (sheet stacks) and delegate
+        // resets by SwiftUI keep the cut animator.
+        PlatonNavigationDelegateProxy.installDelegateSwizzle()
         guard let window = view.window else { return }
         var controllers: [UINavigationController] = []
         func walk(_ vc: UIViewController) {

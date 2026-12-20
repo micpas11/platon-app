@@ -2512,7 +2512,9 @@ struct PortionEditorRow: View {
     var body: some View {
         // Patch 318.3: label left, spacer, amount and
         // unit together on the right, as Add Food.
-        HStack(spacing: PlatonLayout.gap) {
+        // Patch 349: inter-box gap = card padding, even
+        // with the unit box's right inset, as Add Food.
+        HStack(spacing: PlatonLayout.cardPadH) {
             Text("Portion")
                 .font(.system(size: PlatonType.body, weight: .semibold))
                 .foregroundStyle(PlatonColor.text)

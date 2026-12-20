@@ -495,7 +495,10 @@ struct AddFoodView: View {
                 // floor. Long custom units scale/truncate
                 // inside the unit box. Number text remains
                 // centred by `PlatonPInput` itself.
-                HStack(spacing: PlatonLayout.gap) {
+                // Patch 349: inter-box gap = card padding
+                // (11.5), matching the unit box's right inset —
+                // the old 9.5 gap read uneven beside it.
+                HStack(spacing: PlatonLayout.cardPadH) {
                     Text("Portion")
                         .font(.system(size: PlatonType.body, weight: .semibold))
                         .foregroundStyle(PlatonColor.text)
@@ -712,6 +715,12 @@ struct AddFoodView: View {
                     .accessibilityHidden(isKeyboardUp)
             }
             .padding(PlatonLayout.margin)
+            // Patch 349: while the keyboard is up the floating
+            // Log/Save pill (44pt + 12pt gap) overlays the
+            // scroll content — extra bottom room lets the
+            // facts scroll clear of it instead of hiding
+            // under the pill.
+            .padding(.bottom, isKeyboardUp ? 56 : 0)
         }
         .scrollDismissesKeyboard(.interactively)
         // PATCH28: the pushed edit flow names this screen

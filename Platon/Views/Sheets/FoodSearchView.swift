@@ -557,6 +557,12 @@ struct FoodSearchView: View {
         return [
             String(recentEntries.count),
             newest.map { "\($0.persistentModelID.hashValue)-\($0.date.timeIntervalSince1970)" } ?? "-",
+            // Patch 349: Recents rows show each food's last
+            // logged portion, so an in-place portion edit must
+            // bust the cache even when count/newest are unchanged.
+            recentEntries.prefix(40).map {
+                "\($0.servingAmount)|\($0.servingUnit)|\($0.calories)|\($0.protein)"
+            }.joined(separator: ";"),
             queuedItems.map(\.item.id).joined(separator: ","),
             // Patch 331: custom-food CONTENT, not just count —
             // an in-sheet value edit served stale Recents.
@@ -870,6 +876,11 @@ struct FoodSearchView: View {
         var seen = Set<String>()
         var seenIdentities = Set<String>()
         var items: [FoodItem] = []
+        // Patch 349: the last logged portion per resolved row,
+        // so the Recents row reads what was actually logged
+        // (6 g / 34 Cal) instead of the listed serving
+        // (1 portion / 170 Cal) the detail page never prefills.
+        var portions: [String: RecentLoggedPortion] = [:]
         for entry in recentEntries {
             // 20 distinct foods in recency order, distinct by
             // foodKey when the entry carries one (two variants
@@ -902,8 +913,13 @@ struct FoodSearchView: View {
             }
             if let resolved, seen.insert(resolved.id).inserted {
                 items.append(resolved)
+                portions[resolved.id] = RecentLoggedPortion(
+                    calories: entry.calories, protein: entry.protein,
+                    amount: entry.servingAmount, unit: entry.servingUnit
+                )
             }
         }
+        browseCache.recentPortions = portions
         return items
     }
 
@@ -962,7 +978,7 @@ struct FoodSearchView: View {
     /// (barcode, else "name|brand") — the pre-existing id
     /// collision for same-name barcode-less variants applies
     /// here too, flagged.
-    private func toggleQueued(_ item: FoodItem) {
+    private func toggleQueued(_ item: FoodItem, lastPortion: RecentLoggedPortion? = nil) {
         if let index = queuedItems.firstIndex(where: { $0.item.id == item.id }) {
             queuedItems.remove(at: index)
         } else {
@@ -970,8 +986,17 @@ struct FoodSearchView: View {
             // on-device (it is about to be logged), so it
             // renders in Recents offline afterward.
             LiveFoodCache.store(item)
-            let amount = item.serving.isFinite && item.serving > 0 ? exactNumberText(item.serving) : ""
-            queuedItems.append(QueuedFood(item: item, amountText: amount, unit: item.servingUnit))
+            // Patch 349: queueing from Recents queues the last
+            // logged portion the row shows, not the listed
+            // serving — row, queue, and detail prefill agree.
+            if let lastPortion, lastPortion.amount.isFinite, lastPortion.amount > 0 {
+                queuedItems.append(QueuedFood(
+                    item: item, amountText: exactNumberText(lastPortion.amount), unit: lastPortion.unit
+                ))
+            } else {
+                let amount = item.serving.isFinite && item.serving > 0 ? exactNumberText(item.serving) : ""
+                queuedItems.append(QueuedFood(item: item, amountText: amount, unit: item.servingUnit))
+            }
         }
     }
 
@@ -1905,9 +1930,10 @@ struct FoodSearchView: View {
     /// immediately. The row itself is the shared
     /// `SearchResultRow` helper (UM-32), also used by Describe
     /// rows, so the two lists cannot drift.
-    private func foodRow(_ item: FoodItem, favoriteKeys: Set<String>) -> some View {
+    private func foodRow(_ item: FoodItem, favoriteKeys: Set<String>, lastPortion: RecentLoggedPortion? = nil) -> some View {
         SearchResultRow(
             item: item,
+            lastPortion: lastPortion,
             // Patch 295: equivalent keys (padded barcode,
             // legacy custom) count — the exact-match check
             // left the star looking unchanged after a tap.
@@ -1915,7 +1941,7 @@ struct FoodSearchView: View {
             onTap: { openFoodDetail(item) },
             onToggleFavorite: { toggleFavorite(for: item) },
             isQueued: queuedItems.contains { $0.item.id == item.id },
-            onToggleQueued: { toggleQueued(item) }
+            onToggleQueued: { toggleQueued(item, lastPortion: lastPortion) }
         )
     }
 
@@ -2025,9 +2051,15 @@ struct FoodSearchView: View {
                         .foregroundStyle(PlatonColor.muted)
                 }
                 ForEach(filteredRecentItems, id: \.id) { item in
-                    foodRow(item, favoriteKeys: favoriteKeys)
+                    // Patch 349: Recents rows read the last
+                    // logged portion (see computeRecentItems).
+                    foodRow(item, favoriteKeys: favoriteKeys, lastPortion: browseCache.recentPortions[item.id])
                 }
             }
+            // Patch 349: the floating Done pill (44pt + 12pt
+            // gap, plus the queue footer when it shows) must
+            // not cover the last rows — they scroll clear.
+            .padding(.bottom, isSearchKeyboardUp ? 56 + (isQueueFooterVisible ? 56 : 0) : 0)
         }
     }
 
@@ -2102,6 +2134,8 @@ struct FoodSearchView: View {
                 // like the row always did.
                 createCustomRow(centered: true)
             }
+            // Patch 349: Done-pill clearance, as in Recents.
+            .padding(.bottom, isSearchKeyboardUp ? 56 + (isQueueFooterVisible ? 56 : 0) : 0)
         }
         // Patch 280 (N5): previous query's rows stay visible
         // while searching (Patch 120.2) but cannot be tapped
@@ -2503,6 +2537,12 @@ struct FoodSearchView: View {
 
 private struct SearchResultRow: View {
     var item: FoodItem
+    /// Patch 349: Recents only — the last logged portion.
+    /// When set, the right meta reads that portion's
+    /// calories/protein and amount/unit instead of the listed
+    /// serving, matching the detail page's prefill. Nil on
+    /// every search/paired/Describe row (listed serving).
+    var lastPortion: RecentLoggedPortion? = nil
     var isFavorite: Bool
     var onTap: () -> Void
     var onToggleFavorite: () -> Void
@@ -2601,12 +2641,12 @@ private struct SearchResultRow: View {
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                     VStack(alignment: .trailing, spacing: 1) {
-                        Text("\(item.calories.macroWholeNumber) Cal • \(item.protein.macroWholeNumber) P")
+                        Text("\((lastPortion?.calories ?? item.calories).macroWholeNumber) Cal • \((lastPortion?.protein ?? item.protein).macroWholeNumber) P")
                             .font(.system(size: PlatonType.sub, weight: .semibold))
                             .monospacedDigit()
                             .foregroundStyle(PlatonColor.text)
                             .lineLimit(1)
-                        Text("\(item.serving.cleanNumber) \(item.servingUnit)")
+                        Text(lastPortion.map { "\($0.amount.cleanNumber) \($0.unit)" } ?? "\(item.serving.cleanNumber) \(item.servingUnit)")
                             .font(.system(size: PlatonType.footnote, weight: .medium))
                             .foregroundStyle(PlatonColor.muted)
                             .lineLimit(1)
@@ -3599,7 +3639,9 @@ struct CustomFoodPage: View {
                 // Add Food), not two separate rows.
                 // Patch 318.3: label left, spacer, amount and
                 // unit together on the right, as Add Food.
-                HStack(spacing: PlatonLayout.gap) {
+                // Patch 349: inter-box gap = card padding, so
+                // the spacing around the boxes reads even.
+                HStack(spacing: PlatonLayout.cardPadH) {
                     Text("Serving")
                         .font(.system(size: PlatonType.body, weight: .semibold))
                         .foregroundStyle(PlatonColor.text)
@@ -4295,7 +4337,19 @@ func mergeRankedResults(
 final class BrowseListCache {
     var signature: String?
     var recent: [FoodItem]?
+    /// Patch 349: last logged portion per Recents row id.
+    var recentPortions: [String: RecentLoggedPortion] = [:]
     var paired: [FoodItem]?
+}
+
+/// Patch 349: one food's most recent logged portion, as
+/// stored on its FoodEntry — display/queue values for the
+/// Recents row, never a substitute for the food record.
+struct RecentLoggedPortion {
+    var calories: Double
+    var protein: Double
+    var amount: Double
+    var unit: String
 }
 
 /// Patch 261: cached search-history bundle (see
