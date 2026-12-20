@@ -30,7 +30,7 @@ private enum NutritionPage: Hashable {
     case renameMeal(PersistentIdentifier)
     // Patch 265: recipes are loggable (list + log page), like
     // saved meals. By persistent id, looked up from the @Query.
-    case recipes
+    case recipes(Date) // Patch 331: captured day
     case logRecipe(PersistentIdentifier, Date)
 }
 
@@ -532,10 +532,10 @@ struct NutritionView: View {
                         PlatonEmptyState(message: "This saved meal no longer exists.", systemImage: "tray")
                             .platonSheetTopChrome(title: "Rename saved meal")
                     }
-                case .recipes:
+                case .recipes(let capturedDate):
                     RecipesPage(
                         recipes: recipes,
-                        onSelect: { path.append(.logRecipe($0.persistentModelID, selectedDate)) }
+                        onSelect: { path.append(.logRecipe($0.persistentModelID, capturedDate)) }
                     )
                     .platonSheetTopChrome(title: "Recipes")
                 case .logRecipe(let id, let capturedDate):
@@ -996,7 +996,7 @@ struct NutritionView: View {
                     PlatonMenuRow(title: "Recipes", systemImage: "text.book.closed") {
                         showCopyPopover = false
                         popoverAnchor = nil
-                        path.append(.recipes)
+                        path.append(.recipes(selectedDate))
                     }
                 }
                 .offset(x: leading, y: topY)

@@ -2842,19 +2842,30 @@ struct ProgramDayEditorView: View {
             // here (was preview/live only). Adjacent link
             // to the next exercise, the positional rule
             // every other surface uses.
-            if exercises.indices.contains(index), index + 1 < exercises.count {
-                let linked = exercises[index].isSupersetWithNext
-                PlatonMenuRow(
-                    title: linked ? "Remove from superset" : "Superset with next",
-                    description: linked
-                        ? "Ungroup this exercise from the next one."
-                        : "Group this exercise with the next one — one card, one rest timer.",
-                    systemImage: "bolt"
-                ) {
-                    withAnimation(PlatonMotion.spring) { menuExerciseIndex = nil }
-                    let before = exercises
-                    exercises[index].isSupersetWithNext = !linked
-                    if !persist() { exercises = before }
+            if exercises.indices.contains(index) {
+                // Patch 331: grouped = either adjacent link.
+                // Middle/last members could not be removed.
+                let linkedForward = index + 1 < exercises.count && exercises[index].isSupersetWithNext
+                let linkedBack = index > 0 && exercises[index - 1].isSupersetWithNext
+                let linked = linkedForward || linkedBack
+                if linked || index + 1 < exercises.count {
+                    PlatonMenuRow(
+                        title: linked ? "Remove from superset" : "Superset with next",
+                        description: linked
+                            ? "Ungroup this exercise from its superset."
+                            : "Group this exercise with the next one — one card, one rest timer.",
+                        systemImage: "bolt"
+                    ) {
+                        withAnimation(PlatonMotion.spring) { menuExerciseIndex = nil }
+                        let before = exercises
+                        if linked {
+                            if index + 1 < exercises.count { exercises[index].isSupersetWithNext = false }
+                            if index > 0 { exercises[index - 1].isSupersetWithNext = false }
+                        } else {
+                            exercises[index].isSupersetWithNext = true
+                        }
+                        if !persist() { exercises = before }
+                    }
                 }
             }
             PlatonMenuRow(
@@ -4924,14 +4935,23 @@ private struct AccessoryItemDraft: Identifiable, Equatable {
     /// Patch 295: same feedback for Reps (was a silent
     /// revert with no caption and no save hold).
     var repsOutOfRange: Bool = false
+    // Patch 331: note/superset link ride the draft — editing
+    // a routine silently dropped both.
+    var note: String? = nil
+    var isSupersetWithNext: Bool = false
 
-    init(exerciseId: String, sets: Int, repLower: Int, repUpper: Int) {
+    init(exerciseId: String, sets: Int, repLower: Int, repUpper: Int,
+         note: String? = nil, isSupersetWithNext: Bool = false) {
         self.exerciseId = exerciseId
-        self.sets = sets
-        self.setsText = "\(sets)"
-        self.repLower = repLower
-        self.repUpper = repUpper
-        self.repsText = "\(repLower)-\(repUpper)"
+        // Patch 331: imported out-of-range values clamp on
+        // load instead of reverting to themselves forever.
+        self.sets = min(10, max(1, sets))
+        self.setsText = "\(self.sets)"
+        self.repLower = min(30, max(1, repLower))
+        self.repUpper = min(30, max(self.repLower, repUpper))
+        self.repsText = "\(self.repLower)-\(self.repUpper)"
+        self.note = note
+        self.isSupersetWithNext = isSupersetWithNext
     }
 
     mutating func commitSets() {
@@ -5111,7 +5131,8 @@ struct AccessoryRoutineEditorView: View {
                 items = routine.exercises.map {
                     AccessoryItemDraft(
                         exerciseId: $0.exerciseId, sets: $0.sets,
-                        repLower: $0.repRangeLower, repUpper: $0.repRangeUpper
+                        repLower: $0.repRangeLower, repUpper: $0.repRangeUpper,
+                        note: $0.note, isSupersetWithNext: $0.isSupersetWithNext
                     )
                 }
             }
@@ -5274,7 +5295,8 @@ struct AccessoryRoutineEditorView: View {
             exercises: drafts.map {
                 ProgramExercise(
                     exerciseId: $0.exerciseId, sets: $0.sets,
-                    repRangeLower: $0.repLower, repRangeUpper: $0.repUpper
+                    repRangeLower: $0.repLower, repRangeUpper: $0.repUpper,
+                    note: $0.note, isSupersetWithNext: $0.isSupersetWithNext
                 )
             }
         )

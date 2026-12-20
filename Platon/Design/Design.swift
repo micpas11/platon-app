@@ -1020,9 +1020,20 @@ enum PlatonAppearance: String, CaseIterable {
     /// this mapping, and the `-platon-force-appearance-dark`
     /// launch argument still takes precedence in `PlatonApp`.
     static func colorScheme(for date: Date, location: PlatonSolarLocation?) -> ColorScheme {
-        if let location = location, location.isValid,
-           let times = PlatonSolarCalculation.sunriseSunset(for: date, location: location) {
-            return date >= times.sunrise && date < times.sunset ? .light : .dark
+        if let location = location, location.isValid {
+            // Patch 331: far-east time zones compute the pair
+            // onto the previous local day, so System stayed
+            // dark all day. Check the neighbouring days' pairs
+            // too — light iff any pair contains now.
+            var sawPair = false
+            for offset in [-86_400.0, 0, 86_400] {
+                guard let times = PlatonSolarCalculation.sunriseSunset(
+                    for: date.addingTimeInterval(offset), location: location)
+                else { continue }
+                sawPair = true
+                if date >= times.sunrise && date < times.sunset { return .light }
+            }
+            if sawPair { return .dark }
         }
         return fixedWindowColorScheme(for: date)
     }

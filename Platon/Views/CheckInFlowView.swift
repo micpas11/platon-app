@@ -987,8 +987,14 @@ struct CheckInFlowView: View {
         // the copy promises nothing is recorded and the row
         // stays due until the data exists.
         guard verdict != .notEnoughData else { return }
-        manualRecorded = true
-        recordCheckIn(appliedChange: nil, manual: true)
+        // Patch 331: a failed record must say so, not dismiss
+        // as if recorded.
+        if recordCheckIn(appliedChange: nil, manual: true) {
+            manualRecorded = true
+        } else {
+            manualTargetsSaved = false
+            showSaveFailed = true
+        }
     }
 }
 

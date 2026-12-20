@@ -587,7 +587,11 @@ enum CSVExportService {
     static func recipesCSV(_ recipes: [Recipe]) -> String {
         var rows = ["recipe_name,servings,total_weight_grams,ingredient_name,calories,protein_g,carbs_g,fat_g,serving_amount,serving_unit,fiber_g,sugar_g,sodium_mg,brand,food_key,instructions,\(snapshotAppendHeader)"]
         for recipe in recipes.sorted(by: { $0.name < $1.name }) {
-            let instructions = recipe.instructionSteps.joined(separator: " | ")
+            // Patch 331: JSON-encode steps — a step containing
+            // " | " used to split into multiple steps on import.
+            let instructions = (try? JSONEncoder().encode(recipe.instructionSteps))
+                .map { String(decoding: $0, as: UTF8.self) }
+                ?? recipe.instructionSteps.joined(separator: " | ")
             if recipe.ingredientItems.isEmpty {
                 rows.append(([
                     recipe.name,
@@ -1900,6 +1904,11 @@ enum CSVImportService {
     /// split them back, dropping empty pieces.
     private static func splitInstructions(_ value: String?) -> [String] {
         guard let value, !value.isEmpty else { return [] }
+        // Patch 331: JSON form first, legacy " | " fallback.
+        if let data = value.data(using: .utf8),
+           let steps = try? JSONDecoder().decode([String].self, from: data) {
+            return steps
+        }
         return value.components(separatedBy: " | ").filter { !$0.isEmpty }
     }
 
@@ -2437,6 +2446,15 @@ enum CSVImportService {
                 let existingExercise = occurrence < sameNameExisting.count
                     ? sameNameExisting[occurrence] : nil
                 var resolvedSets = orderedSets
+                // Patch 331: workouts.csv has no seconds column,
+                // so re-importing over stored sessions erased
+                // hold durations. Keep them by position, like
+                // every other absent column.
+                if let existingExercise {
+                    for index in resolvedSets.indices where index < existingExercise.sets.count {
+                        resolvedSets[index].seconds = existingExercise.sets[index].seconds
+                    }
+                }
                 if !hasSetNoteColumn, let existingExercise {
                     for index in resolvedSets.indices where index < existingExercise.sets.count {
                         resolvedSets[index].note = existingExercise.sets[index].note
@@ -4487,6 +4505,10 @@ enum CSVImportService {
                mayWrite(CSVExportService.customExercisesDefaultsKey),
                let data = try? JSONEncoder().encode(mergedCustomExercises) {
                 defaults.set(data, forKey: CSVExportService.customExercisesDefaultsKey)
+                // Patch 331: refresh the library cache, or the
+                // imported customs stay invisible and a later
+                // create overwrites them with the stale list.
+                ExerciseLibrary.reloadCustomEntries()
             }
             for (key, data) in mergedQuarantineRestores {
                 BlobQuarantine.restore(key: key, data: data, defaults: defaults)

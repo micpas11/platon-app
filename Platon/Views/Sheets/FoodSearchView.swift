@@ -550,7 +550,11 @@ struct FoodSearchView: View {
             String(recentEntries.count),
             newest.map { "\($0.persistentModelID.hashValue)-\($0.date.timeIntervalSince1970)" } ?? "-",
             queuedItems.map(\.item.id).joined(separator: ","),
-            String(customFoods.count),
+            // Patch 331: custom-food CONTENT, not just count —
+            // an in-sheet value edit served stale Recents.
+            customFoods.map {
+                "\($0.name)|\($0.brand ?? "")|\($0.servingAmount)|\($0.servingUnit)|\($0.calories)|\($0.protein)"
+            }.joined(separator: ";"),
             String(favorites.count),
             meal.rawValue,
         ].joined(separator: "|")
@@ -798,7 +802,13 @@ struct FoodSearchView: View {
             carbs: entry.carbs, fat: entry.fat,
             fiber: entry.fiber, sugar: entry.sugar, sodium: entry.sodium,
             barcode: isBarcodeKey ? foodKey : nil, source: source,
-            servingWeightGrams: entry.servingWeightGrams,
+            // Patch 331: the entry's grams are per LISTED
+            // serving, but this item's serving is the LOGGED
+            // amount — pairing them priced the wrong grams.
+            // Unknown here, so nil (mass conversion honestly
+            // unavailable) unless the logged unit is grams.
+            servingWeightGrams: entry.servingUnit.lowercased() == "g"
+                ? entry.servingAmount : nil,
             cholesterol: entry.cholesterol, vitaminC: entry.vitaminC,
             vitaminD: entry.vitaminD, vitaminB12: entry.vitaminB12,
             calcium: entry.calcium, iron: entry.iron,

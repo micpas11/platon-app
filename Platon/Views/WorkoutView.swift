@@ -1078,7 +1078,11 @@ struct WorkoutView: View {
                     date: date,
                     workoutName: dayOnlyName ?? (day.isRest ? "" : day.workoutName),
                     isRest: dayOnlyName == nil && day.isRest,
-                    exercises: mergedPlan(template: day.exercises)
+                    // Patch 331: a rest day's stored exercises
+                    // are hidden template rows — merging them
+                    // leaked them into day-only workouts and
+                    // the rest card's count.
+                    exercises: mergedPlan(template: day.isRest ? [] : day.exercises)
                 )
             }
             return WeekDayPlan(date: date, workoutName: dayOnlyName ?? session?.workoutName ?? "", isRest: dayOnlyName == nil && session == nil && weekday == 1, exercises: mergedPlan(template: []))
@@ -1210,7 +1214,14 @@ struct WorkoutView: View {
                     }
                     days[index].isRest = plan.isRest
                 }
-                days[index].exercises = templateRows
+                // Patch 331: preserve a rest day's hidden
+                // template rows — the plan no longer carries
+                // them (above), so writing templateRows here
+                // would erase them on any schedule edit.
+                let isForced = forcedDate?.isSameDay(as: plan.date) ?? false
+                if !(days[index].isRest && templateRows.isEmpty && !isForced) {
+                    days[index].exercises = templateRows
+                }
             } else if hasDayOnlyName {
                 days.append(ProgramDay(weekday: weekday, workoutName: "", isRest: true, exercises: templateRows))
             } else {
@@ -3386,7 +3397,14 @@ func exerciseIsBlankOnFinish(_ exercise: LoggedExercise) -> Bool {
     if let note = exercise.note, !note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
         return false
     }
-    return exercise.sets.allSatisfy { $0.weight == 0 && $0.reps == 0 && !$0.isComplete && $0.effort == nil }
+    // Patch 331: a set note, recorded hold seconds, or
+    // wrap-up feedback is content — Finish dropped it.
+    if exercise.feedback != nil { return false }
+    return exercise.sets.allSatisfy {
+        $0.weight == 0 && $0.reps == 0 && !$0.isComplete && $0.effort == nil
+            && ($0.note?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true)
+            && ($0.seconds ?? 0) <= 0
+    }
 }
 
 /// Stable key for one fatigue condition (suggestion + soreness +
@@ -4741,6 +4759,26 @@ struct InProgressWorkoutSnapshot: Codable, Equatable {
     /// before this field existed still decode.
     var reviewedSessionDate: Date? = nil
     var isAccessory: Bool = false
+}
+
+extension InProgressWorkoutSnapshot {
+    // Patch 331: lenient decode — synthesized Decodable ignores
+    // defaults, so a snapshot written before restSeconds/
+    // isAccessory existed failed to decode and resume vanished.
+    // In an extension so the memberwise initializer survives.
+    enum CodingKeys: String, CodingKey {
+        case workoutName, date, startTime, restSeconds, exercises, reviewedSessionDate, isAccessory
+    }
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        workoutName = try c.decodeIfPresent(String.self, forKey: .workoutName) ?? ""
+        date = try c.decodeIfPresent(Date.self, forKey: .date) ?? Date()
+        startTime = try c.decodeIfPresent(Date.self, forKey: .startTime) ?? date
+        restSeconds = try c.decodeIfPresent(Int.self, forKey: .restSeconds) ?? 90
+        exercises = try c.decodeIfPresent([LoggedExercise].self, forKey: .exercises) ?? []
+        reviewedSessionDate = try c.decodeIfPresent(Date.self, forKey: .reviewedSessionDate)
+        isAccessory = try c.decodeIfPresent(Bool.self, forKey: .isAccessory) ?? false
+    }
 }
 
 /// Decode a snapshot JSON string ("" = none, or corrupt = none).
@@ -8155,7 +8193,7 @@ struct LiveWorkoutView: View {
                 holdPlayButton(exerciseIndex: exerciseIndex, setIndex: setIndex, isRunning: isTimingThisRow)
                 holdTimeCell(exerciseIndex: exerciseIndex, setIndex: setIndex, runStart: isTimingThisRow ? holdTimerRun?.start : nil, previousSet: previousSet)
             } else {
-                setFieldCell(kind: .weight, exerciseIndex: exerciseIndex, setIndex: setIndex, ghost: previousSet.flatMap { $0.weight > 0 ? $0.weight.cleanNumber : nil })
+                setFieldCell(kind: .weight, exerciseIndex: exerciseIndex, setIndex: setIndex, ghost: previousSet.flatMap { $0.weight > 0 ? displayWeight($0.weight).cleanNumber : nil })
                 suggestionArrow(direction: weightArrow, highlighted: showSuggestion)
                 Spacer(minLength: 4)
                 setFieldCell(kind: .reps, exerciseIndex: exerciseIndex, setIndex: setIndex, ghost: previousSet.flatMap { $0.reps > 0 ? String($0.reps) : nil })
@@ -8236,6 +8274,17 @@ struct LiveWorkoutView: View {
     /// suggestion indicator no longer overlays the field
     /// (Patch 178): it renders once per row, between the REPS
     /// field and the effort circle.
+    // Patch 331: stored weight is canonical pounds; the KG
+    // header (Patch 320) never converted values, so kg users
+    // saw lb numbers and typed kg stored as lb (2.2x off).
+    private var usesKilograms: Bool { profile?.unitsWeight == .kilograms }
+    private func displayWeight(_ pounds: Double) -> Double {
+        usesKilograms ? lbsToKg(pounds) : pounds
+    }
+    private func storedWeight(_ displayed: Double) -> Double {
+        usesKilograms ? kgToLbs(displayed) : displayed
+    }
+
     private func setFieldCell(kind: SetFieldKind, exerciseIndex: Int, setIndex: Int, ghost: String? = nil) -> some View {
         let setId = exercises[exerciseIndex].sets[setIndex].id
         let key = "\(setId.uuidString)-\(kind == .weight ? "w" : "r")"
@@ -8253,7 +8302,7 @@ struct LiveWorkoutView: View {
         let binding = Binding<String>(
             get: {
                 if isWeight {
-                    return self.setFieldText(for: key, modelValue: self.exercises[exerciseIndex].sets[setIndex].weight)
+                    return self.setFieldText(for: key, modelValue: self.displayWeight(self.exercises[exerciseIndex].sets[setIndex].weight))
                 }
                 return self.setFieldText(for: key, modelValue: self.exercises[exerciseIndex].sets[setIndex].reps)
             },
@@ -8265,7 +8314,7 @@ struct LiveWorkoutView: View {
                 self.setFieldTexts[key] = text
                 if isWeight {
                     if let value = parseSetWeight(text) {
-                        self.exercises[exerciseIndex].sets[setIndex].weight = value
+                        self.exercises[exerciseIndex].sets[setIndex].weight = self.storedWeight(value)
                     }
                 } else if let value = parseSetReps(text) {
                     self.exercises[exerciseIndex].sets[setIndex].reps = value
@@ -8330,7 +8379,7 @@ struct LiveWorkoutView: View {
     /// time shows "—", never "0 × 0".
     private func previousSetCell(_ previousSet: LoggedSet?, timed: Bool = false) -> some View {
         HStack(spacing: 6) {
-            Text(previousSet.map { timed ? ($0.seconds.map { fmtRestShort(Int($0)) } ?? "—") : "\($0.weight.cleanNumber) × \($0.reps)" } ?? "—")
+            Text(previousSet.map { timed ? ($0.seconds.map { fmtRestShort(Int($0)) } ?? "—") : "\(displayWeight($0.weight).cleanNumber) × \($0.reps)" } ?? "—")
                 .font(.system(size: PlatonType.footnote, weight: .medium))
                 .monospacedDigit()
                 .foregroundStyle(PlatonColor.muted)
@@ -8871,7 +8920,7 @@ struct LiveWorkoutView: View {
     /// for a blank (0) field so the placeholder shows (UM-24).
     private func setFieldText(for key: String, modelValue: Double) -> String {
         if let raw = setFieldTexts[key],
-           let parsed = Double(raw.trimmingCharacters(in: .whitespaces)), parsed == modelValue {
+           let parsed = Double(raw.trimmingCharacters(in: .whitespaces)), abs(parsed - modelValue) < 0.001 {
             return raw
         }
         return modelValue == 0 ? "" : modelValue.cleanNumber

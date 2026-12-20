@@ -1176,6 +1176,15 @@ enum LabelOCRParser {
                 let tail = line.range(of: "energy").map { String(line[$0.upperBound...]) } ?? line
                 let source = number(in: tail)
                     ?? (index + 1 < lines.count ? number(in: lines[index + 1]) : nil)
+                // Patch 331: "Energy 840 kJ / 200 kcal" — the
+                // kcal figure is the one before "kcal", not
+                // the first number on the line.
+                if let kcalRange = line.range(of: "kcal"),
+                   let kcalText = number(in: String(line[..<kcalRange.lowerBound].split(separator: "/").last ?? "")),
+                   let kcal = Double(kcalText) {
+                    prefill.calories = trim2String(kcal)
+                    break
+                }
                 guard let source, let parsed = Double(source) else { continue }
                 let isKJ = line.contains("kj") && !line.contains("kcal")
                 prefill.calories = trim2String(isKJ ? parsed / 4.184 : parsed)
@@ -1190,6 +1199,12 @@ enum LabelOCRParser {
         prefill.sugar = value(for: ["total sugars", "sugars", "sugar"],
                               excluding: ["added"])
         prefill.sodium = value(for: ["sodium"])
+        // Patch 331: "Sodium 0.5g" is 500 mg — the field is mg.
+        if let sodiumValue = Double(prefill.sodium),
+           let sodiumLine = lowered.first(where: { $0.contains("sodium") }),
+           sodiumLine.contains("g"), !sodiumLine.contains("mg") {
+            prefill.sodium = trim2String(sodiumValue * 1000)
+        }
 
         // Serving size: "Serving size 2 tbsp (32g)" /
         // "Serving size: 30 g" / "Serving size 2/3 cup (55g)".

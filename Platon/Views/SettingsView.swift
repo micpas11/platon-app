@@ -1916,8 +1916,10 @@ private struct DexaDetailContent: View {
             try modelContext.save()
             dexaSeeded = true
         } catch {
-            // Flag stays unset so the seed retries next time
-            // this page appears; nothing partial is trusted.
+            // Patch 331: roll back the pending inserts, or
+            // dexaResults reads non-empty and the seed never
+            // retries (a later save would persist them anyway).
+            modelContext.rollback()
         }
     }
 
@@ -2649,7 +2651,7 @@ private struct DexaResultEntryView: View {
         // Full precision, never cleanNumber (1 decimal would
         // truncate BMD/visceral values on an untouched save).
         func precise(_ value: Double) -> String {
-            var text = String(format: "%.4f", value)
+            var text = String(format: "%.10g", value) // Patch 331: %.4f drifted untouched saves
             while text.hasSuffix("0") { text.removeLast() }
             if text.hasSuffix(".") { text.removeLast() }
             return text
@@ -4604,8 +4606,8 @@ struct NutritionTargetsDetailView: View {
     private func completeHold() {
         guard canSave, !holdDidSave else { return }
         holdDidSave = true
-        save()
-        targetsAlert = .holdSaved
+        // Patch 331: "Confirmed" only when it actually saved.
+        if save() { targetsAlert = .holdSaved }
     }
 
     /// The floating Done pill (Patch 105): capsule styling
@@ -4657,10 +4659,10 @@ struct NutritionTargetsDetailView: View {
         }
     }
 
-    private func save() {
+    @discardableResult
+    private func save() -> Bool {
         if calorieBlank {
-            clearOverride()
-            return
+            return clearOverride()
         }
         // Patch 106 (F18): only calories are overridable — the
         // macros always follow the goal split at the entered
@@ -4673,7 +4675,7 @@ struct NutritionTargetsDetailView: View {
             // could not save.
             savedMessage = "Could not save — enter calories, or log your weight for a few days so the macros can be worked out from your weight trend."
             UINotificationFeedbackGenerator().notificationOccurred(.error)
-            return
+            return false
         }
         profile.customCalorieCenter = center
         profile.customProteinTop = Double(derived.protein.upperBound)
@@ -4682,7 +4684,7 @@ struct NutritionTargetsDetailView: View {
         guard modelContext.platonSaveChecked() else {
             savedMessage = "Could not save — your targets were not changed. Try again."
             UINotificationFeedbackGenerator().notificationOccurred(.error)
-            return
+            return false
         }
         calorieText = center.cleanNumber
         proteinText = (profile.customProteinTop ?? 0).cleanNumber
@@ -4691,9 +4693,11 @@ struct NutritionTargetsDetailView: View {
         savedMessage = Self.savedMessageText
         onSaved?()
         UINotificationFeedbackGenerator().notificationOccurred(.success)
+        return true
     }
 
-    private func clearOverride() {
+    @discardableResult
+    private func clearOverride() -> Bool {
         profile.customCalorieCenter = nil
         profile.customProteinTop = nil
         profile.customCarbsTop = nil
@@ -4701,7 +4705,7 @@ struct NutritionTargetsDetailView: View {
         guard modelContext.platonSaveChecked() else {
             savedMessage = "Could not clear — your override was not changed. Try again."
             UINotificationFeedbackGenerator().notificationOccurred(.error)
-            return
+            return false
         }
         calorieText = ""
         proteinText = ""
@@ -4710,6 +4714,7 @@ struct NutritionTargetsDetailView: View {
         savedMessage = "Override cleared — the recommendation is used again."
         onSaved?()
         UINotificationFeedbackGenerator().notificationOccurred(.success)
+        return true
     }
 }
 

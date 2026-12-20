@@ -907,6 +907,10 @@ struct ProfileSetupView: View {
                 } else if let value = Double(trimmed), value > 0 {
                     let lbs = profile.unitsWeight == .kilograms ? kgToLbs(value) : value
                     paceText = String(lbs)
+                } else {
+                    // Patch 331: "0"/unparseable must not silently
+                    // keep (and save) the previous pace.
+                    paceText = ""
                 }
             }
         )
@@ -1647,7 +1651,8 @@ struct ProfileSetupView: View {
         guard !isFirstRun else { return }
         firstName = profile.firstName
         sex = profile.sex
-        if let age = profile.ageYears { ageText = String(age) }
+        // Patch 331: effective age, matching every other surface.
+        if let age = profile.effectiveAgeYears { ageText = String(age) }
         if let height = profile.heightInches {
             if useMetricLength {
                 heightCmText = String(format: "%.1f", height * 2.54)

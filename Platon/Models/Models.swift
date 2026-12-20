@@ -85,6 +85,24 @@ enum Effort: String, Codable, CaseIterable {
 // encode/decode helpers, and exposed through computed accessors.
 
 struct LoggedSet: Codable, Identifiable, Equatable {
+    // Patch 331: lenient decode — synthesized Decodable ignores
+    // property defaults, so a stored set written before a field
+    // existed (id/effort/note/seconds) threw and the whole blob
+    // read as empty. Missing keys now take the defaults.
+    private enum CodingKeys: String, CodingKey {
+        case id, weight, reps, type, effort, note, isComplete, seconds
+    }
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decodeIfPresent(UUID.self, forKey: .id) ?? UUID()
+        weight = try c.decodeIfPresent(Double.self, forKey: .weight) ?? 0
+        reps = try c.decodeIfPresent(Int.self, forKey: .reps) ?? 0
+        type = try c.decodeIfPresent(SetType.self, forKey: .type) ?? .working
+        effort = try c.decodeIfPresent(Effort.self, forKey: .effort)
+        note = try c.decodeIfPresent(String.self, forKey: .note)
+        isComplete = try c.decodeIfPresent(Bool.self, forKey: .isComplete) ?? false
+        seconds = try c.decodeIfPresent(TimeInterval.self, forKey: .seconds)
+    }
     var id: UUID = UUID()
     var weight: Double
     var reps: Int
@@ -133,6 +151,20 @@ enum ExerciseFeedback: String, Codable, CaseIterable {
 }
 
 struct LoggedExercise: Codable, Identifiable, Equatable {
+    // Patch 331: lenient decode (see LoggedSet).
+    private enum CodingKeys: String, CodingKey {
+        case id, exerciseId, exerciseName, sets, note, isSupersetWithNext, feedback
+    }
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decodeIfPresent(UUID.self, forKey: .id) ?? UUID()
+        exerciseId = try c.decodeIfPresent(String.self, forKey: .exerciseId) ?? ""
+        exerciseName = try c.decodeIfPresent(String.self, forKey: .exerciseName) ?? ""
+        sets = try c.decodeIfPresent([LoggedSet].self, forKey: .sets) ?? []
+        note = try c.decodeIfPresent(String.self, forKey: .note)
+        isSupersetWithNext = try c.decodeIfPresent(Bool.self, forKey: .isSupersetWithNext) ?? false
+        feedback = try c.decodeIfPresent(ExerciseFeedback.self, forKey: .feedback)
+    }
     var id: UUID = UUID()
     var exerciseId: String
     var exerciseName: String
@@ -1431,6 +1463,23 @@ final class CheckInRecord {
 /// suggestions that are not a set/range change (for example a
 /// tempo-pause cue from a Quick Optimization).
 struct ProgramExercise: Codable, Identifiable, Hashable {
+    // Patch 331: lenient decode (see LoggedSet) — program days
+    // stored before the superset/day-only flags decode with
+    // them off instead of the whole program reading empty.
+    private enum CodingKeys: String, CodingKey {
+        case id, exerciseId, sets, repRangeLower, repRangeUpper, note, isSupersetWithNext, isDayOnly
+    }
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decodeIfPresent(UUID.self, forKey: .id) ?? UUID()
+        exerciseId = try c.decodeIfPresent(String.self, forKey: .exerciseId) ?? ""
+        sets = try c.decodeIfPresent(Int.self, forKey: .sets) ?? 0
+        repRangeLower = try c.decodeIfPresent(Int.self, forKey: .repRangeLower) ?? 0
+        repRangeUpper = try c.decodeIfPresent(Int.self, forKey: .repRangeUpper) ?? 0
+        note = try c.decodeIfPresent(String.self, forKey: .note)
+        isSupersetWithNext = try c.decodeIfPresent(Bool.self, forKey: .isSupersetWithNext) ?? false
+        isDayOnly = try c.decodeIfPresent(Bool.self, forKey: .isDayOnly) ?? false
+    }
     var id: UUID = UUID()
     var exerciseId: String
     var sets: Int
@@ -1514,6 +1563,18 @@ final class DayPlanAddition {
 /// (1 = Sunday ... 7 = Saturday). A rest day has isRest true and
 /// an empty exercise list.
 struct ProgramDay: Codable, Identifiable, Hashable {
+    // Patch 331: lenient decode (see LoggedSet).
+    private enum CodingKeys: String, CodingKey {
+        case id, weekday, workoutName, isRest, exercises
+    }
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decodeIfPresent(UUID.self, forKey: .id) ?? UUID()
+        weekday = try c.decodeIfPresent(Int.self, forKey: .weekday) ?? 1
+        workoutName = try c.decodeIfPresent(String.self, forKey: .workoutName) ?? ""
+        isRest = try c.decodeIfPresent(Bool.self, forKey: .isRest) ?? false
+        exercises = try c.decodeIfPresent([ProgramExercise].self, forKey: .exercises) ?? []
+    }
     var id: UUID = UUID()
     var weekday: Int
     var workoutName: String
@@ -1531,6 +1592,14 @@ struct ProgramDay: Codable, Identifiable, Hashable {
 /// An optional accessory routine: a named mini-workout that lives
 /// on the program but outside the weekly schedule.
 struct AccessoryRoutine: Codable, Identifiable, Hashable {
+    // Patch 331: lenient decode (see LoggedSet).
+    private enum CodingKeys: String, CodingKey { case id, name, exercises }
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decodeIfPresent(UUID.self, forKey: .id) ?? UUID()
+        name = try c.decodeIfPresent(String.self, forKey: .name) ?? ""
+        exercises = try c.decodeIfPresent([ProgramExercise].self, forKey: .exercises) ?? []
+    }
     var id: UUID = UUID()
     var name: String
     var exercises: [ProgramExercise]

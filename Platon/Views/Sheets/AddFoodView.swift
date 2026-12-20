@@ -205,12 +205,22 @@ struct AddFoodView: View {
         if let barcode = identity.barcode, !barcode.isEmpty,
            let match = customFoods.first(where: {
                guard let candidate = $0.barcode, !candidate.isEmpty else { return false }
-               return FoodDatabase.normalizedBarcode(candidate) == FoodDatabase.normalizedBarcode(barcode)
+               // Patch 331: UPC-E/UPC-A variant sets, like the
+               // bundled lookup — a custom override stored
+               // under one form matches a scan of the other.
+               return !Set(FoodDatabase.barcodeLookupVariants(candidate))
+                   .isDisjoint(with: FoodDatabase.barcodeLookupVariants(barcode))
            }) {
             return match
         }
+        // Patch 331: same trimmed/case-folded equivalence the
+        // duplicate check uses — exact matching dead-ended
+        // when the existing custom differed only by case.
+        func folded(_ value: String?) -> String {
+            (value ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        }
         return customFoods.first {
-            $0.name == identity.name && ($0.brand ?? "") == (identity.brand ?? "")
+            folded($0.name) == folded(identity.name) && folded($0.brand) == folded(identity.brand)
         }
     }
 
@@ -730,6 +740,14 @@ struct AddFoodView: View {
                                 // lands, to move star/units.
                                 let oldKey = effectiveFoodKey
                                 let oldUnit = effectiveFood.servingUnit
+                                // Patch 331: verified unit weights
+                                // and pending custom units survive
+                                // a value edit; the favorite state
+                                // is the intended one, not a stale
+                                // @Query snapshot.
+                                let oldUnitWeights = effectiveFood.unitWeightsGrams
+                                let pendingBeforeEdit = pendingCustomUnits
+                                let wasFavoriteBeforeEdit = isFavorite
                                 editedFood = FoodItem(
                                     name: updated.name, brand: updated.brand,
                                     serving: updated.servingAmount, servingUnit: updated.servingUnit,
@@ -738,6 +756,7 @@ struct AddFoodView: View {
                                     fiber: updated.fiber, sugar: updated.sugar, sodium: updated.sodium,
                                     barcode: updated.barcode, source: "Custom food",
                                     servingWeightGrams: updated.servingWeightGrams,
+                                    unitWeightsGrams: oldUnitWeights,
                                     cholesterol: updated.cholesterol, vitaminC: updated.vitaminC,
                                     vitaminD: updated.vitaminD, vitaminB12: updated.vitaminB12,
                                     calcium: updated.calcium, iron: updated.iron,
@@ -772,15 +791,28 @@ struct AddFoodView: View {
                                         }
                                     }
                                 }
-                                isFavorite = favorites.contains {
+                                isFavorite = wasFavoriteBeforeEdit || favorites.contains {
                                     foodKeysAreEquivalent($0.foodKey, newKey)
                                 }
-                                pendingCustomUnits = loadCustomUnits(foodKey: newKey, from: .standard)
-                                storedCustomUnits = pendingCustomUnits
+                                // Patch 331: merge session-pending
+                                // units into the persisted set
+                                // instead of discarding them.
+                                var mergedUnits = loadCustomUnits(foodKey: newKey, from: .standard)
+                                for (name, grams) in pendingBeforeEdit { mergedUnits[name] = grams }
+                                pendingCustomUnits = mergedUnits
+                                storedCustomUnits = mergedUnits
                                 if selectedUnit == oldUnit, updated.servingUnit != oldUnit {
                                     selectedUnit = updated.servingUnit
                                     amountText = exactNumberText(updated.servingAmount)
-                                } else if !units.contains(selectedUnit), units.contains("g") { selectedUnit = "g" }
+                                } else if !units.contains(selectedUnit) {
+                                    // Patch 331: never keep the
+                                    // number under a different unit
+                                    // (2 tbsp became 2 g). Reset
+                                    // amount+unit together to the
+                                    // listed serving.
+                                    selectedUnit = updated.servingUnit
+                                    amountText = exactNumberText(updated.servingAmount)
+                                }
                             },
                             // Patch 233: the food was deleted —
                             // this Add food page's food no longer

@@ -264,7 +264,13 @@ public func checkInDueWeekStart(today: Date, checkInWeekday: Int, weekStart: Wee
 public func isCheckInDue(today: Date, checkInWeekday: Int, weekStart: WeekStart, recordedWeekStarts: [Date]) -> Bool {
     let calendar = Calendar(identifier: .gregorian)
     let dueWeek = checkInDueWeekStart(today: today, checkInWeekday: checkInWeekday, weekStart: weekStart)
-    return !recordedWeekStarts.contains { calendar.isDate($0, inSameDayAs: dueWeek) }
+    // Patch 331: changing check-in day/week-start shifted the
+    // due week and re-dued an already-recorded check-in,
+    // allowing a duplicate. A record whose week overlaps the
+    // due week (starts within 6 days either side) satisfies it.
+    return !recordedWeekStarts.contains {
+        abs(calendar.startOfDay(for: $0).timeIntervalSince(dueWeek)) < 7 * 86_400
+    }
 }
 
 // MARK: - Trailing 7-day windows (Patch 255.1)

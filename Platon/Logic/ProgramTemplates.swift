@@ -593,8 +593,16 @@ public func injuryPartsLoading(_ entry: ExerciseEntry,
     guard !injuries.isEmpty else { return [] }
     let name = entry.name.lowercased()
     return injuries.filter { part in
-        (injuryExclusions[part] ?? []).contains {
-            entry.id.contains($0) || name.contains($0)
+        (injuryExclusions[part] ?? []).contains { pattern in
+            // Patch 331: elbow "curl"/"extension" substrings
+            // also matched leg curls/extensions, hamstring
+            // curls, neck/back extensions.
+            if part == .elbow,
+               ["leg", "hamstring", "neck", "back-extension", "hyperextension"]
+                   .contains(where: { entry.id.contains($0) }) {
+                return false
+            }
+            return entry.id.contains(pattern) || name.contains(pattern)
         }
     }
 }
@@ -742,11 +750,11 @@ func generateProgram(answers: ProgramAnswers, entries: [ExerciseEntry], split: S
     // (Dictionary(uniqueKeysWithValues:) traps on duplicates).
     let byId = Dictionary(entries.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
     let tags = availableTags(gymType: answers.gymType, customTags: answers.customEquipmentTags)
-    let excludedSubstrings = answers.injuries.flatMap { injuryExclusions[$0] ?? [] }
     var notes: [String] = []
 
     func isInjuryExcluded(_ entry: ExerciseEntry) -> Bool {
-        excludedSubstrings.contains(where: { entry.id.contains($0) || entry.name.lowercased().contains($0) })
+        // Patch 331: shared matcher (elbow leg-curl guard).
+        !injuryPartsLoading(entry, injuries: answers.injuries).isEmpty
     }
 
     func usable(_ id: String) -> ExerciseEntry? {

@@ -138,6 +138,15 @@ struct ExportView: View {
             }
             .frame(maxWidth: .infinity)
             .padding(.vertical, PlatonLayout.gap)
+            // Patch 331: always an exit. If the picker
+            // presentation silently fails, this cover used to
+            // strand the user until force-quit.
+            if !isImporting {
+                Button("Cancel") { closeImportHostIfNeeded() }
+                    .font(.system(size: PlatonType.body, weight: .semibold))
+                    .foregroundStyle(PlatonColor.accent)
+                    .frame(minHeight: 44)
+            }
             Spacer()
         }
         .padding(PlatonLayout.margin)
@@ -1092,7 +1101,16 @@ struct ExportView: View {
             forOpeningContentTypes: [.commaSeparatedText], asCopy: false)
         picker.allowsMultipleSelection = true
         picker.delegate = coordinator
-        presenter.present(picker, animated: true, completion: nil)
+        presenter.present(picker, animated: true) {
+            // Patch 331: a silently-failed presentation leaves
+            // no delegate callback; surface it instead of
+            // stranding the import host.
+            if presenter.presentedViewController == nil {
+                self.importPickerCoordinator = nil
+                self.importErrorText = "No files could be picked: the file picker could not be opened."
+                self.showImportError = true
+            }
+        }
     }
 
     /// Patch 304: the document picker's delegate. Retained

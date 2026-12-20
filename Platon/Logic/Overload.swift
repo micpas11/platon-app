@@ -174,7 +174,11 @@ public func isTimedHold(name: String) -> Bool {
 /// exactly. Pure — the entry carries the type, so this file
 /// still reads no store.
 public func isTimedHold(entry: ExerciseEntry) -> Bool {
-    entry.customType == .timed || isTimedHold(name: entry.name)
+    // Patch 331: an explicit custom type decides alone — a
+    // weight-and-reps custom named "Bar Hold" was forced
+    // into timed logging by the name rule.
+    if let customType = entry.customType { return customType == .timed }
+    return isTimedHold(name: entry.name)
 }
 
 /// Default rep range for an exercise, from the researched consensus

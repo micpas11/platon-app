@@ -91,7 +91,9 @@ func progressTargetBand(
                 case .calories: top = 0; low = 0
                 }
             }
-            return (low, top)
+            // Patch 331: a low custom override could invert
+            // the band (low > top) and break the chart rect.
+            return (min(low, top), top)
         }
         guard let weight = calculationWeight else { return nil }
         let ranges = Platon.macroTargets(calorieCenter: cappedInt(center), weightLbs: weight)
@@ -221,7 +223,8 @@ func analysisWeekSum(
             total.protein += sum.protein
             total.carbs += sum.carbs
             total.fat += sum.fat
-            loggedDays += 1
+            // Patch 331: a 0-calorie day is not a logged day.
+            if sum.calories > 0 { loggedDays += 1 }
         }
     }
     return (total.calories, total.protein, total.carbs, total.fat, loggedDays)
@@ -2235,29 +2238,20 @@ struct NutritionAverageTilesView: View {
         Calendar.current.startOfWeek(for: Date(), weekStart: weekStartDay)
     }
 
-    /// Days of the current week that have happened (1...7).
-    private var elapsedDaysThisWeek: Int {
-        let days = Calendar.current.dateComponents(
-            [.day], from: thisWeekStart.dayStart, to: Date().dayStart
-        ).day ?? 6
-        return min(7, max(1, days + 1))
-    }
-
     private func tile(
         title: String,
         thisValue: Double,
         lastValue: Double,
         unit: String,
-        elapsed: Int,
+        thisLoggedDays: Int,
         lastLoggedDays: Int
     ) -> AnalysisStatTile {
-        // Patch 206 (F190): the current, partial week averages
-        // over the days that have HAPPENED, not 7 — Monday no
-        // longer reads ~1/7 of reality against a full last week.
-        // Both sides are daily averages, so the difference is
-        // concrete as-is; Patch 330 drops the "(so far)" label.
-        let average = thisValue / Double(elapsed)
-        let lastAverage = lastValue / 7
+        // Patch 331: both weeks average over LOGGED days.
+        // Elapsed-vs-7 compared unlike denominators and
+        // inflated the delta whenever last week had unlogged
+        // days (or today had nothing logged yet).
+        let average = thisLoggedDays > 0 ? thisValue / Double(thisLoggedDays) : 0
+        let lastAverage = lastLoggedDays > 0 ? lastValue / Double(lastLoggedDays) : 0
         let deltaText: String
         if lastLoggedDays == 0 {
             deltaText = "No last week to compare"
@@ -2288,15 +2282,14 @@ struct NutritionAverageTilesView: View {
         let thisWeek = analysisWeekSum(sums: sums, weekStart: weekStart)
         let lastWeekStart = Calendar.current.date(byAdding: .day, value: -7, to: weekStart) ?? weekStart
         let lastWeek = analysisWeekSum(sums: sums, weekStart: lastWeekStart)
-        let elapsed = elapsedDaysThisWeek
         VStack(spacing: PlatonLayout.gap) {
             HStack(spacing: PlatonLayout.gap) {
-                tile(title: "Calories", thisValue: thisWeek.calories, lastValue: lastWeek.calories, unit: "cal", elapsed: elapsed, lastLoggedDays: lastWeek.loggedDays)
-                tile(title: "Protein", thisValue: thisWeek.protein, lastValue: lastWeek.protein, unit: "g", elapsed: elapsed, lastLoggedDays: lastWeek.loggedDays)
+                tile(title: "Calories", thisValue: thisWeek.calories, lastValue: lastWeek.calories, unit: "cal", thisLoggedDays: thisWeek.loggedDays, lastLoggedDays: lastWeek.loggedDays)
+                tile(title: "Protein", thisValue: thisWeek.protein, lastValue: lastWeek.protein, unit: "g", thisLoggedDays: thisWeek.loggedDays, lastLoggedDays: lastWeek.loggedDays)
             }
             HStack(spacing: PlatonLayout.gap) {
-                tile(title: "Carbs", thisValue: thisWeek.carbs, lastValue: lastWeek.carbs, unit: "g", elapsed: elapsed, lastLoggedDays: lastWeek.loggedDays)
-                tile(title: "Fat", thisValue: thisWeek.fat, lastValue: lastWeek.fat, unit: "g", elapsed: elapsed, lastLoggedDays: lastWeek.loggedDays)
+                tile(title: "Carbs", thisValue: thisWeek.carbs, lastValue: lastWeek.carbs, unit: "g", thisLoggedDays: thisWeek.loggedDays, lastLoggedDays: lastWeek.loggedDays)
+                tile(title: "Fat", thisValue: thisWeek.fat, lastValue: lastWeek.fat, unit: "g", thisLoggedDays: thisWeek.loggedDays, lastLoggedDays: lastWeek.loggedDays)
             }
         }
     }

@@ -304,6 +304,18 @@ public enum ExerciseLibrary {
         return decoded
     }
 
+    /// Patch 331: drop the cache after an outside write to the
+    /// store (CSV import writes UserDefaults directly). Without
+    /// this, imported customs stay invisible until relaunch and
+    /// the next create/update/delete writes the stale cached
+    /// list back over them, deleting them for good.
+    public static func reloadCustomEntries() {
+        customLock.lock()
+        defer { customLock.unlock() }
+        cachedCustomEntries = nil
+        customVersionValue += 1
+    }
+
     private static func decodeCustomEntries(from defaults: UserDefaults) -> [ExerciseEntry] {
         guard let data = defaults.data(forKey: customExercisesDefaultsKey),
               let decoded = try? JSONDecoder().decode([ExerciseEntry].self, from: data)

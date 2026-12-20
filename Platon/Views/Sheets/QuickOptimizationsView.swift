@@ -636,9 +636,16 @@ func applyOptimizationChange(_ change: OptimizationChange, row: OptimizationRow,
         days[dayIndex].exercises[exerciseIndex].repRangeLower = newLower
         days[dayIndex].exercises[exerciseIndex].repRangeUpper = max(newLower + 1, before.repRangeUpper - 2)
     case .swapVariation:
-        if let current = ExerciseLibrary.loadAll().first(where: { $0.id == row.exerciseId }),
-           let alternative = row.swapTargetId ?? alternativeExercise(for: current) {
-            days[dayIndex].exercises[exerciseIndex].exerciseId = alternative
+        if let current = ExerciseLibrary.loadAll().first(where: { $0.id == row.exerciseId }) {
+            // Patch 331: never swap into an exercise already
+            // on the day (duplicate template rows).
+            let onDay = Set(days[dayIndex].exercises.map(\.exerciseId))
+            let alternative = [row.swapTargetId, alternativeExercise(for: current)]
+                .compactMap { $0 }
+                .first { !onDay.contains($0) }
+            if let alternative {
+                days[dayIndex].exercises[exerciseIndex].exerciseId = alternative
+            }
         }
     case .tempoPause:
         let cue = "Quick Optimization: 2-second pause at the hardest point of every rep."

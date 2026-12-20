@@ -1242,7 +1242,9 @@ struct ProgressView: View {
         let goal = profile?.dailyStepGoal ?? 9000
         // Patch 206 (W4-23): duplicate same-day rows summed.
         let todayEntries = stepEntries.filter { $0.date.isSameDay(as: Date()) }
-        let todaySteps = todayEntries.reduce(0) { $0 + $1.steps }
+        // Patch 331: whole-day totals take the max (TDEE rule),
+        // never the sum of duplicates.
+        let todaySteps = todayEntries.map(\.steps).max() ?? 0
         let countText = todayEntries.isEmpty ? "—" : groupedInteger(Double(todaySteps))
         let percentText = todayEntries.isEmpty ? "—%" : "\(Int((Double(todaySteps) / Double(max(goal, 1)) * 100).rounded()))%"
         return Button {
@@ -1828,7 +1830,7 @@ private struct StepGoalDetailView: View {
         // every later row from display and editing alike.
         let matches = stepEntries.filter { $0.date.isSameDay(as: day) }
         guard !matches.isEmpty else { return nil }
-        return matches.reduce(0) { $0 + $1.steps }
+        return matches.map(\.steps).max() ?? 0 // Patch 331: max, not sum
     }
 
     private var selectedSteps: Int? { steps(for: selectedDay) }
@@ -2347,7 +2349,7 @@ private struct StepCountEditSheet: View {
         .onAppear {
             text = duplicates.isEmpty
                 ? (existing.map { "\($0.steps)" } ?? "")
-                : "\(duplicates.reduce(0) { $0 + $1.steps })"
+                : "\(duplicates.map(\.steps).max() ?? 0)" // Patch 331
             fieldFocused = true
         }
     }

@@ -1865,6 +1865,17 @@ private struct BeverageDetailPage: View {
             amountText = prefilledAmountText
             unit = "oz"
         }
+        // Patch 331: editing the drink's default replaced the
+        // path payload but this page's @State survived, so the
+        // field showed the old amount while Log wrote the new
+        // default. Untouched prefill follows the new default.
+        .onChange(of: defaultOz) { _, newDefault in
+            guard didPrefillAmount, unit == "oz",
+                  amountText.trimmingCharacters(in: .whitespacesAndNewlines) == prefilledAmountText
+            else { return }
+            prefilledAmountText = (newDefault.isFinite && newDefault > 0) ? trim2String(newDefault) : ""
+            amountText = prefilledAmountText
+        }
         // Patch 105: the floating copy of the Log/Save button
         // plus the Done pill, offset to sit directly above the
         // keyboard — the reported overlap plus a 12pt gap —
