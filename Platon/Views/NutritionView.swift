@@ -729,23 +729,14 @@ struct NutritionView: View {
                         topOfRange: top,
                         fillColor: (snap.isOverRange || snap.isUnderRange) ? PlatonColor.amber : PlatonColor.calories
                     )
-                    if showConsumed {
-                        // Remaining/over text under the hero
-                        // bar in Consumed mode; Remaining mode
-                        // already shows it as the headline.
-                        // V-17 / Patch 67: `.cal-bar` margin-bottom
-                        // 12 (L1001) = the 8pt stack gap + 4pt here.
-                        // Remaining mode is untouched (its 12pt comes
-                        // from the macro row's top padding below).
-                        // Patch 100: tabular numbers (beauty item 8).
-                        // Patch 120 (N-36): 14/500 + 18pt below the
-                        // bar (8pt stack gap + 10pt here).
-                        Text(remainingText(consumed: snap.calories, top: top, unit: "Cal"))
-                            .font(.system(size: PlatonType.sub, weight: .medium))
-                            .monospacedDigit()
-                            .foregroundStyle(PlatonColor.muted)
-                            .padding(.top, 10)
-                    }
+                    // Patch 337 (user, Dec 19, 2026): no
+                    // "N Cal remaining" line under the bar in
+                    // Consumed mode — that is what the
+                    // Remaining segment is for. Consumed shows
+                    // eaten only; Remaining shows the
+                    // remaining/over headline. The macro row's
+                    // top padding below gives both modes the
+                    // same spacing under the bar.
                 }
                 // 12pt below the calorie bar (D1/D2): the hero
                 // stack's 8pt gap plus 4pt here, only when the bar
