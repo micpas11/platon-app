@@ -14,6 +14,11 @@
   "peak": "arnold-press-peak.jpg",
   "start": "arnold-press-start.jpg"
  },
+ "asian-squat": {
+  "muscle": "Quadriceps",
+  "peak": "garland-pose-main.jpg",
+  "start": null
+ },
  "assisted-dip-gravitron": {
   "muscle": "Triceps",
   "peak": "assisted-dips-peak.jpg",
@@ -64,10 +69,15 @@
   "peak": "deadlift-peak.jpg",
   "start": "deadlift-start.jpg"
  },
+ "barbell-front-squat": {
+  "muscle": "Quadriceps",
+  "peak": "front-squat-peak.jpg",
+  "start": "front-squat-start.jpg"
+ },
  "barbell-good-mornings": {
   "muscle": "Hamstrings",
-  "peak": "bodyweight-good-morning-start.jpg",
-  "start": null
+  "peak": "good-morning-peak.jpg",
+  "start": "good-morning-start.jpg"
  },
  "barbell-row-lat-focused": {
   "muscle": "Lats",
@@ -369,15 +379,35 @@
   "peak": "dumbbell-farmers-walk-main.jpg",
   "start": null
  },
+ "flutter-kicks": {
+  "muscle": "Rectus Abdominis",
+  "peak": "flutter-kicks-peak.jpg",
+  "start": "flutter-kicks-start.jpg"
+ },
+ "front-lever": {
+  "muscle": "Lats",
+  "peak": "front-lever-main.jpg",
+  "start": null
+ },
+ "glute-bridge-barbell-bodyweight": {
+  "muscle": "Glutes",
+  "peak": "glute-bridge-peak.jpg",
+  "start": "glute-bridge-start.jpg"
+ },
  "goblet-squat-dumbbell-kettlebell": {
   "muscle": "Quadriceps",
-  "peak": "db-squat-peak.jpg",
-  "start": "db-squat-start.jpg"
+  "peak": "goblet-squat-peak.jpg",
+  "start": "goblet-squat-start.jpg"
+ },
+ "hack-squat-machine": {
+  "muscle": "Quadriceps",
+  "peak": "hack-squat-peak.jpg",
+  "start": "hack-squat-start.jpg"
  },
  "hammer-curl-dumbbell": {
   "muscle": "Brachialis",
-  "peak": "cross-body-hammer-curl-start.jpg",
-  "start": null
+  "peak": "hammer-curl-peak.jpg",
+  "start": "hammer-curl-start.jpg"
  },
  "hanging-knee-raise": {
   "muscle": "Rectus Abdominis",
