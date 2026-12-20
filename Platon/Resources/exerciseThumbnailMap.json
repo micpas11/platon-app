@@ -411,8 +411,13 @@
  },
  "hanging-knee-raise": {
   "muscle": "Rectus Abdominis",
-  "peak": "captains-chair-knee-raise-peak.jpg",
-  "start": "captains-chair-knee-raise-start.jpg"
+  "peak": "hanging-knee-raise-peak.jpg",
+  "start": "hanging-knee-raise-start.jpg"
+ },
+ "hanging-leg-raise-hanging-from-a-bar": {
+  "muscle": "Rectus Abdominis",
+  "peak": "hanging-leg-raise-peak.jpg",
+  "start": "hanging-leg-raise-start.jpg"
  },
  "hyperextensions-glute-focused": {
   "muscle": "Glutes",
@@ -563,6 +568,11 @@
   "muscle": "Hamstrings",
   "peak": "ball-leg-curl-peak.jpg",
   "start": "ball-leg-curl-start.jpg"
+ },
+ "trap-bar-deadlift": {
+  "muscle": "Glutes",
+  "peak": "hex-bar-deadlift-peak.jpg",
+  "start": "hex-bar-deadlift-start.jpg"
  },
  "upright-row-ez-bar-barbell": {
   "muscle": "Lateral Deltoid",
