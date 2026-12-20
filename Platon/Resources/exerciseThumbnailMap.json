@@ -81,8 +81,8 @@
  },
  "barbell-shrug": {
   "muscle": "Traps",
-  "peak": "behind-the-back-barbell-shrug-peak.jpg",
-  "start": "behind-the-back-barbell-shrug-start.jpg"
+  "peak": "ez-bar-shrug-peak.jpg",
+  "start": "ez-bar-shrug-start.jpg"
  },
  "barbell-wrist-curl-palms-up": {
   "muscle": "Forearm Flexors",
@@ -349,10 +349,20 @@
   "peak": "db-step-up-to-balance-peak.jpg",
   "start": "db-step-up-to-balance-start.jpg"
  },
+ "elliptical-trainer": {
+  "muscle": "Quadriceps",
+  "peak": "elliptical-trainer-main.jpg",
+  "start": null
+ },
  "ez-bar-curl": {
   "muscle": "Biceps",
-  "peak": "close-grip-ez-bar-curl-peak.jpg",
-  "start": "close-grip-ez-bar-curl-start.jpg"
+  "peak": "ez-bar-curl-peak.jpg",
+  "start": "ez-bar-curl-start.jpg"
+ },
+ "face-pull-cable-rope": {
+  "muscle": "Posterior Deltoid",
+  "peak": "face-pull-peak.jpg",
+  "start": "face-pull-start.jpg"
  },
  "farmers-carry-dumbbell-kettlebell": {
   "muscle": "Forearms",
@@ -439,6 +449,11 @@
   "peak": "band-pull-apart-peak.jpg",
   "start": "band-pull-apart-start.jpg"
  },
+ "reverse-curl-ez-bar": {
+  "muscle": "Brachioradialis",
+  "peak": "ez-bar-reverse-curl-peak.jpg",
+  "start": "ez-bar-reverse-curl-start.jpg"
+ },
  "reverse-lunges": {
   "muscle": "Quadriceps",
   "peak": "bodyweight-reverse-lunge-peak.jpg",
@@ -471,13 +486,18 @@
  },
  "skull-crusher-lying-ez-bar-triceps-extension": {
   "muscle": "Triceps",
-  "peak": "db-skull-crusher-peak.jpg",
-  "start": null
+  "peak": "ez-bar-lying-tricep-extension-peak.jpg",
+  "start": "ez-bar-lying-tricep-extension-start.jpg"
  },
  "smith-machine-row-bent-over": {
   "muscle": "Lats",
   "peak": "chest-supported-smith-machine-row-peak.jpg",
   "start": "chest-supported-smith-machine-row-start.jpg"
+ },
+ "spider-curl-dumbbell-ez-bar": {
+  "muscle": "Biceps",
+  "peak": "ez-bar-spider-curl-peak.jpg",
+  "start": "ez-bar-spider-curl-start.jpg"
  },
  "standing-banded-shoulder-press": {
   "muscle": "Anterior Deltoid",
@@ -516,8 +536,8 @@
  },
  "upright-row-ez-bar-barbell": {
   "muscle": "Lateral Deltoid",
-  "peak": "cable-upright-row-peak.jpg",
-  "start": "cable-upright-row-start.jpg"
+  "peak": "ez-bar-upright-row-peak.jpg",
+  "start": "ez-bar-upright-row-start.jpg"
  },
  "wide-grip-barbell-upright-row": {
   "muscle": "Lateral Deltoid",
