@@ -109,6 +109,16 @@
   "peak": "barbell-row-peak.jpg",
   "start": "barbell-row-start.jpg"
  },
+ "bent-over-dumbbell-face-pulls": {
+  "muscle": "Posterior Deltoid",
+  "peak": "dumbbell-face-pull-start.jpg",
+  "start": null
+ },
+ "bent-over-dumbbell-reverse-fly": {
+  "muscle": "Posterior Deltoid",
+  "peak": "dumbbell-reverse-fly-peak.jpg",
+  "start": "dumbbell-reverse-fly-start.jpg"
+ },
  "bodyweight-hollow-body-hold": {
   "muscle": "Transverse Abdominis",
   "peak": "bench-hollow-hold-main.jpg",
@@ -234,6 +244,11 @@
   "peak": "deadlift-peak.jpg",
   "start": "deadlift-start.jpg"
  },
+ "db-romanian-deadlift": {
+  "muscle": "Hamstrings",
+  "peak": "dumbbell-romanian-deadlift-peak.jpg",
+  "start": "dumbbell-romanian-deadlift-start.jpg"
+ },
  "dead-bug-bodyweight": {
   "muscle": "Transverse Abdominis",
   "peak": "dead-bug-peak.jpg",
@@ -294,6 +309,11 @@
   "peak": "chest-supported-db-row-peak.jpg",
   "start": "chest-supported-db-row-start.jpg"
  },
+ "dumbbell-floor-press": {
+  "muscle": "Pec Major",
+  "peak": "dumbbell-floor-press-peak.jpg",
+  "start": "dumbbell-floor-press-start.jpg"
+ },
  "dumbbell-front-raise": {
   "muscle": "Anterior Deltoid",
   "peak": "cable-front-raise-peak.jpg",
@@ -306,8 +326,8 @@
  },
  "dumbbell-overhead-tricep-extensions": {
   "muscle": "Triceps",
-  "peak": "cable-overhead-tricep-extension-peak.jpg",
-  "start": "cable-overhead-tricep-extension-start.jpg"
+  "peak": "dumbbell-tricep-extension-peak.jpg",
+  "start": "dumbbell-tricep-extension-start.jpg"
  },
  "dumbbell-pullover": {
   "muscle": "Pec Major",
@@ -319,6 +339,11 @@
   "peak": "chest-supported-dumbbell-shrug-peak.jpg",
   "start": "chest-supported-dumbbell-shrug-start.jpg"
  },
+ "dumbbell-side-bend": {
+  "muscle": "Obliques",
+  "peak": "dumbbell-side-bend-peak.jpg",
+  "start": "dumbbell-side-bend-start.jpg"
+ },
  "dumbbell-step-up-box": {
   "muscle": "Quadriceps",
   "peak": "db-step-up-to-balance-peak.jpg",
@@ -328,6 +353,11 @@
   "muscle": "Biceps",
   "peak": "close-grip-ez-bar-curl-peak.jpg",
   "start": "close-grip-ez-bar-curl-start.jpg"
+ },
+ "farmers-carry-dumbbell-kettlebell": {
+  "muscle": "Forearms",
+  "peak": "dumbbell-farmers-walk-main.jpg",
+  "start": null
  },
  "goblet-squat-dumbbell-kettlebell": {
   "muscle": "Quadriceps",
@@ -461,8 +491,8 @@
  },
  "standing-dumbbell-shoulder-press": {
   "muscle": "Anterior Deltoid",
-  "peak": "bodyweight-overhead-press-peak.jpg",
-  "start": "bodyweight-overhead-press-start.jpg"
+  "peak": "dumbbell-shoulder-press-peak.jpg",
+  "start": "dumbbell-shoulder-press-start.jpg"
  },
  "standing-leg-curl-machine": {
   "muscle": "Hamstrings",
@@ -503,6 +533,11 @@
   "muscle": "Forearms",
   "peak": "cable-wrist-curl-peak.jpg",
   "start": "cable-wrist-curl-start.jpg"
+ },
+ "wrist-curls-dumbbell": {
+  "muscle": "Forearms",
+  "peak": "dumbbell-wrist-curl-peak.jpg",
+  "start": "dumbbell-wrist-curl-start.jpg"
  },
  "zercher-squat": {
   "muscle": "Quadriceps",
