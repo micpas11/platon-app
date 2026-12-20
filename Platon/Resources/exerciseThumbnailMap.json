@@ -79,6 +79,11 @@
   "peak": "good-morning-peak.jpg",
   "start": "good-morning-start.jpg"
  },
+ "barbell-hip-thrust": {
+  "muscle": "Glutes",
+  "peak": "hip-thrust-peak.jpg",
+  "start": "hip-thrust-start.jpg"
+ },
  "barbell-row-lat-focused": {
   "muscle": "Lats",
   "peak": "barbell-row-peak.jpg",
@@ -131,7 +136,7 @@
  },
  "bodyweight-hollow-body-hold": {
   "muscle": "Transverse Abdominis",
-  "peak": "bench-hollow-hold-main.jpg",
+  "peak": "hollow-body-hold-main.jpg",
   "start": null
  },
  "box-jump": {
@@ -394,6 +399,11 @@
   "peak": "glute-bridge-peak.jpg",
   "start": "glute-bridge-start.jpg"
  },
+ "glute-focused-leg-press": {
+  "muscle": "Glutes",
+  "peak": "high-foot-leg-press-peak.jpg",
+  "start": "high-foot-leg-press-start.jpg"
+ },
  "goblet-squat-dumbbell-kettlebell": {
   "muscle": "Quadriceps",
   "peak": "goblet-squat-peak.jpg",
@@ -419,6 +429,16 @@
   "peak": "hanging-leg-raise-peak.jpg",
   "start": "hanging-leg-raise-start.jpg"
  },
+ "hip-abduction-machine": {
+  "muscle": "Gluteus Medius",
+  "peak": "hip-abduction-peak.jpg",
+  "start": "hip-abduction-start.jpg"
+ },
+ "hip-adduction-machine": {
+  "muscle": "Adductors",
+  "peak": "hip-adduction-peak.jpg",
+  "start": "hip-adduction-start.jpg"
+ },
  "hyperextensions-glute-focused": {
   "muscle": "Glutes",
   "peak": "back-extension-peak.jpg",
@@ -426,8 +446,33 @@
  },
  "incline-barbell-bench-press": {
   "muscle": "Pec Major",
-  "peak": "close-grip-incline-bench-peak.jpg",
-  "start": "close-grip-incline-bench-start.jpg"
+  "peak": "incline-bench-press-peak.jpg",
+  "start": "incline-bench-press-start.jpg"
+ },
+ "incline-dumbbell-bench-press": {
+  "muscle": "Pec Major",
+  "peak": "incline-db-press-peak.jpg",
+  "start": "incline-db-press-start.jpg"
+ },
+ "incline-dumbbell-curl": {
+  "muscle": "Biceps",
+  "peak": "incline-db-curl-peak.jpg",
+  "start": "incline-db-curl-start.jpg"
+ },
+ "incline-dumbbell-fly": {
+  "muscle": "Pec Major",
+  "peak": "incline-dumbbell-fly-peak.jpg",
+  "start": "incline-dumbbell-fly-start.jpg"
+ },
+ "incline-push-ups": {
+  "muscle": "Pec Major",
+  "peak": "incline-push-ups-peak.jpg",
+  "start": "incline-push-ups-start.jpg"
+ },
+ "inverted-row-bodyweight": {
+  "muscle": "Lats",
+  "peak": "inverted-row-peak.jpg",
+  "start": "inverted-row-start.jpg"
  },
  "lateral-band-walk-resistance-band": {
   "muscle": "Gluteus Medius",
@@ -573,6 +618,11 @@
   "muscle": "Glutes",
   "peak": "hex-bar-deadlift-peak.jpg",
   "start": "hex-bar-deadlift-start.jpg"
+ },
+ "treadmill-walking-flat-incline": {
+  "muscle": "Quadriceps",
+  "peak": "incline-treadmill-walk-main.jpg",
+  "start": null
  },
  "upright-row-ez-bar-barbell": {
   "muscle": "Lateral Deltoid",
