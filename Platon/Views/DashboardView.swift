@@ -2056,7 +2056,11 @@ private struct DailyWeighInSheet: View {
     /// Patch 348: content-sized sheet height (see the
     /// detent in `body`). Fixed type tokens make the row
     /// heights predictable; estimates err a few points
-    /// tall so text never clips.
+    /// tall so text never clips. Patch 348.2: base
+    /// restored to 335pt — the card size was perfect;
+    /// only the content moves down, via top padding in
+    /// `body` (user, Dec 20, 2026: "all the content,
+    /// the size of the card is perfect").
     private var sheetHeight: CGFloat {
         var height: CGFloat = 335
         if isFutureDay { height += 26 }
@@ -2109,7 +2113,12 @@ private struct DailyWeighInSheet: View {
             }
             Spacer(minLength: 0)
         }
-        .padding(PlatonLayout.margin)
+        .padding(.horizontal, PlatonLayout.margin)
+        // Patch 348.2: content sits a few points lower
+        // inside the same-sized card (extra top padding;
+        // the trailing Spacer absorbs it at the bottom).
+        .padding(.top, PlatonLayout.margin + 6)
+        .padding(.bottom, PlatonLayout.margin)
         // Patch 348: sheet height fits the content instead
         // of the fixed .medium detent, which left a large
         // blank below Save (user, Dec 20, 2026: "too much
