@@ -229,13 +229,21 @@ struct ProfileSetupView: View {
     /// unlocked with their errors showing.
     private func profilePencilTapped() {
         if isEditingProfile {
-            guard validateStepOne() else { return }
-            flushAutoSaveProfileEdits()
-            UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
-            isEditingProfile = false
+            saveProfileChanges()
         } else {
             isEditingProfile = true
         }
+    }
+
+    /// Patch 371.2: the one save-and-lock path, shared by
+    /// tapping the pencil again and the Save changes pill
+    /// at the bottom while editing. Invalid fields stay
+    /// unlocked with their errors showing.
+    private func saveProfileChanges() {
+        guard validateStepOne() else { return }
+        flushAutoSaveProfileEdits()
+        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+        isEditingProfile = false
     }
 
     /// Patch 371.1: pencil in the top bar's trailing slot, at
@@ -393,11 +401,19 @@ struct ProfileSetupView: View {
 
     /// Patch 371 primary action: first-run Save profile (the
     /// post-Continue goal/macros flow is gone), goal-page Save.
-    /// Edit-mode profile has no button — fields auto-save while
-    /// unlocked and the pencil re-locks.
+    /// Patch 371.2: while the pencil has unlocked the profile,
+    /// a Save changes pill sits at the bottom of the page
+    /// (and floats above the keyboard with Done, via the
+    /// Patch 105 overlay) — same validate/save/re-lock as
+    /// tapping the pencil again. Locked, there is no button.
     private var stepPrimaryButton: some View {
         Group {
-            if step == 2 {
+            if step == 1, isEditingProfile {
+                Button("Save changes") {
+                    saveProfileChanges()
+                }
+                .platonPrimary()
+            } else if step == 2 {
                 Button("Save") {
                     guard validateStepTwo() else { return }
                     flushAutoSaveProfileEdits()
