@@ -19,6 +19,131 @@ struct WeekDayPlan: Identifiable {
     var exercises: [ProgramExercise] = []
 }
 
+// MARK: - Superset grouping persists to the program (Patch 385)
+//
+// Creating a superset in a live (or recorded) workout used to
+// live only in that session: next week the same workout
+// opened ungrouped and the superset had to be recreated.
+// The program day already carries the same forward links
+// (`ProgramExercise.isSupersetWithNext`, Patch 99.6) and the
+// preview/day-editor grouping already wrote them — only the
+// live/recorded grouping never did. These helpers close
+// that gap: grouping (or ungrouping) writes through to the
+// active program's matching day — or the matching accessory
+// routine — in the same checked save, so the grouping is
+// simply there next week. Members with no program row
+// (added live, swapped in, day-only additions) cannot be
+// written into the repeating program and stay session-only.
+
+/// Program rows carrying the live grouping (see
+/// `ExerciseReorder.groupedProgram`). Member set counts pad
+/// to the group's round count — the plan-grouping rule
+/// (Patch 248) — only when the grouping actually changes
+/// the rows, so an unchanged finish never re-pads sets the
+/// day editor deliberately set unequal.
+func supersetSyncedProgramExercises(
+    _ rows: [ProgramExercise], live: [LoggedExercise]
+) -> [ProgramExercise] {
+    let result = ExerciseReorder.groupedProgram(
+        programIds: rows.map(\.exerciseId),
+        programLinked: rows.map(\.isSupersetWithNext),
+        liveIds: live.map(\.exerciseId),
+        liveLinked: live.map(\.isSupersetWithNext))
+    var synced = result.order.enumerated().map { position, oldIndex in
+        var row = rows[oldIndex]
+        row.isSupersetWithNext = result.linked[position]
+        return row
+    }
+    if synced != rows {
+        for group in result.groups {
+            let rounds = group.map { synced[$0].sets }.max() ?? 0
+            for position in group { synced[position].sets = rounds }
+        }
+    }
+    return synced
+}
+
+/// Write the live grouping into the program day matching
+/// `date`'s weekday + `workoutName` (the name guard keeps a
+/// day-only or renamed workout from writing into the wrong
+/// repeating day; a rest day never takes it). No change =
+/// no save, so finishing an already-grouped workout is
+/// silent.
+func persistSupersetGroupingToProgram(
+    _ program: TrainingProgram?, date: Date, workoutName: String,
+    live: [LoggedExercise], context: ModelContext
+) {
+    guard let program else { return }
+    let weekday = Calendar.current.component(.weekday, from: date)
+    var days = program.days
+    guard let index = days.firstIndex(where: {
+        $0.weekday == weekday && !$0.isRest
+            && ($0.workoutName == workoutName
+                || ($0.workoutName.isEmpty && workoutName == "Workout"))
+    }) else { return }
+    let synced = supersetSyncedProgramExercises(days[index].exercises, live: live)
+    guard synced != days[index].exercises else { return }
+    days[index].exercises = synced
+    program.days = days
+    context.platonSaveChecked()
+}
+
+/// Accessory counterpart: the routine matching the live
+/// workout's name carries the grouping to its next launch.
+func persistSupersetGroupingToAccessoryRoutine(
+    _ program: TrainingProgram?, workoutName: String,
+    live: [LoggedExercise], context: ModelContext
+) {
+    guard let program else { return }
+    var routines = program.accessoryRoutines
+    guard let index = routines.firstIndex(where: { $0.name == workoutName }) else { return }
+    let synced = supersetSyncedProgramExercises(routines[index].exercises, live: live)
+    guard synced != routines[index].exercises else { return }
+    routines[index].exercises = synced
+    program.accessoryRoutines = routines
+    context.platonSaveChecked()
+}
+
+/// Ungrouping persists too: clear the claimed program row's
+/// forward link and the link into it (the live
+/// `removeFromSuperset` rule over program rows), leaving
+/// the rest of its group grouped.
+func persistSupersetUngroupToProgram(
+    _ program: TrainingProgram?, date: Date, workoutName: String,
+    live: [LoggedExercise], liveIndex: Int, isAccessory: Bool,
+    context: ModelContext
+) {
+    guard let program, live.indices.contains(liveIndex) else { return }
+    func ungrouped(_ rows: [ProgramExercise]) -> [ProgramExercise]? {
+        let claims = ExerciseReorder.claimedProgramIndices(
+            programIds: rows.map(\.exerciseId), liveIds: live.map(\.exerciseId))
+        guard let claimed = claims[liveIndex] else { return nil }
+        var result = rows
+        result[claimed].isSupersetWithNext = false
+        if claimed > 0 { result[claimed - 1].isSupersetWithNext = false }
+        return result == rows ? nil : result
+    }
+    if isAccessory {
+        var routines = program.accessoryRoutines
+        guard let index = routines.firstIndex(where: { $0.name == workoutName }),
+              let synced = ungrouped(routines[index].exercises) else { return }
+        routines[index].exercises = synced
+        program.accessoryRoutines = routines
+        context.platonSaveChecked()
+        return
+    }
+    let weekday = Calendar.current.component(.weekday, from: date)
+    var days = program.days
+    guard let index = days.firstIndex(where: {
+        $0.weekday == weekday && !$0.isRest
+            && ($0.workoutName == workoutName
+                || ($0.workoutName.isEmpty && workoutName == "Workout"))
+    }), let synced = ungrouped(days[index].exercises) else { return }
+    days[index].exercises = synced
+    program.days = days
+    context.platonSaveChecked()
+}
+
 struct WorkoutView: View {
     @Environment(\.modelContext) private var modelContext
     // Patch 265: fetchLimit 1 — this tab only reads
@@ -1577,6 +1702,13 @@ struct WorkoutView: View {
         }
         session.exercises = exercises
         modelContext.platonSaveChecked()
+        // Patch 385: ungrouping a recorded exercise also
+        // ungroups it in the program, so next week does not
+        // resurrect a superset he just removed.
+        persistSupersetUngroupToProgram(
+            activeProgram, date: date, workoutName: session.workoutName,
+            live: exercises, liveIndex: index, isAccessory: false,
+            context: modelContext)
     }
 
     /// Groups two ADJACENT recorded exercises (menu
@@ -1595,6 +1727,11 @@ struct WorkoutView: View {
         exercises[min(sourceIndex, partnerIndex)].isSupersetWithNext = true
         session.exercises = exercises
         modelContext.platonSaveChecked()
+        // Patch 385: the grouping also lands in the program
+        // day, so next week's workout opens supersetted.
+        persistSupersetGroupingToProgram(
+            activeProgram, date: date, workoutName: session.workoutName,
+            live: exercises, context: modelContext)
     }
 
     // MARK: - Exercise reorder (Patch 269)
@@ -6272,6 +6409,12 @@ struct LiveWorkoutView: View {
         guard exercises.indices.contains(index) else { return }
         exercises[index].isSupersetWithNext = false
         if index > 0 { exercises[index - 1].isSupersetWithNext = false }
+        // Patch 385: ungrouping persists to the program too
+        // (see the helpers at the top of this file).
+        persistSupersetUngroupToProgram(
+            activeProgram, date: date, workoutName: workoutName,
+            live: exercises, liveIndex: index, isAccessory: isAccessory,
+            context: modelContext)
     }
 
     /// Merges the source exercise's group with the partner
@@ -6323,6 +6466,19 @@ struct LiveWorkoutView: View {
         }
         if !inserted { result.append(contentsOf: merged) }
         exercises = result
+        // Patch 385: the grouping writes through to the
+        // program day (or accessory routine) immediately, so
+        // next week opens with this superset already made —
+        // even if this workout is left unfinished.
+        if isAccessory {
+            persistSupersetGroupingToAccessoryRoutine(
+                activeProgram, workoutName: workoutName,
+                live: exercises, context: modelContext)
+        } else {
+            persistSupersetGroupingToProgram(
+                activeProgram, date: date, workoutName: workoutName,
+                live: exercises, context: modelContext)
+        }
     }
 
     /// Patch 269: apply one `ExerciseReorder` permutation
@@ -9648,6 +9804,15 @@ struct LiveWorkoutView: View {
         // (Patch 183/195 semantics on success are unchanged:
         // no stale return bar, island ends at finish; the
         // cover-dismiss handlers end it again, idempotently.)
+        // Patch 385: grouping as it stands before the blank
+        // filter below — a superset member with no sets
+        // performed today still belongs to next week's
+        // superset. Synced into the program after the
+        // session save succeeds (fresh workouts only: a
+        // Review finish must not resurrect an old grouping
+        // over newer program edits — Review grouping changes
+        // persist at the group/remove tap itself).
+        let groupingAtFinish = exercises
         // Truly blank exercises are dropped before anything
         // else: they were never performed, so they save nothing,
         // appear in no comparison, and count toward no totals. A
@@ -9843,6 +10008,22 @@ struct LiveWorkoutView: View {
         // Live Activity ends.
         inProgressWorkoutJSON = ""
         RestLiveActivity.end()
+        // Patch 385: a fresh finish also carries the grouping
+        // into the program — this is what saves a superset
+        // created before this patch (or resumed from a
+        // snapshot) for next week. Already-grouped = no
+        // change = no save.
+        if existingSession == nil {
+            if isAccessory {
+                persistSupersetGroupingToAccessoryRoutine(
+                    activeProgram, workoutName: workoutName,
+                    live: groupingAtFinish, context: modelContext)
+            } else {
+                persistSupersetGroupingToProgram(
+                    activeProgram, date: date, workoutName: workoutName,
+                    live: groupingAtFinish, context: modelContext)
+            }
+        }
 
         // Patch 100 (M28): a reused record was already in
         // `priorSameName` (same workout name, same day) —

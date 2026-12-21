@@ -111,4 +111,77 @@ final class Patch269ReorderTests: XCTestCase {
             ExerciseReorder.stepped(linkedWithNext: links, index: 0, direction: 1)?.order,
             [1, 2, 0])
     }
+
+    // Patch 385: live superset grouping written back into
+    // the program (`groupedProgram`), so next week opens
+    // with the same superset instead of recreating it.
+
+    func testGroupedProgramAdjacentPair() {
+        // Program A B C, live groups B–C: order stands,
+        // only B links forward.
+        let result = ExerciseReorder.groupedProgram(
+            programIds: ["a", "b", "c"], programLinked: [false, false, false],
+            liveIds: ["a", "b", "c"], liveLinked: [false, true, false])
+        XCTAssertEqual(result.order, [0, 1, 2])
+        XCTAssertEqual(result.linked, [false, true, false])
+        XCTAssertEqual(result.groups, [[1, 2]])
+    }
+
+    func testGroupedProgramNonAdjacentPairMovesTogether() {
+        // Program A B C D, live groups B–D (live order
+        // A, B, D, C after the merge splice): the program
+        // emits B–D together at B's spot, C after them.
+        let result = ExerciseReorder.groupedProgram(
+            programIds: ["a", "b", "c", "d"],
+            programLinked: [false, false, false, false],
+            liveIds: ["a", "b", "d", "c"],
+            liveLinked: [false, true, false, false])
+        XCTAssertEqual(result.order, [0, 1, 3, 2])
+        XCTAssertEqual(result.linked, [false, true, false, false])
+        XCTAssertEqual(result.groups, [[1, 2]])
+    }
+
+    func testGroupedProgramKeepsUnrelatedGroup() {
+        // Existing program group A–B stands while live
+        // groups C–D.
+        let result = ExerciseReorder.groupedProgram(
+            programIds: ["a", "b", "c", "d"],
+            programLinked: [true, false, false, false],
+            liveIds: ["a", "b", "c", "d"],
+            liveLinked: [false, false, true, false])
+        XCTAssertEqual(result.order, [0, 1, 2, 3])
+        XCTAssertEqual(result.linked, [true, false, true, false])
+    }
+
+    func testGroupedProgramStealingMemberUngroupsPartner() {
+        // Existing A–B, live groups B–C: A becomes single,
+        // never a chain A–B–C nobody asked for.
+        let result = ExerciseReorder.groupedProgram(
+            programIds: ["a", "b", "c"],
+            programLinked: [true, false, false],
+            liveIds: ["a", "b", "c"],
+            liveLinked: [false, true, false])
+        XCTAssertEqual(result.order, [0, 1, 2])
+        XCTAssertEqual(result.linked, [false, true, false])
+    }
+
+    func testGroupedProgramUnmatchedLiveRowCannotPersist() {
+        // Live groups B with X (added live, no program row):
+        // nothing is written for that group.
+        let result = ExerciseReorder.groupedProgram(
+            programIds: ["a", "b", "c"],
+            programLinked: [false, false, false],
+            liveIds: ["a", "b", "x", "c"],
+            liveLinked: [false, true, false, false])
+        XCTAssertEqual(result.order, [0, 1, 2])
+        XCTAssertEqual(result.linked, [false, false, false])
+        XCTAssertEqual(result.groups, [])
+    }
+
+    func testClaimedProgramIndicesPairDuplicatesInOrder() {
+        XCTAssertEqual(
+            ExerciseReorder.claimedProgramIndices(
+                programIds: ["x", "x", "y"], liveIds: ["y", "x", "x", "z"]),
+            [2, 0, 1, nil])
+    }
 }

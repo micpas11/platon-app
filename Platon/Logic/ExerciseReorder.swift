@@ -115,6 +115,84 @@ enum ExerciseReorder {
         return moved(linkedWithNext: linkedWithNext, from: index, to: target, after: step > 0)
     }
 
+    /// Patch 385: claim program rows for live rows by exercise
+    /// id, in live order — each live row takes the first
+    /// still-unclaimed program row with the same id, so
+    /// duplicate exercises pair occurrence-for-occurrence.
+    /// Nil for a live row with no program counterpart (added
+    /// live, swapped in, or a day-only addition): it cannot
+    /// be written into the repeating program.
+    static func claimedProgramIndices(
+        programIds: [String], liveIds: [String]
+    ) -> [Int?] {
+        var claimed: Set<Int> = []
+        return liveIds.map { liveId in
+            guard let index = programIds.indices.first(where: {
+                !claimed.contains($0) && programIds[$0] == liveId
+            }) else { return nil }
+            claimed.insert(index)
+            return index
+        }
+    }
+
+    /// Patch 385: the program order + links that carry the
+    /// live workout's superset grouping into next week.
+    /// Every live group with at least two program members is
+    /// emitted as one consecutive run (live member order) at
+    /// its earliest member's program position; every other
+    /// program row keeps its relative order, so a live
+    /// reorder alone never rewrites the program order.
+    /// Existing program links survive only between rows that
+    /// were consecutive before, stay consecutive, and neither
+    /// joined a live group — grouping B with D ungroups A
+    /// from B, but an unrelated A–B group elsewhere stands.
+    /// `groups` lists the persisted groups as positions in
+    /// the new order (for set-count padding by the caller).
+    static func groupedProgram(
+        programIds: [String], programLinked: [Bool],
+        liveIds: [String], liveLinked: [Bool]
+    ) -> (order: [Int], linked: [Bool], groups: [[Int]]) {
+        let claims = claimedProgramIndices(programIds: programIds, liveIds: liveIds)
+        var persistedGroups: [[Int]] = []
+        for liveGroup in groups(linkedWithNext: liveLinked) where liveGroup.count > 1 {
+            let members = liveGroup.compactMap { claims[$0] }
+            if members.count > 1 { persistedGroups.append(members) }
+        }
+        let groupedMembers = Set(persistedGroups.flatMap { $0 })
+        var order: [Int] = []
+        var emitted: Set<Int> = []
+        for index in programIds.indices where !emitted.contains(index) {
+            if let group = persistedGroups.first(where: { $0.contains(index) }) {
+                order.append(contentsOf: group)
+                emitted.formUnion(group)
+            } else {
+                order.append(index)
+                emitted.insert(index)
+            }
+        }
+        var linked = [Bool](repeating: false, count: order.count)
+        for group in persistedGroups {
+            guard let start = order.firstIndex(of: group[0]) else { continue }
+            for position in start..<(start + group.count - 1) {
+                linked[position] = true
+            }
+        }
+        for position in order.indices where position + 1 < order.count && !linked[position] {
+            let row = order[position]
+            let next = order[position + 1]
+            if next == row + 1,
+               programLinked.indices.contains(row), programLinked[row],
+               !groupedMembers.contains(row), !groupedMembers.contains(next) {
+                linked[position] = true
+            }
+        }
+        let groupPositions = persistedGroups.compactMap { group -> [Int]? in
+            guard let start = order.firstIndex(of: group[0]) else { return nil }
+            return Array(start..<(start + group.count))
+        }
+        return (order, linked, groupPositions)
+    }
+
     /// Links for a permuted order: neighbours stay linked
     /// only when they shared a group before the move.
     private static func relinked(order: [Int], groups: [[Int]]) -> [Bool] {
