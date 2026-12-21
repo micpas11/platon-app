@@ -8074,6 +8074,15 @@ struct LiveWorkoutView: View {
         let entry = LiveExerciseLookup.byId[exercise.exerciseId]
         let previous = previousSets(for: exercise, fingerprint: fingerprint)
         let isDone = isExerciseDone(exercise)
+        let targetSubline = repRangeSubline(for: exercise, entry: entry, previous: previous)
+        // Patch 379: an expanded superset member keeps its
+        // ramp/deload/target line after completion. Before,
+        // DONE replaced that line, so the target disappeared
+        // from both members as soon as the superset was done
+        // (Michael, Dec 20). Singles and collapsed header-only
+        // members keep their existing DONE-only presentation.
+        let showsTargetSubline = targetSubline != nil
+            && (!isDone || (groupLetter != nil && !headerOnly))
         return HStack(alignment: .top, spacing: PlatonLayout.gap) {
             ExerciseThumbnailView(exerciseId: exercise.exerciseId, size: 46)
             // Patch 178.2 (H4): name/subline gap 5 → 7pt (the
@@ -8100,17 +8109,20 @@ struct LiveWorkoutView: View {
                 // Patch 178: the rep range is a gray subline
                 // under the name (reference); a fully-completed
                 // exercise shows the DONE pill in the subline's
-                // place instead. Status badges (PEAK WEEK, PR)
+                // place instead. Patch 379 keeps both lines on
+                // expanded superset members (target first, DONE
+                // below it). Status badges (PEAK WEEK, PR)
                 // stay in the badge row below.
-                if isDone {
-                    liveBadgeChip(spec: LiveBadgeSpec(text: "DONE", style: .done))
-                } else if let subline = repRangeSubline(for: exercise, entry: entry, previous: previous) {
-                    Text(subline)
+                if showsTargetSubline, let targetSubline {
+                    Text(targetSubline)
                         // Patch 206 (F229): sub medium muted.
                         .font(.system(size: PlatonType.sub, weight: .medium))
                         .foregroundStyle(PlatonColor.muted)
                         .lineLimit(1)
                         .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                if isDone {
+                    liveBadgeChip(spec: LiveBadgeSpec(text: "DONE", style: .done))
                 }
                 // Patch 180: no badge row in header-only mode
                 // (collapsed group members — reference).
