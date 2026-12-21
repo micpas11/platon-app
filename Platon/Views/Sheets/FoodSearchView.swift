@@ -3979,6 +3979,21 @@ struct CustomFoodPage: View {
             let oldName = editing.name
             let oldBrand = editing.brand
             let oldBarcode = editing.barcode
+            // Patch 387: identity-only edits (name/brand) must
+            // not freeze nutrition. Only a real serving or
+            // nutrition change marks this copy authoritative
+            // over the exact barcode catalogue row on scan.
+            let nutritionChanged =
+                editing.servingAmount != amount
+                || editing.servingUnit != trimmedUnit
+                || editing.servingWeightGrams != weightGrams
+                || editing.calories != caloriesValue
+                || editing.protein != proteinValue
+                || editing.carbs != carbsValue
+                || editing.fat != fatValue
+                || editing.fiber != fiberListed
+                || editing.sugar != sugarListed
+                || editing.sodium != sodiumListed
             if editing.modelContext == nil {
                 modelContext.insert(editing)
             }
@@ -3995,6 +4010,7 @@ struct CustomFoodPage: View {
             editing.sugar = sugarListed
             editing.sodium = sodiumListed
             editing.barcode = trimmedBarcode.isEmpty ? nil : trimmedBarcode
+            if nutritionChanged { editing.nutritionEdited = true }
             // Patch 363: propagate name/brand to logged
             // entries for this food, in the same checked
             // save (a failure rolls both back together).
@@ -4045,7 +4061,8 @@ struct CustomFoodPage: View {
             carbs: carbsValue,
             fat: fatValue,
             fiber: fiberListed, sugar: sugarListed, sodium: sodiumListed,
-            barcode: trimmedBarcode.isEmpty ? nil : trimmedBarcode
+            barcode: trimmedBarcode.isEmpty ? nil : trimmedBarcode,
+            nutritionEdited: true
         )
         modelContext.insert(custom)
         if logEntry {

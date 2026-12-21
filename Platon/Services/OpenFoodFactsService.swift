@@ -34,6 +34,10 @@ enum OpenFoodFactsService {
         /// name/brand/barcode instead of logging a
         /// fabricated 0-calorie food.
         case noNutrition(name: String, brand: String?, barcode: String)
+        /// Patch 387: values are listed but do not add up
+        /// (gross macro/calorie disagreement or absurd
+        /// amounts) — never log them as if they were the box.
+        case badNutrition(name: String, brand: String?, barcode: String)
     }
 
     private static let productBase = "https://world.openfoodfacts.org/api/v0/product"
@@ -99,6 +103,8 @@ enum OpenFoodFactsService {
                 return .failure(.notFound)
             case .noNutrition(let name, let brand, let code):
                 return .failure(.noNutrition(name: name, brand: brand, barcode: code))
+            case .badNutrition(let name, let brand, let code):
+                return .failure(.badNutrition(name: name, brand: brand, barcode: code))
             case .malformed:
                 return .failure(.unavailable)
             }
@@ -126,6 +132,8 @@ enum OpenFoodFactsService {
         case notFound
         /// Patch 295: product found, no listed energy.
         case noNutrition(name: String, brand: String?, barcode: String)
+        /// Patch 387: listed values are implausible.
+        case badNutrition(name: String, brand: String?, barcode: String)
         case malformed
     }
 
@@ -152,15 +160,18 @@ enum OpenFoodFactsService {
             // energy is found-but-unloggable, not malformed
             // and never a 0-calorie item.
             if let rawName = nonEmptyString(product["product_name"])
-                ?? nonEmptyString(product["product_name_en"]),
-               !hasListedEnergy(product) {
+                ?? nonEmptyString(product["product_name_en"]) {
                 let name = asciiNormalizedText(rawName)
                 if !name.isEmpty {
                     let brand = nonEmptyString(product["brands"]).map(asciiNormalizedText)
-                    return .noNutrition(
-                        name: name,
-                        brand: (brand?.isEmpty == false) ? brand : nil,
-                        barcode: codeString(product["code"]) ?? barcode)
+                    let cleanBrand = (brand?.isEmpty == false) ? brand : nil
+                    let foundCode = codeString(product["code"]) ?? barcode
+                    if !hasListedEnergy(product) {
+                        return .noNutrition(name: name, brand: cleanBrand, barcode: foundCode)
+                    }
+                    // Patch 387: energy listed but the item was
+                    // rejected — the values do not add up.
+                    return .badNutrition(name: name, brand: cleanBrand, barcode: foundCode)
                 }
             }
             return .malformed
@@ -314,7 +325,8 @@ enum OpenFoodFactsService {
     /// data (diet drinks); a missing value is not.
     static func hasListedEnergy(_ product: [String: Any]) -> Bool {
         let nutriments = product["nutriments"] as? [String: Any] ?? [:]
-        for key in ["energy-kcal_100g", "energy_100g", "energy-kj_100g"] {
+        for key in ["energy-kcal_serving", "energy_serving", "energy-kj_serving",
+                    "energy-kcal_100g", "energy_100g", "energy-kj_100g"] {
             if nutriments[key] is NSNumber { return true }
             if let string = nutriments[key] as? String,
                parseAmount(string.trimmingCharacters(in: .whitespacesAndNewlines)) != nil {
@@ -322,6 +334,46 @@ enum OpenFoodFactsService {
             }
         }
         return false
+    }
+
+    /// Patch 387: gross plausibility for a scanned item.
+    /// Deliberately looser than the live-search gate (fiber
+    /// and sugar alcohols break exact 4/4/9 agreement): only
+    /// absurd amounts or a disagreement beyond
+    /// max(100 Cal, 75%) is rejected. The bundled catalogue
+    /// carries ~2,900 such rows of 500,000; they must not
+    /// log as if they were the box. Patch 387.1: 0 Cal with
+    /// 1 g carbs is NOT assumed to be label rounding — the
+    /// Snack Pack box reads 5 Cal while the catalogue row
+    /// reads 0. That shape is plausible enough not to reject,
+    /// but suspicious enough to cross-check (below).
+    static func barcodeNutritionIsPlausible(
+        calories: Double, protein: Double, carbs: Double?, fat: Double?
+    ) -> Bool {
+        guard calories.isFinite, protein.isFinite,
+              calories >= 0, calories <= 5000,
+              protein >= 0, protein <= 1000 else { return false }
+        if let carbs, !(carbs.isFinite && carbs >= 0 && carbs <= 1000) { return false }
+        if let fat, !(fat.isFinite && fat >= 0 && fat <= 1000) { return false }
+        guard let carbs, let fat else { return true }
+        let macroKcal = 4 * protein + 4 * carbs + 9 * fat
+        return abs(macroKcal - calories) <= max(100, 0.75 * calories)
+    }
+
+    /// Patch 387.1: a bundled row can be plausible yet wrong
+    /// (Snack Pack: 0 Cal, 1 g carbs; box: 5 Cal). Rows whose
+    /// calories and macros disagree beyond the stricter
+    /// live-search tolerance — or that list 0 Cal beside
+    /// macro energy that would round to a nonzero label —
+    /// earn a live cross-check before they are trusted. The
+    /// bundled row remains the offline fallback.
+    static func barcodeNutritionNeedsCrossCheck(
+        calories: Double, protein: Double, carbs: Double?, fat: Double?
+    ) -> Bool {
+        guard let carbs, let fat else { return calories == 0 && protein >= 1 }
+        let macroKcal = 4 * protein + 4 * carbs + 9 * fat
+        if calories == 0 { return macroKcal >= 4 }
+        return abs(macroKcal - calories) > max(30, 0.35 * calories)
     }
 
     private static func parseProductDictionary(_ product: [String: Any], barcode: String?) -> FoodItem? {
@@ -377,7 +429,11 @@ enum OpenFoodFactsService {
         let listedCaloriesPer100g = number("energy-kcal_100g")
             ?? number("energy_100g").map { $0 / 4.184 }
             ?? number("energy-kj_100g").map { $0 / 4.184 }
-        guard let caloriesPer100g = listedCaloriesPer100g else { return nil }
+        // Patch 387: label per-serving energy, when listed.
+        let listedCaloriesPerServing = number("energy-kcal_serving")
+            ?? number("energy_serving").map { $0 / 4.184 }
+            ?? number("energy-kj_serving").map { $0 / 4.184 }
+        guard listedCaloriesPer100g != nil || listedCaloriesPerServing != nil else { return nil }
         // Patch 206 (W2-9): the product's canonical code wins
         // over the scanned code, so the same product scanned
         // in a different GTIN padding keeps one identity.
@@ -393,9 +449,72 @@ enum OpenFoodFactsService {
         // `servingWeightGrams` is nil = weight unknown, which
         // also blocks the household-unit suggestion that
         // required a known weight.
-        let serving = parseServingSize(nonEmptyString(product["serving_size"]))
+        var serving = parseServingSize(nonEmptyString(product["serving_size"]))
+        if serving == nil {
+            // Patch 387: serving_quantity (grams) proves the
+            // serving weight when serving_size text does not.
+            let quantity: Double?
+            if let value = product["serving_quantity"] as? NSNumber {
+                quantity = value.doubleValue
+            } else if let text = product["serving_quantity"] as? String {
+                quantity = parseAmount(text.trimmingCharacters(in: .whitespacesAndNewlines))
+            } else {
+                quantity = nil
+            }
+            let unit = nonEmptyString(product["serving_quantity_unit"])?.lowercased()
+            if let quantity, quantity > 0, quantity <= 5000,
+               unit == nil || unit == "g" || unit == "gram" || unit == "grams" {
+                serving = ParsedServing(amount: quantity, unit: "g", weightGrams: quantity)
+            }
+        }
         let scale = serving.map { $0.weightGrams / 100 } ?? 1
         func scaled(_ value: Double?) -> Double? { value.map { $0 * scale } }
+        // Patch 387: the box lists per-serving values; prefer
+        // them over per-100 g values scaled by a serving text
+        // that may describe the package, not one serving.
+        // Per-serving fields are only used when a serving
+        // weight is proven, so the basis stays truthful.
+        func servingOrScaled(_ servingKey: String, _ per100Key: String,
+                             multiplier: Double = 1,
+                             zeroThreshold: Double = 0.5) -> Double? {
+            let scaledValue = scaled(number(per100Key).map { $0 * multiplier })
+            if serving != nil, let value = number(servingKey) {
+                let servingValue = value * multiplier
+                // Patch 387.1: a listed serving 0 can be a
+                // truncated/rounded source value, not the box.
+                // When per-100 g math proves a materially
+                // nonzero amount for the same serving, trust
+                // the math (Snack Pack carbs/protein shape).
+                if servingValue == 0, let scaledValue,
+                   scaledValue > zeroThreshold {
+                    return scaledValue
+                }
+                return servingValue
+            }
+            return scaledValue
+        }
+        let scaledCalories = listedCaloriesPer100g.map { $0 * scale }
+        let calories: Double? = {
+            guard serving != nil, let servingCalories = listedCaloriesPerServing else {
+                return scaledCalories
+            }
+            // Patch 387.1: OFF listed Snack Pack at 0 Cal per
+            // serving while its own per-100 g energy scales to
+            // ~5 Cal for the 92 g cup — the box value. A serving
+            // 0 only stands when scaled energy would still
+            // label-round to 0 (under ~4.5 Cal).
+            if servingCalories == 0, let scaledCalories, scaledCalories >= 4.5 {
+                return scaledCalories
+            }
+            return servingCalories
+        }()
+        guard let calories else { return nil }
+        let protein = servingOrScaled("proteins_serving", "proteins_100g") ?? 0
+        let carbs = servingOrScaled("carbohydrates_serving", "carbohydrates_100g")
+        let fat = servingOrScaled("fat_serving", "fat_100g")
+        guard barcodeNutritionIsPlausible(
+            calories: calories, protein: protein, carbs: carbs, fat: fat
+        ) else { return nil }
 
         return FoodItem(
             id: UUID().uuidString,
@@ -405,18 +524,18 @@ enum OpenFoodFactsService {
             servingUnit: serving?.unit ?? "g",
             // Calories/protein default to 0: FoodItem requires them.
             // Carbs/fat stay nil when OFF omits them.
-            calories: caloriesPer100g * scale,
-            protein: (number("proteins_100g") ?? 0) * scale,
-            carbs: scaled(number("carbohydrates_100g")),
-            fat: scaled(number("fat_100g")),
-            fiber: scaled(number("fiber_100g")),
-            sugar: scaled(number("sugars_100g")),
+            calories: calories,
+            protein: protein,
+            carbs: carbs,
+            fat: fat,
+            fiber: servingOrScaled("fiber_serving", "fiber_100g"),
+            sugar: servingOrScaled("sugars_serving", "sugars_100g"),
             // Open Food Facts reports sodium in GRAMS per 100 g; the
             // app stores milligrams. Without the x1000 every live
             // result understated sodium 1000x. Falls back to salt
             // (grams), which OFF reports as sodium x 2.5.
-            sodium: scaled(number("sodium_100g").map { $0 * 1000 }
-                ?? number("salt_100g").map { $0 * 400 }),
+            sodium: servingOrScaled("sodium_serving", "sodium_100g", multiplier: 1000, zeroThreshold: 10)
+                ?? servingOrScaled("salt_serving", "salt_100g", multiplier: 400, zeroThreshold: 10),
             // Patch 99: the same grams-per-100g convention as
             // sodium holds for these seven (OFF reports them in
             // grams; the app stores milligrams). Vitamin D and
@@ -429,13 +548,13 @@ enum OpenFoodFactsService {
             barcode: code,
             source: "Open Food Facts",
             servingWeightGrams: serving?.weightGrams,
-            cholesterol: scaled(number("cholesterol_100g").map { $0 * 1000 }),
-            vitaminC: scaled(number("vitamin-c_100g").map { $0 * 1000 }),
-            calcium: scaled(number("calcium_100g").map { $0 * 1000 }),
-            iron: scaled(number("iron_100g").map { $0 * 1000 }),
-            magnesium: scaled(number("magnesium_100g").map { $0 * 1000 }),
-            potassium: scaled(number("potassium_100g").map { $0 * 1000 }),
-            zinc: scaled(number("zinc_100g").map { $0 * 1000 })
+            cholesterol: servingOrScaled("cholesterol_serving", "cholesterol_100g", multiplier: 1000, zeroThreshold: 1),
+            vitaminC: servingOrScaled("vitamin-c_serving", "vitamin-c_100g", multiplier: 1000, zeroThreshold: 1),
+            calcium: servingOrScaled("calcium_serving", "calcium_100g", multiplier: 1000, zeroThreshold: 1),
+            iron: servingOrScaled("iron_serving", "iron_100g", multiplier: 1000, zeroThreshold: 1),
+            magnesium: servingOrScaled("magnesium_serving", "magnesium_100g", multiplier: 1000, zeroThreshold: 1),
+            potassium: servingOrScaled("potassium_serving", "potassium_100g", multiplier: 1000, zeroThreshold: 1),
+            zinc: servingOrScaled("zinc_serving", "zinc_100g", multiplier: 1000, zeroThreshold: 1)
         )
     }
 }

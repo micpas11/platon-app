@@ -972,6 +972,13 @@ final class CustomFood {
     var potassium: Double?
     var zinc: Double?
     var barcode: String?
+    /// Patch 387: true only when the user explicitly changed
+    /// nutrition/serving values in Platón. Patch 387.1: this
+    /// is sufficient, not necessary, for a saved copy to win
+    /// on scan — a pre-flag correction whose values differ
+    /// from the catalogue also wins, because the catalogue
+    /// row itself can be wrong (Snack Pack 0 vs box 5 Cal).
+    var nutritionEdited: Bool = false
 
     init(name: String, brand: String? = nil, servingAmount: Double,
          servingUnit: String, servingWeightGrams: Double? = nil,
@@ -982,7 +989,7 @@ final class CustomFood {
          vitaminD: Double? = nil, vitaminB12: Double? = nil,
          calcium: Double? = nil, iron: Double? = nil,
          magnesium: Double? = nil, potassium: Double? = nil,
-         zinc: Double? = nil) {
+         zinc: Double? = nil, nutritionEdited: Bool = false) {
         self.name = name
         self.brand = brand
         self.servingAmount = servingAmount
@@ -1005,6 +1012,7 @@ final class CustomFood {
         self.magnesium = magnesium
         self.potassium = potassium
         self.zinc = zinc
+        self.nutritionEdited = nutritionEdited
     }
 }
 

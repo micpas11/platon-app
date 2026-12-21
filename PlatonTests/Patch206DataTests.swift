@@ -278,6 +278,59 @@ final class Patch206DataTests: XCTestCase {
         XCTAssertEqual(item.protein, 0.8, accuracy: 0.001)
     }
 
+    func testOFFServingNutrimentsBeatScaledPer100g() {
+        // Patch 387.1 correction: the Snack Pack box reads
+        // 5 Cal. OFF's listed serving energy is 0, but its
+        // per-100 g energy scales to ~5 Cal for the 92 g cup;
+        // the truncated serving 0 must not beat the box.
+        let json = Data("""
+        {"status":1,"product":{"code":"0027000554715",
+        "product_name":"Snack Pack Lemon Lime Juicy Gels",
+        "brands":"Conagra Brands","serving_size":"1 gel snack (92 g)",
+        "nutriments":{"energy-kcal_serving":0,"proteins_serving":0,
+        "carbohydrates_serving":1,"fat_serving":0,"sodium_serving":0.035,
+        "energy-kcal_100g":5.4,"proteins_100g":0,
+        "carbohydrates_100g":1.09,"fat_100g":0}}}
+        """.utf8)
+        guard case .item(let item) = OpenFoodFactsService.parseProduct(
+            data: json, barcode: "0027000554715") else {
+            return XCTFail("expected a parsed item")
+        }
+        XCTAssertEqual(item.calories, 4.968, accuracy: 0.001)
+        XCTAssertEqual(item.carbs ?? -1, 1, accuracy: 0.001)
+        XCTAssertEqual(item.sodium ?? -1, 35, accuracy: 0.001)
+        XCTAssertEqual(item.servingWeightGrams, 92)
+    }
+
+    func testOFFImplausibleNutritionIsBadNutrition() {
+        // Patch 387: gross disagreement is found-but-untrusted,
+        // never an item and never plain not-found.
+        let json = Data("""
+        {"status":1,"product":{"code":"777","product_name":"Garbage Bar",
+        "nutriments":{"energy-kcal_100g":67,"proteins_100g":33.3,
+        "carbohydrates_100g":66.7,"fat_100g":0}}}
+        """.utf8)
+        guard case .badNutrition(let name, _, let code) =
+            OpenFoodFactsService.parseProduct(data: json, barcode: "777") else {
+            return XCTFail("implausible values must read as badNutrition")
+        }
+        XCTAssertEqual(name, "Garbage Bar")
+        XCTAssertEqual(code, "777")
+        // 0 Cal with 1 g carbs is not rejected outright, but
+        // Patch 387.1: it is suspicious and cross-checked —
+        // that exact shape hid the Snack Pack's 5 Cal box.
+        XCTAssertTrue(OpenFoodFactsService.barcodeNutritionIsPlausible(
+            calories: 0, protein: 0, carbs: 1, fat: 0))
+        XCTAssertTrue(OpenFoodFactsService.barcodeNutritionNeedsCrossCheck(
+            calories: 0, protein: 0, carbs: 1, fat: 0))
+        XCTAssertFalse(OpenFoodFactsService.barcodeNutritionNeedsCrossCheck(
+            calories: 0, protein: 0, carbs: 0, fat: 0))
+        XCTAssertFalse(OpenFoodFactsService.barcodeNutritionNeedsCrossCheck(
+            calories: 100, protein: 10, carbs: 10, fat: 2))
+        XCTAssertFalse(OpenFoodFactsService.barcodeNutritionIsPlausible(
+            calories: 9000, protein: 9, carbs: 5.5, fat: 4.5))
+    }
+
     func testServingSizeParser() {
         XCTAssertEqual(
             OpenFoodFactsService.parseServingSize("2 Tbsp (32g)"),

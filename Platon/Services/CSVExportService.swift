@@ -663,7 +663,7 @@ enum CSVExportService {
         // Patch 100: 9 micro columns appended after barcode
         // (append-only, so older exports still parse — import
         // reads by header name).
-        var rows = ["name,brand,serving_amount,serving_unit,serving_weight_grams,calories,protein_g,carbs_g,fat_g,fiber_g,sugar_g,sodium_mg,barcode,cholesterol_mg,vitamin_c_mg,vitamin_d_mcg,vitamin_b12_mcg,calcium_mg,iron_mg,magnesium_mg,potassium_mg,zinc_mg"]
+        var rows = ["name,brand,serving_amount,serving_unit,serving_weight_grams,calories,protein_g,carbs_g,fat_g,fiber_g,sugar_g,sodium_mg,barcode,cholesterol_mg,vitamin_c_mg,vitamin_d_mcg,vitamin_b12_mcg,calcium_mg,iron_mg,magnesium_mg,potassium_mg,zinc_mg,nutrition_edited"]
         for food in customFoods.sorted(by: { $0.name < $1.name }) {
             rows.append([
                 food.name,
@@ -689,6 +689,9 @@ enum CSVExportService {
                 optionalNumber(food.magnesium),
                 optionalNumber(food.potassium),
                 optionalNumber(food.zinc),
+                // Patch 387: appended column; older exports
+                // lack it and import as not edited.
+                food.nutritionEdited ? "1" : "0",
             ].map(escape).joined(separator: ","))
         }
         return rows.joined(separator: "\n")
@@ -3400,6 +3403,7 @@ enum CSVImportService {
                 food.magnesium = optionalDouble(row, "magnesium_mg")
                 food.potassium = optionalDouble(row, "potassium_mg")
                 food.zinc = optionalDouble(row, "zinc_mg")
+                food.nutritionEdited = row["nutrition_edited"] == "1"
             }
             if let inserted = insertedByKey[key] {
                 apply(inserted)
@@ -3425,7 +3429,8 @@ enum CSVImportService {
                                       calcium: optionalDouble(row, "calcium_mg"), iron: optionalDouble(row, "iron_mg"),
                                       magnesium: optionalDouble(row, "magnesium_mg"),
                                       potassium: optionalDouble(row, "potassium_mg"),
-                                      zinc: optionalDouble(row, "zinc_mg"))
+                                      zinc: optionalDouble(row, "zinc_mg"),
+                                      nutritionEdited: row["nutrition_edited"] == "1")
                 insertedByKey[key] = food
                 outcome.toInsert.append(food)
                 outcome.counts.inserted += 1

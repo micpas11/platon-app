@@ -500,14 +500,24 @@ struct OmniScannerPage: View {
         message = nil
         Task { @MainActor in
             guard generation == lookupGeneration else { return }
-            // Patch 228: the user's edited copy of a database
-            // food wins over the bundled row for its barcode.
+            // Patch 387.1 correction: Patch 387 inverted
+            // Michael's evidence. The Snack Pack box reads
+            // 5 Cal; scanning gave the catalogue's wrong 0,
+            // and he edited his saved copy to 5. A saved copy
+            // whose nutrition differs from the catalogue is
+            // therefore treated as the user's correction and
+            // wins — including corrections made before the
+            // nutritionEdited flag existed. Identical saved
+            // copies only contribute name/brand. Grossly
+            // implausible saved values do not beat a plausible
+            // catalogue row.
             let wanted = FoodDatabase.normalizedBarcode(code)
-            if let override = customFoods.first(where: {
+            let override = customFoods.first(where: {
                 guard let barcode = $0.barcode, !barcode.isEmpty else { return false }
                 return FoodDatabase.normalizedBarcode(barcode) == wanted
-            }) {
-                selectFound(FoodItem(
+            })
+            func overrideItem(_ override: CustomFood) -> FoodItem {
+                FoodItem(
                     name: override.name, brand: override.brand,
                     serving: override.servingAmount, servingUnit: override.servingUnit,
                     calories: override.calories, protein: override.protein,
@@ -520,8 +530,56 @@ struct OmniScannerPage: View {
                     calcium: override.calcium, iron: override.iron,
                     magnesium: override.magnesium, potassium: override.potassium,
                     zinc: override.zinc
-                ), generation: generation)
-                return
+                )
+            }
+            func identityOverlay(_ item: FoodItem) -> FoodItem {
+                guard let override else { return item }
+                var item = item
+                item.name = override.name
+                item.brand = override.brand
+                return item
+            }
+            func differs(_ lhs: Double, _ rhs: Double) -> Bool {
+                abs(lhs - rhs) > 0.001
+            }
+            func differs(_ lhs: Double?, _ rhs: Double?) -> Bool {
+                switch (lhs, rhs) {
+                case (nil, nil): return false
+                case let (lhs?, rhs?): return differs(lhs, rhs)
+                default: return true
+                }
+            }
+            func savedNutritionDiffers(from bundled: FoodItem) -> Bool {
+                guard let override else { return false }
+                return differs(override.servingAmount, bundled.serving)
+                    || override.servingUnit.lowercased() != bundled.servingUnit.lowercased()
+                    || differs(override.servingWeightGrams, bundled.servingWeightGrams)
+                    || differs(override.calories, bundled.calories)
+                    || differs(override.protein, bundled.protein)
+                    || differs(override.carbs, bundled.carbs)
+                    || differs(override.fat, bundled.fat)
+                    || differs(override.fiber, bundled.fiber)
+                    || differs(override.sugar, bundled.sugar)
+                    || differs(override.sodium, bundled.sodium)
+            }
+            // Patch 240: hard deadline race — checking ALWAYS
+            // resolves within ~9s, even if the session wedges
+            // past its own timeouts (device console Dec 14,
+            // 2026: OFF lookup NSURLError -1001, app frozen in
+            // checking). Losing the race cancels the request.
+            func liveResult(deadlineSeconds: Double = 9) async -> Result<FoodItem, OpenFoodFactsService.LookupError> {
+                await withTaskGroup(
+                    of: Result<FoodItem, OpenFoodFactsService.LookupError>.self
+                ) { group in
+                    group.addTask { await OpenFoodFactsService.lookupBarcode(code) }
+                    group.addTask {
+                        try? await Task.sleep(for: .seconds(deadlineSeconds))
+                        return .failure(.unavailable)
+                    }
+                    let first = await group.next() ?? .failure(.unavailable)
+                    group.cancelAll()
+                    return first
+                }
             }
             let bundled = await Task.detached(priority: .userInitiated) {
                 FoodDatabase.lookupBarcode(code)
@@ -529,27 +587,58 @@ struct OmniScannerPage: View {
             guard generation == lookupGeneration else {
                 return
             }
-            if let bundled {
-                selectFound(bundled, generation: generation)
+            let bundledPlausible = bundled.map {
+                OpenFoodFactsService.barcodeNutritionIsPlausible(
+                    calories: $0.calories, protein: $0.protein,
+                    carbs: $0.carbs, fat: $0.fat)
+            } ?? false
+            let overridePlausible = override.map {
+                OpenFoodFactsService.barcodeNutritionIsPlausible(
+                    calories: $0.calories, protein: $0.protein,
+                    carbs: $0.carbs, fat: $0.fat)
+            } ?? false
+            if let override, overridePlausible,
+               (!bundledPlausible || override.nutritionEdited
+                || (bundled.map { savedNutritionDiffers(from: $0) } ?? true)) {
+                selectFound(overrideItem(override), generation: generation)
                 return
             }
-            // Patch 240: hard deadline race — checking ALWAYS
-            // resolves within ~9s, even if the session wedges
-            // past its own timeouts (device console Dec 14,
-            // 2026: OFF lookup NSURLError -1001, app frozen in
-            // checking). Losing the race cancels the request.
-            let result = await withTaskGroup(
-                of: Result<FoodItem, OpenFoodFactsService.LookupError>.self
-            ) { group in
-                group.addTask { await OpenFoodFactsService.lookupBarcode(code) }
-                group.addTask {
-                    try? await Task.sleep(for: .seconds(9))
-                    return .failure(.unavailable)
+            if let bundled, bundledPlausible {
+                // Patch 387.1: plausible is not the same as
+                // right. A row like 0 Cal / 1 g carbs earns a
+                // live cross-check; the reconciled live parse
+                // can recover the box value (5 Cal) from
+                // per-100 g energy. Offline or failed live
+                // lookup falls back to the bundled row.
+                if OpenFoodFactsService.barcodeNutritionNeedsCrossCheck(
+                    calories: bundled.calories, protein: bundled.protein,
+                    carbs: bundled.carbs, fat: bundled.fat) {
+                    let result = await liveResult(deadlineSeconds: 4)
+                    guard generation == lookupGeneration else { return }
+                    // Only replace the bundled row when the
+                    // live result is on the same serving basis;
+                    // a per-100 g fallback must not silently
+                    // change the portion.
+                    let sameBasis: Bool = {
+                        guard case .success(let item) = result else { return false }
+                        if let liveWeight = item.servingWeightGrams,
+                           let bundledWeight = bundled.servingWeightGrams {
+                            return abs(liveWeight - bundledWeight) <= 1
+                        }
+                        return abs(item.serving - bundled.serving) <= 0.001
+                            && item.servingUnit.lowercased() == bundled.servingUnit.lowercased()
+                    }()
+                    if case .success(let item) = result, sameBasis {
+                        selectFound(identityOverlay(item), generation: generation)
+                    } else {
+                        selectFound(identityOverlay(bundled), generation: generation)
+                    }
+                    return
                 }
-                let first = await group.next() ?? .failure(.unavailable)
-                group.cancelAll()
-                return first
+                selectFound(identityOverlay(bundled), generation: generation)
+                return
             }
+            let result = await liveResult()
             // A superseded lookup must still release the phase
             // machine — the old code returned here without
             // clearing its looking-up flag, wedging later
@@ -558,6 +647,13 @@ struct OmniScannerPage: View {
             // Patch 279 (QA N19): a superseded lookup must
             // not touch phase — the newer lookup owns it.
             guard generation == lookupGeneration else { return }
+            if case .failure = result, let override {
+                // The user's saved copy remains better than a
+                // dead end when catalogue/live values cannot
+                // be trusted or reached.
+                selectFound(overrideItem(override), generation: generation)
+                return
+            }
             switch result {
             case .success(let item):
                 selectFound(item, generation: generation)
@@ -574,6 +670,15 @@ struct OmniScannerPage: View {
                 suppressedCode = code
                 message = "Found \(name), but no nutrition values are listed for it, so it can't be logged as-is. Add it as a custom food with the values from its label."
                 status = "Found, but no nutrition listed."
+            case .failure(.badNutrition(let name, let brand, let foundCode)):
+                var prefill = LabelPrefill()
+                prefill.name = name
+                prefill.brand = brand ?? ""
+                prefill.barcode = foundCode
+                noNutritionPrefill = prefill
+                suppressedCode = code
+                message = "Found \(name), but the nutrition values listed for it do not add up, so they can't be trusted. Add it as a custom food with the values from its label."
+                status = "Found, but its listed values look wrong."
             case .failure(.notFound):
                 barcodeNotFound = true
                 message = "No match for this barcode in the built-in or live database."
