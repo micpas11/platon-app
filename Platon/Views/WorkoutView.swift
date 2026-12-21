@@ -5080,8 +5080,10 @@ private struct RestCountdownText: View {
 /// keyboard animation.
 private struct LiveSetDonePillLayer: View {
     var isVisible: Bool
-    /// Patch 274: extra lift while the rest bar sits flush
-    /// above the keyboard, so Done clears SKIP/+15.
+    /// Extra lift above the keyboard. Patch 395: the live
+    /// call site passes none — the rest card stays at the
+    /// physical bottom while typing, so Done needs no
+    /// clearance over it.
     var extraLift: CGFloat = 0
     var onDone: () -> Void
 
@@ -6049,9 +6051,14 @@ struct LiveWorkoutView: View {
             // whole workout. Same overlay slot, so paint order
             // against the menu/pop/rest overlays is unchanged.
             .overlay {
-                // Patch 380: the rest row sits 16pt higher, so
-                // the Done pill needs the same extra clearance.
-                LiveSetDonePillLayer(isVisible: focusedSetField != nil, extraLift: restRemaining != nil ? 72 : 0) {
+                // Patch 395: no extra lift while resting — the
+                // rest card no longer rides the keyboard (see
+                // `restBarOverlay`), so Done sits its usual
+                // 12pt above the keyboard, fully visible. The
+                // old 72pt extra lift was also less than the
+                // card's full height, leaving Done half-buried
+                // behind it (Dec 21 screenshot).
+                LiveSetDonePillLayer(isVisible: focusedSetField != nil) {
                     focusedSetField = nil
                 }
             }
@@ -7567,6 +7574,15 @@ struct LiveWorkoutView: View {
             // 321's 8pt floor above) keeps the timer row clear
             // of the screen edge.
             .ignoresSafeArea(.container, edges: .bottom)
+            // Patch 395: also ignore the KEYBOARD safe area —
+            // Michael, Dec 21: while typing a set value the
+            // rest card rode up with the keyboard and buried
+            // the Done pill. The card now stays pinned to the
+            // physical bottom (behind the keyboard while
+            // typing, revealed unchanged when it drops); the
+            // countdown, sound, and Lock Screen alert run on
+            // regardless.
+            .ignoresSafeArea(.keyboard, edges: .bottom)
         }
     }
 
