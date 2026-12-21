@@ -102,6 +102,27 @@ public func mesocycleCurrentCycleStartDate(
     return mesocycleCalendar.date(byAdding: .day, value: 7 * weeksBefore, to: start)
 }
 
+/// Patch 386: first day of the mesocycle week containing
+/// `today`. Scaled targets run by this week, not by the
+/// last session: training the same exercise Monday and
+/// Thursday must not let Monday move Thursday's target.
+/// Nil before the start date or when hardWeeks is below 1.
+public func mesocycleCurrentWeekStartDate(
+    startDate: Date?, today: Date = Date(), hardWeeks: Int,
+    deloadWeeks: Int = 1, extraDeloadWeeks: Int = 0
+) -> Date? {
+    guard let startDate, hardWeeks >= 1,
+          let position = mesocycleCyclePosition(
+            startDate: startDate, today: today, hardWeeks: hardWeeks,
+            deloadWeeks: deloadWeeks, extraDeloadWeeks: extraDeloadWeeks),
+          let cycleStart = mesocycleCurrentCycleStartDate(
+            startDate: startDate, today: today, hardWeeks: hardWeeks,
+            deloadWeeks: deloadWeeks, extraDeloadWeeks: extraDeloadWeeks)
+    else { return nil }
+    return mesocycleCalendar.date(
+        byAdding: .day, value: 7 * position.weekIndex, to: cycleStart)
+}
+
 /// Patch 384: the stored anchor to write when the user edits
 /// the CURRENT cycle's start date in Settings. Cycles reset
 /// automatically after the deload (Patch 357), so the date
@@ -245,27 +266,30 @@ public func mesocycleRampRepsPct(week: Int, hardWeeks: Int, startPct: Double, en
 }
 
 /// The single rep target shown under an exercise name
-/// (Patch 268 — never a range). With history, the best
-/// completed working set last time scaled by `repsPct`
-/// (deload/ramp); without history, the midpoint of the
-/// normal rep range scaled the same way. Always at least 1.
-public func singleRepTarget(previousBestReps: Int?, repRange: ClosedRange<Int>, repsPct: Double) -> Int {
+/// (Patch 268 — never a range). `baselineBestReps` is the
+/// weekly usual performance a ramp/deload percentage
+/// scales (Patch 386: never merely the last session when
+/// that session sits in the same scaled week); without a
+/// baseline, the midpoint of the normal rep range scales
+/// the same way. Always at least 1.
+public func singleRepTarget(baselineBestReps: Int?, repRange: ClosedRange<Int>, repsPct: Double) -> Int {
     let pct = min(1, max(0.1, repsPct))
     let base: Double
-    if let previousBestReps, previousBestReps > 0 {
-        base = Double(previousBestReps)
+    if let baselineBestReps, baselineBestReps > 0 {
+        base = Double(baselineBestReps)
     } else {
         base = Double(repRange.lowerBound + repRange.upperBound) / 2
     }
     return max(1, Int((base * pct).rounded()))
 }
 
-/// Patch 383: one completed session considered as the ramp
-/// baseline — the "usual" performance the ramp percentages
-/// scale. `phase` is the session's mesocycle phase (see
-/// `mesocycleRampBaselinePhase`); deload sessions never
+/// Patch 383, generalised in Patch 386: one completed
+/// session considered as the scaled-target baseline — the
+/// "usual" performance ramp and deload percentages scale.
+/// `phase` is the session's mesocycle phase (see
+/// `mesocycleBaselinePhase`); deload sessions never
 /// qualify, because their reps were already scaled down.
-public struct MesocycleRampBaselineCandidate: Equatable {
+public struct MesocycleScaledBaselineCandidate: Equatable {
     public var date: Date
     public var bestReps: Int
     public var phase: CyclePhase
@@ -277,9 +301,9 @@ public struct MesocycleRampBaselineCandidate: Equatable {
     }
 }
 
-/// Patch 383: the phase a past session counts as for ramp
-/// baseline purposes. On/after the stored start date this is
-/// the ordinary repeating-cycle `phase`. Before it, the
+/// Patch 383: the phase a past session counts as for
+/// scaled-target baseline purposes. On/after the stored
+/// start date this is the ordinary repeating-cycle `phase`. Before it, the
 /// cycle pattern extends backwards from the start date —
 /// the deload week(s) immediately before a cycle start are
 /// still the deload, and the hard weeks before them are
@@ -292,7 +316,7 @@ public struct MesocycleRampBaselineCandidate: Equatable {
 /// extension weeks only exist inside the anchored first
 /// cycle, so the backwards pattern uses the plain deload
 /// length.
-public func mesocycleRampBaselinePhase(
+public func mesocycleBaselinePhase(
     startDate: Date, date: Date, hardWeeks: Int,
     deloadWeeks: Int = 1, extraDeloadWeeks: Int = 0
 ) -> CyclePhase {
@@ -317,20 +341,23 @@ public func mesocycleRampBaselinePhase(
     return .deload
 }
 
-/// Patch 383: the ramp baseline best reps — the most recent
-/// qualifying session strictly before the current cycle
-/// started, skipping deload sessions. Anchoring before the
-/// cycle (not merely "last session, unless it was deload")
-/// keeps every ramp week scaling the same usual
-/// performance: week 2 must not scale week 1's already
-/// ramped-down reps either. Nil when no session qualifies
-/// (first cycle, exercise introduced in the deload), so
-/// the caller falls back to the rep-range midpoint instead
-/// of compounding a reduced number.
-public func mesocycleRampBaselineBestReps(
-    candidates: [MesocycleRampBaselineCandidate], cycleStart: Date
+/// Patch 383, generalised in Patch 386: the scaled-target
+/// baseline best reps — the most recent qualifying session
+/// strictly before `cutoff`, skipping deload sessions.
+/// The caller sets the cutoff that makes the target run
+/// by week rather than by last session: ramp weeks anchor
+/// before the current cycle started (every ramp week
+/// scales the same usual performance, and Monday cannot
+/// move Thursday), while a deload anchors before the
+/// current deload week started (normally peak week, so
+/// Monday's reduced deload reps are not scaled again on
+/// Thursday). Nil when no session qualifies, so the
+/// caller falls back to the rep-range midpoint instead of
+/// compounding a reduced number.
+public func mesocycleScaledBaselineBestReps(
+    candidates: [MesocycleScaledBaselineCandidate], before cutoff: Date
 ) -> Int? {
-    let start = mesocycleCalendar.startOfDay(for: cycleStart)
+    let start = mesocycleCalendar.startOfDay(for: cutoff)
     return candidates
         .filter {
             $0.bestReps > 0 && $0.phase != .deload

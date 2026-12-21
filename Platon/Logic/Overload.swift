@@ -88,13 +88,20 @@ public func overloadSuggestion(
 /// - Just right / no feedback: the plain rep-range rule.
 /// - Deload week: never suggests an increase; a too-hard
 ///   step-down still applies.
+/// - Patch 386: ramp week likewise never suggests an
+///   increase from the last session. The ramp target runs
+///   by week (same exercise Monday and Thursday keeps the
+///   same weekly target), so a too-easy Monday or an
+///   out-of-range Monday must not step Thursday up. A
+///   too-hard step-down still applies.
 func progressionSuggestion(
     feedback: ExerciseFeedback?,
     previousReps: Int,
     repRange: ClosedRange<Int>,
     kind: EquipmentKind,
     weight: Double,
-    isDeloadWeek: Bool
+    isDeloadWeek: Bool,
+    isRampWeek: Bool = false
 ) -> (weight: Double, reps: Int)? {
     let increment: Double
     switch kind {
@@ -103,7 +110,7 @@ func progressionSuggestion(
     case .bodyweight, .other: increment = 0
     }
     switch feedback {
-    case .tooEasy where !isDeloadWeek:
+    case .tooEasy where !isDeloadWeek && !isRampWeek:
         if increment > 0 {
             return (weight: weight + increment, reps: repRange.upperBound)
         }
@@ -121,7 +128,13 @@ func progressionSuggestion(
         guard let base = overloadSuggestion(
             previousReps: previousReps, repRange: repRange, kind: kind, weight: weight
         ) else { return nil }
-        if isDeloadWeek, base.weight > weight { return nil }
+        // Patch 386: in a scaled week (ramp or deload) no
+        // component of the suggestion may increase on last
+        // session — neither weight up above the range nor
+        // reps up to the range top below it. The weekly
+        // target line owns the number that week.
+        if isDeloadWeek || isRampWeek,
+           base.weight > weight || base.reps > previousReps { return nil }
         return base
     }
 }
