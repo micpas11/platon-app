@@ -182,3 +182,91 @@ enum WeighInReminderService {
         }
     }
 }
+
+/// Rest-timer completion alert (Patch 381). The in-app countdown
+/// task is suspended with the app, so it cannot make a sound or
+/// reach the Lock Screen by itself. A local notification is
+/// therefore scheduled for the same persisted deadline whenever
+/// the countdown starts, resumes, or moves. The system delivers
+/// it with the default sound whether Platón is foregrounded,
+/// backgrounded, or the phone is locked (subject to the user's
+/// notification permission and Focus settings). One fixed
+/// identifier means adjusting the timer replaces the pending
+/// alert instead of stacking another one.
+@MainActor
+enum RestTimerNotificationService {
+    nonisolated static let requestIdentifier = "platon.restTimerDone"
+
+    /// Incremented by every schedule/cancel so an async
+    /// permission request from a superseded timer can never
+    /// land after the user has skipped or moved that timer.
+    private static var generation = 0
+
+    static func schedule(deadline: Date, body: String) {
+        generation += 1
+        let scheduledGeneration = generation
+        Task { @MainActor in
+            let center = UNUserNotificationCenter.current()
+            var status = await center.notificationSettings().authorizationStatus
+            if status == .notDetermined {
+                // First rest asks once, with Apple's own prompt.
+                // Later rests never re-prompt: a denied status is
+                // left alone and the banner + haptic still fire.
+                _ = try? await center.requestAuthorization(options: [.alert, .sound])
+                status = await center.notificationSettings().authorizationStatus
+            }
+            guard scheduledGeneration == generation else { return }
+            switch status {
+            case .authorized, .provisional, .ephemeral:
+                break
+            case .denied, .notDetermined:
+                return
+            @unknown default:
+                return
+            }
+
+            let content = UNMutableNotificationContent()
+            content.title = "Rest done"
+            content.body = body
+            content.sound = .default
+            content.relevanceScore = 1
+            let interval = max(0.5, deadline.timeIntervalSinceNow)
+            let trigger = UNTimeIntervalNotificationTrigger(
+                timeInterval: interval,
+                repeats: false
+            )
+            let request = UNNotificationRequest(
+                identifier: requestIdentifier,
+                content: content,
+                trigger: trigger
+            )
+            center.removePendingNotificationRequests(withIdentifiers: [requestIdentifier])
+            do {
+                try await center.add(request)
+            } catch {
+                return
+            }
+            // A skip/adjust that raced the add above wins.
+            if scheduledGeneration != generation {
+                center.removePendingNotificationRequests(withIdentifiers: [requestIdentifier])
+            }
+        }
+    }
+
+    /// Skip/stop: no pending alert and no stale delivered one.
+    static func cancel() {
+        generation += 1
+        let center = UNUserNotificationCenter.current()
+        center.removePendingNotificationRequests(withIdentifiers: [requestIdentifier])
+        center.removeDeliveredNotifications(withIdentifiers: [requestIdentifier])
+    }
+
+    /// The deadline already passed while away: remove only a
+    /// still-pending request (it must not fire late), preserving
+    /// the delivered Lock Screen alert for the user to see.
+    static func cancelPending() {
+        generation += 1
+        UNUserNotificationCenter.current()
+            .removePendingNotificationRequests(withIdentifiers: [requestIdentifier])
+    }
+}

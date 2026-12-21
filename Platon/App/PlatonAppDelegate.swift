@@ -35,6 +35,11 @@ final class PlatonAppDelegate: NSObject, UIApplicationDelegate, UNUserNotificati
     ) {
         if response.notification.request.identifier == WeighInReminderService.requestIdentifier {
             NotificationCenter.default.post(name: .platonWeighInReminderOpened, object: nil)
+        } else if response.notification.request.identifier == RestTimerNotificationService.requestIdentifier {
+            // Patch 381: tapping the Lock Screen rest alert
+            // returns to the live workout, same as tapping the
+            // rest Live Activity.
+            NotificationCenter.default.post(name: .platonOpenRestWorkout, object: nil)
         }
         completionHandler()
     }
@@ -46,6 +51,13 @@ final class PlatonAppDelegate: NSObject, UIApplicationDelegate, UNUserNotificati
     ) {
         if notification.request.identifier == WeighInReminderService.requestIdentifier {
             completionHandler([.banner, .sound])
+        } else if notification.request.identifier == RestTimerNotificationService.requestIdentifier {
+            // Patch 381: foreground completion already shows
+            // the in-app Rest done banner, so the notification
+            // contributes the sound (and a Notification Centre
+            // entry) without stacking a second banner. On the
+            // Lock Screen the system shows the full alert.
+            completionHandler([.sound, .list])
         } else {
             completionHandler([])
         }

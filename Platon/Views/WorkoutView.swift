@@ -5954,6 +5954,9 @@ struct LiveWorkoutView: View {
             // Finish — `didFinish` guards it, so the cleared
             // snapshot stays cleared).
             flushPersistInProgressState()
+            // Patch 381: dismissal kills the countdown, so
+            // its scheduled completion alert dies with it.
+            RestTimerNotificationService.cancel()
             restGeneration += 1
             restRemaining = nil
             restDeadline = nil
@@ -6837,9 +6840,10 @@ struct LiveWorkoutView: View {
     /// in Review mode (`existingSession != nil`): the rest row is
     /// hidden there too, and set completion guards the same way,
     /// so no rest path can fire while editing a recorded session.
-    /// No chime: there is no documented public system-sound
-    /// constant for a chime in AudioToolbox without bundling an
-    /// audio asset, so the haptic + banner stand (see report).
+    /// Patch 381: a local notification is scheduled for the
+    /// deadline (see `resumeRestCountdown`), so completion
+    /// also plays the default notification sound and reaches
+    /// the Lock Screen; the banner + haptic remain.
     /// The countdown counts down to a persisted deadline (UH-6),
     /// so it survives pushes and backgrounding; the task only
     /// re-derives the remainder from that deadline.
@@ -7013,6 +7017,16 @@ struct LiveWorkoutView: View {
     /// the correction path.
     private func resumeRestCountdown() {
         guard let deadline = restDeadline, existingSession == nil else { return }
+        // Patch 381: (re)schedule the completion alert at this
+        // deadline. This one call covers start, ±15/wheel
+        // adjustments, Lock Screen card moves adopted on
+        // re-appear, and ordinary resumes; the fixed request
+        // identifier replaces any previous pending alert.
+        RestTimerNotificationService.schedule(
+            deadline: deadline,
+            body: restNextExerciseName.map { "Next: \($0)" }
+                ?? "Time for your next set"
+        )
         restGeneration += 1
         let generation = restGeneration
         Task {
@@ -7050,6 +7064,8 @@ struct LiveWorkoutView: View {
         // adopt the same outcome here so bar and island agree.
         let pending = RestActivityPending.consume()
         if pending.skipped {
+            // Patch 381: a Lock Screen skip cancels the alert too.
+            RestTimerNotificationService.cancel()
             if restDeadline != nil {
                 restGeneration += 1
                 restRemaining = nil
@@ -7069,6 +7085,11 @@ struct LiveWorkoutView: View {
         guard let deadline = restDeadline else { return }
         let remaining = Int(ceil(deadline.timeIntervalSinceNow))
         if remaining <= 0 {
+            // Patch 381: the scheduled alert should already
+            // have delivered at the deadline; make sure no
+            // pending copy can fire late, but keep the
+            // delivered Lock Screen alert visible.
+            RestTimerNotificationService.cancelPending()
             restGeneration += 1
             restRemaining = nil
             restDeadline = nil
@@ -7088,6 +7109,10 @@ struct LiveWorkoutView: View {
     }
 
     private func stopRestCountdown() {
+        // Patch 381: SKIP / Stop timer cancels the scheduled
+        // completion alert (adjust-to-zero reschedules an
+        // immediate one right after calling this).
+        RestTimerNotificationService.cancel()
         restGeneration += 1
         restRemaining = nil
         restDeadline = nil
@@ -7157,6 +7182,14 @@ struct LiveWorkoutView: View {
             // are the completion signal.
             restBannerVisible = true
             UINotificationFeedbackGenerator().notificationOccurred(.success)
+            // Patch 381: adjusting through zero is a timer
+            // completion, so it gets the same sound/alert,
+            // delivered immediately.
+            RestTimerNotificationService.schedule(
+                deadline: Date(),
+                body: restNextExerciseName.map { "Next: \($0)" }
+                    ?? "Time for your next set"
+            )
         } else {
             restDeadline = newDeadline
             restRemaining = Int(ceil(newDeadline.timeIntervalSinceNow))
