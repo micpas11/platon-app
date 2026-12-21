@@ -76,6 +76,12 @@ struct ProgressView: View {
     @State private var weightExpanded = false
     @State private var nutritionExpanded = false
     @State private var workoutsExpanded = false
+    /// Patch 390 (user, Dec 20, 2026): the Daily check-ins
+    /// trend joins the summary cards — collapsed by default,
+    /// header tap expands, tab return collapses (onAppear).
+    /// It was the one Progress section with no collapse state
+    /// at all, so its chart card always sat open.
+    @State private var dailyCheckInsExpanded = false
     @State private var path: [ProgressPage] = []
     /// Patch 206 (W4-27): marks a pushed page so root `onAppear`
     /// can tell a pop (keep section state) from a tab return
@@ -563,8 +569,11 @@ struct ProgressView: View {
 
                     // Patch 275: daily check-in trend
                     // (soreness + sleep hours, last 30 entries).
+                    // Patch 390: collapsed by default like the
+                    // summary cards above.
                     AnyView(DailyCheckInTrendCard(
-                        entries: dailyCheckInHistory(from: dailyCheckInHistoryRaw)))
+                        entries: dailyCheckInHistory(from: dailyCheckInHistoryRaw),
+                        isExpanded: $dailyCheckInsExpanded))
 
                     // Check-in history (Patch 102): photo/tape
                     // entries moved behind the Progress Photos
@@ -648,6 +657,8 @@ struct ProgressView: View {
                     weightExpanded = false
                     nutritionExpanded = false
                     workoutsExpanded = false
+                    // Patch 390: daily check-in trend too.
+                    dailyCheckInsExpanded = false
                     // Patch 301: check-in rows collapse too.
                     expandedCheckInIDs = []
                     showAllCheckIns = false
@@ -3985,9 +3996,13 @@ private struct ProgressCameraPicker: UIViewControllerRepresentable {
 
 /// Soreness (1–5) and sleep hours over the last 30 daily
 /// check-ins, shared chart style + scrub callout. Empty until
-/// the first daily check-in is saved.
+/// the first daily check-in is saved. Patch 390: collapsed
+/// by default — the header row is the toggle, like the
+/// Weight/Nutrition/Workouts summary cards; the parent owns
+/// the state so a tab return collapses it with the rest.
 private struct DailyCheckInTrendCard: View {
     var entries: [DailyCheckInEntry]
+    @Binding var isExpanded: Bool
     @State private var selectedDate: Date?
 
     private var recent: [DailyCheckInEntry] { Array(entries.suffix(30)) }
@@ -4030,21 +4045,41 @@ private struct DailyCheckInTrendCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: PlatonLayout.gap) {
-            PlatonSectionHeader(title: "Daily check-ins")
-            if recent.isEmpty {
-                PlatonEmptyState(
-                    message: "No daily check-ins yet. Answer the Dashboard check-in and your soreness and sleep trend will show here.",
-                    compact: true, showsIcon: false)
-            } else {
-                PlatonCard {
-                    VStack(alignment: .leading, spacing: PlatonLayout.gap) {
-                        summaryChips
-                        if plottable.isEmpty {
-                            Text("Logged — add soreness or sleep hours in the Dashboard check-in and the trend will show here.")
-                                .font(.system(size: PlatonType.sub, weight: .medium))
-                                .foregroundStyle(PlatonColor.muted)
-                        } else {
-                            chart
+            // Patch 390: the whole 44pt header row toggles,
+            // chevron rotating like the summary cards. The
+            // header component keeps its uniform height/tuck;
+            // only the trailing chevron is added.
+            Button {
+                isExpanded.toggle()
+            } label: {
+                PlatonSectionHeader(title: "Daily check-ins") {
+                    Image(systemName: "chevron.down")
+                        .font(.system(size: PlatonLayout.glyphChevron, weight: .medium))
+                        .foregroundStyle(PlatonColor.faint)
+                        .rotationEffect(.degrees(isExpanded ? 180 : 0))
+                        .animation(PlatonMotion.spring, value: isExpanded)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityValue(isExpanded ? "Expanded" : "Collapsed")
+            .accessibilityHint(isExpanded ? "Tap to collapse" : "Tap for the soreness and sleep trend")
+            if isExpanded {
+                if recent.isEmpty {
+                    PlatonEmptyState(
+                        message: "No daily check-ins yet. Answer the Dashboard check-in and your soreness and sleep trend will show here.",
+                        compact: true, showsIcon: false)
+                } else {
+                    PlatonCard {
+                        VStack(alignment: .leading, spacing: PlatonLayout.gap) {
+                            summaryChips
+                            if plottable.isEmpty {
+                                Text("Logged — add soreness or sleep hours in the Dashboard check-in and the trend will show here.")
+                                    .font(.system(size: PlatonType.sub, weight: .medium))
+                                    .foregroundStyle(PlatonColor.muted)
+                            } else {
+                                chart
+                            }
                         }
                     }
                 }
