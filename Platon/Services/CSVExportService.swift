@@ -1151,6 +1151,12 @@ enum CSVExportService {
         return false
     }
 
+    // Patch 388: the exporter's own shared formatter. Patch
+    // 377 pointed isoDate at `isoFormatter`, but that name is
+    // CSVImportService's private static further down this
+    // file — out of scope here, which broke the build.
+    private static let isoFormatter = ISO8601DateFormatter()
+
     private static func isoDate(_ date: Date) -> String {
         // Patch 377: reuse the shared formatter (was a fresh
         // ISO8601DateFormatter per exported row).
