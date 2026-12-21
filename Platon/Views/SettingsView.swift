@@ -924,7 +924,7 @@ struct SettingsView: View {
                 setNoteText(cycleStatusNote(profile))
             }
             }
-        case .profile, .goal, .export, .legal, .cycleLog, .peloton, .mesocycle, .nutrition:
+        case .profile, .export, .legal, .cycleLog, .peloton, .mesocycle, .nutrition:
             // Handled by their own detailDestination branches
             // (.mesocycle renders the shared detail view there;
             // this arm only keeps this switch exhaustive).
