@@ -13434,17 +13434,22 @@ struct ExerciseThumbnailView: View {
 
     private func load() {
         let requestedId = exerciseId
-        // Patch 288: supplied frame only. No frame (or a
-        // missing file) = plain equipment glyph; the old
-        // legacy/RepDB artwork is wiped, never a fallback.
-        guard let artwork = ThumbnailMap.artwork(forExerciseId: requestedId) else {
-            image = nil
+        // Patch 288: supplied character frame wins. Patch 407:
+        // no frame = RepDB equipment thumbnail where one fits
+        // (Michael's call), else the plain equipment glyph.
+        if let artwork = ThumbnailMap.artwork(forExerciseId: requestedId) {
+            loadFrame(fileName: artwork.peak, requestedId: requestedId)
             return
         }
-        loadFrame(fileName: artwork.peak, requestedId: requestedId)
+        if let entry = ExerciseLibrary.entry(forId: requestedId),
+           let equipment = ThumbnailMap.equipmentImageName(name: entry.name, equipment: entry.equipment) {
+            loadFrame(fileName: equipment, requestedId: requestedId, subdirectory: "EquipmentThumbnails")
+            return
+        }
+        image = nil
     }
 
-    private func loadFrame(fileName: String, requestedId: String) {
+    private func loadFrame(fileName: String, requestedId: String, subdirectory: String = "ExerciseThumbnails") {
         // Patch 261: cache hit assigns directly — clearing to
         // nil first flashed the fallback glyph even when the
         // image was already decoded. A miss still clears, so
@@ -13455,7 +13460,7 @@ struct ExerciseThumbnailView: View {
             return
         }
         image = nil
-        ExerciseImageCache.load(fileName: fileName, maxPixel: 256) { loaded in
+        ExerciseImageCache.load(fileName: fileName, maxPixel: 256, subdirectory: subdirectory) { loaded in
             guard requestedId == exerciseId else { return }
             image = loaded
         }

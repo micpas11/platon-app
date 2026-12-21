@@ -284,6 +284,14 @@ struct SettingsView: View {
                 settingsRow(icon: "heart", title: "Health Disclaimer", detail: .legal(.health))
                 })
 
+                // Patch 407: RepDB free-tier licence requires a
+                // visible attribution link for the equipment
+                // thumbnails used as fallback tile art.
+                Link("Exercise data by RepDB (repdb.co)",
+                     destination: URL(string: "https://repdb.co")!)
+                    .font(.system(size: PlatonType.caption, weight: .medium))
+                    .foregroundStyle(PlatonColor.muted)
+
                 // Patch 59 (S-13): both footer lines removed —
                 // "All three documents are drafts." and the
                 // version line. FLAGGED for one-word veto: if the

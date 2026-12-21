@@ -1956,7 +1956,7 @@
  },
  "plank-bodyweight": {
   "muscle": "Transverse Abdominis",
-  "peak": "bench-decline-plank-hold-main.jpg",
+  "peak": "plank-main.jpg",
   "start": null
  },
  "plank-knee-tuck": {
@@ -1964,15 +1964,65 @@
   "peak": "plank-knee-tuck-peak.jpg",
   "start": "plank-knee-tuck-start.jpg"
  },
+ "plate-loaded-donkey-calf-raise": {
+  "muscle": "Calves",
+  "peak": "plate-loaded-donkey-calf-raise-peak.jpg",
+  "start": "plate-loaded-donkey-calf-raise-start.jpg"
+ },
+ "plate-loaded-shrug": {
+  "muscle": "Traps",
+  "peak": "plate-loaded-shrug-peak.jpg",
+  "start": "plate-loaded-shrug-start.jpg"
+ },
+ "plate-pinch-hold": {
+  "muscle": "Forearms",
+  "peak": "plate-pinch-peak.jpg",
+  "start": "plate-pinch-start.jpg"
+ },
+ "plate-pullover": {
+  "muscle": "Pec Major",
+  "peak": "plate-pullover-peak.jpg",
+  "start": "plate-pullover-start.jpg"
+ },
+ "plow-pose": {
+  "muscle": "Flexibility",
+  "peak": "plow-pose-main.jpg",
+  "start": null
+ },
+ "plyo-lunge": {
+  "muscle": "Quadriceps",
+  "peak": "plyo-lunge-peak.jpg",
+  "start": "plyo-lunge-start.jpg"
+ },
+ "plyo-push-up": {
+  "muscle": "Pec Major",
+  "peak": "plyo-push-up-peak.jpg",
+  "start": "plyo-push-up-start.jpg"
+ },
  "preacher-curl-barbell": {
   "muscle": "Biceps",
   "peak": "barbell-preacher-curl-peak.jpg",
   "start": "barbell-preacher-curl-start.jpg"
  },
+ "preacher-curl-ez-bar": {
+  "muscle": "Biceps",
+  "peak": "preacher-curl-peak.jpg",
+  "start": "preacher-curl-start.jpg"
+ },
+ "preacher-hammer-curl": {
+  "muscle": "Biceps",
+  "peak": "preacher-hammer-curl-peak.jpg",
+  "start": "preacher-hammer-curl-start.jpg"
+ },
+ "pseudo-planche-push-ups": {
+  "muscle": "Pec Major",
+  "peak": "pseudo-planche-push-ups-peak.jpg",
+  "start": "pseudo-planche-push-ups-start.jpg"
+ },
  "pull-up-bodyweight": {
   "muscle": "Lats",
-  "peak": "behind-the-neck-pull-ups-peak.jpg",
-  "start": "behind-the-neck-pull-ups-start.jpg"
+  "peak": "pull-up-peak.jpg",
+  "start": "pull-up-start.jpg"
  },
  "pull-up-negatives": {
   "muscle": "Lats",
@@ -2017,7 +2067,7 @@
  "seated-dip-triceps-press-machine": {
   "muscle": "Triceps",
   "peak": "plate-loaded-seated-dip-machine-peak.jpg",
-  "start": null
+  "start": "plate-loaded-seated-dip-machine-start.jpg"
  },
  "seated-flat-cable-press": {
   "muscle": "Pec Major",

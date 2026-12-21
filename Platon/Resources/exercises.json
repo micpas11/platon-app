@@ -15788,5 +15788,178 @@
   "videoURL": null,
   "isVerifiedVideo": false,
   "repRange": null
+ },
+ {
+  "id": "plate-loaded-donkey-calf-raise",
+  "name": "Plate-Loaded Donkey Calf Raise",
+  "group": "CALVES",
+  "primaryMuscles": [
+   "calves"
+  ],
+  "secondaryMuscles": [
+   "calves"
+  ],
+  "equipment": "Calf raise machine, Weight plate",
+  "instructions": [
+   "Set up for the plate-loaded donkey calf raise as pictured, braced through the trunk.",
+   "Move through the full comfortable range under control, as shown start to peak.",
+   "Return slowly to the start position and repeat; keep the same path every rep."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "plate-loaded-shrug",
+  "name": "Plate-Loaded Shrug",
+  "group": "BACK",
+  "primaryMuscles": [
+   "traps"
+  ],
+  "secondaryMuscles": [
+   "forearms",
+   "grip",
+   "core"
+  ],
+  "equipment": "Weight plate",
+  "instructions": [
+   "Set up for the plate-loaded shrug as pictured, braced through the trunk.",
+   "Move through the full comfortable range under control, as shown start to peak.",
+   "Return slowly to the start position and repeat; keep the same path every rep."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "plate-pullover",
+  "name": "Plate Pullover",
+  "group": "CHEST",
+  "primaryMuscles": [
+   "pec major"
+  ],
+  "secondaryMuscles": [
+   "lats",
+   "triceps",
+   "serratus"
+  ],
+  "equipment": "Weight plate",
+  "instructions": [
+   "Set up for the plate pullover as pictured, braced through the trunk.",
+   "Move through the full comfortable range under control, as shown start to peak.",
+   "Return slowly to the start position and repeat; keep the same path every rep."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "plow-pose",
+  "name": "Plow Pose",
+  "group": "RECOVERY",
+  "primaryMuscles": [
+   "flexibility"
+  ],
+  "secondaryMuscles": [
+   "spinal erectors",
+   "hamstrings"
+  ],
+  "equipment": "Mat",
+  "instructions": [
+   "Lie on your back and roll the hips up, bringing the feet overhead toward the floor behind you, as pictured.",
+   "Support the lower back with the hands and breathe slowly; keep the neck neutral and never force the position.",
+   "Hold comfortably, then roll down slowly vertebra by vertebra."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "plyo-lunge",
+  "name": "Plyo Lunge",
+  "group": "QUADRICEPS",
+  "primaryMuscles": [
+   "quadriceps"
+  ],
+  "secondaryMuscles": [
+   "glutes",
+   "hamstrings",
+   "calves"
+  ],
+  "equipment": "Bodyweight",
+  "instructions": [
+   "Start in a split stance, torso tall, as pictured.",
+   "Drop into a lunge, then jump and switch legs in the air.",
+   "Land softly in the opposite lunge and repeat; stop when landings get loud or sloppy."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "plyo-push-up",
+  "name": "Plyo Push-Up",
+  "group": "CHEST",
+  "primaryMuscles": [
+   "pec major"
+  ],
+  "secondaryMuscles": [
+   "anterior deltoid",
+   "triceps",
+   "core"
+  ],
+  "equipment": "Bodyweight",
+  "instructions": [
+   "Set up in a push-up position, hands under shoulders, body in one line, as pictured.",
+   "Lower under control, then press explosively so the hands leave the floor.",
+   "Land softly with bent elbows and repeat; stop when height or form drops."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "preacher-hammer-curl",
+  "name": "Preacher Hammer Curl",
+  "group": "BICEPS",
+  "primaryMuscles": [
+   "biceps"
+  ],
+  "secondaryMuscles": [
+   "brachialis",
+   "brachioradialis",
+   "forearms"
+  ],
+  "equipment": "Dumbbell, Preacher bench",
+  "instructions": [
+   "Set up for the preacher hammer curl as pictured, braced through the trunk.",
+   "Move through the full comfortable range under control, as shown start to peak.",
+   "Return slowly to the start position and repeat; keep the same path every rep."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "pseudo-planche-push-ups",
+  "name": "Pseudo-Planche Push-Ups",
+  "group": "CHEST",
+  "primaryMuscles": [
+   "pec major"
+  ],
+  "secondaryMuscles": [
+   "anterior deltoid",
+   "triceps",
+   "core"
+  ],
+  "equipment": "Bodyweight",
+  "instructions": [
+   "Hands by the hips, fingers turned out, lean forward with straight arms, as pictured.",
+   "Lower under control keeping the forward lean.",
+   "Press back up without letting the hips sag; stop when the lean is lost."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
  }
 ]

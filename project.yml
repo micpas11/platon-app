@@ -80,6 +80,12 @@ targets:
       - path: Platon/Resources/ExerciseThumbnails
         type: folder
         buildPhase: resources
+      # Patch 407: RepDB free-tier equipment thumbnails
+      # (fallback tile art; attribution under Settings ->
+      # Legal). REGEN REQUIRED for the new path.
+      - path: Platon/Resources/EquipmentThumbnails
+        type: folder
+        buildPhase: resources
     # XcodeGen requires info.path even when the plist contents are fixed:
     # an `info:` block with only `properties:` fails decoding with
     # `Decoding failed at "path": Nothing found`. The plist lives at
