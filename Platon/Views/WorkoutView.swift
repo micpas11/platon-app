@@ -8322,10 +8322,21 @@ struct LiveWorkoutView: View {
         let sessionBest1RM = isHold ? 0 : (exercises[exerciseIndex].sets
             .filter { ($0.type == .working || $0.type == .drop) && $0.isComplete }
             .map { estimated1RM(weight: $0.weight, reps: $0.reps) }.max() ?? 0)
-        let current1RM = isHold ? 0 : estimated1RM(weight: set.weight, reps: set.reps)
-        let isPR = !isHold && set.isComplete && (set.type == .working || set.type == .drop)
-            && previousBest1RM > 0 && current1RM > 0
-            && current1RM == sessionBest1RM && sessionBest1RM > previousBest1RM
+        // Patch 394: ONE PR trophy per exercise per session,
+        // on the FIRST set that reaches the new best.
+        // Identical later sets tie the session best but are
+        // not new PRs (Michael, Dec 21: 95×8 twice vs
+        // previous 95×7 showed two trophies). A later set
+        // that beats the best outright takes the trophy —
+        // still exactly one.
+        let firstPRSetIndex: Int? = (!isHold && previousBest1RM > 0
+            && sessionBest1RM > previousBest1RM)
+            ? exercises[exerciseIndex].sets.firstIndex {
+                $0.isComplete && ($0.type == .working || $0.type == .drop)
+                    && estimated1RM(weight: $0.weight, reps: $0.reps) == sessionBest1RM
+            }
+            : nil
+        let isPR = firstPRSetIndex == setIndex
 
         // Patch 386: the scaled target runs by week, not by
         // last session. The same exercise Monday and
@@ -8822,16 +8833,16 @@ struct LiveWorkoutView: View {
     /// action, no hit testing (Patch 320.1). A repeat /
     /// no-suggestion field leaves the 15pt slot empty so
     /// the columns never jump between rows.
+    /// Patch 389 (user Dec 20, 2026): no pill around the
+    /// arrow, and the glyph is a double chevron.
     @ViewBuilder
     private func suggestionArrow(direction: SugArrowDirection?, highlighted: Bool) -> some View {
         if let direction {
-            Image(systemName: direction == .up ? "chevron.up" : "chevron.down")
+            Image(systemName: direction == .up ? "chevron.up.2" : "chevron.down.2")
                 // Arrows 1pt smaller (user Dec 17, 2026).
                 .font(.system(size: PlatonType.sub - 1, weight: .bold))
                 .foregroundStyle(highlighted ? PlatonColor.accent : PlatonColor.muted)
                 .frame(width: 15, height: 40)
-                .background(PlatonColor.linkSoft)
-                .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusXS, style: .continuous))
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)
         } else {
@@ -14071,6 +14082,10 @@ struct ExerciseDetailView: View {
         bestHold: (seconds: Double, date: Date)?
     ) -> [HistRowData] {
         var workingNumber = 0
+        // Patch 394: one PR trophy per exercise per session
+        // here too — the first row matching the best; an
+        // identical later set is not another PR.
+        var prAwarded = false
         return logged.sets.filter(\.isComplete).map { set in
             let badge: String
             let typeLabel: String?
@@ -14093,10 +14108,11 @@ struct ExerciseDetailView: View {
             // `.setn` only (drop rows show the D badge + DROP
             // label, never a trophy), even though its PR test
             // counts drop sets too.
-            let isPR = set.type == .working
+            let isPR = !prAwarded && set.type == .working
                 && (isHold
                     ? (bestHold.map { set.seconds == $0.seconds && Calendar.current.isDate($0.date, inSameDayAs: date) } ?? false)
                     : (bestWeight.map { $0.weight == set.weight && $0.reps == set.reps && Calendar.current.isDate($0.date, inSameDayAs: date) } ?? false))
+            if isPR { prAwarded = true }
             return HistRowData(set: set, badge: badge, typeLabel: typeLabel, isMuted: isMuted, isPR: isPR)
         }
     }
