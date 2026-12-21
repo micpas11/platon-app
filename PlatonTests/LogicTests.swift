@@ -1644,6 +1644,41 @@ final class RepRangeTests: XCTestCase {
             mesocycleDeloadEndDate(startDate: start, hardWeeks: 5, today: nov6)
                 .map(mesocycleCheckInDayKey(for:)), "2026-12-18")
     }
+
+    /// Patch 384: Settings shows/edits the CURRENT cycle's
+    /// start. Moving it shifts the stored anchor by the same
+    /// delta, preserving cycle number and week position.
+    func testMesocycleCurrentCycleStartEdit() throws {
+        let anchor = try makeTestDate(year: 2026, month: 11, day: 7)
+        let dec20 = try makeTestDate(year: 2026, month: 12, day: 20)
+        // Cycle 2 began Dec 19 on its own; moving the current
+        // start to Dec 20 shifts the anchor to Nov 8 and the
+        // position stays cycle 2, week 1.
+        let shifted = mesocycleStoredStartDate(
+            forCurrentCycleStart: dec20, storedStartDate: anchor,
+            today: dec20, hardWeeks: 5)
+        XCTAssertEqual(mesocycleCheckInDayKey(for: shifted), "2026-11-08")
+        XCTAssertEqual(
+            mesocycleCyclePosition(startDate: shifted, today: dec20, hardWeeks: 5),
+            MesocycleCyclePosition(cycleNumber: 2, weekIndex: 0, extraDeloadWeeks: 0))
+        XCTAssertEqual(
+            mesocycleCurrentCycleStartDate(startDate: shifted, today: dec20, hardWeeks: 5)
+                .map(mesocycleCheckInDayKey(for:)), "2026-12-20")
+        // No stored anchor: the picked date is the anchor.
+        XCTAssertEqual(
+            mesocycleCheckInDayKey(for: mesocycleStoredStartDate(
+                forCurrentCycleStart: dec20, storedStartDate: nil,
+                today: dec20, hardWeeks: 5)),
+            "2026-12-20")
+        // Prestart: current == stored, edit writes the pick.
+        let jan10 = try makeTestDate(year: 2027, month: 1, day: 10)
+        XCTAssertEqual(
+            mesocycleCheckInDayKey(for: mesocycleStoredStartDate(
+                forCurrentCycleStart: jan10, storedStartDate: anchor,
+                today: try makeTestDate(year: 2026, month: 11, day: 6),
+                hardWeeks: 5)),
+            "2027-01-10")
+    }
 }
 
 // MARK: - Program generation

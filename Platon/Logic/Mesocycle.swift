@@ -102,6 +102,36 @@ public func mesocycleCurrentCycleStartDate(
     return mesocycleCalendar.date(byAdding: .day, value: 7 * weeksBefore, to: start)
 }
 
+/// Patch 384: the stored anchor to write when the user edits
+/// the CURRENT cycle's start date in Settings. Cycles reset
+/// automatically after the deload (Patch 357), so the date
+/// Settings shows is the current cycle's first day, not the
+/// original anchor the repeating math counts from — showing
+/// the anchor made it look like nothing had reset and the
+/// start had to be moved by hand (Michael, Dec 20, 2026).
+/// Editing that displayed date shifts the whole schedule by
+/// the same number of days: the anchor moves by the edit's
+/// delta, so the cycle number and week position are
+/// preserved and only the boundaries move. With no stored
+/// anchor (or a prestart anchor, where current == stored)
+/// the picked date is the anchor. Normalised to start-of-day.
+public func mesocycleStoredStartDate(
+    forCurrentCycleStart picked: Date, storedStartDate: Date?,
+    today: Date = Date(), hardWeeks: Int,
+    deloadWeeks: Int = 1, extraDeloadWeeks: Int = 0
+) -> Date {
+    let pickedStart = mesocycleCalendar.startOfDay(for: picked)
+    guard let storedStartDate,
+          let currentStart = mesocycleCurrentCycleStartDate(
+            startDate: storedStartDate, today: today,
+            hardWeeks: hardWeeks, deloadWeeks: deloadWeeks,
+            extraDeloadWeeks: extraDeloadWeeks)
+    else { return pickedStart }
+    let anchorOffset = mesocycleDaysBetween(storedStartDate, currentStart)
+    return mesocycleCalendar.date(
+        byAdding: .day, value: -anchorOffset, to: pickedStart) ?? pickedStart
+}
+
 /// The mesocycle phase on `today` for cycles anchored on
 /// `startDate` (Patch 357: cycles repeat — after the deload
 /// ends, the next cycle's week 1 begins the following day).

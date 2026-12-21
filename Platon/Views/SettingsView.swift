@@ -3341,17 +3341,35 @@ struct MesocycleDetailView: View {
         )
     }
 
-    /// Write-through start-date binding: the picker displays
-    /// `stored ?? today` without writing; picking a date writes
-    /// it start-of-day-normalised.
+    /// Write-through start-date binding (Patch 384): cycles
+    /// reset automatically the day after the deload ends
+    /// (Patch 357), so the picker displays the CURRENT
+    /// cycle's first day — after a reset that is the new
+    /// cycle's start, not the original anchor the repeating
+    /// math counts from. Showing the anchor made it look
+    /// like nothing had reset and the start had to be moved
+    /// by hand (Michael, Dec 20, 2026). Picking a date moves
+    /// the current cycle to start that day, shifting the
+    /// stored anchor by the same delta so the cycle number
+    /// and week position are preserved; only the boundaries
+    /// move. No stored start displays today without writing.
     private var startDateBinding: Binding<Date> {
         Binding(
-            get: { profile.mesocycleStartDate ?? Date() },
+            get: {
+                mesocycleCurrentCycleStartDate(
+                    startDate: profile.mesocycleStartDate,
+                    hardWeeks: profile.mesocycleHardWeeks,
+                    deloadWeeks: profile.mesocycleDeloadWeeks,
+                    extraDeloadWeeks: max(0, profile.mesocycleDeloadExtensionWeeks ?? 0)
+                ) ?? Date()
+            },
             set: { newValue in
-                profile.mesocycleStartDate = mesocycleCommittedStartDate(
-                    enabled: true,
+                profile.mesocycleStartDate = mesocycleStoredStartDate(
+                    forCurrentCycleStart: newValue,
                     storedStartDate: profile.mesocycleStartDate,
-                    draftStartDate: newValue
+                    hardWeeks: profile.mesocycleHardWeeks,
+                    deloadWeeks: profile.mesocycleDeloadWeeks,
+                    extraDeloadWeeks: max(0, profile.mesocycleDeloadExtensionWeeks ?? 0)
                 )
                 modelContext.platonSaveChecked()
             }
@@ -3610,11 +3628,15 @@ struct MesocycleDetailView: View {
                 // it — the row carries the `.prow` geometry.
                 prowRow {
                     // Patch 67 (V-85): label "Cycle start"
-                    // (mesocycle panel L4496).
+                    // (mesocycle panel L4496). Patch 384:
+                    // "Current cycle start" — the picker shows
+                    // the running cycle's first day, which
+                    // moves on its own when a cycle resets
+                    // after the deload.
                     // Patch 295: a cleared start shows as
                     // unset, not today — the picker binding
                     // fell back to Date() and read as set.
-                    PlatonLabeledRow(label: "Cycle start") {
+                    PlatonLabeledRow(label: "Current cycle start") {
                         if profile.mesocycleStartDate != nil {
                             PlatonDateField(date: startDateBinding)
                         } else {
@@ -3640,6 +3662,11 @@ struct MesocycleDetailView: View {
                     .foregroundStyle(PlatonColor.accent)
                     .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                     .buttonStyle(.plain)
+                    // Patch 384: say the reset is automatic —
+                    // the date above moves by itself when a
+                    // cycle rolls over, so it only needs
+                    // touching to move the current cycle.
+                    setNoteText("Cycles reset automatically the day after the deload ends — the next cycle starts at week 1 and this date moves to its first day. Change it only to move the current cycle.")
                 }
                 // Patch 59 (M-07): the two end-date rows are KEPT
                 // — the user explicitly requested them Nov 30
