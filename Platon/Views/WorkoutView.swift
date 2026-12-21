@@ -4676,7 +4676,13 @@ struct AddActivityView: View {
             Text(label)
                 .font(.system(size: PlatonType.body, weight: .semibold))
             Spacer()
-            HStack(spacing: 7) {
+            // Patch 398: portion-box rule (318.4/349) — amount
+            // and unit both 84pt, same height, together all
+            // the way right, 11.5pt gap. The unit pill was
+            // content-sized, so min/Cal/mi/mph/%/bpm boxes all
+            // differed and the amount boxes' left edges ragged
+            // down the form (Michael, Dec 21 screenshot).
+            HStack(spacing: 11.5) {
                 if let focus {
                     PlatonPInput(text: text)
                         .focused($focusedField, equals: focus)
@@ -4684,7 +4690,7 @@ struct AddActivityView: View {
                     PlatonPInput(text: text)
                 }
                 if let unit {
-                    PlatonUnitPill(text: unit)
+                    PlatonUnitPill(text: unit, minWidth: 84)
                 }
             }
         }
@@ -4788,8 +4794,11 @@ struct AddActivityView: View {
             Text("Distance")
                 .font(.system(size: PlatonType.body, weight: .semibold))
             Spacer()
-            PlatonPInput(text: $distanceText)
-            PlatonUnitPill(text: distanceUnitLabel)
+            // Patch 398: same uniform boxes as activityRow.
+            HStack(spacing: 11.5) {
+                PlatonPInput(text: $distanceText)
+                PlatonUnitPill(text: distanceUnitLabel, minWidth: 84)
+            }
         }
         .padding(.vertical, PlatonLayout.cardPadV)
         .padding(.horizontal, PlatonLayout.cardPadH)
