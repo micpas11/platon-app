@@ -32,8 +32,7 @@
   ],
   "secondaryMuscles": [
    "anterior deltoid",
-   "triceps",
-   "pec major"
+   "triceps"
   ],
   "equipment": "Barbell, Incline bench, Squat rack",
   "instructions": [
@@ -465,7 +464,7 @@
    "core",
    "forearms"
   ],
-  "equipment": "Pull-up bar",
+  "equipment": "Pull-up bar, Bodyweight",
   "instructions": [
    "Overhand grip, arms extended, shoulders down/back, core braced.",
    "Depress scapulae, drive elbows down.",
@@ -493,7 +492,7 @@
    "posterior deltoid",
    "core"
   ],
-  "equipment": "Pull-up bar",
+  "equipment": "Pull-up bar, Bodyweight",
   "instructions": [
    "Underhand grip shoulder width, arms straight, shoulders set, core tight.",
    "Scapulae down, elbows down and close.",
@@ -730,7 +729,7 @@
    "core",
    "forearms"
   ],
-  "equipment": "Smith machine, Squat rack",
+  "equipment": "Smith machine, Squat rack, Bodyweight",
   "instructions": [
    "Bar ~waist height, grip just outside shoulders, straight head-to-heels line, brace.",
    "Shoulders down/back.",
@@ -791,7 +790,6 @@
    "traps"
   ],
   "secondaryMuscles": [
-   "traps",
    "rhomboids",
    "grip"
   ],
@@ -820,7 +818,6 @@
    "traps"
   ],
   "secondaryMuscles": [
-   "traps",
    "rhomboids",
    "grip"
   ],
@@ -1668,9 +1665,7 @@
   "primaryMuscles": [
    "triceps"
   ],
-  "secondaryMuscles": [
-   "triceps"
-  ],
+  "secondaryMuscles": [],
   "equipment": "Cable machine",
   "instructions": [
    "Rope high pulley, elbows tucked, slight forward lean.",
@@ -1691,9 +1686,7 @@
   "primaryMuscles": [
    "triceps"
   ],
-  "secondaryMuscles": [
-   "triceps"
-  ],
+  "secondaryMuscles": [],
   "equipment": "Cable machine",
   "instructions": [
    "Overhand grip just outside shoulders, elbows pinned, chest tall.",
@@ -1715,7 +1708,6 @@
    "triceps"
   ],
   "secondaryMuscles": [
-   "triceps",
    "core"
   ],
   "equipment": "Cable machine",
@@ -1746,7 +1738,6 @@
    "triceps"
   ],
   "secondaryMuscles": [
-   "triceps",
    "shoulders"
   ],
   "equipment": "Dumbbell",
@@ -1770,7 +1761,6 @@
    "triceps"
   ],
   "secondaryMuscles": [
-   "triceps",
    "anterior deltoid"
   ],
   "equipment": "EZ bar, Barbell, Flat bench",
@@ -1821,7 +1811,7 @@
    "anterior deltoid",
    "pec major"
   ],
-  "equipment": "Flat bench",
+  "equipment": "Flat bench, Bodyweight",
   "instructions": [
    "Hands just outside hip-width on bench edge, fingers forward, legs extended, hips off bench.",
    "Elbows tucked, pointing back.",
@@ -1928,9 +1918,7 @@
   "primaryMuscles": [
    "triceps"
   ],
-  "secondaryMuscles": [
-   "triceps"
-  ],
+  "secondaryMuscles": [],
   "equipment": "Arm machine",
   "instructions": [
    "Feet flat, elbows on arm pads, sit tall, back on pad.",
@@ -2343,7 +2331,7 @@
    "core",
    "spinal erectors"
   ],
-  "equipment": "Flat bench",
+  "equipment": "Flat bench, Bodyweight",
   "instructions": [
    "Kneel on pad, ankles anchored, hips over knees, torso tall, arms crossed.",
    "Squeeze glutes, brace, straight line knees-to-head, don't sit back.",
@@ -2541,7 +2529,7 @@
    "core",
    "spinal erectors"
   ],
-  "equipment": "Barbell, Mat, Weight plate",
+  "equipment": "Barbell, Mat, Weight plate, Bodyweight",
   "instructions": [
    "Lie on back, knees bent, feet flat hip-width, heels ~hand's length from glutes; padded bar at hip crease if loaded.",
    "Flatten lower back (slight posterior tilt), brace, dig heels in.",
@@ -2565,8 +2553,7 @@
   "secondaryMuscles": [
    "hamstrings",
    "quadriceps",
-   "core",
-   "gluteus medius"
+   "core"
   ],
   "equipment": "Barbell, Dumbbell, Flat bench, Weight plate",
   "instructions": [
@@ -2754,9 +2741,7 @@
   "primaryMuscles": [
    "calves"
   ],
-  "secondaryMuscles": [
-   "calves"
-  ],
+  "secondaryMuscles": [],
   "equipment": "Calf raise machine",
   "instructions": [
    "Balls of feet on platform edge, heels off, shoulder pads snug, knees straight not locked.",
@@ -2784,9 +2769,7 @@
   "primaryMuscles": [
    "calves"
   ],
-  "secondaryMuscles": [
-   "calves"
-  ],
+  "secondaryMuscles": [],
   "equipment": "Calf raise machine",
   "instructions": [
    "Balls of feet on platform, heels off, thigh pad snug above knees, knees ~90°.",
@@ -2814,9 +2797,7 @@
   "primaryMuscles": [
    "calves"
   ],
-  "secondaryMuscles": [
-   "calves"
-  ],
+  "secondaryMuscles": [],
   "equipment": "Leg press machine",
   "instructions": [
    "Balls of feet hip-width on bottom edge of footplate, heels off, legs extended knees slightly bent, safeties set.",
@@ -2837,9 +2818,7 @@
   "primaryMuscles": [
    "calves"
   ],
-  "secondaryMuscles": [
-   "calves"
-  ],
+  "secondaryMuscles": [],
   "equipment": "Calf raise machine",
   "instructions": [
    "Hinge forward, hips/lower back under pad, forearms on supports, balls of feet on platform, knees straight not locked.",
@@ -2868,7 +2847,6 @@
    "calves"
   ],
   "secondaryMuscles": [
-   "calves",
    "gluteus medius"
   ],
   "equipment": "Dumbbell, Squat rack, Weight plate",
@@ -2891,9 +2869,7 @@
   "primaryMuscles": [
    "calves"
   ],
-  "secondaryMuscles": [
-   "calves"
-  ],
+  "secondaryMuscles": [],
   "equipment": "Smith machine, Weight plate",
   "instructions": [
    "Bar across upper back/traps, balls of feet on block edge, heels off, feet hip-width, knees straight not locked.",
@@ -3456,7 +3432,6 @@
    "forearms"
   ],
   "secondaryMuscles": [
-   "forearms",
    "core"
   ],
   "equipment": "Weight plate",
@@ -4260,7 +4235,6 @@
    "obliques"
   ],
   "secondaryMuscles": [
-   "obliques",
    "transverse abdominis"
   ],
   "equipment": "Dumbbell",
@@ -6690,9 +6664,7 @@
   "primaryMuscles": [
    "forearms"
   ],
-  "secondaryMuscles": [
-   "forearms"
-  ],
+  "secondaryMuscles": [],
   "equipment": "Dumbbell, Flat bench",
   "instructions": [
    "Sit with the forearm flat on a bench or thigh, wrist just past the edge, dumbbell in hand, palm down.",
@@ -6713,9 +6685,7 @@
   "primaryMuscles": [
    "forearms"
   ],
-  "secondaryMuscles": [
-   "forearms"
-  ],
+  "secondaryMuscles": [],
   "equipment": "Cable machine",
   "instructions": [
    "Sit or kneel with the forearms braced on a bench, holding the bar overhand, palms down, wrists past the edge.",
@@ -6735,9 +6705,7 @@
   "primaryMuscles": [
    "forearms"
   ],
-  "secondaryMuscles": [
-   "forearms"
-  ],
+  "secondaryMuscles": [],
   "equipment": "Dumbbell, Flat bench",
   "instructions": [
    "Sit with the forearm flat on a bench or thigh, wrist just past the edge, dumbbell in hand, palm up.",
@@ -6758,9 +6726,7 @@
   "primaryMuscles": [
    "forearms"
   ],
-  "secondaryMuscles": [
-   "forearms"
-  ],
+  "secondaryMuscles": [],
   "equipment": "Cable machine",
   "instructions": [
    "Sit or kneel with the forearms braced on a bench, holding the bar underhand, palms up, wrists past the edge.",
@@ -6803,7 +6769,6 @@
    "traps"
   ],
   "secondaryMuscles": [
-   "traps",
    "rhomboids",
    "grip"
   ],
@@ -7595,9 +7560,7 @@
   "primaryMuscles": [
    "gluteus medius"
   ],
-  "secondaryMuscles": [
-   "gluteus medius"
-  ],
+  "secondaryMuscles": [],
   "equipment": "Resistance band",
   "instructions": [
    "Stand with the band around the knees or ankles, feet hip-width, soft knees.",
@@ -7667,7 +7630,6 @@
    "gluteus medius"
   ],
   "secondaryMuscles": [
-   "gluteus medius",
    "obliques"
   ],
   "equipment": "Bodyweight",
@@ -7690,9 +7652,7 @@
   "primaryMuscles": [
    "gluteus medius"
   ],
-  "secondaryMuscles": [
-   "gluteus medius"
-  ],
+  "secondaryMuscles": [],
   "equipment": "Bodyweight",
   "instructions": [
    "Lie on one side with legs straight and stacked, head resting on the lower arm.",
@@ -7736,9 +7696,7 @@
   "primaryMuscles": [
    "calves"
   ],
-  "secondaryMuscles": [
-   "calves"
-  ],
+  "secondaryMuscles": [],
   "equipment": "Barbell, Dumbbell",
   "instructions": [
    "Stand with the balls of the feet on a platform edge, heels off, holding a barbell on the back or dumbbells at the sides.",
@@ -7759,9 +7717,7 @@
   "primaryMuscles": [
    "calves"
   ],
-  "secondaryMuscles": [
-   "calves"
-  ],
+  "secondaryMuscles": [],
   "equipment": "Smith machine, Weight plate",
   "instructions": [
    "Stand under the Smith bar with a wedge or plate under the toes, heels lower than the toes.",
@@ -7782,9 +7738,7 @@
   "primaryMuscles": [
    "calves"
   ],
-  "secondaryMuscles": [
-   "calves"
-  ],
+  "secondaryMuscles": [],
   "equipment": "Bodyweight",
   "instructions": [
    "Stand with the back against a wall, feet a step forward, heels on the floor.",
@@ -15796,9 +15750,7 @@
   "primaryMuscles": [
    "calves"
   ],
-  "secondaryMuscles": [
-   "calves"
-  ],
+  "secondaryMuscles": [],
   "equipment": "Calf raise machine, Weight plate",
   "instructions": [
    "Set up for the plate-loaded donkey calf raise as pictured, braced through the trunk.",

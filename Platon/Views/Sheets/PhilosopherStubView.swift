@@ -713,9 +713,19 @@ extension PhilosopherEngine {
             lines.append("No \(exercise.name) sets are logged yet.")
         }
         if ctx.has(["form", "how"]) || history.isEmpty {
-            var form = "\(exercise.name) targets \(exercise.primaryMuscles.joined(separator: ", "))"
-            if !exercise.secondaryMuscles.isEmpty {
-                form += ", with \(exercise.secondaryMuscles.joined(separator: ", ")) assisting"
+            // Patch 410: the recovery sentinel is internal data,
+            // never spoken. Recovery entries say so plainly.
+            let primaries = exercise.primaryMuscles.filter {
+                !$0.contains("recovery/mobility")
+            }
+            var form = primaries.isEmpty
+                ? "\(exercise.name) is a recovery/mobility exercise"
+                : "\(exercise.name) targets \(primaries.joined(separator: ", "))"
+            let secondaries = exercise.secondaryMuscles.filter {
+                !$0.contains("recovery/mobility")
+            }
+            if !secondaries.isEmpty {
+                form += ", with \(secondaries.joined(separator: ", ")) assisting"
             }
             form += ". Equipment: \(exercise.equipment)."
             lines.append(form)
