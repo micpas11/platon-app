@@ -24,6 +24,13 @@ import Foundation
 /// the fallback is now distinctive machines/apparatus only;
 /// generic band/cable/dumbbell/barbell/kettlebell/bench/plate
 /// work keeps the plain glyph until its character frame lands.
+/// Patch 411 (Dec 21, 2026): Simulator tap test spotted
+/// bodyweight "Ab Crunch" wearing the ab-crunch-machine
+/// picture. Full audit of all 46 rules over all 659 entries
+/// (221 unpictured, 70 fallback rows) found 11 rows where a
+/// bare movement name took a machine picture the entry's own
+/// equipment tag contradicts. Those needles now require the
+/// machine in the name/equipment; 59 fallback rows remain.
 public enum ThumbnailMap {
 
     /// One start/peak pair plus the primary-muscle label shown
@@ -67,32 +74,37 @@ public enum ThumbnailMap {
         // picture by name overlap (Banded Single Arm Lat
         // Pulldown matched the lat-pulldown machine).
         if name.lowercased().contains("band") { return nil }
+        // Patch 411: a machine picture requires the machine
+        // in the name/equipment — a bare movement name
+        // ("Ab Crunch", "Bicycle Crunch", "Dumbbell Lying
+        // Leg Curls") must not take the machine's picture
+        // when the entry's own tag says Bodyweight/Dumbbell.
         let rules: [([String], String)] = [
             (["hip thrust machine", "glute drive"], "hip-thrust-machine.webp"),
             (["donkey calf"], "donkey-calf-raise-machine.webp"),
             (["plate-loaded lateral raise", "lateral raise machine"], "plate-loaded-lateral-raise-machine.webp"),
             (["reverse pec", "reverse fly machine"], "reverse-fly-machine.webp"),
             (["pec deck", "chest fly machine"], "pec-deck.webp"),
-            (["ab crunch", "ab machine"], "ab-crunch-machine.webp"),
+            (["ab crunch machine"], "ab-crunch-machine.webp"),
             (["assisted pull", "gravitron", "assisted dip"], "assisted-pullup-machine.webp"),
             (["plate-loaded dip", "seated dip"], "plate-loaded-dip-machine.webp"),
             (["dip machine"], "dip-machine.webp"),
             (["dip station", "parallel bars"], "dip-station.webp"),
-            (["lat pulldown"], "lat-pulldown-machine.webp"),
+            (["lat pulldown machine"], "lat-pulldown-machine.webp"),
             (["leg press"], "leg-press.webp"),
             (["hack squat"], "hack-squat.webp"),
-            (["leg extension"], "leg-extension.webp"),
-            (["leg curl"], "leg-curl.webp"),
+            (["leg extension machine"], "leg-extension.webp"),
+            (["leg curl machine"], "leg-curl.webp"),
             (["seated calf"], "seated-calf-raise-machine.webp"),
             (["calf raise machine", "standing calf"], "standing-calf-raise-machine.webp"),
             (["chest press machine"], "chest-press-machine.webp"),
             (["shoulder press machine"], "shoulder-press-machine.webp"),
             (["seated row machine", "row machine"], "seated-row-machine.webp"),
-            (["hip abduction", "hip adduction", "abductor", "adductor"], "hip-abduction-machine.webp"),
+            (["hip abduction machine", "hip adduction machine", "hip abduction/adduction machine", "abductor machine", "adductor machine"], "hip-abduction-machine.webp"),
             (["back extension"], "back-extension-machine.webp"),
             (["bicep curl machine", "arm machine"], "bicep-curl-machine.webp"),
             (["triceps extension machine", "tricep extension machine"], "tricep-extension-machine.webp"),
-            (["preacher"], "preacher-curl-machine.webp"),
+            (["preacher curl machine", "preacher machine"], "preacher-curl-machine.webp"),
             (["shrug machine", "plate-loaded shrug"], "shrug-machine.webp"),
             (["glute-ham", "glute ham"], "glute-ham-developer.webp"),
             (["smith"], "smith-machine.webp"),
@@ -118,7 +130,7 @@ public enum ThumbnailMap {
             (["ski erg"], "ski-erg.webp"),
             (["rowing machine", "rower"], "rower.webp"),
             (["air bike", "assault bike"], "air-bike.webp"),
-            (["exercise bike", "stationary bike", "bicycle", "cycling"], "stationary-bike.webp"),
+            (["exercise bike", "stationary bike"], "stationary-bike.webp"),
             (["wrist roller"], "wrist-roller.webp"),
         ]
         for (needles, file) in rules where needles.contains(where: { hay.contains($0) }) {
