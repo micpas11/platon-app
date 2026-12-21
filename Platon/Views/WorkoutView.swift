@@ -5281,6 +5281,10 @@ struct LiveWorkoutView: View {
     @State private var showDeleteSetAlert = false
     @State private var pendingDeleteExerciseIndex: Int?
     @State private var pendingDeleteSetIndex: Int?
+    /// Patch 382: superset "−" foot button stages the whole
+    /// group; confirming removes the last round (one set
+    /// from every member), mirroring "+ Add Set".
+    @State private var pendingDeleteGroupIndices: [Int]?
     @State private var showRemoveExerciseAlert = false
     @State private var removeExerciseIndex: Int?
     /// The session Finish just saved (the inserted session for a
@@ -5981,37 +5985,45 @@ struct LiveWorkoutView: View {
     @ViewBuilder
     private var liveConfirmDialogs: some View {
         if showDeleteSetAlert {
-            PlatonPopDialog(title: "Delete this set?", onClose: {
+            // Patch 382: the same dialog confirms a superset
+            // round removal (last set of every member).
+            PlatonPopDialog(title: pendingDeleteGroupIndices == nil ? "Delete this set?" : "Delete this round?", onClose: {
                 pendingDeleteExerciseIndex = nil
                 pendingDeleteSetIndex = nil
+                pendingDeleteGroupIndices = nil
                 showDeleteSetAlert = false
             }) {
                 VStack(alignment: .leading, spacing: 0) {
-                    Text("This set will be removed from the workout.")
+                    Text(pendingDeleteGroupIndices == nil
+                        ? "This set will be removed from the workout."
+                        : "The last set of every exercise in this superset will be removed from the workout.")
                         .font(.system(size: PlatonType.body))
                         .lineSpacing(16 * 0.55)
                         .padding(.top, 8)
                     Button("Delete") {
                         showDeleteSetAlert = false
-                        if let exerciseIndex = pendingDeleteExerciseIndex,
+                        if let groupIndices = pendingDeleteGroupIndices {
+                            for exerciseIndex in groupIndices
+                            where exerciseIndex < exercises.count
+                                && exercises[exerciseIndex].sets.count > 1 {
+                                removeSet(at: exerciseIndex, setIndex: exercises[exerciseIndex].sets.count - 1)
+                            }
+                        } else if let exerciseIndex = pendingDeleteExerciseIndex,
                            let setIndex = pendingDeleteSetIndex,
                            exerciseIndex < exercises.count,
                            setIndex < exercises[exerciseIndex].sets.count {
-                            // Patch 185: deleting the timed
-                            // set drops its running timer.
-                            if holdTimerRun?.setId == exercises[exerciseIndex].sets[setIndex].id {
-                                holdTimerRun = nil
-                            }
-                            exercises[exerciseIndex].sets.remove(at: setIndex)
+                            removeSet(at: exerciseIndex, setIndex: setIndex)
                         }
                         pendingDeleteExerciseIndex = nil
                         pendingDeleteSetIndex = nil
+                        pendingDeleteGroupIndices = nil
                     }
                     .platonPopStart()
                     .padding(.top, 11)
                     Button("Cancel") {
                         pendingDeleteExerciseIndex = nil
                         pendingDeleteSetIndex = nil
+                        pendingDeleteGroupIndices = nil
                         showDeleteSetAlert = false
                     }
                         .font(.system(size: PlatonType.sub, weight: .semibold))
@@ -7612,6 +7624,98 @@ struct LiveWorkoutView: View {
         }
     }
 
+    // MARK: - Remove set (Patch 382)
+
+    /// Whether a set carries anything worth confirming
+    /// before deletion: a tick, weight, reps, a hold time,
+    /// an effort rating, or a note. A blank set (the usual
+    /// accidental "+ Add Set") deletes instantly.
+    private func setHasData(_ set: LoggedSet) -> Bool {
+        set.isComplete || set.weight != 0 || set.reps != 0
+            || (set.seconds ?? 0) > 0 || set.effort != nil
+            || !(set.note ?? "").isEmpty
+    }
+
+    /// Removes one set, dropping its running hold timer
+    /// (Patch 185) and keyboard focus if it held either.
+    private func removeSet(at exerciseIndex: Int, setIndex: Int) {
+        guard exerciseIndex < exercises.count,
+              setIndex < exercises[exerciseIndex].sets.count else { return }
+        let removedId = exercises[exerciseIndex].sets[setIndex].id
+        if holdTimerRun?.setId == removedId {
+            holdTimerRun = nil
+        }
+        if focusedSetField?.hasPrefix(removedId.uuidString) == true {
+            focusedSetField = nil
+        }
+        exercises[exerciseIndex].sets.remove(at: setIndex)
+    }
+
+    /// The foot "−" button (Patch 382): removes the LAST
+    /// set — the visible counterpart to "+ Add Set".
+    /// Deleting a specific earlier set stays where it was:
+    /// tap its set-number badge, then "Delete set". The
+    /// last remaining set is never removed (the exercise
+    /// itself is removed from its menu instead), matching
+    /// the set-type dialog's guard. A last set with data
+    /// asks first via the existing delete dialog.
+    private func requestRemoveLastSet(index: Int) {
+        guard index < exercises.count, exercises[index].sets.count > 1,
+              let last = exercises[index].sets.last else { return }
+        closeLiveOverlays()
+        if setHasData(last) {
+            pendingDeleteExerciseIndex = index
+            pendingDeleteSetIndex = exercises[index].sets.count - 1
+            pendingDeleteGroupIndices = nil
+            showDeleteSetAlert = true
+        } else {
+            removeSet(at: index, setIndex: exercises[index].sets.count - 1)
+        }
+    }
+
+    /// Superset counterpart: removes the last ROUND — one
+    /// set from every member — mirroring the shared
+    /// "+ Add Set". Available only while every member
+    /// still has more than one set; a round carrying data
+    /// on any member asks first.
+    private func requestRemoveLastRound(indices: [Int]) {
+        guard indices.allSatisfy({ $0 < exercises.count && exercises[$0].sets.count > 1 }) else { return }
+        closeLiveOverlays()
+        let roundHasData = indices.contains { index in
+            exercises[index].sets.last.map(setHasData) ?? false
+        }
+        if roundHasData {
+            pendingDeleteExerciseIndex = nil
+            pendingDeleteSetIndex = nil
+            pendingDeleteGroupIndices = indices
+            showDeleteSetAlert = true
+        } else {
+            for index in indices {
+                removeSet(at: index, setIndex: exercises[index].sets.count - 1)
+            }
+        }
+    }
+
+    /// The round "−" pill beside "+ Add Set": same surface
+    /// capsule and 44pt height as the foot buttons, fixed
+    /// width so Rest / Add Set keep their share. Danger
+    /// ink; dimmed while removal is unavailable.
+    private func removeSetFootButton(isEnabled: Bool, label: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: "minus")
+                .font(.system(size: PlatonType.body, weight: .bold))
+                .foregroundStyle(PlatonColor.danger)
+                .frame(width: 44, height: 44)
+                .background(PlatonColor.surface)
+                .clipShape(Capsule())
+                .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .disabled(!isEnabled)
+        .opacity(isEnabled ? 1 : PlatonOpacity.disabled)
+        .accessibilityLabel(label)
+    }
+
     /// `.live-foot` inside the card (W-39/W-41): gap 12,
     /// margin-top 16 (the parent stack's 8 + 8 here). Buttons
     /// flex 1 in the shared foot geometry (surface-2, line
@@ -7647,6 +7751,15 @@ struct LiveWorkoutView: View {
                         }
                     }
                     .buttonStyle(PlatonButtonStyle(isPrimary: restFootState(for: index) == .running))
+                }
+                // Patch 382: visible remove-last-set,
+                // the counterpart to "+ Add Set" (delete
+                // was buried in the set-type dialog).
+                removeSetFootButton(
+                    isEnabled: exercises[index].sets.count > 1,
+                    label: "Remove last set"
+                ) {
+                    requestRemoveLastSet(index: index)
                 }
                 Button("+ Add Set") {
                     exercises[index].sets.append(LoggedSet())
@@ -7753,6 +7866,14 @@ struct LiveWorkoutView: View {
                         }
                     }
                     .buttonStyle(PlatonButtonStyle(isPrimary: restFootState(forGroup: indices) == .running))
+                }
+                // Patch 382: visible remove-last-round,
+                // mirroring the shared "+ Add Set".
+                removeSetFootButton(
+                    isEnabled: indices.allSatisfy { exercises[$0].sets.count > 1 },
+                    label: "Remove last round"
+                ) {
+                    requestRemoveLastRound(indices: indices)
                 }
                 Button("+ Add Set") {
                     for index in indices {
