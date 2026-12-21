@@ -1620,6 +1620,9 @@ private struct GoalPickerPage: View {
     @Environment(\.modelContext) private var modelContext
     @State private var goal: Goal = .maintain
     @State private var pace = ""
+    // Patch 393: activity moved here with goal/pace when the
+    // duplicate Settings → Your goal row was removed.
+    @State private var activityLevel: ActivityLevel = .moderate
 
     /// Patch 105: keyboard lift state, mirroring Patch 104.3's
     /// `AddFoodView` wiring — the shared
@@ -1665,6 +1668,18 @@ private struct GoalPickerPage: View {
     }
     private var paceInvalid: Bool {
         goal != .maintain && ((paceLbsValue ?? 0) <= 0 || paceOverCap || paceTooSmall)
+    }
+
+    /// Patch 393: the same activity descriptions/factors the
+    /// removed Settings goal page showed.
+    private func activityOptionSubtitle(for option: ActivityLevel) -> String {
+        switch option {
+        case .sedentary: return "Desk job, little or no exercise · ×1.20"
+        case .light: return "Light exercise 1–3 days a week · ×1.375"
+        case .moderate: return "Exercise 3–5 days a week · ×1.55"
+        case .active: return "Hard exercise 6–7 days a week · ×1.725"
+        case .veryActive: return "Twice-daily training or a physical job · ×1.90"
+        }
     }
 
     var body: some View {
@@ -1738,6 +1753,38 @@ private struct GoalPickerPage: View {
                                 .foregroundStyle(PlatonColor.danger)
                         }
                     }
+                    // Patch 393: activity level lives with goal
+                    // and pace here now that Settings no longer
+                    // duplicates this page.
+                    VStack(alignment: .leading, spacing: PlatonLayout.gapRow) {
+                        Text("Activity level")
+                            .font(.system(size: PlatonType.sub, weight: .semibold))
+                            .foregroundStyle(PlatonColor.muted)
+                        Text("Your typical week, workouts included. This sets your starting calorie burn estimate — logged steps and cardio refine it once a week of data exists, and the weekly check-in corrects it from your weight trend.")
+                            .font(.system(size: PlatonType.sub, weight: .medium))
+                            .foregroundStyle(PlatonColor.muted)
+                        ForEach(ActivityLevel.allCases, id: \.self) { option in
+                            PlatonOptionRow(
+                                label: option.label,
+                                subtitle: activityOptionSubtitle(for: option),
+                                isSelected: activityLevel == option,
+                                action: { activityLevel = option },
+                                selectedFill: PlatonColor.linkSoft2,
+                                selectedBorderColor: PlatonColor.accent,
+                                checkmarkColor: PlatonColor.voltInk,
+                                checkmarkSize: 15
+                            )
+                        }
+                    }
+                    .padding(.top, 15)
+                    // Patch 393: keep the custom-target disclosure
+                    // the removed Settings goal page carried.
+                    if let custom = profile.customCalorieCenter, custom.isFinite,
+                       (800...8000).contains(custom) {
+                        Text("Custom target active: \(cappedInt(custom)) Cal. Changing your goal updates the recommendation and check-in pace, but your custom target stays until you change it in Nutrition targets or accept a check-in adjustment.")
+                            .font(.system(size: PlatonType.sub, weight: .semibold))
+                            .foregroundStyle(PlatonColor.amber)
+                    }
                     goalSaveButton
                         // Patch 105: one combined disabled call (a
                         // second `.disabled` would be shadowed) —
@@ -1792,6 +1839,7 @@ private struct GoalPickerPage: View {
             }
             .onAppear {
                     goal = profile.goal
+                    activityLevel = profile.activityLevel
                     // A stored pace of 0 means Maintain cleared it:
                     // start blank instead of resurrecting it.
                     pace = profile.paceLbsPerWeek == 0 ? "" : String(displayPace(profile.paceLbsPerWeek))
@@ -1808,6 +1856,7 @@ private struct GoalPickerPage: View {
             // check-in target (disclosed on the goal page);
             // deleting it here silently jumped the target.
             profile.goal = goal
+            profile.activityLevel = activityLevel
             if goal == .maintain {
                 // Clear the stored pace: switching to
                 // Maintain leaves no stale pace to
