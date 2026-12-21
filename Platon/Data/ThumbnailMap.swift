@@ -84,6 +84,11 @@ public enum ThumbnailMap {
             (["landmine"], "landmine.webp"),
             (["trap bar", "hex bar"], "trap-bar.webp"),
             (["ez bar", "ez-bar"], "ez-bar.webp"),
+            // Patch 408: a named band wins over the generic
+            // implement also listed (Banded Deadlift showed a
+            // barbell); specific machines above still win.
+            (["mini band", "loop band"], "loop-band.webp"),
+            (["band"], "resistance-band.webp"),
             (["cable"], "cable.webp"),
             (["kettlebell"], "kettlebell.webp"),
             (["dumbbell"], "dumbbell.webp"),
@@ -98,8 +103,6 @@ public enum ThumbnailMap {
             (["sled"], "sled.webp"),
             (["rings"], "rings.webp"),
             (["suspension", "trx"], "suspension-trainer.webp"),
-            (["mini band", "loop band"], "loop-band.webp"),
-            (["band"], "resistance-band.webp"),
             (["bosu", "balance dome"], "bosu-ball.webp"),
             (["stability ball", "exercise ball"], "stability-ball.webp"),
             (["ab wheel"], "ab-wheel.webp"),

@@ -13386,6 +13386,7 @@ struct ExerciseThumbnailView: View {
     /// the bordered fallback exactly as before.
     var showsFallbackBorder: Bool = true
     @State private var image: UIImage?
+    @State private var imageIsEquipment = false
 
     var body: some View {
         Group {
@@ -13399,10 +13400,19 @@ struct ExerciseThumbnailView: View {
                 // the full figure with no visible seam and
                 // no white margin box.
                 ZStack {
-                    Color(red: 0.863, green: 0.941, blue: 0.980)
+                    // Patch 408: equipment art is transparent
+                    // and object-filling; give it the neutral
+                    // tile and breathing room instead of the
+                    // character frames' pale ground edge-to-edge.
+                    if imageIsEquipment {
+                        PlatonColor.surfaceSecondary
+                    } else {
+                        Color(red: 0.863, green: 0.941, blue: 0.980)
+                    }
                     Image(uiImage: image)
                         .resizable()
                         .scaledToFit()
+                        .padding(imageIsEquipment ? size * 0.14 : 0)
                 }
             } else {
                 // `.exthumb` / `.live-thumb` fallback (W-20/W-31):
@@ -13438,14 +13448,17 @@ struct ExerciseThumbnailView: View {
         // no frame = RepDB equipment thumbnail where one fits
         // (Michael's call), else the plain equipment glyph.
         if let artwork = ThumbnailMap.artwork(forExerciseId: requestedId) {
+            imageIsEquipment = false
             loadFrame(fileName: artwork.peak, requestedId: requestedId)
             return
         }
         if let entry = ExerciseLibrary.entry(forId: requestedId),
            let equipment = ThumbnailMap.equipmentImageName(name: entry.name, equipment: entry.equipment) {
+            imageIsEquipment = true
             loadFrame(fileName: equipment, requestedId: requestedId, subdirectory: "EquipmentThumbnails")
             return
         }
+        imageIsEquipment = false
         image = nil
     }
 
@@ -14760,6 +14773,24 @@ private struct ExRowView: View {
     /// Patch 260: swap reason chips under the name.
     var reasonChips: [String] = []
 
+    /// Patch 408: library subline stays one clean line.
+    /// Recovery entries read "Recovery", never the internal
+    /// marker sentence; only the first equipment tag shows
+    /// (full list remains on the exercise page).
+    private var subline: String {
+        let muscle = entry.primaryMuscles.first ?? ""
+        let label = muscle.contains("recovery/mobility")
+            ? "Recovery"
+            : (muscle.isEmpty ? entry.group.capitalized
+               : muscle.prefix(1).uppercased() + muscle.dropFirst())
+        let tags = entry.equipment.split(separator: ",")
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+        let equipment = (entry.name.lowercased().contains("band")
+            ? tags.first { $0 == "Resistance band" } : nil)
+            ?? tags.first ?? entry.equipment
+        return "\(label) · \(equipment)\(entry.isCustomExercise ? " · Custom" : "")"
+    }
+
     var body: some View {
         HStack(spacing: 11) {
             // Patch 288.1: 76pt tile (was 60); Patch 293: 64;
@@ -14776,7 +14807,7 @@ private struct ExRowView: View {
                     // Patch 283 (QA W13): custom exercises say
                     // so in the subline — the user's own rows
                     // never pass as bundled library entries.
-                    Text("\((entry.primaryMuscles.first.map { $0.prefix(1).uppercased() + $0.dropFirst() }) ?? entry.group.capitalized) · \(entry.equipment)\(entry.isCustomExercise ? " · Custom" : "")")
+                    Text(subline)
                         .font(.system(size: PlatonType.sub, weight: .medium))
                         .monospacedDigit()
                         .foregroundStyle(PlatonColor.muted)
