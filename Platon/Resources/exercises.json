@@ -9252,5 +9252,5882 @@
   "videoURL": null,
   "isVerifiedVideo": false,
   "repRange": null
+ },
+ {
+  "id": "90-90-hold",
+  "name": "90/90 Hold",
+  "group": "RECOVERY",
+  "primaryMuscles": [
+   "— (recovery/mobility, not a strength exercise)"
+  ],
+  "secondaryMuscles": [
+   "flexibility",
+   "core"
+  ],
+  "equipment": "Bodyweight",
+  "instructions": [
+   "Set up for the 90 90 hold as pictured, moving slowly into the position.",
+   "Breathe steadily and settle into a comfortable stretch — never force the range.",
+   "Hold, then ease out slowly. Switch sides if the position is one-sided."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "90-90-switch",
+  "name": "90/90 Switch",
+  "group": "RECOVERY",
+  "primaryMuscles": [
+   "— (recovery/mobility, not a strength exercise)"
+  ],
+  "secondaryMuscles": [
+   "flexibility",
+   "core"
+  ],
+  "equipment": "Bodyweight",
+  "instructions": [
+   "Set up for the 90 90 switch as pictured, moving slowly into the position.",
+   "Breathe steadily and settle into a comfortable stretch — never force the range.",
+   "Hold, then ease out slowly. Switch sides if the position is one-sided."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "archer-pull-ups",
+  "name": "Archer Pull Ups",
+  "group": "BACK",
+  "primaryMuscles": [
+   "lats"
+  ],
+  "secondaryMuscles": [
+   "rhomboids",
+   "biceps",
+   "upper back"
+  ],
+  "equipment": "Pull-up bar",
+  "instructions": [
+   "Set up for the archer pull ups as pictured, braced through the trunk.",
+   "Move through the full comfortable range under control, as shown start to peak.",
+   "Return slowly to the start position and repeat; keep the same path every rep."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "archer-push-ups",
+  "name": "Archer Push Ups",
+  "group": "CHEST",
+  "primaryMuscles": [
+   "pec major"
+  ],
+  "secondaryMuscles": [
+   "anterior deltoid",
+   "triceps"
+  ],
+  "equipment": "Bodyweight",
+  "instructions": [
+   "Set up for the archer push ups as pictured, braced through the trunk.",
+   "Move through the full comfortable range under control, as shown start to peak.",
+   "Return slowly to the start position and repeat; keep the same path every rep."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "back-lever",
+  "name": "Back Lever",
+  "group": "BACK",
+  "primaryMuscles": [
+   "lats"
+  ],
+  "secondaryMuscles": [
+   "rhomboids",
+   "biceps",
+   "upper back"
+  ],
+  "equipment": "Pull-up bar",
+  "instructions": [
+   "Set up for the back lever as pictured, braced through the trunk.",
+   "Move through the full comfortable range under control, as shown start to peak.",
+   "Return slowly to the start position and repeat; keep the same path every rep."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "balance-dome-crunch",
+  "name": "Balance Dome Crunch",
+  "group": "ABS / CORE",
+  "primaryMuscles": [
+   "rectus abdominis"
+  ],
+  "secondaryMuscles": [
+   "hip flexors",
+   "obliques",
+   "core"
+  ],
+  "equipment": "Stability ball",
+  "instructions": [
+   "Set up for the balance dome crunch as pictured, braced through the trunk.",
+   "Move through the full comfortable range under control, as shown start to peak.",
+   "Return slowly to the start position and repeat; keep the same path every rep."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "balance-dome-glute-bridge",
+  "name": "Balance Dome Glute Bridge",
+  "group": "GLUTES",
+  "primaryMuscles": [
+   "glutes"
+  ],
+  "secondaryMuscles": [
+   "gluteus medius",
+   "hamstrings",
+   "core"
+  ],
+  "equipment": "Stability ball",
+  "instructions": [
+   "Set up for the balance dome glute bridge as pictured, braced through the trunk.",
+   "Move through the full comfortable range under control, as shown start to peak.",
+   "Return slowly to the start position and repeat; keep the same path every rep."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "balance-dome-plank",
+  "name": "Balance Dome Plank",
+  "group": "ABS / CORE",
+  "primaryMuscles": [
+   "transverse abdominis"
+  ],
+  "secondaryMuscles": [
+   "rectus abdominis",
+   "obliques",
+   "core"
+  ],
+  "equipment": "Stability ball",
+  "instructions": [
+   "Set up for the balance dome plank as pictured, braced through the trunk.",
+   "Hold the position with steady breathing, keeping the shape shown.",
+   "Stop the set when the position can no longer be held cleanly."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "balance-dome-push-up",
+  "name": "Balance Dome Push Up",
+  "group": "CHEST",
+  "primaryMuscles": [
+   "pec major"
+  ],
+  "secondaryMuscles": [
+   "anterior deltoid",
+   "triceps"
+  ],
+  "equipment": "Stability ball",
+  "instructions": [
+   "Set up for the balance dome push up as pictured, braced through the trunk.",
+   "Move through the full comfortable range under control, as shown start to peak.",
+   "Return slowly to the start position and repeat; keep the same path every rep."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "balance-dome-single-leg-stand",
+  "name": "Balance Dome Single Leg Stand",
+  "group": "FUNCTIONAL",
+  "primaryMuscles": [
+   "core"
+  ],
+  "secondaryMuscles": [
+   "glutes",
+   "shoulders",
+   "grip"
+  ],
+  "equipment": "Stability ball",
+  "instructions": [
+   "Set up for the balance dome single leg stand as pictured, braced through the trunk.",
+   "Hold the position with steady breathing, keeping the shape shown.",
+   "Stop the set when the position can no longer be held cleanly."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "balance-dome-squat",
+  "name": "Balance Dome Squat",
+  "group": "QUADRICEPS",
+  "primaryMuscles": [
+   "quadriceps"
+  ],
+  "secondaryMuscles": [
+   "glutes",
+   "hamstrings",
+   "core"
+  ],
+  "equipment": "Stability ball",
+  "instructions": [
+   "Set up for the balance dome squat as pictured, braced through the trunk.",
+   "Move through the full comfortable range under control, as shown start to peak.",
+   "Return slowly to the start position and repeat; keep the same path every rep."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "balance-dome-squat-hold",
+  "name": "Balance Dome Squat Hold",
+  "group": "QUADRICEPS",
+  "primaryMuscles": [
+   "quadriceps"
+  ],
+  "secondaryMuscles": [
+   "glutes",
+   "hamstrings",
+   "core"
+  ],
+  "equipment": "Stability ball",
+  "instructions": [
+   "Set up for the balance dome squat hold as pictured, braced through the trunk.",
+   "Hold the position with steady breathing, keeping the shape shown.",
+   "Stop the set when the position can no longer be held cleanly."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "balance-dome-stand",
+  "name": "Balance Dome Stand",
+  "group": "FUNCTIONAL",
+  "primaryMuscles": [
+   "core"
+  ],
+  "secondaryMuscles": [
+   "glutes",
+   "shoulders",
+   "grip"
+  ],
+  "equipment": "Stability ball",
+  "instructions": [
+   "Set up for the balance dome stand as pictured, braced through the trunk.",
+   "Hold the position with steady breathing, keeping the shape shown.",
+   "Stop the set when the position can no longer be held cleanly."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "balance-dome-step-up",
+  "name": "Balance Dome Step Up",
+  "group": "QUADRICEPS",
+  "primaryMuscles": [
+   "quadriceps"
+  ],
+  "secondaryMuscles": [
+   "glutes",
+   "hamstrings",
+   "core"
+  ],
+  "equipment": "Stability ball",
+  "instructions": [
+   "Set up for the balance dome step up as pictured, braced through the trunk.",
+   "Move through the full comfortable range under control, as shown start to peak.",
+   "Return slowly to the start position and repeat; keep the same path every rep."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "ball-pike",
+  "name": "Ball Pike",
+  "group": "ABS / CORE",
+  "primaryMuscles": [
+   "rectus abdominis"
+  ],
+  "secondaryMuscles": [
+   "hip flexors",
+   "obliques",
+   "core"
+  ],
+  "equipment": "Bodyweight",
+  "instructions": [
+   "Set up for the ball pike as pictured, braced through the trunk.",
+   "Move through the full comfortable range under control, as shown start to peak.",
+   "Return slowly to the start position and repeat; keep the same path every rep."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "band-pull-through",
+  "name": "Band Pull Through",
+  "group": "BACK",
+  "primaryMuscles": [
+   "lats"
+  ],
+  "secondaryMuscles": [
+   "rhomboids",
+   "biceps",
+   "upper back"
+  ],
+  "equipment": "Resistance band",
+  "instructions": [
+   "Set up for the band pull through as pictured, braced through the trunk.",
+   "Move through the full comfortable range under control, as shown start to peak.",
+   "Return slowly to the start position and repeat; keep the same path every rep."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "band-shoulder-external-rotation",
+  "name": "Band Shoulder External Rotation",
+  "group": "SHOULDERS",
+  "primaryMuscles": [
+   "posterior deltoid"
+  ],
+  "secondaryMuscles": [
+   "traps",
+   "rhomboids"
+  ],
+  "equipment": "Resistance band",
+  "instructions": [
+   "Set up for the band shoulder external rotation as pictured, braced through the trunk.",
+   "Move through the full comfortable range under control, as shown start to peak.",
+   "Return slowly to the start position and repeat; keep the same path every rep."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "banded-adductor-stretch",
+  "name": "Banded Adductor Stretch",
+  "group": "RECOVERY",
+  "primaryMuscles": [
+   "— (recovery/mobility, not a strength exercise)"
+  ],
+  "secondaryMuscles": [
+   "flexibility",
+   "core"
+  ],
+  "equipment": "Resistance band",
+  "instructions": [
+   "Set up for the banded adductor stretch as pictured, moving slowly into the position.",
+   "Breathe steadily and settle into a comfortable stretch — never force the range.",
+   "Hold, then ease out slowly. Switch sides if the position is one-sided."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "banded-ankle-stretch",
+  "name": "Banded Ankle Stretch",
+  "group": "RECOVERY",
+  "primaryMuscles": [
+   "— (recovery/mobility, not a strength exercise)"
+  ],
+  "secondaryMuscles": [
+   "flexibility",
+   "core"
+  ],
+  "equipment": "Resistance band",
+  "instructions": [
+   "Set up for the banded ankle stretch as pictured, moving slowly into the position.",
+   "Breathe steadily and settle into a comfortable stretch — never force the range.",
+   "Hold, then ease out slowly. Switch sides if the position is one-sided."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "banded-calf-stretch",
+  "name": "Banded Calf Stretch",
+  "group": "RECOVERY",
+  "primaryMuscles": [
+   "— (recovery/mobility, not a strength exercise)"
+  ],
+  "secondaryMuscles": [
+   "flexibility",
+   "core"
+  ],
+  "equipment": "Resistance band",
+  "instructions": [
+   "Set up for the banded calf stretch as pictured, moving slowly into the position.",
+   "Breathe steadily and settle into a comfortable stretch — never force the range.",
+   "Hold, then ease out slowly. Switch sides if the position is one-sided."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "banded-chest-stretch",
+  "name": "Banded Chest Stretch",
+  "group": "RECOVERY",
+  "primaryMuscles": [
+   "— (recovery/mobility, not a strength exercise)"
+  ],
+  "secondaryMuscles": [
+   "flexibility",
+   "core"
+  ],
+  "equipment": "Resistance band",
+  "instructions": [
+   "Set up for the banded chest stretch as pictured, moving slowly into the position.",
+   "Breathe steadily and settle into a comfortable stretch — never force the range.",
+   "Hold, then ease out slowly. Switch sides if the position is one-sided."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "banded-figure-4-stretch",
+  "name": "Banded Figure 4 Stretch",
+  "group": "RECOVERY",
+  "primaryMuscles": [
+   "— (recovery/mobility, not a strength exercise)"
+  ],
+  "secondaryMuscles": [
+   "flexibility",
+   "core"
+  ],
+  "equipment": "Resistance band",
+  "instructions": [
+   "Set up for the banded figure 4 stretch as pictured, moving slowly into the position.",
+   "Breathe steadily and settle into a comfortable stretch — never force the range.",
+   "Hold, then ease out slowly. Switch sides if the position is one-sided."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "banded-fire-hydrant",
+  "name": "Banded Fire Hydrant",
+  "group": "GLUTES",
+  "primaryMuscles": [
+   "glutes"
+  ],
+  "secondaryMuscles": [
+   "gluteus medius",
+   "hamstrings",
+   "core"
+  ],
+  "equipment": "Resistance band",
+  "instructions": [
+   "Set up for the banded fire hydrant as pictured, braced through the trunk.",
+   "Move through the full comfortable range under control, as shown start to peak.",
+   "Return slowly to the start position and repeat; keep the same path every rep."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "banded-glute-bridge",
+  "name": "Banded Glute Bridge",
+  "group": "GLUTES",
+  "primaryMuscles": [
+   "glutes"
+  ],
+  "secondaryMuscles": [
+   "gluteus medius",
+   "hamstrings",
+   "core"
+  ],
+  "equipment": "Resistance band",
+  "instructions": [
+   "Set up for the banded glute bridge as pictured, braced through the trunk.",
+   "Move through the full comfortable range under control, as shown start to peak.",
+   "Return slowly to the start position and repeat; keep the same path every rep."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "banded-good-morning",
+  "name": "Banded Good Morning",
+  "group": "BACK",
+  "primaryMuscles": [
+   "glutes",
+   "hamstrings"
+  ],
+  "secondaryMuscles": [
+   "lats",
+   "traps",
+   "spinal erectors",
+   "core"
+  ],
+  "equipment": "Resistance band",
+  "instructions": [
+   "Set up for the banded good morning as pictured, braced through the trunk.",
+   "Move through the full comfortable range under control, as shown start to peak.",
+   "Return slowly to the start position and repeat; keep the same path every rep."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "banded-hamstring-stretch",
+  "name": "Banded Hamstring Stretch",
+  "group": "RECOVERY",
+  "primaryMuscles": [
+   "— (recovery/mobility, not a strength exercise)"
+  ],
+  "secondaryMuscles": [
+   "flexibility",
+   "core"
+  ],
+  "equipment": "Resistance band",
+  "instructions": [
+   "Set up for the banded hamstring stretch as pictured, moving slowly into the position.",
+   "Breathe steadily and settle into a comfortable stretch — never force the range.",
+   "Hold, then ease out slowly. Switch sides if the position is one-sided."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "banded-hip-thrust",
+  "name": "Banded Hip Thrust",
+  "group": "GLUTES",
+  "primaryMuscles": [
+   "glutes"
+  ],
+  "secondaryMuscles": [
+   "gluteus medius",
+   "hamstrings",
+   "core"
+  ],
+  "equipment": "Resistance band",
+  "instructions": [
+   "Set up for the banded hip thrust as pictured, braced through the trunk.",
+   "Move through the full comfortable range under control, as shown start to peak.",
+   "Return slowly to the start position and repeat; keep the same path every rep."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "banded-it-band-stretch",
+  "name": "Banded IT Band Stretch",
+  "group": "RECOVERY",
+  "primaryMuscles": [
+   "— (recovery/mobility, not a strength exercise)"
+  ],
+  "secondaryMuscles": [
+   "flexibility",
+   "core"
+  ],
+  "equipment": "Resistance band",
+  "instructions": [
+   "Set up for the banded it band stretch as pictured, moving slowly into the position.",
+   "Breathe steadily and settle into a comfortable stretch — never force the range.",
+   "Hold, then ease out slowly. Switch sides if the position is one-sided."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "banded-kneeling-hip-thrust",
+  "name": "Banded Kneeling Hip Thrust",
+  "group": "GLUTES",
+  "primaryMuscles": [
+   "glutes"
+  ],
+  "secondaryMuscles": [
+   "gluteus medius",
+   "hamstrings",
+   "core"
+  ],
+  "equipment": "Resistance band",
+  "instructions": [
+   "Set up for the banded kneeling hip thrust as pictured, braced through the trunk.",
+   "Move through the full comfortable range under control, as shown start to peak.",
+   "Return slowly to the start position and repeat; keep the same path every rep."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "banded-lat-stretch",
+  "name": "Banded Lat Stretch",
+  "group": "RECOVERY",
+  "primaryMuscles": [
+   "— (recovery/mobility, not a strength exercise)"
+  ],
+  "secondaryMuscles": [
+   "flexibility",
+   "core"
+  ],
+  "equipment": "Resistance band",
+  "instructions": [
+   "Set up for the banded lat stretch as pictured, moving slowly into the position.",
+   "Breathe steadily and settle into a comfortable stretch — never force the range.",
+   "Hold, then ease out slowly. Switch sides if the position is one-sided."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "banded-pallof-press",
+  "name": "Banded Palloff Press",
+  "group": "ABS / CORE",
+  "primaryMuscles": [
+   "transverse abdominis"
+  ],
+  "secondaryMuscles": [
+   "rectus abdominis",
+   "obliques",
+   "core"
+  ],
+  "equipment": "Resistance band",
+  "instructions": [
+   "Set up for the banded pallof press as pictured, braced through the trunk.",
+   "Move through the full comfortable range under control, as shown start to peak.",
+   "Return slowly to the start position and repeat; keep the same path every rep."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "banded-push-up",
+  "name": "Banded Push Up",
+  "group": "CHEST",
+  "primaryMuscles": [
+   "pec major"
+  ],
+  "secondaryMuscles": [
+   "anterior deltoid",
+   "triceps"
+  ],
+  "equipment": "Resistance band",
+  "instructions": [
+   "Set up for the banded push up as pictured, braced through the trunk.",
+   "Move through the full comfortable range under control, as shown start to peak.",
+   "Return slowly to the start position and repeat; keep the same path every rep."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "banded-rear-delt-stretch",
+  "name": "Banded Rear Delt Stretch",
+  "group": "RECOVERY",
+  "primaryMuscles": [
+   "— (recovery/mobility, not a strength exercise)"
+  ],
+  "secondaryMuscles": [
+   "flexibility",
+   "core"
+  ],
+  "equipment": "Resistance band",
+  "instructions": [
+   "Set up for the banded rear delt stretch as pictured, moving slowly into the position.",
+   "Breathe steadily and settle into a comfortable stretch — never force the range.",
+   "Hold, then ease out slowly. Switch sides if the position is one-sided."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "banded-romanian-deadlift",
+  "name": "Banded Romanian Deadlift",
+  "group": "BACK",
+  "primaryMuscles": [
+   "glutes",
+   "hamstrings"
+  ],
+  "secondaryMuscles": [
+   "lats",
+   "traps",
+   "spinal erectors",
+   "core"
+  ],
+  "equipment": "Resistance band",
+  "instructions": [
+   "Set up for the banded romanian deadlift as pictured, braced through the trunk.",
+   "Move through the full comfortable range under control, as shown start to peak.",
+   "Return slowly to the start position and repeat; keep the same path every rep."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "banded-seated-hip-abduction",
+  "name": "Banded Seated Hip Abduction",
+  "group": "GLUTES",
+  "primaryMuscles": [
+   "glutes"
+  ],
+  "secondaryMuscles": [
+   "gluteus medius",
+   "hamstrings",
+   "core"
+  ],
+  "equipment": "Resistance band",
+  "instructions": [
+   "Set up for the banded seated hip abduction as pictured, braced through the trunk.",
+   "Move through the full comfortable range under control, as shown start to peak.",
+   "Return slowly to the start position and repeat; keep the same path every rep."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "banded-shoulder-stretch",
+  "name": "Banded Shoulder Stretch",
+  "group": "RECOVERY",
+  "primaryMuscles": [
+   "— (recovery/mobility, not a strength exercise)"
+  ],
+  "secondaryMuscles": [
+   "flexibility",
+   "core"
+  ],
+  "equipment": "Resistance band",
+  "instructions": [
+   "Set up for the banded shoulder stretch as pictured, moving slowly into the position.",
+   "Breathe steadily and settle into a comfortable stretch — never force the range.",
+   "Hold, then ease out slowly. Switch sides if the position is one-sided."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "banded-squat",
+  "name": "Banded Squat",
+  "group": "QUADRICEPS",
+  "primaryMuscles": [
+   "quadriceps"
+  ],
+  "secondaryMuscles": [
+   "glutes",
+   "hamstrings",
+   "core"
+  ],
+  "equipment": "Resistance band",
+  "instructions": [
+   "Set up for the banded squat as pictured, braced through the trunk.",
+   "Move through the full comfortable range under control, as shown start to peak.",
+   "Return slowly to the start position and repeat; keep the same path every rep."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "banded-standing-hip-adduction",
+  "name": "Banded Standing Hip Adduction",
+  "group": "GLUTES",
+  "primaryMuscles": [
+   "glutes"
+  ],
+  "secondaryMuscles": [
+   "gluteus medius",
+   "hamstrings",
+   "core"
+  ],
+  "equipment": "Resistance band",
+  "instructions": [
+   "Set up for the banded standing hip adduction as pictured, braced through the trunk.",
+   "Hold the position with steady breathing, keeping the shape shown.",
+   "Stop the set when the position can no longer be held cleanly."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "banded-standing-row",
+  "name": "Banded Standing Row",
+  "group": "BACK",
+  "primaryMuscles": [
+   "lats"
+  ],
+  "secondaryMuscles": [
+   "rhomboids",
+   "biceps",
+   "upper back"
+  ],
+  "equipment": "Resistance band",
+  "instructions": [
+   "Set up for the banded standing row as pictured, braced through the trunk.",
+   "Hold the position with steady breathing, keeping the shape shown.",
+   "Stop the set when the position can no longer be held cleanly."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "banded-sumo-walk",
+  "name": "Banded Sumo Walk",
+  "group": "GLUTES",
+  "primaryMuscles": [
+   "glutes"
+  ],
+  "secondaryMuscles": [
+   "gluteus medius",
+   "hamstrings",
+   "core"
+  ],
+  "equipment": "Mini band",
+  "instructions": [
+   "Set up for the banded sumo walk as pictured, braced through the trunk.",
+   "Move through the full comfortable range under control, as shown start to peak.",
+   "Return slowly to the start position and repeat; keep the same path every rep."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "banded-terminal-knee-extension",
+  "name": "Banded Terminal Knee Extension",
+  "group": "QUADRICEPS",
+  "primaryMuscles": [
+   "quadriceps"
+  ],
+  "secondaryMuscles": [
+   "glutes",
+   "hamstrings",
+   "core"
+  ],
+  "equipment": "Resistance band",
+  "instructions": [
+   "Set up for the banded terminal knee extension as pictured, braced through the trunk.",
+   "Move through the full comfortable range under control, as shown start to peak.",
+   "Return slowly to the start position and repeat; keep the same path every rep."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "banded-triceps-stretch",
+  "name": "Banded Triceps Stretch",
+  "group": "RECOVERY",
+  "primaryMuscles": [
+   "— (recovery/mobility, not a strength exercise)"
+  ],
+  "secondaryMuscles": [
+   "flexibility",
+   "core"
+  ],
+  "equipment": "Resistance band",
+  "instructions": [
+   "Set up for the banded triceps stretch as pictured, moving slowly into the position.",
+   "Breathe steadily and settle into a comfortable stretch — never force the range.",
+   "Hold, then ease out slowly. Switch sides if the position is one-sided."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "barbell-ab-rollout",
+  "name": "Barbell Ab Rollout",
+  "group": "ABS / CORE",
+  "primaryMuscles": [
+   "rectus abdominis"
+  ],
+  "secondaryMuscles": [
+   "hip flexors",
+   "obliques",
+   "core"
+  ],
+  "equipment": "Barbell",
+  "instructions": [
+   "Set up for the barbell ab rollout as pictured, braced through the trunk.",
+   "Move through the full comfortable range under control, as shown start to peak.",
+   "Return slowly to the start position and repeat; keep the same path every rep."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "barbell-front-raise",
+  "name": "Barbell Front Raise",
+  "group": "SHOULDERS",
+  "primaryMuscles": [
+   "anterior deltoid"
+  ],
+  "secondaryMuscles": [
+   "lateral deltoid",
+   "triceps",
+   "core"
+  ],
+  "equipment": "Barbell",
+  "instructions": [
+   "Set up for the barbell front raise as pictured, braced through the trunk.",
+   "Move through the full comfortable range under control, as shown start to peak.",
+   "Return slowly to the start position and repeat; keep the same path every rep."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "barbell-overhead-extension",
+  "name": "Barbell Overhead Extension",
+  "group": "FUNCTIONAL",
+  "primaryMuscles": [
+   "core"
+  ],
+  "secondaryMuscles": [
+   "glutes",
+   "shoulders"
+  ],
+  "equipment": "Barbell",
+  "instructions": [
+   "Set up for the barbell overhead extension as pictured, braced through the trunk.",
+   "Move through the full comfortable range under control, as shown start to peak.",
+   "Return slowly to the start position and repeat; keep the same path every rep."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "barbell-rear-delt-row",
+  "name": "Barbell Rear Delt Row",
+  "group": "SHOULDERS",
+  "primaryMuscles": [
+   "posterior deltoid"
+  ],
+  "secondaryMuscles": [
+   "traps",
+   "rhomboids"
+  ],
+  "equipment": "Barbell",
+  "instructions": [
+   "Set up for the barbell rear delt row as pictured, braced through the trunk.",
+   "Move through the full comfortable range under control, as shown start to peak.",
+   "Return slowly to the start position and repeat; keep the same path every rep."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "barbell-reverse-lunge",
+  "name": "Barbell Reverse Lunge",
+  "group": "QUADRICEPS",
+  "primaryMuscles": [
+   "quadriceps"
+  ],
+  "secondaryMuscles": [
+   "glutes",
+   "hamstrings",
+   "core"
+  ],
+  "equipment": "Barbell",
+  "instructions": [
+   "Set up for the barbell reverse lunge as pictured, braced through the trunk.",
+   "Move through the full comfortable range under control, as shown start to peak.",
+   "Return slowly to the start position and repeat; keep the same path every rep."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "barbell-zercher-hold",
+  "name": "Barbell Zercher Hold",
+  "group": "BACK",
+  "primaryMuscles": [
+   "traps"
+  ],
+  "secondaryMuscles": [
+   "forearms",
+   "grip",
+   "core"
+  ],
+  "equipment": "Barbell",
+  "instructions": [
+   "Set up for the barbell zercher hold as pictured, braced through the trunk.",
+   "Hold the position with steady breathing, keeping the shape shown.",
+   "Stop the set when the position can no longer be held cleanly."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "battle-ropes",
+  "name": "Battle Ropes",
+  "group": "CARDIO",
+  "primaryMuscles": [
+   "quadriceps",
+   "glutes"
+  ],
+  "secondaryMuscles": [
+   "calves",
+   "core",
+   "shoulders"
+  ],
+  "equipment": "Battle ropes",
+  "instructions": [
+   "Set up for the battle ropes as pictured.",
+   "Move at a steady, controlled pace you can sustain for the set.",
+   "Keep posture tall and breathing rhythmic throughout."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "bear-plank-hold",
+  "name": "Bear Plank Hold",
+  "group": "ABS / CORE",
+  "primaryMuscles": [
+   "transverse abdominis"
+  ],
+  "secondaryMuscles": [
+   "rectus abdominis",
+   "obliques",
+   "core"
+  ],
+  "equipment": "Bodyweight, Mat",
+  "instructions": [
+   "Set up for the bear plank hold as pictured, braced through the trunk.",
+   "Hold the position with steady breathing, keeping the shape shown.",
+   "Stop the set when the position can no longer be held cleanly."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "behind-the-back-barbell-shrug",
+  "name": "Behind The Back Barbell Shrug",
+  "group": "BACK",
+  "primaryMuscles": [
+   "traps"
+  ],
+  "secondaryMuscles": [
+   "forearms",
+   "grip",
+   "core"
+  ],
+  "equipment": "Barbell",
+  "instructions": [
+   "Set up for the behind the back barbell shrug as pictured, braced through the trunk.",
+   "Move through the full comfortable range under control, as shown start to peak.",
+   "Return slowly to the start position and repeat; keep the same path every rep."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "bench-adductor-stretch",
+  "name": "Bench Adductor Stretch",
+  "group": "RECOVERY",
+  "primaryMuscles": [
+   "— (recovery/mobility, not a strength exercise)"
+  ],
+  "secondaryMuscles": [
+   "flexibility",
+   "core"
+  ],
+  "equipment": "Flat bench",
+  "instructions": [
+   "Set up for the bench adductor stretch as pictured, moving slowly into the position.",
+   "Breathe steadily and settle into a comfortable stretch — never force the range.",
+   "Hold, then ease out slowly. Switch sides if the position is one-sided."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "bench-ankle-stretch",
+  "name": "Bench Ankle Stretch",
+  "group": "RECOVERY",
+  "primaryMuscles": [
+   "— (recovery/mobility, not a strength exercise)"
+  ],
+  "secondaryMuscles": [
+   "flexibility",
+   "core"
+  ],
+  "equipment": "Flat bench",
+  "instructions": [
+   "Set up for the bench ankle stretch as pictured, moving slowly into the position.",
+   "Breathe steadily and settle into a comfortable stretch — never force the range.",
+   "Hold, then ease out slowly. Switch sides if the position is one-sided."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "bench-bulgarian-split-stretch",
+  "name": "Bench Bulgarian Split Stretch",
+  "group": "RECOVERY",
+  "primaryMuscles": [
+   "— (recovery/mobility, not a strength exercise)"
+  ],
+  "secondaryMuscles": [
+   "flexibility",
+   "core"
+  ],
+  "equipment": "Flat bench",
+  "instructions": [
+   "Set up for the bench bulgarian split stretch as pictured, moving slowly into the position.",
+   "Breathe steadily and settle into a comfortable stretch — never force the range.",
+   "Hold, then ease out slowly. Switch sides if the position is one-sided."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "bench-calf-stretch",
+  "name": "Bench Calf Stretch",
+  "group": "RECOVERY",
+  "primaryMuscles": [
+   "— (recovery/mobility, not a strength exercise)"
+  ],
+  "secondaryMuscles": [
+   "flexibility",
+   "core"
+  ],
+  "equipment": "Flat bench",
+  "instructions": [
+   "Set up for the bench calf stretch as pictured, moving slowly into the position.",
+   "Breathe steadily and settle into a comfortable stretch — never force the range.",
+   "Hold, then ease out slowly. Switch sides if the position is one-sided."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "bench-chest-stretch",
+  "name": "Bench Chest Stretch",
+  "group": "RECOVERY",
+  "primaryMuscles": [
+   "— (recovery/mobility, not a strength exercise)"
+  ],
+  "secondaryMuscles": [
+   "flexibility",
+   "core"
+  ],
+  "equipment": "Flat bench",
+  "instructions": [
+   "Set up for the bench chest stretch as pictured, moving slowly into the position.",
+   "Breathe steadily and settle into a comfortable stretch — never force the range.",
+   "Hold, then ease out slowly. Switch sides if the position is one-sided."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "bench-childs-pose",
+  "name": "Bench Child's Pose",
+  "group": "RECOVERY",
+  "primaryMuscles": [
+   "— (recovery/mobility, not a strength exercise)"
+  ],
+  "secondaryMuscles": [
+   "flexibility",
+   "core"
+  ],
+  "equipment": "Flat bench",
+  "instructions": [
+   "Set up for the bench child's pose as pictured, moving slowly into the position.",
+   "Breathe steadily and settle into a comfortable stretch — never force the range.",
+   "Hold, then ease out slowly. Switch sides if the position is one-sided."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "bench-couch-stretch",
+  "name": "Bench Couch Stretch",
+  "group": "RECOVERY",
+  "primaryMuscles": [
+   "— (recovery/mobility, not a strength exercise)"
+  ],
+  "secondaryMuscles": [
+   "flexibility",
+   "core"
+  ],
+  "equipment": "Flat bench",
+  "instructions": [
+   "Set up for the bench couch stretch as pictured, moving slowly into the position.",
+   "Breathe steadily and settle into a comfortable stretch — never force the range.",
+   "Hold, then ease out slowly. Switch sides if the position is one-sided."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "bench-figure-4-glute-stretch",
+  "name": "Bench Figure 4 Glute Stretch",
+  "group": "RECOVERY",
+  "primaryMuscles": [
+   "— (recovery/mobility, not a strength exercise)"
+  ],
+  "secondaryMuscles": [
+   "flexibility",
+   "core"
+  ],
+  "equipment": "Flat bench",
+  "instructions": [
+   "Set up for the bench figure 4 glute stretch as pictured, moving slowly into the position.",
+   "Breathe steadily and settle into a comfortable stretch — never force the range.",
+   "Hold, then ease out slowly. Switch sides if the position is one-sided."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "bench-hamstring-stretch",
+  "name": "Bench Hamstring Stretch",
+  "group": "RECOVERY",
+  "primaryMuscles": [
+   "— (recovery/mobility, not a strength exercise)"
+  ],
+  "secondaryMuscles": [
+   "flexibility",
+   "core"
+  ],
+  "equipment": "Flat bench",
+  "instructions": [
+   "Set up for the bench hamstring stretch as pictured, moving slowly into the position.",
+   "Breathe steadily and settle into a comfortable stretch — never force the range.",
+   "Hold, then ease out slowly. Switch sides if the position is one-sided."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "bench-hollow-hold",
+  "name": "Bench Hollow Hold",
+  "group": "ABS / CORE",
+  "primaryMuscles": [
+   "rectus abdominis"
+  ],
+  "secondaryMuscles": [
+   "hip flexors",
+   "obliques",
+   "core"
+  ],
+  "equipment": "Flat bench",
+  "instructions": [
+   "Set up for the bench hollow hold as pictured, braced through the trunk.",
+   "Hold the position with steady breathing, keeping the shape shown.",
+   "Stop the set when the position can no longer be held cleanly."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "bench-lat-stretch",
+  "name": "Bench Lat Stretch",
+  "group": "RECOVERY",
+  "primaryMuscles": [
+   "— (recovery/mobility, not a strength exercise)"
+  ],
+  "secondaryMuscles": [
+   "flexibility",
+   "core"
+  ],
+  "equipment": "Flat bench",
+  "instructions": [
+   "Set up for the bench lat stretch as pictured, moving slowly into the position.",
+   "Breathe steadily and settle into a comfortable stretch — never force the range.",
+   "Hold, then ease out slowly. Switch sides if the position is one-sided."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "bench-leg-pull-in",
+  "name": "Bench Leg Pull In",
+  "group": "ABS / CORE",
+  "primaryMuscles": [
+   "rectus abdominis"
+  ],
+  "secondaryMuscles": [
+   "hip flexors",
+   "obliques",
+   "core"
+  ],
+  "equipment": "Flat bench",
+  "instructions": [
+   "Set up for the bench leg pull in as pictured, braced through the trunk.",
+   "Move through the full comfortable range under control, as shown start to peak.",
+   "Return slowly to the start position and repeat; keep the same path every rep."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "bent-arm-ez-bar-pullover",
+  "name": "Bent Arm EZ Bar Pullover",
+  "group": "CHEST",
+  "primaryMuscles": [
+   "pec major"
+  ],
+  "secondaryMuscles": [
+   "anterior deltoid",
+   "triceps"
+  ],
+  "equipment": "EZ bar, Flat bench",
+  "instructions": [
+   "Set up for the bent arm ez bar pullover as pictured, braced through the trunk.",
+   "Move through the full comfortable range under control, as shown start to peak.",
+   "Return slowly to the start position and repeat; keep the same path every rep."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "bodyweight-good-morning",
+  "name": "Bodyweight Good Morning",
+  "group": "BACK",
+  "primaryMuscles": [
+   "glutes",
+   "hamstrings"
+  ],
+  "secondaryMuscles": [
+   "lats",
+   "traps",
+   "spinal erectors",
+   "core"
+  ],
+  "equipment": "Bodyweight",
+  "instructions": [
+   "Set up for the bodyweight good morning as pictured, braced through the trunk.",
+   "Move through the full comfortable range under control, as shown start to peak.",
+   "Return slowly to the start position and repeat; keep the same path every rep."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "bodyweight-overhead-press",
+  "name": "Bodyweight Overhead Press",
+  "group": "SHOULDERS",
+  "primaryMuscles": [
+   "anterior deltoid"
+  ],
+  "secondaryMuscles": [
+   "lateral deltoid",
+   "triceps",
+   "core"
+  ],
+  "equipment": "Bodyweight",
+  "instructions": [
+   "Set up for the bodyweight overhead press as pictured, braced through the trunk.",
+   "Move through the full comfortable range under control, as shown start to peak.",
+   "Return slowly to the start position and repeat; keep the same path every rep."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "bodyweight-squat",
+  "name": "Bodyweight Squat",
+  "group": "QUADRICEPS",
+  "primaryMuscles": [
+   "quadriceps"
+  ],
+  "secondaryMuscles": [
+   "glutes",
+   "hamstrings",
+   "core"
+  ],
+  "equipment": "Bodyweight",
+  "instructions": [
+   "Set up for the bodyweight squat as pictured, braced through the trunk.",
+   "Move through the full comfortable range under control, as shown start to peak.",
+   "Return slowly to the start position and repeat; keep the same path every rep."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "bow-pose",
+  "name": "Bow Pose",
+  "group": "RECOVERY",
+  "primaryMuscles": [
+   "— (recovery/mobility, not a strength exercise)"
+  ],
+  "secondaryMuscles": [
+   "flexibility",
+   "core"
+  ],
+  "equipment": "Bodyweight, Mat",
+  "instructions": [
+   "Set up for the bow pose as pictured, moving slowly into the position.",
+   "Breathe steadily and settle into a comfortable stretch — never force the range.",
+   "Hold, then ease out slowly. Switch sides if the position is one-sided."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "butterfly-stretch",
+  "name": "Butterfly Stretch",
+  "group": "RECOVERY",
+  "primaryMuscles": [
+   "— (recovery/mobility, not a strength exercise)"
+  ],
+  "secondaryMuscles": [
+   "flexibility",
+   "core"
+  ],
+  "equipment": "Bodyweight, Mat",
+  "instructions": [
+   "Set up for the butterfly stretch as pictured, moving slowly into the position.",
+   "Breathe steadily and settle into a comfortable stretch — never force the range.",
+   "Hold, then ease out slowly. Switch sides if the position is one-sided."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "cable-bent-over-row",
+  "name": "Cable Bent Over Row",
+  "group": "BACK",
+  "primaryMuscles": [
+   "lats"
+  ],
+  "secondaryMuscles": [
+   "rhomboids",
+   "biceps",
+   "upper back"
+  ],
+  "equipment": "Cable machine",
+  "instructions": [
+   "Set up for the cable bent over row as pictured, braced through the trunk.",
+   "Move through the full comfortable range under control, as shown start to peak.",
+   "Return slowly to the start position and repeat; keep the same path every rep."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "cable-overhead-tricep-extension",
+  "name": "Cable Overhead Triceps Extension",
+  "group": "TRICEPS",
+  "primaryMuscles": [
+   "triceps"
+  ],
+  "secondaryMuscles": [
+   "anterior deltoid",
+   "pec major"
+  ],
+  "equipment": "Cable machine",
+  "instructions": [
+   "Set up for the cable overhead triceps extension as pictured, braced through the trunk.",
+   "Move through the full comfortable range under control, as shown start to peak.",
+   "Return slowly to the start position and repeat; keep the same path every rep."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "camel-pose",
+  "name": "Camel Pose",
+  "group": "RECOVERY",
+  "primaryMuscles": [
+   "— (recovery/mobility, not a strength exercise)"
+  ],
+  "secondaryMuscles": [
+   "flexibility",
+   "core"
+  ],
+  "equipment": "Bodyweight, Mat",
+  "instructions": [
+   "Set up for the camel pose as pictured, moving slowly into the position.",
+   "Breathe steadily and settle into a comfortable stretch — never force the range.",
+   "Hold, then ease out slowly. Switch sides if the position is one-sided."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "captains-chair-knee-raise",
+  "name": "Captain's Chair Knee Raise",
+  "group": "ABS / CORE",
+  "primaryMuscles": [
+   "rectus abdominis"
+  ],
+  "secondaryMuscles": [
+   "hip flexors",
+   "obliques",
+   "core"
+  ],
+  "equipment": "Captain's chair",
+  "instructions": [
+   "Set up for the captain's chair knee raise as pictured, braced through the trunk.",
+   "Move through the full comfortable range under control, as shown start to peak.",
+   "Return slowly to the start position and repeat; keep the same path every rep."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "cat-stretch",
+  "name": "Cat Stretch",
+  "group": "RECOVERY",
+  "primaryMuscles": [
+   "— (recovery/mobility, not a strength exercise)"
+  ],
+  "secondaryMuscles": [
+   "flexibility",
+   "core"
+  ],
+  "equipment": "Bodyweight, Mat",
+  "instructions": [
+   "Set up for the cat stretch as pictured, moving slowly into the position.",
+   "Breathe steadily and settle into a comfortable stretch — never force the range.",
+   "Hold, then ease out slowly. Switch sides if the position is one-sided."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "chair-pose",
+  "name": "Chair Pose",
+  "group": "RECOVERY",
+  "primaryMuscles": [
+   "— (recovery/mobility, not a strength exercise)"
+  ],
+  "secondaryMuscles": [
+   "flexibility",
+   "core"
+  ],
+  "equipment": "Bodyweight, Mat",
+  "instructions": [
+   "Set up for the chair pose as pictured, moving slowly into the position.",
+   "Breathe steadily and settle into a comfortable stretch — never force the range.",
+   "Hold, then ease out slowly. Switch sides if the position is one-sided."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "chest-supported-kettlebell-row",
+  "name": "Chest Supported Kettlebell Row",
+  "group": "CHEST",
+  "primaryMuscles": [
+   "pec major"
+  ],
+  "secondaryMuscles": [
+   "anterior deltoid",
+   "triceps"
+  ],
+  "equipment": "Kettlebell, Flat bench",
+  "instructions": [
+   "Set up for the chest supported kettlebell row as pictured, braced through the trunk.",
+   "Move through the full comfortable range under control, as shown start to peak.",
+   "Return slowly to the start position and repeat; keep the same path every rep."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "childs-pose",
+  "name": "Child's Pose",
+  "group": "RECOVERY",
+  "primaryMuscles": [
+   "— (recovery/mobility, not a strength exercise)"
+  ],
+  "secondaryMuscles": [
+   "flexibility",
+   "core"
+  ],
+  "equipment": "Bodyweight, Mat",
+  "instructions": [
+   "Set up for the child's pose as pictured, moving slowly into the position.",
+   "Breathe steadily and settle into a comfortable stretch — never force the range.",
+   "Hold, then ease out slowly. Switch sides if the position is one-sided."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "chin-tuck-hold",
+  "name": "Chin Tuck Hold",
+  "group": "RECOVERY",
+  "primaryMuscles": [
+   "— (recovery/mobility, not a strength exercise)"
+  ],
+  "secondaryMuscles": [
+   "flexibility",
+   "core"
+  ],
+  "equipment": "Bodyweight",
+  "instructions": [
+   "Set up for the chin tuck hold as pictured, moving slowly into the position.",
+   "Breathe steadily and settle into a comfortable stretch — never force the range.",
+   "Hold, then ease out slowly. Switch sides if the position is one-sided."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "clamshells",
+  "name": "Clamshells",
+  "group": "GLUTES",
+  "primaryMuscles": [
+   "glutes"
+  ],
+  "secondaryMuscles": [
+   "gluteus medius",
+   "hamstrings",
+   "core"
+  ],
+  "equipment": "Mini band",
+  "instructions": [
+   "Set up for the clamshells as pictured, braced through the trunk.",
+   "Move through the full comfortable range under control, as shown start to peak.",
+   "Return slowly to the start position and repeat; keep the same path every rep."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "clamshells-hold",
+  "name": "Clamshells Hold",
+  "group": "RECOVERY",
+  "primaryMuscles": [
+   "— (recovery/mobility, not a strength exercise)"
+  ],
+  "secondaryMuscles": [
+   "flexibility",
+   "core"
+  ],
+  "equipment": "Mini band",
+  "instructions": [
+   "Set up for the clamshells hold as pictured, moving slowly into the position.",
+   "Breathe steadily and settle into a comfortable stretch — never force the range.",
+   "Hold, then ease out slowly. Switch sides if the position is one-sided."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "clean",
+  "name": "Clean",
+  "group": "BACK",
+  "primaryMuscles": [
+   "glutes",
+   "hamstrings"
+  ],
+  "secondaryMuscles": [
+   "lats",
+   "traps",
+   "spinal erectors",
+   "core"
+  ],
+  "equipment": "Barbell",
+  "instructions": [
+   "Set up for the clean as pictured, braced through the trunk.",
+   "Move through the full comfortable range under control, as shown start to peak.",
+   "Return slowly to the start position and repeat; keep the same path every rep."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "clean-and-jerk",
+  "name": "Clean And Jerk",
+  "group": "BACK",
+  "primaryMuscles": [
+   "glutes",
+   "hamstrings"
+  ],
+  "secondaryMuscles": [
+   "lats",
+   "traps",
+   "spinal erectors",
+   "core"
+  ],
+  "equipment": "Barbell",
+  "instructions": [
+   "Set up for the clean and jerk as pictured, braced through the trunk.",
+   "Move through the full comfortable range under control, as shown start to peak.",
+   "Return slowly to the start position and repeat; keep the same path every rep."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "close-grip-barbell-curl",
+  "name": "Close Grip Barbell Curl",
+  "group": "BICEPS",
+  "primaryMuscles": [
+   "biceps"
+  ],
+  "secondaryMuscles": [
+   "brachialis",
+   "forearms"
+  ],
+  "equipment": "Barbell",
+  "instructions": [
+   "Set up for the close grip barbell curl as pictured, braced through the trunk.",
+   "Move through the full comfortable range under control, as shown start to peak.",
+   "Return slowly to the start position and repeat; keep the same path every rep."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "close-grip-ez-bar-bench-press",
+  "name": "Close Grip EZ Bar Bench Press",
+  "group": "TRICEPS",
+  "primaryMuscles": [
+   "triceps"
+  ],
+  "secondaryMuscles": [
+   "anterior deltoid",
+   "pec major"
+  ],
+  "equipment": "EZ bar, Flat bench",
+  "instructions": [
+   "Set up for the close grip ez bar bench press as pictured, braced through the trunk.",
+   "Move through the full comfortable range under control, as shown start to peak.",
+   "Return slowly to the start position and repeat; keep the same path every rep."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "close-grip-ez-bar-curl",
+  "name": "Close Grip EZ Bar Curl",
+  "group": "BICEPS",
+  "primaryMuscles": [
+   "biceps"
+  ],
+  "secondaryMuscles": [
+   "brachialis",
+   "forearms"
+  ],
+  "equipment": "EZ bar",
+  "instructions": [
+   "Set up for the close grip ez bar curl as pictured, braced through the trunk.",
+   "Move through the full comfortable range under control, as shown start to peak.",
+   "Return slowly to the start position and repeat; keep the same path every rep."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "close-grip-incline-bench",
+  "name": "Close-Grip Incline Bench Press",
+  "group": "TRICEPS",
+  "primaryMuscles": [
+   "triceps"
+  ],
+  "secondaryMuscles": [
+   "anterior deltoid",
+   "pec major"
+  ],
+  "equipment": "Barbell, Incline bench, Squat rack",
+  "instructions": [
+   "Set up for the close grip incline bench as pictured, braced through the trunk.",
+   "Move through the full comfortable range under control, as shown start to peak.",
+   "Return slowly to the start position and repeat; keep the same path every rep."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "close-grip-pull-ups",
+  "name": "Close Grip Pull Ups",
+  "group": "BACK",
+  "primaryMuscles": [
+   "lats"
+  ],
+  "secondaryMuscles": [
+   "rhomboids",
+   "biceps",
+   "upper back"
+  ],
+  "equipment": "Pull-up bar",
+  "instructions": [
+   "Set up for the close grip pull ups as pictured, braced through the trunk.",
+   "Move through the full comfortable range under control, as shown start to peak.",
+   "Return slowly to the start position and repeat; keep the same path every rep."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "cow-face-pose",
+  "name": "Cow Face Pose",
+  "group": "RECOVERY",
+  "primaryMuscles": [
+   "— (recovery/mobility, not a strength exercise)"
+  ],
+  "secondaryMuscles": [
+   "flexibility",
+   "core"
+  ],
+  "equipment": "Bodyweight, Mat",
+  "instructions": [
+   "Set up for the cow face pose as pictured, moving slowly into the position.",
+   "Breathe steadily and settle into a comfortable stretch — never force the range.",
+   "Hold, then ease out slowly. Switch sides if the position is one-sided."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "cross-body-hammer-curl",
+  "name": "Cross Body Hammer Curl",
+  "group": "FOREARMS",
+  "primaryMuscles": [
+   "forearms",
+   "brachioradialis"
+  ],
+  "secondaryMuscles": [
+   "biceps",
+   "grip"
+  ],
+  "equipment": "Bodyweight",
+  "instructions": [
+   "Set up for the cross body hammer curl as pictured, braced through the trunk.",
+   "Move through the full comfortable range under control, as shown start to peak.",
+   "Return slowly to the start position and repeat; keep the same path every rep."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "db-skull-crusher",
+  "name": "Dumbbell Skull Crusher",
+  "group": "TRICEPS",
+  "primaryMuscles": [
+   "triceps"
+  ],
+  "secondaryMuscles": [
+   "anterior deltoid",
+   "pec major"
+  ],
+  "equipment": "Dumbbell, Flat bench",
+  "instructions": [
+   "Set up for the dumbbell skull crusher as pictured, braced through the trunk.",
+   "Move through the full comfortable range under control, as shown start to peak.",
+   "Return slowly to the start position and repeat; keep the same path every rep."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "db-squat",
+  "name": "Dumbbell Squat",
+  "group": "QUADRICEPS",
+  "primaryMuscles": [
+   "quadriceps"
+  ],
+  "secondaryMuscles": [
+   "glutes",
+   "hamstrings",
+   "core"
+  ],
+  "equipment": "Dumbbell",
+  "instructions": [
+   "Set up for the dumbbell squat as pictured, braced through the trunk.",
+   "Move through the full comfortable range under control, as shown start to peak.",
+   "Return slowly to the start position and repeat; keep the same path every rep."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "db-sumo-squat",
+  "name": "Dumbbell Sumo Squat",
+  "group": "QUADRICEPS",
+  "primaryMuscles": [
+   "quadriceps"
+  ],
+  "secondaryMuscles": [
+   "glutes",
+   "hamstrings",
+   "core"
+  ],
+  "equipment": "Dumbbell",
+  "instructions": [
+   "Set up for the dumbbell sumo squat as pictured, braced through the trunk.",
+   "Move through the full comfortable range under control, as shown start to peak.",
+   "Return slowly to the start position and repeat; keep the same path every rep."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "db-svend-press",
+  "name": "Dumbbell Svend Press",
+  "group": "SHOULDERS",
+  "primaryMuscles": [
+   "anterior deltoid"
+  ],
+  "secondaryMuscles": [
+   "lateral deltoid",
+   "triceps",
+   "core"
+  ],
+  "equipment": "Dumbbell",
+  "instructions": [
+   "Set up for the dumbbell svend press as pictured, braced through the trunk.",
+   "Move through the full comfortable range under control, as shown start to peak.",
+   "Return slowly to the start position and repeat; keep the same path every rep."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "dead-bug-hold",
+  "name": "Dead Bug Hold",
+  "group": "ABS / CORE",
+  "primaryMuscles": [
+   "rectus abdominis"
+  ],
+  "secondaryMuscles": [
+   "hip flexors",
+   "obliques",
+   "core"
+  ],
+  "equipment": "Bodyweight, Mat",
+  "instructions": [
+   "Set up for the dead bug hold as pictured, braced through the trunk.",
+   "Hold the position with steady breathing, keeping the shape shown.",
+   "Stop the set when the position can no longer be held cleanly."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "decline-bench-press",
+  "name": "Decline Bench Press",
+  "group": "CHEST",
+  "primaryMuscles": [
+   "pec major"
+  ],
+  "secondaryMuscles": [
+   "anterior deltoid",
+   "triceps"
+  ],
+  "equipment": "Flat bench",
+  "instructions": [
+   "Set up for the decline bench press as pictured, braced through the trunk.",
+   "Move through the full comfortable range under control, as shown start to peak.",
+   "Return slowly to the start position and repeat; keep the same path every rep."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "decline-bench-press-ez-bar",
+  "name": "Decline Bench Press EZ Bar",
+  "group": "CHEST",
+  "primaryMuscles": [
+   "pec major"
+  ],
+  "secondaryMuscles": [
+   "anterior deltoid",
+   "triceps"
+  ],
+  "equipment": "EZ bar, Flat bench",
+  "instructions": [
+   "Set up for the decline bench press ez bar as pictured, braced through the trunk.",
+   "Move through the full comfortable range under control, as shown start to peak.",
+   "Return slowly to the start position and repeat; keep the same path every rep."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "decline-db-fly",
+  "name": "Decline Dumbbell Fly",
+  "group": "CHEST",
+  "primaryMuscles": [
+   "pec major"
+  ],
+  "secondaryMuscles": [
+   "anterior deltoid",
+   "triceps"
+  ],
+  "equipment": "Dumbbell, Flat bench",
+  "instructions": [
+   "Set up for the decline dumbbell fly as pictured, braced through the trunk.",
+   "Move through the full comfortable range under control, as shown start to peak.",
+   "Return slowly to the start position and repeat; keep the same path every rep."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "deep-squat-hold",
+  "name": "Deep Squat Hold",
+  "group": "RECOVERY",
+  "primaryMuscles": [
+   "— (recovery/mobility, not a strength exercise)"
+  ],
+  "secondaryMuscles": [
+   "flexibility",
+   "core"
+  ],
+  "equipment": "Bodyweight",
+  "instructions": [
+   "Set up for the deep squat hold as pictured, moving slowly into the position.",
+   "Breathe steadily and settle into a comfortable stretch — never force the range.",
+   "Hold, then ease out slowly. Switch sides if the position is one-sided."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "deficit-push-ups",
+  "name": "Deficit Push Ups",
+  "group": "CHEST",
+  "primaryMuscles": [
+   "pec major"
+  ],
+  "secondaryMuscles": [
+   "anterior deltoid",
+   "triceps"
+  ],
+  "equipment": "Bodyweight",
+  "instructions": [
+   "Set up for the deficit push ups as pictured, braced through the trunk.",
+   "Move through the full comfortable range under control, as shown start to peak.",
+   "Return slowly to the start position and repeat; keep the same path every rep."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "dolphin-pose",
+  "name": "Dolphin Pose",
+  "group": "RECOVERY",
+  "primaryMuscles": [
+   "— (recovery/mobility, not a strength exercise)"
+  ],
+  "secondaryMuscles": [
+   "flexibility",
+   "core"
+  ],
+  "equipment": "Bodyweight, Mat",
+  "instructions": [
+   "Set up for the dolphin pose as pictured, moving slowly into the position.",
+   "Breathe steadily and settle into a comfortable stretch — never force the range.",
+   "Hold, then ease out slowly. Switch sides if the position is one-sided."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "doorway-chest-stretch",
+  "name": "Doorway Chest Stretch",
+  "group": "RECOVERY",
+  "primaryMuscles": [
+   "— (recovery/mobility, not a strength exercise)"
+  ],
+  "secondaryMuscles": [
+   "flexibility",
+   "core"
+  ],
+  "equipment": "Bodyweight, Mat",
+  "instructions": [
+   "Set up for the doorway chest stretch as pictured, moving slowly into the position.",
+   "Breathe steadily and settle into a comfortable stretch — never force the range.",
+   "Hold, then ease out slowly. Switch sides if the position is one-sided."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "double-db-kickstand-deadlift",
+  "name": "Double Dumbbell Kickstand Deadlift",
+  "group": "BACK",
+  "primaryMuscles": [
+   "glutes",
+   "hamstrings"
+  ],
+  "secondaryMuscles": [
+   "lats",
+   "traps",
+   "spinal erectors",
+   "core"
+  ],
+  "equipment": "Dumbbell",
+  "instructions": [
+   "Set up for the double dumbbell kickstand deadlift as pictured, braced through the trunk.",
+   "Hold the position with steady breathing, keeping the shape shown.",
+   "Stop the set when the position can no longer be held cleanly."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "double-db-overhead-carry",
+  "name": "Double Dumbbell Overhead Carry",
+  "group": "BACK",
+  "primaryMuscles": [
+   "traps"
+  ],
+  "secondaryMuscles": [
+   "forearms",
+   "grip",
+   "core"
+  ],
+  "equipment": "Dumbbell",
+  "instructions": [
+   "Set up for the double dumbbell overhead carry as pictured, braced through the trunk.",
+   "Hold the position with steady breathing, keeping the shape shown.",
+   "Stop the set when the position can no longer be held cleanly."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "double-kettlebell-bicep-curl",
+  "name": "Double Kettlebell Biceps Curl",
+  "group": "BICEPS",
+  "primaryMuscles": [
+   "biceps"
+  ],
+  "secondaryMuscles": [
+   "brachialis",
+   "forearms"
+  ],
+  "equipment": "Kettlebell",
+  "instructions": [
+   "Set up for the double kettlebell biceps curl as pictured, braced through the trunk.",
+   "Move through the full comfortable range under control, as shown start to peak.",
+   "Return slowly to the start position and repeat; keep the same path every rep."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "double-kettlebell-clean",
+  "name": "Double Kettlebell Clean",
+  "group": "BACK",
+  "primaryMuscles": [
+   "glutes",
+   "hamstrings"
+  ],
+  "secondaryMuscles": [
+   "lats",
+   "traps",
+   "spinal erectors",
+   "core"
+  ],
+  "equipment": "Kettlebell",
+  "instructions": [
+   "Set up for the double kettlebell clean as pictured, braced through the trunk.",
+   "Move through the full comfortable range under control, as shown start to peak.",
+   "Return slowly to the start position and repeat; keep the same path every rep."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "double-kettlebell-clean-and-press",
+  "name": "Double Kettlebell Clean And Press",
+  "group": "BACK",
+  "primaryMuscles": [
+   "glutes",
+   "hamstrings"
+  ],
+  "secondaryMuscles": [
+   "lats",
+   "traps",
+   "spinal erectors",
+   "core"
+  ],
+  "equipment": "Kettlebell",
+  "instructions": [
+   "Set up for the double kettlebell clean and press as pictured, braced through the trunk.",
+   "Move through the full comfortable range under control, as shown start to peak.",
+   "Return slowly to the start position and repeat; keep the same path every rep."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "double-kettlebell-dead-clean",
+  "name": "Double Kettlebell Dead Clean",
+  "group": "BACK",
+  "primaryMuscles": [
+   "glutes",
+   "hamstrings"
+  ],
+  "secondaryMuscles": [
+   "lats",
+   "traps",
+   "spinal erectors",
+   "core"
+  ],
+  "equipment": "Kettlebell",
+  "instructions": [
+   "Set up for the double kettlebell dead clean as pictured, braced through the trunk.",
+   "Move through the full comfortable range under control, as shown start to peak.",
+   "Return slowly to the start position and repeat; keep the same path every rep."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "double-kettlebell-dead-split-snatch",
+  "name": "Double Kettlebell Dead Split Snatch",
+  "group": "BACK",
+  "primaryMuscles": [
+   "glutes",
+   "hamstrings"
+  ],
+  "secondaryMuscles": [
+   "lats",
+   "traps",
+   "spinal erectors",
+   "core"
+  ],
+  "equipment": "Kettlebell",
+  "instructions": [
+   "Set up for the double kettlebell dead split snatch as pictured, braced through the trunk.",
+   "Move through the full comfortable range under control, as shown start to peak.",
+   "Return slowly to the start position and repeat; keep the same path every rep."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "double-kettlebell-jerk",
+  "name": "Double Kettlebell Jerk",
+  "group": "BACK",
+  "primaryMuscles": [
+   "glutes",
+   "hamstrings"
+  ],
+  "secondaryMuscles": [
+   "lats",
+   "traps",
+   "spinal erectors",
+   "core"
+  ],
+  "equipment": "Kettlebell",
+  "instructions": [
+   "Set up for the double kettlebell jerk as pictured, braced through the trunk.",
+   "Move through the full comfortable range under control, as shown start to peak.",
+   "Return slowly to the start position and repeat; keep the same path every rep."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "double-kettlebell-overhead-carry",
+  "name": "Double Kettlebell Overhead Carry",
+  "group": "BACK",
+  "primaryMuscles": [
+   "traps"
+  ],
+  "secondaryMuscles": [
+   "forearms",
+   "grip",
+   "core"
+  ],
+  "equipment": "Kettlebell",
+  "instructions": [
+   "Set up for the double kettlebell overhead carry as pictured, braced through the trunk.",
+   "Hold the position with steady breathing, keeping the shape shown.",
+   "Stop the set when the position can no longer be held cleanly."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "double-kettlebell-overhead-press",
+  "name": "Double Kettlebell Overhead Press",
+  "group": "SHOULDERS",
+  "primaryMuscles": [
+   "anterior deltoid"
+  ],
+  "secondaryMuscles": [
+   "lateral deltoid",
+   "triceps",
+   "core"
+  ],
+  "equipment": "Kettlebell",
+  "instructions": [
+   "Set up for the double kettlebell overhead press as pictured, braced through the trunk.",
+   "Move through the full comfortable range under control, as shown start to peak.",
+   "Return slowly to the start position and repeat; keep the same path every rep."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "double-kettlebell-push-press",
+  "name": "Double Kettlebell Push Press",
+  "group": "SHOULDERS",
+  "primaryMuscles": [
+   "anterior deltoid"
+  ],
+  "secondaryMuscles": [
+   "lateral deltoid",
+   "triceps",
+   "core"
+  ],
+  "equipment": "Kettlebell",
+  "instructions": [
+   "Set up for the double kettlebell push press as pictured, braced through the trunk.",
+   "Move through the full comfortable range under control, as shown start to peak.",
+   "Return slowly to the start position and repeat; keep the same path every rep."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "double-kettlebell-rear-delt-row",
+  "name": "Double Kettlebell Rear Delt Row",
+  "group": "SHOULDERS",
+  "primaryMuscles": [
+   "posterior deltoid"
+  ],
+  "secondaryMuscles": [
+   "traps",
+   "rhomboids"
+  ],
+  "equipment": "Kettlebell",
+  "instructions": [
+   "Set up for the double kettlebell rear delt row as pictured, braced through the trunk.",
+   "Move through the full comfortable range under control, as shown start to peak.",
+   "Return slowly to the start position and repeat; keep the same path every rep."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "double-kettlebell-row",
+  "name": "Double Kettlebell Row",
+  "group": "BACK",
+  "primaryMuscles": [
+   "lats"
+  ],
+  "secondaryMuscles": [
+   "rhomboids",
+   "biceps",
+   "upper back"
+  ],
+  "equipment": "Kettlebell",
+  "instructions": [
+   "Set up for the double kettlebell row as pictured, braced through the trunk.",
+   "Move through the full comfortable range under control, as shown start to peak.",
+   "Return slowly to the start position and repeat; keep the same path every rep."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "double-kettlebell-split-jerk",
+  "name": "Double Kettlebell Split Jerk",
+  "group": "BACK",
+  "primaryMuscles": [
+   "glutes",
+   "hamstrings"
+  ],
+  "secondaryMuscles": [
+   "lats",
+   "traps",
+   "spinal erectors",
+   "core"
+  ],
+  "equipment": "Kettlebell",
+  "instructions": [
+   "Set up for the double kettlebell split jerk as pictured, braced through the trunk.",
+   "Move through the full comfortable range under control, as shown start to peak.",
+   "Return slowly to the start position and repeat; keep the same path every rep."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "double-kettlebell-swing-snatch",
+  "name": "Double Kettlebell Swing Snatch",
+  "group": "BACK",
+  "primaryMuscles": [
+   "glutes",
+   "hamstrings"
+  ],
+  "secondaryMuscles": [
+   "lats",
+   "traps",
+   "spinal erectors",
+   "core"
+  ],
+  "equipment": "Kettlebell",
+  "instructions": [
+   "Set up for the double kettlebell swing snatch as pictured, braced through the trunk.",
+   "Move through the full comfortable range under control, as shown start to peak.",
+   "Return slowly to the start position and repeat; keep the same path every rep."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "downward-dog",
+  "name": "Downward Dog",
+  "group": "RECOVERY",
+  "primaryMuscles": [
+   "— (recovery/mobility, not a strength exercise)"
+  ],
+  "secondaryMuscles": [
+   "flexibility",
+   "core"
+  ],
+  "equipment": "Bodyweight",
+  "instructions": [
+   "Set up for the downward dog as pictured, moving slowly into the position.",
+   "Breathe steadily and settle into a comfortable stretch — never force the range.",
+   "Hold, then ease out slowly. Switch sides if the position is one-sided."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "downward-dog-knee-tuck",
+  "name": "Downward Dog Knee Tuck",
+  "group": "RECOVERY",
+  "primaryMuscles": [
+   "— (recovery/mobility, not a strength exercise)"
+  ],
+  "secondaryMuscles": [
+   "flexibility",
+   "core"
+  ],
+  "equipment": "Bodyweight",
+  "instructions": [
+   "Set up for the downward dog knee tuck as pictured, moving slowly into the position.",
+   "Breathe steadily and settle into a comfortable stretch — never force the range.",
+   "Hold, then ease out slowly. Switch sides if the position is one-sided."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "downward-dog-pedal",
+  "name": "Downward Dog Pedal",
+  "group": "RECOVERY",
+  "primaryMuscles": [
+   "— (recovery/mobility, not a strength exercise)"
+  ],
+  "secondaryMuscles": [
+   "flexibility",
+   "core"
+  ],
+  "equipment": "Bodyweight",
+  "instructions": [
+   "Set up for the downward dog pedal as pictured, moving slowly into the position.",
+   "Breathe steadily and settle into a comfortable stretch — never force the range.",
+   "Hold, then ease out slowly. Switch sides if the position is one-sided."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "downward-dog-to-knee-drive",
+  "name": "Downward Dog To Knee Drive",
+  "group": "RECOVERY",
+  "primaryMuscles": [
+   "— (recovery/mobility, not a strength exercise)"
+  ],
+  "secondaryMuscles": [
+   "flexibility",
+   "core"
+  ],
+  "equipment": "Bodyweight",
+  "instructions": [
+   "Set up for the downward dog to knee drive as pictured, moving slowly into the position.",
+   "Breathe steadily and settle into a comfortable stretch — never force the range.",
+   "Hold, then ease out slowly. Switch sides if the position is one-sided."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "downward-dog-to-low-lunge",
+  "name": "Downward Dog To Low Lunge",
+  "group": "RECOVERY",
+  "primaryMuscles": [
+   "— (recovery/mobility, not a strength exercise)"
+  ],
+  "secondaryMuscles": [
+   "flexibility",
+   "core"
+  ],
+  "equipment": "Bodyweight",
+  "instructions": [
+   "Set up for the downward dog to low lunge as pictured, moving slowly into the position.",
+   "Breathe steadily and settle into a comfortable stretch — never force the range.",
+   "Hold, then ease out slowly. Switch sides if the position is one-sided."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "downward-dog-to-plank",
+  "name": "Downward Dog To Plank",
+  "group": "RECOVERY",
+  "primaryMuscles": [
+   "— (recovery/mobility, not a strength exercise)"
+  ],
+  "secondaryMuscles": [
+   "flexibility",
+   "core"
+  ],
+  "equipment": "Bodyweight, Mat",
+  "instructions": [
+   "Set up for the downward dog to plank as pictured, moving slowly into the position.",
+   "Breathe steadily and settle into a comfortable stretch — never force the range.",
+   "Hold, then ease out slowly. Switch sides if the position is one-sided."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "downward-dog-to-upward-dog",
+  "name": "Downward Dog To Upward Dog",
+  "group": "RECOVERY",
+  "primaryMuscles": [
+   "— (recovery/mobility, not a strength exercise)"
+  ],
+  "secondaryMuscles": [
+   "flexibility",
+   "core"
+  ],
+  "equipment": "Bodyweight",
+  "instructions": [
+   "Set up for the downward dog to upward dog as pictured, moving slowly into the position.",
+   "Breathe steadily and settle into a comfortable stretch — never force the range.",
+   "Hold, then ease out slowly. Switch sides if the position is one-sided."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "dumbbell-bench-pull",
+  "name": "Dumbbell Bench Pull",
+  "group": "FUNCTIONAL",
+  "primaryMuscles": [
+   "core"
+  ],
+  "secondaryMuscles": [
+   "glutes",
+   "shoulders"
+  ],
+  "equipment": "Dumbbell",
+  "instructions": [
+   "Set up for the dumbbell bench pull as pictured, braced through the trunk.",
+   "Move through the full comfortable range under control, as shown start to peak.",
+   "Return slowly to the start position and repeat; keep the same path every rep."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "dumbbell-calf-raise",
+  "name": "Dumbbell Calf Raise",
+  "group": "CALVES",
+  "primaryMuscles": [
+   "calves"
+  ],
+  "secondaryMuscles": [
+   "core"
+  ],
+  "equipment": "Dumbbell",
+  "instructions": [
+   "Set up for the dumbbell calf raise as pictured, braced through the trunk.",
+   "Move through the full comfortable range under control, as shown start to peak.",
+   "Return slowly to the start position and repeat; keep the same path every rep."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "dumbbell-clean-and-press",
+  "name": "Dumbbell Clean And Press",
+  "group": "BACK",
+  "primaryMuscles": [
+   "glutes",
+   "hamstrings"
+  ],
+  "secondaryMuscles": [
+   "lats",
+   "traps",
+   "spinal erectors",
+   "core"
+  ],
+  "equipment": "Dumbbell",
+  "instructions": [
+   "Set up for the dumbbell clean and press as pictured, braced through the trunk.",
+   "Move through the full comfortable range under control, as shown start to peak.",
+   "Return slowly to the start position and repeat; keep the same path every rep."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "dumbbell-curl-and-press",
+  "name": "Dumbbell Curl And Press",
+  "group": "BICEPS",
+  "primaryMuscles": [
+   "biceps"
+  ],
+  "secondaryMuscles": [
+   "brachialis",
+   "forearms"
+  ],
+  "equipment": "Dumbbell",
+  "instructions": [
+   "Set up for the dumbbell curl and press as pictured, braced through the trunk.",
+   "Move through the full comfortable range under control, as shown start to peak.",
+   "Return slowly to the start position and repeat; keep the same path every rep."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "dumbbell-deadlift",
+  "name": "Dumbbell Deadlift",
+  "group": "BACK",
+  "primaryMuscles": [
+   "glutes",
+   "hamstrings"
+  ],
+  "secondaryMuscles": [
+   "lats",
+   "traps",
+   "spinal erectors",
+   "core"
+  ],
+  "equipment": "Dumbbell",
+  "instructions": [
+   "Set up for the dumbbell deadlift as pictured, braced through the trunk.",
+   "Move through the full comfortable range under control, as shown start to peak.",
+   "Return slowly to the start position and repeat; keep the same path every rep."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "dumbbell-front-squat",
+  "name": "Dumbbell Front Squat",
+  "group": "QUADRICEPS",
+  "primaryMuscles": [
+   "quadriceps"
+  ],
+  "secondaryMuscles": [
+   "glutes",
+   "hamstrings",
+   "core"
+  ],
+  "equipment": "Dumbbell",
+  "instructions": [
+   "Set up for the dumbbell front squat as pictured, braced through the trunk.",
+   "Move through the full comfortable range under control, as shown start to peak.",
+   "Return slowly to the start position and repeat; keep the same path every rep."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "dumbbell-hip-thrust",
+  "name": "Dumbbell Hip Thrust",
+  "group": "GLUTES",
+  "primaryMuscles": [
+   "glutes"
+  ],
+  "secondaryMuscles": [
+   "gluteus medius",
+   "hamstrings",
+   "core"
+  ],
+  "equipment": "Dumbbell",
+  "instructions": [
+   "Set up for the dumbbell hip thrust as pictured, braced through the trunk.",
+   "Move through the full comfortable range under control, as shown start to peak.",
+   "Return slowly to the start position and repeat; keep the same path every rep."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "dumbbell-pistol-squat",
+  "name": "Dumbbell Pistol Squat",
+  "group": "QUADRICEPS",
+  "primaryMuscles": [
+   "quadriceps"
+  ],
+  "secondaryMuscles": [
+   "glutes",
+   "hamstrings",
+   "core"
+  ],
+  "equipment": "Dumbbell",
+  "instructions": [
+   "Set up for the dumbbell pistol squat as pictured, braced through the trunk.",
+   "Move through the full comfortable range under control, as shown start to peak.",
+   "Return slowly to the start position and repeat; keep the same path every rep."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "dumbbell-push-press",
+  "name": "Dumbbell Push Press",
+  "group": "SHOULDERS",
+  "primaryMuscles": [
+   "anterior deltoid"
+  ],
+  "secondaryMuscles": [
+   "lateral deltoid",
+   "triceps",
+   "core"
+  ],
+  "equipment": "Dumbbell",
+  "instructions": [
+   "Set up for the dumbbell push press as pictured, braced through the trunk.",
+   "Move through the full comfortable range under control, as shown start to peak.",
+   "Return slowly to the start position and repeat; keep the same path every rep."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "dumbbell-snatch",
+  "name": "Dumbbell Snatch",
+  "group": "BACK",
+  "primaryMuscles": [
+   "glutes",
+   "hamstrings"
+  ],
+  "secondaryMuscles": [
+   "lats",
+   "traps",
+   "spinal erectors",
+   "core"
+  ],
+  "equipment": "Dumbbell",
+  "instructions": [
+   "Set up for the dumbbell snatch as pictured, braced through the trunk.",
+   "Move through the full comfortable range under control, as shown start to peak.",
+   "Return slowly to the start position and repeat; keep the same path every rep."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "dumbbell-split-squat",
+  "name": "Dumbbell Split Squat",
+  "group": "QUADRICEPS",
+  "primaryMuscles": [
+   "quadriceps"
+  ],
+  "secondaryMuscles": [
+   "glutes",
+   "hamstrings",
+   "core"
+  ],
+  "equipment": "Dumbbell",
+  "instructions": [
+   "Set up for the dumbbell split squat as pictured, braced through the trunk.",
+   "Move through the full comfortable range under control, as shown start to peak.",
+   "Return slowly to the start position and repeat; keep the same path every rep."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "dumbbell-upright-row",
+  "name": "Dumbbell Upright Row",
+  "group": "SHOULDERS",
+  "primaryMuscles": [
+   "anterior deltoid"
+  ],
+  "secondaryMuscles": [
+   "lateral deltoid",
+   "triceps",
+   "core"
+  ],
+  "equipment": "Dumbbell",
+  "instructions": [
+   "Set up for the dumbbell upright row as pictured, braced through the trunk.",
+   "Move through the full comfortable range under control, as shown start to peak.",
+   "Return slowly to the start position and repeat; keep the same path every rep."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "dumbbell-windmill",
+  "name": "Dumbbell Windmill",
+  "group": "FUNCTIONAL",
+  "primaryMuscles": [
+   "core"
+  ],
+  "secondaryMuscles": [
+   "glutes",
+   "shoulders",
+   "grip"
+  ],
+  "equipment": "Dumbbell",
+  "instructions": [
+   "Set up for the dumbbell windmill as pictured, braced through the trunk.",
+   "Move through the full comfortable range under control, as shown start to peak.",
+   "Return slowly to the start position and repeat; keep the same path every rep."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "eagle-pose",
+  "name": "Eagle Pose",
+  "group": "RECOVERY",
+  "primaryMuscles": [
+   "— (recovery/mobility, not a strength exercise)"
+  ],
+  "secondaryMuscles": [
+   "flexibility",
+   "core"
+  ],
+  "equipment": "Bodyweight, Mat",
+  "instructions": [
+   "Set up for the eagle pose as pictured, moving slowly into the position.",
+   "Breathe steadily and settle into a comfortable stretch — never force the range.",
+   "Hold, then ease out slowly. Switch sides if the position is one-sided."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "easy-pose",
+  "name": "Easy Pose",
+  "group": "RECOVERY",
+  "primaryMuscles": [
+   "— (recovery/mobility, not a strength exercise)"
+  ],
+  "secondaryMuscles": [
+   "flexibility",
+   "core"
+  ],
+  "equipment": "Bodyweight, Mat",
+  "instructions": [
+   "Set up for the easy pose as pictured, moving slowly into the position.",
+   "Breathe steadily and settle into a comfortable stretch — never force the range.",
+   "Hold, then ease out slowly. Switch sides if the position is one-sided."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "extended-side-angle",
+  "name": "Extended Side Angle",
+  "group": "FUNCTIONAL",
+  "primaryMuscles": [
+   "core"
+  ],
+  "secondaryMuscles": [
+   "glutes",
+   "shoulders"
+  ],
+  "equipment": "Bodyweight",
+  "instructions": [
+   "Set up for the extended side angle as pictured, braced through the trunk.",
+   "Move through the full comfortable range under control, as shown start to peak.",
+   "Return slowly to the start position and repeat; keep the same path every rep."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "ez-bar-bench-press",
+  "name": "EZ Bar Bench Press",
+  "group": "CHEST",
+  "primaryMuscles": [
+   "pec major"
+  ],
+  "secondaryMuscles": [
+   "anterior deltoid",
+   "triceps"
+  ],
+  "equipment": "EZ bar, Flat bench",
+  "instructions": [
+   "Set up for the ez bar bench press as pictured, braced through the trunk.",
+   "Move through the full comfortable range under control, as shown start to peak.",
+   "Return slowly to the start position and repeat; keep the same path every rep."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "ez-bar-front-raise",
+  "name": "EZ Bar Front Raise",
+  "group": "SHOULDERS",
+  "primaryMuscles": [
+   "anterior deltoid"
+  ],
+  "secondaryMuscles": [
+   "lateral deltoid",
+   "triceps",
+   "core"
+  ],
+  "equipment": "EZ bar",
+  "instructions": [
+   "Set up for the ez bar front raise as pictured, braced through the trunk.",
+   "Move through the full comfortable range under control, as shown start to peak.",
+   "Return slowly to the start position and repeat; keep the same path every rep."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "ez-bar-overhead-extension",
+  "name": "EZ Bar Overhead Extension",
+  "group": "FUNCTIONAL",
+  "primaryMuscles": [
+   "core"
+  ],
+  "secondaryMuscles": [
+   "glutes",
+   "shoulders"
+  ],
+  "equipment": "EZ bar",
+  "instructions": [
+   "Set up for the ez bar overhead extension as pictured, braced through the trunk.",
+   "Move through the full comfortable range under control, as shown start to peak.",
+   "Return slowly to the start position and repeat; keep the same path every rep."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "ez-bar-pullover",
+  "name": "EZ Bar Pullover",
+  "group": "CHEST",
+  "primaryMuscles": [
+   "pec major"
+  ],
+  "secondaryMuscles": [
+   "anterior deltoid",
+   "triceps"
+  ],
+  "equipment": "EZ bar, Flat bench",
+  "instructions": [
+   "Set up for the ez bar pullover as pictured, braced through the trunk.",
+   "Move through the full comfortable range under control, as shown start to peak.",
+   "Return slowly to the start position and repeat; keep the same path every rep."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "ez-bar-reverse-grip-row",
+  "name": "EZ Bar Reverse Grip Row",
+  "group": "BACK",
+  "primaryMuscles": [
+   "lats"
+  ],
+  "secondaryMuscles": [
+   "rhomboids",
+   "biceps",
+   "upper back"
+  ],
+  "equipment": "EZ bar",
+  "instructions": [
+   "Set up for the ez bar reverse grip row as pictured, braced through the trunk.",
+   "Move through the full comfortable range under control, as shown start to peak.",
+   "Return slowly to the start position and repeat; keep the same path every rep."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "ez-bar-romanian-deadlift",
+  "name": "EZ Bar Romanian Deadlift",
+  "group": "BACK",
+  "primaryMuscles": [
+   "glutes",
+   "hamstrings"
+  ],
+  "secondaryMuscles": [
+   "lats",
+   "traps",
+   "spinal erectors",
+   "core"
+  ],
+  "equipment": "EZ bar",
+  "instructions": [
+   "Set up for the ez bar romanian deadlift as pictured, braced through the trunk.",
+   "Move through the full comfortable range under control, as shown start to peak.",
+   "Return slowly to the start position and repeat; keep the same path every rep."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "ez-bar-wrist-curl",
+  "name": "EZ Bar Wrist Curl",
+  "group": "FOREARMS",
+  "primaryMuscles": [
+   "forearms",
+   "brachioradialis"
+  ],
+  "secondaryMuscles": [
+   "biceps",
+   "grip"
+  ],
+  "equipment": "EZ bar",
+  "instructions": [
+   "Set up for the ez bar wrist curl as pictured, braced through the trunk.",
+   "Move through the full comfortable range under control, as shown start to peak.",
+   "Return slowly to the start position and repeat; keep the same path every rep."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "fire-hydrant",
+  "name": "Fire Hydrant",
+  "group": "GLUTES",
+  "primaryMuscles": [
+   "glutes"
+  ],
+  "secondaryMuscles": [
+   "gluteus medius",
+   "hamstrings",
+   "core"
+  ],
+  "equipment": "Bodyweight, Mat",
+  "instructions": [
+   "Set up for the fire hydrant as pictured, braced through the trunk.",
+   "Move through the full comfortable range under control, as shown start to peak.",
+   "Return slowly to the start position and repeat; keep the same path every rep."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "fish-pose",
+  "name": "Fish Pose",
+  "group": "RECOVERY",
+  "primaryMuscles": [
+   "— (recovery/mobility, not a strength exercise)"
+  ],
+  "secondaryMuscles": [
+   "flexibility",
+   "core"
+  ],
+  "equipment": "Bodyweight, Mat",
+  "instructions": [
+   "Set up for the fish pose as pictured, moving slowly into the position.",
+   "Breathe steadily and settle into a comfortable stretch — never force the range.",
+   "Hold, then ease out slowly. Switch sides if the position is one-sided."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "flexed-arm-hang",
+  "name": "Flexed Arm Hang",
+  "group": "BACK",
+  "primaryMuscles": [
+   "lats"
+  ],
+  "secondaryMuscles": [
+   "rhomboids",
+   "biceps",
+   "upper back"
+  ],
+  "equipment": "Pull-up bar",
+  "instructions": [
+   "Set up for the flexed arm hang as pictured, braced through the trunk.",
+   "Move through the full comfortable range under control, as shown start to peak.",
+   "Return slowly to the start position and repeat; keep the same path every rep."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "floor-ez-bar-press",
+  "name": "Floor EZ Bar Press",
+  "group": "CHEST",
+  "primaryMuscles": [
+   "pec major"
+  ],
+  "secondaryMuscles": [
+   "anterior deltoid",
+   "triceps"
+  ],
+  "equipment": "EZ bar",
+  "instructions": [
+   "Set up for the floor ez bar press as pictured, braced through the trunk.",
+   "Move through the full comfortable range under control, as shown start to peak.",
+   "Return slowly to the start position and repeat; keep the same path every rep."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "floor-kettlebell-pullover",
+  "name": "Floor Kettlebell Pullover",
+  "group": "CHEST",
+  "primaryMuscles": [
+   "pec major"
+  ],
+  "secondaryMuscles": [
+   "anterior deltoid",
+   "triceps"
+  ],
+  "equipment": "Kettlebell, Flat bench",
+  "instructions": [
+   "Set up for the floor kettlebell pullover as pictured, braced through the trunk.",
+   "Move through the full comfortable range under control, as shown start to peak.",
+   "Return slowly to the start position and repeat; keep the same path every rep."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "floor-press",
+  "name": "Floor Press",
+  "group": "CHEST",
+  "primaryMuscles": [
+   "pec major"
+  ],
+  "secondaryMuscles": [
+   "anterior deltoid",
+   "triceps"
+  ],
+  "equipment": "Barbell, Flat bench",
+  "instructions": [
+   "Set up for the floor press as pictured, braced through the trunk.",
+   "Move through the full comfortable range under control, as shown start to peak.",
+   "Return slowly to the start position and repeat; keep the same path every rep."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "frog-stretch",
+  "name": "Frog Stretch",
+  "group": "RECOVERY",
+  "primaryMuscles": [
+   "— (recovery/mobility, not a strength exercise)"
+  ],
+  "secondaryMuscles": [
+   "flexibility",
+   "core"
+  ],
+  "equipment": "Bodyweight, Mat",
+  "instructions": [
+   "Set up for the frog stretch as pictured, moving slowly into the position.",
+   "Breathe steadily and settle into a comfortable stretch — never force the range.",
+   "Hold, then ease out slowly. Switch sides if the position is one-sided."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "glute-bridge-hold",
+  "name": "Glute Bridge Hold",
+  "group": "GLUTES",
+  "primaryMuscles": [
+   "glutes"
+  ],
+  "secondaryMuscles": [
+   "gluteus medius",
+   "hamstrings",
+   "core"
+  ],
+  "equipment": "Bodyweight, Mat",
+  "instructions": [
+   "Set up for the glute bridge hold as pictured, braced through the trunk.",
+   "Hold the position with steady breathing, keeping the shape shown.",
+   "Stop the set when the position can no longer be held cleanly."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "glute-kickback",
+  "name": "Glute Kickback",
+  "group": "TRICEPS",
+  "primaryMuscles": [
+   "triceps"
+  ],
+  "secondaryMuscles": [
+   "anterior deltoid",
+   "pec major"
+  ],
+  "equipment": "Bodyweight",
+  "instructions": [
+   "Set up for the glute kickback as pictured, braced through the trunk.",
+   "Move through the full comfortable range under control, as shown start to peak.",
+   "Return slowly to the start position and repeat; keep the same path every rep."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "glute-kickback-hold",
+  "name": "Glute Kickback Hold",
+  "group": "TRICEPS",
+  "primaryMuscles": [
+   "triceps"
+  ],
+  "secondaryMuscles": [
+   "anterior deltoid",
+   "pec major"
+  ],
+  "equipment": "Bodyweight",
+  "instructions": [
+   "Set up for the glute kickback hold as pictured, braced through the trunk.",
+   "Hold the position with steady breathing, keeping the shape shown.",
+   "Stop the set when the position can no longer be held cleanly."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "hack-squat-calf-raise",
+  "name": "Hack Squat Calf Raise",
+  "group": "CALVES",
+  "primaryMuscles": [
+   "calves"
+  ],
+  "secondaryMuscles": [
+   "core"
+  ],
+  "equipment": "Bodyweight",
+  "instructions": [
+   "Set up for the hack squat calf raise as pictured, braced through the trunk.",
+   "Move through the full comfortable range under control, as shown start to peak.",
+   "Return slowly to the start position and repeat; keep the same path every rep."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "half-kneeling-hip-flexor-rock",
+  "name": "Half Kneeling Hip Flexor Rock",
+  "group": "RECOVERY",
+  "primaryMuscles": [
+   "— (recovery/mobility, not a strength exercise)"
+  ],
+  "secondaryMuscles": [
+   "flexibility",
+   "core"
+  ],
+  "equipment": "Bodyweight",
+  "instructions": [
+   "Set up for the half kneeling hip flexor rock as pictured, moving slowly into the position.",
+   "Breathe steadily and settle into a comfortable stretch — never force the range.",
+   "Hold, then ease out slowly. Switch sides if the position is one-sided."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "half-moon-pose",
+  "name": "Half Moon Pose",
+  "group": "RECOVERY",
+  "primaryMuscles": [
+   "— (recovery/mobility, not a strength exercise)"
+  ],
+  "secondaryMuscles": [
+   "flexibility",
+   "core"
+  ],
+  "equipment": "Bodyweight, Mat",
+  "instructions": [
+   "Set up for the half moon pose as pictured, moving slowly into the position.",
+   "Breathe steadily and settle into a comfortable stretch — never force the range.",
+   "Hold, then ease out slowly. Switch sides if the position is one-sided."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "handstand-hold",
+  "name": "Handstand Hold",
+  "group": "FUNCTIONAL",
+  "primaryMuscles": [
+   "core"
+  ],
+  "secondaryMuscles": [
+   "glutes",
+   "shoulders",
+   "grip"
+  ],
+  "equipment": "Bodyweight",
+  "instructions": [
+   "Set up for the handstand hold as pictured, braced through the trunk.",
+   "Hold the position with steady breathing, keeping the shape shown.",
+   "Stop the set when the position can no longer be held cleanly."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "handstand-push-ups",
+  "name": "Handstand Push Ups",
+  "group": "SHOULDERS",
+  "primaryMuscles": [
+   "anterior deltoid"
+  ],
+  "secondaryMuscles": [
+   "lateral deltoid",
+   "triceps",
+   "core"
+  ],
+  "equipment": "Bodyweight",
+  "instructions": [
+   "Set up for the handstand push ups as pictured, braced through the trunk.",
+   "Hold the position with steady breathing, keeping the shape shown.",
+   "Stop the set when the position can no longer be held cleanly."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "hang-clean",
+  "name": "Hang Clean",
+  "group": "BACK",
+  "primaryMuscles": [
+   "glutes",
+   "hamstrings"
+  ],
+  "secondaryMuscles": [
+   "lats",
+   "traps",
+   "spinal erectors",
+   "core"
+  ],
+  "equipment": "Barbell",
+  "instructions": [
+   "Set up for the hang clean as pictured, braced through the trunk.",
+   "Move through the full comfortable range under control, as shown start to peak.",
+   "Return slowly to the start position and repeat; keep the same path every rep."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "hang-power-clean",
+  "name": "Hang Power Clean",
+  "group": "BACK",
+  "primaryMuscles": [
+   "glutes",
+   "hamstrings"
+  ],
+  "secondaryMuscles": [
+   "lats",
+   "traps",
+   "spinal erectors",
+   "core"
+  ],
+  "equipment": "Barbell",
+  "instructions": [
+   "Set up for the hang power clean as pictured, braced through the trunk.",
+   "Move through the full comfortable range under control, as shown start to peak.",
+   "Return slowly to the start position and repeat; keep the same path every rep."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "hang-snatch",
+  "name": "Hang Snatch",
+  "group": "BACK",
+  "primaryMuscles": [
+   "glutes",
+   "hamstrings"
+  ],
+  "secondaryMuscles": [
+   "lats",
+   "traps",
+   "spinal erectors",
+   "core"
+  ],
+  "equipment": "Barbell",
+  "instructions": [
+   "Set up for the hang snatch as pictured, braced through the trunk.",
+   "Move through the full comfortable range under control, as shown start to peak.",
+   "Return slowly to the start position and repeat; keep the same path every rep."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "hanging-l-sit",
+  "name": "Hanging L Sit",
+  "group": "ABS / CORE",
+  "primaryMuscles": [
+   "rectus abdominis"
+  ],
+  "secondaryMuscles": [
+   "hip flexors",
+   "obliques",
+   "core"
+  ],
+  "equipment": "Pull-up bar",
+  "instructions": [
+   "Set up for the hanging l sit as pictured, braced through the trunk.",
+   "Hold the position with steady breathing, keeping the shape shown.",
+   "Stop the set when the position can no longer be held cleanly."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "hanging-pike",
+  "name": "Hanging Pike",
+  "group": "ABS / CORE",
+  "primaryMuscles": [
+   "rectus abdominis"
+  ],
+  "secondaryMuscles": [
+   "hip flexors",
+   "obliques",
+   "core"
+  ],
+  "equipment": "Pull-up bar",
+  "instructions": [
+   "Set up for the hanging pike as pictured, braced through the trunk.",
+   "Move through the full comfortable range under control, as shown start to peak.",
+   "Return slowly to the start position and repeat; keep the same path every rep."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "hanging-tuck-hold",
+  "name": "Hanging Tuck Hold",
+  "group": "ABS / CORE",
+  "primaryMuscles": [
+   "rectus abdominis"
+  ],
+  "secondaryMuscles": [
+   "hip flexors",
+   "obliques",
+   "core"
+  ],
+  "equipment": "Pull-up bar",
+  "instructions": [
+   "Set up for the hanging tuck hold as pictured, braced through the trunk.",
+   "Hold the position with steady breathing, keeping the shape shown.",
+   "Stop the set when the position can no longer be held cleanly."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "happy-baby",
+  "name": "Happy Baby",
+  "group": "RECOVERY",
+  "primaryMuscles": [
+   "— (recovery/mobility, not a strength exercise)"
+  ],
+  "secondaryMuscles": [
+   "flexibility",
+   "core"
+  ],
+  "equipment": "Bodyweight",
+  "instructions": [
+   "Set up for the happy baby as pictured, moving slowly into the position.",
+   "Breathe steadily and settle into a comfortable stretch — never force the range.",
+   "Hold, then ease out slowly. Switch sides if the position is one-sided."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "head-to-knee-pose",
+  "name": "Head To Knee Pose",
+  "group": "RECOVERY",
+  "primaryMuscles": [
+   "— (recovery/mobility, not a strength exercise)"
+  ],
+  "secondaryMuscles": [
+   "flexibility",
+   "core"
+  ],
+  "equipment": "Bodyweight, Mat",
+  "instructions": [
+   "Set up for the head to knee pose as pictured, moving slowly into the position.",
+   "Breathe steadily and settle into a comfortable stretch — never force the range.",
+   "Hold, then ease out slowly. Switch sides if the position is one-sided."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "heel-elevated-squat",
+  "name": "Heel Elevated Squat",
+  "group": "QUADRICEPS",
+  "primaryMuscles": [
+   "quadriceps"
+  ],
+  "secondaryMuscles": [
+   "glutes",
+   "hamstrings",
+   "core"
+  ],
+  "equipment": "Bodyweight",
+  "instructions": [
+   "Set up for the heel elevated squat as pictured, braced through the trunk.",
+   "Move through the full comfortable range under control, as shown start to peak.",
+   "Return slowly to the start position and repeat; keep the same path every rep."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "heel-flicks",
+  "name": "Heel Flicks",
+  "group": "CARDIO",
+  "primaryMuscles": [
+   "quadriceps",
+   "glutes"
+  ],
+  "secondaryMuscles": [
+   "calves",
+   "core",
+   "shoulders"
+  ],
+  "equipment": "Bodyweight",
+  "instructions": [
+   "Set up for the heel flicks as pictured.",
+   "Move at a steady, controlled pace you can sustain for the set.",
+   "Keep posture tall and breathing rhythmic throughout."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "heel-to-toe-walk",
+  "name": "Heel To Toe Walk",
+  "group": "RECOVERY",
+  "primaryMuscles": [
+   "— (recovery/mobility, not a strength exercise)"
+  ],
+  "secondaryMuscles": [
+   "flexibility",
+   "core"
+  ],
+  "equipment": "Bodyweight",
+  "instructions": [
+   "Set up for the heel to toe walk as pictured, moving slowly into the position.",
+   "Breathe steadily and settle into a comfortable stretch — never force the range.",
+   "Hold, then ease out slowly. Switch sides if the position is one-sided."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "heel-touches",
+  "name": "Heel Touches",
+  "group": "ABS / CORE",
+  "primaryMuscles": [
+   "rectus abdominis"
+  ],
+  "secondaryMuscles": [
+   "hip flexors",
+   "obliques",
+   "core"
+  ],
+  "equipment": "Bodyweight",
+  "instructions": [
+   "Set up for the heel touches as pictured, braced through the trunk.",
+   "Move through the full comfortable range under control, as shown start to peak.",
+   "Return slowly to the start position and repeat; keep the same path every rep."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "hero-pose",
+  "name": "Hero Pose",
+  "group": "RECOVERY",
+  "primaryMuscles": [
+   "— (recovery/mobility, not a strength exercise)"
+  ],
+  "secondaryMuscles": [
+   "flexibility",
+   "core"
+  ],
+  "equipment": "Bodyweight, Mat",
+  "instructions": [
+   "Set up for the hero pose as pictured, moving slowly into the position.",
+   "Breathe steadily and settle into a comfortable stretch — never force the range.",
+   "Hold, then ease out slowly. Switch sides if the position is one-sided."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "high-knees",
+  "name": "High Knees",
+  "group": "CARDIO",
+  "primaryMuscles": [
+   "quadriceps",
+   "glutes"
+  ],
+  "secondaryMuscles": [
+   "calves",
+   "core",
+   "shoulders"
+  ],
+  "equipment": "Bodyweight",
+  "instructions": [
+   "Set up for the high knees as pictured.",
+   "Move at a steady, controlled pace you can sustain for the set.",
+   "Keep posture tall and breathing rhythmic throughout."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "high-plank",
+  "name": "High Plank",
+  "group": "ABS / CORE",
+  "primaryMuscles": [
+   "transverse abdominis"
+  ],
+  "secondaryMuscles": [
+   "rectus abdominis",
+   "obliques",
+   "core"
+  ],
+  "equipment": "Bodyweight, Mat",
+  "instructions": [
+   "Set up for the high plank as pictured, braced through the trunk.",
+   "Hold the position with steady breathing, keeping the shape shown.",
+   "Stop the set when the position can no longer be held cleanly."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "horizontal-leg-press",
+  "name": "Horizontal Leg Press",
+  "group": "QUADRICEPS",
+  "primaryMuscles": [
+   "quadriceps"
+  ],
+  "secondaryMuscles": [
+   "glutes",
+   "hamstrings",
+   "core"
+  ],
+  "equipment": "Bodyweight",
+  "instructions": [
+   "Set up for the horizontal leg press as pictured, braced through the trunk.",
+   "Move through the full comfortable range under control, as shown start to peak.",
+   "Return slowly to the start position and repeat; keep the same path every rep."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "human-flag",
+  "name": "Human Flag",
+  "group": "BACK",
+  "primaryMuscles": [
+   "lats"
+  ],
+  "secondaryMuscles": [
+   "rhomboids",
+   "biceps",
+   "upper back"
+  ],
+  "equipment": "Pull-up bar",
+  "instructions": [
+   "Set up for the human flag as pictured, braced through the trunk.",
+   "Move through the full comfortable range under control, as shown start to peak.",
+   "Return slowly to the start position and repeat; keep the same path every rep."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "hyperextension-hold-bench",
+  "name": "Hyperextension Hold Bench",
+  "group": "BACK",
+  "primaryMuscles": [
+   "lats"
+  ],
+  "secondaryMuscles": [
+   "rhomboids",
+   "biceps",
+   "upper back"
+  ],
+  "equipment": "Bodyweight",
+  "instructions": [
+   "Set up for the hyperextension hold bench as pictured, braced through the trunk.",
+   "Hold the position with steady breathing, keeping the shape shown.",
+   "Stop the set when the position can no longer be held cleanly."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "inchworm",
+  "name": "Inchworm",
+  "group": "CARDIO",
+  "primaryMuscles": [
+   "quadriceps",
+   "glutes"
+  ],
+  "secondaryMuscles": [
+   "calves",
+   "core",
+   "shoulders"
+  ],
+  "equipment": "Bodyweight",
+  "instructions": [
+   "Set up for the inchworm as pictured.",
+   "Move at a steady, controlled pace you can sustain for the set.",
+   "Keep posture tall and breathing rhythmic throughout."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "incline-bench-ez-bar-press",
+  "name": "Incline Bench EZ Bar Press",
+  "group": "CHEST",
+  "primaryMuscles": [
+   "pec major"
+  ],
+  "secondaryMuscles": [
+   "anterior deltoid",
+   "triceps"
+  ],
+  "equipment": "EZ bar, Incline bench",
+  "instructions": [
+   "Set up for the incline bench ez bar press as pictured, braced through the trunk.",
+   "Move through the full comfortable range under control, as shown start to peak.",
+   "Return slowly to the start position and repeat; keep the same path every rep."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "incline-hammer-curl",
+  "name": "Incline Hammer Curl",
+  "group": "FOREARMS",
+  "primaryMuscles": [
+   "forearms",
+   "brachioradialis"
+  ],
+  "secondaryMuscles": [
+   "biceps",
+   "grip"
+  ],
+  "equipment": "Flat bench",
+  "instructions": [
+   "Set up for the incline hammer curl as pictured, braced through the trunk.",
+   "Move through the full comfortable range under control, as shown start to peak.",
+   "Return slowly to the start position and repeat; keep the same path every rep."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "incline-plank-hold",
+  "name": "Incline Plank Hold",
+  "group": "ABS / CORE",
+  "primaryMuscles": [
+   "transverse abdominis"
+  ],
+  "secondaryMuscles": [
+   "rectus abdominis",
+   "obliques",
+   "core"
+  ],
+  "equipment": "Bodyweight, Incline bench",
+  "instructions": [
+   "Set up for the incline plank hold as pictured, braced through the trunk.",
+   "Hold the position with steady breathing, keeping the shape shown.",
+   "Stop the set when the position can no longer be held cleanly."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "isometric-neck-side",
+  "name": "Isometric Neck Side",
+  "group": "NECK",
+  "primaryMuscles": [
+   "neck flexors"
+  ],
+  "secondaryMuscles": [
+   "neck extensors"
+  ],
+  "equipment": "Bodyweight",
+  "instructions": [
+   "Set up for the isometric neck side as pictured, braced through the trunk.",
+   "Move through the full comfortable range under control, as shown start to peak.",
+   "Return slowly to the start position and repeat; keep the same path every rep."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "isometric-split-squat",
+  "name": "Isometric Split Squat",
+  "group": "QUADRICEPS",
+  "primaryMuscles": [
+   "quadriceps"
+  ],
+  "secondaryMuscles": [
+   "glutes",
+   "hamstrings",
+   "core"
+  ],
+  "equipment": "Bodyweight",
+  "instructions": [
+   "Set up for the isometric split squat as pictured, braced through the trunk.",
+   "Move through the full comfortable range under control, as shown start to peak.",
+   "Return slowly to the start position and repeat; keep the same path every rep."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "jackknife-sit-up",
+  "name": "Jackknife Sit Up",
+  "group": "ABS / CORE",
+  "primaryMuscles": [
+   "rectus abdominis"
+  ],
+  "secondaryMuscles": [
+   "hip flexors",
+   "obliques",
+   "core"
+  ],
+  "equipment": "Bodyweight",
+  "instructions": [
+   "Set up for the jackknife sit up as pictured, braced through the trunk.",
+   "Move through the full comfortable range under control, as shown start to peak.",
+   "Return slowly to the start position and repeat; keep the same path every rep."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "jefferson-curl",
+  "name": "Jefferson Curl",
+  "group": "BICEPS",
+  "primaryMuscles": [
+   "biceps"
+  ],
+  "secondaryMuscles": [
+   "brachialis",
+   "forearms"
+  ],
+  "equipment": "Barbell",
+  "instructions": [
+   "Set up for the jefferson curl as pictured, braced through the trunk.",
+   "Move through the full comfortable range under control, as shown start to peak.",
+   "Return slowly to the start position and repeat; keep the same path every rep."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "jump-squat",
+  "name": "Jump Squat",
+  "group": "QUADRICEPS",
+  "primaryMuscles": [
+   "quadriceps"
+  ],
+  "secondaryMuscles": [
+   "glutes",
+   "hamstrings",
+   "core"
+  ],
+  "equipment": "Bodyweight",
+  "instructions": [
+   "Set up for the jump squat as pictured, braced through the trunk.",
+   "Move through the full comfortable range under control, as shown start to peak.",
+   "Return slowly to the start position and repeat; keep the same path every rep."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "jumping-jacks",
+  "name": "Jumping Jacks",
+  "group": "CARDIO",
+  "primaryMuscles": [
+   "quadriceps",
+   "glutes"
+  ],
+  "secondaryMuscles": [
+   "calves",
+   "core",
+   "shoulders"
+  ],
+  "equipment": "Bodyweight",
+  "instructions": [
+   "Set up for the jumping jacks as pictured.",
+   "Move at a steady, controlled pace you can sustain for the set.",
+   "Keep posture tall and breathing rhythmic throughout."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "kettlebell-close-grip-floor-press",
+  "name": "Kettlebell Close Grip Floor Press",
+  "group": "CHEST",
+  "primaryMuscles": [
+   "pec major"
+  ],
+  "secondaryMuscles": [
+   "anterior deltoid",
+   "triceps"
+  ],
+  "equipment": "Kettlebell, Flat bench",
+  "instructions": [
+   "Set up for the kettlebell close grip floor press as pictured, braced through the trunk.",
+   "Move through the full comfortable range under control, as shown start to peak.",
+   "Return slowly to the start position and repeat; keep the same path every rep."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "kettlebell-curl",
+  "name": "Kettlebell Curl",
+  "group": "BICEPS",
+  "primaryMuscles": [
+   "biceps"
+  ],
+  "secondaryMuscles": [
+   "brachialis",
+   "forearms"
+  ],
+  "equipment": "Kettlebell",
+  "instructions": [
+   "Set up for the kettlebell curl as pictured, braced through the trunk.",
+   "Move through the full comfortable range under control, as shown start to peak.",
+   "Return slowly to the start position and repeat; keep the same path every rep."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "kettlebell-floor-press",
+  "name": "Kettlebell Floor Press",
+  "group": "CHEST",
+  "primaryMuscles": [
+   "pec major"
+  ],
+  "secondaryMuscles": [
+   "anterior deltoid",
+   "triceps"
+  ],
+  "equipment": "Kettlebell, Flat bench",
+  "instructions": [
+   "Set up for the kettlebell floor press as pictured, braced through the trunk.",
+   "Move through the full comfortable range under control, as shown start to peak.",
+   "Return slowly to the start position and repeat; keep the same path every rep."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "kettlebell-goblet-lunge",
+  "name": "Kettlebell Goblet Lunge",
+  "group": "QUADRICEPS",
+  "primaryMuscles": [
+   "quadriceps"
+  ],
+  "secondaryMuscles": [
+   "glutes",
+   "hamstrings",
+   "core"
+  ],
+  "equipment": "Kettlebell",
+  "instructions": [
+   "Set up for the kettlebell goblet lunge as pictured, braced through the trunk.",
+   "Move through the full comfortable range under control, as shown start to peak.",
+   "Return slowly to the start position and repeat; keep the same path every rep."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "kettlebell-hammer-curl",
+  "name": "Kettlebell Hammer Curl",
+  "group": "FOREARMS",
+  "primaryMuscles": [
+   "forearms",
+   "brachioradialis"
+  ],
+  "secondaryMuscles": [
+   "biceps",
+   "grip"
+  ],
+  "equipment": "Kettlebell",
+  "instructions": [
+   "Set up for the kettlebell hammer curl as pictured, braced through the trunk.",
+   "Move through the full comfortable range under control, as shown start to peak.",
+   "Return slowly to the start position and repeat; keep the same path every rep."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "kettlebell-hip-thrust",
+  "name": "Kettlebell Hip Thrust",
+  "group": "GLUTES",
+  "primaryMuscles": [
+   "glutes"
+  ],
+  "secondaryMuscles": [
+   "gluteus medius",
+   "hamstrings",
+   "core"
+  ],
+  "equipment": "Kettlebell",
+  "instructions": [
+   "Set up for the kettlebell hip thrust as pictured, braced through the trunk.",
+   "Move through the full comfortable range under control, as shown start to peak.",
+   "Return slowly to the start position and repeat; keep the same path every rep."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "kettlebell-kickstand-deadlift",
+  "name": "Kettlebell Kickstand Deadlift",
+  "group": "BACK",
+  "primaryMuscles": [
+   "glutes",
+   "hamstrings"
+  ],
+  "secondaryMuscles": [
+   "lats",
+   "traps",
+   "spinal erectors",
+   "core"
+  ],
+  "equipment": "Kettlebell",
+  "instructions": [
+   "Set up for the kettlebell kickstand deadlift as pictured, braced through the trunk.",
+   "Hold the position with steady breathing, keeping the shape shown.",
+   "Stop the set when the position can no longer be held cleanly."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "kettlebell-lunge-press",
+  "name": "Kettlebell Lunge Press",
+  "group": "QUADRICEPS",
+  "primaryMuscles": [
+   "quadriceps"
+  ],
+  "secondaryMuscles": [
+   "glutes",
+   "hamstrings",
+   "core"
+  ],
+  "equipment": "Kettlebell",
+  "instructions": [
+   "Set up for the kettlebell lunge press as pictured, braced through the trunk.",
+   "Move through the full comfortable range under control, as shown start to peak.",
+   "Return slowly to the start position and repeat; keep the same path every rep."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "kettlebell-offset-reverse-lunge-and-press",
+  "name": "Kettlebell Offset Reverse Lunge And Press",
+  "group": "QUADRICEPS",
+  "primaryMuscles": [
+   "quadriceps"
+  ],
+  "secondaryMuscles": [
+   "glutes",
+   "hamstrings",
+   "core"
+  ],
+  "equipment": "Kettlebell",
+  "instructions": [
+   "Set up for the kettlebell offset reverse lunge and press as pictured, braced through the trunk.",
+   "Move through the full comfortable range under control, as shown start to peak.",
+   "Return slowly to the start position and repeat; keep the same path every rep."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "kettlebell-overhead-carry",
+  "name": "Kettlebell Overhead Carry",
+  "group": "BACK",
+  "primaryMuscles": [
+   "traps"
+  ],
+  "secondaryMuscles": [
+   "forearms",
+   "grip",
+   "core"
+  ],
+  "equipment": "Kettlebell",
+  "instructions": [
+   "Set up for the kettlebell overhead carry as pictured, braced through the trunk.",
+   "Hold the position with steady breathing, keeping the shape shown.",
+   "Stop the set when the position can no longer be held cleanly."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "kettlebell-overhead-hold",
+  "name": "Kettlebell Overhead Hold",
+  "group": "BACK",
+  "primaryMuscles": [
+   "traps"
+  ],
+  "secondaryMuscles": [
+   "forearms",
+   "grip",
+   "core"
+  ],
+  "equipment": "Kettlebell",
+  "instructions": [
+   "Set up for the kettlebell overhead hold as pictured, braced through the trunk.",
+   "Hold the position with steady breathing, keeping the shape shown.",
+   "Stop the set when the position can no longer be held cleanly."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "kettlebell-overhead-tricep-extension",
+  "name": "Kettlebell Overhead Triceps Extension",
+  "group": "TRICEPS",
+  "primaryMuscles": [
+   "triceps"
+  ],
+  "secondaryMuscles": [
+   "anterior deltoid",
+   "pec major"
+  ],
+  "equipment": "Kettlebell",
+  "instructions": [
+   "Set up for the kettlebell overhead triceps extension as pictured, braced through the trunk.",
+   "Move through the full comfortable range under control, as shown start to peak.",
+   "Return slowly to the start position and repeat; keep the same path every rep."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "kettlebell-pistol-squat",
+  "name": "Kettlebell Pistol Squat",
+  "group": "QUADRICEPS",
+  "primaryMuscles": [
+   "quadriceps"
+  ],
+  "secondaryMuscles": [
+   "glutes",
+   "hamstrings",
+   "core"
+  ],
+  "equipment": "Kettlebell",
+  "instructions": [
+   "Set up for the kettlebell pistol squat as pictured, braced through the trunk.",
+   "Move through the full comfortable range under control, as shown start to peak.",
+   "Return slowly to the start position and repeat; keep the same path every rep."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "kettlebell-pullover",
+  "name": "Kettlebell Pullover",
+  "group": "CHEST",
+  "primaryMuscles": [
+   "pec major"
+  ],
+  "secondaryMuscles": [
+   "anterior deltoid",
+   "triceps"
+  ],
+  "equipment": "Kettlebell, Flat bench",
+  "instructions": [
+   "Set up for the kettlebell pullover as pictured, braced through the trunk.",
+   "Move through the full comfortable range under control, as shown start to peak.",
+   "Return slowly to the start position and repeat; keep the same path every rep."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "kettlebell-rack-hold",
+  "name": "Kettlebell Rack Hold",
+  "group": "BACK",
+  "primaryMuscles": [
+   "traps"
+  ],
+  "secondaryMuscles": [
+   "forearms",
+   "grip",
+   "core"
+  ],
+  "equipment": "Kettlebell",
+  "instructions": [
+   "Set up for the kettlebell rack hold as pictured, braced through the trunk.",
+   "Hold the position with steady breathing, keeping the shape shown.",
+   "Stop the set when the position can no longer be held cleanly."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "kettlebell-reverse-lunge",
+  "name": "Kettlebell Reverse Lunge",
+  "group": "QUADRICEPS",
+  "primaryMuscles": [
+   "quadriceps"
+  ],
+  "secondaryMuscles": [
+   "glutes",
+   "hamstrings",
+   "core"
+  ],
+  "equipment": "Kettlebell",
+  "instructions": [
+   "Set up for the kettlebell reverse lunge as pictured, braced through the trunk.",
+   "Move through the full comfortable range under control, as shown start to peak.",
+   "Return slowly to the start position and repeat; keep the same path every rep."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "kettlebell-reverse-wrist-curl",
+  "name": "Kettlebell Reverse Wrist Curl",
+  "group": "FOREARMS",
+  "primaryMuscles": [
+   "forearms",
+   "brachioradialis"
+  ],
+  "secondaryMuscles": [
+   "biceps",
+   "grip"
+  ],
+  "equipment": "Kettlebell",
+  "instructions": [
+   "Set up for the kettlebell reverse wrist curl as pictured, braced through the trunk.",
+   "Move through the full comfortable range under control, as shown start to peak.",
+   "Return slowly to the start position and repeat; keep the same path every rep."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "kettlebell-rotational-lunge",
+  "name": "Kettlebell Rotational Lunge",
+  "group": "QUADRICEPS",
+  "primaryMuscles": [
+   "quadriceps"
+  ],
+  "secondaryMuscles": [
+   "glutes",
+   "hamstrings",
+   "core"
+  ],
+  "equipment": "Kettlebell",
+  "instructions": [
+   "Set up for the kettlebell rotational lunge as pictured, braced through the trunk.",
+   "Move through the full comfortable range under control, as shown start to peak.",
+   "Return slowly to the start position and repeat; keep the same path every rep."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "kettlebell-russian-twist",
+  "name": "Kettlebell Russian Twist",
+  "group": "ABS / CORE",
+  "primaryMuscles": [
+   "obliques"
+  ],
+  "secondaryMuscles": [
+   "rectus abdominis",
+   "core"
+  ],
+  "equipment": "Kettlebell",
+  "instructions": [
+   "Set up for the kettlebell russian twist as pictured, braced through the trunk.",
+   "Move through the full comfortable range under control, as shown start to peak.",
+   "Return slowly to the start position and repeat; keep the same path every rep."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "kettlebell-shrug",
+  "name": "Kettlebell Shrug",
+  "group": "BACK",
+  "primaryMuscles": [
+   "traps"
+  ],
+  "secondaryMuscles": [
+   "forearms",
+   "grip",
+   "core"
+  ],
+  "equipment": "Kettlebell",
+  "instructions": [
+   "Set up for the kettlebell shrug as pictured, braced through the trunk.",
+   "Move through the full comfortable range under control, as shown start to peak.",
+   "Return slowly to the start position and repeat; keep the same path every rep."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "kettlebell-single-leg-deadlift",
+  "name": "Kettlebell Single Leg Deadlift",
+  "group": "BACK",
+  "primaryMuscles": [
+   "glutes",
+   "hamstrings"
+  ],
+  "secondaryMuscles": [
+   "lats",
+   "traps",
+   "spinal erectors",
+   "core"
+  ],
+  "equipment": "Kettlebell",
+  "instructions": [
+   "Set up for the kettlebell single leg deadlift as pictured, braced through the trunk.",
+   "Move through the full comfortable range under control, as shown start to peak.",
+   "Return slowly to the start position and repeat; keep the same path every rep."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "kettlebell-skull-crusher",
+  "name": "Kettlebell Skull Crusher",
+  "group": "TRICEPS",
+  "primaryMuscles": [
+   "triceps"
+  ],
+  "secondaryMuscles": [
+   "anterior deltoid",
+   "pec major"
+  ],
+  "equipment": "Kettlebell, Flat bench",
+  "instructions": [
+   "Set up for the kettlebell skull crusher as pictured, braced through the trunk.",
+   "Move through the full comfortable range under control, as shown start to peak.",
+   "Return slowly to the start position and repeat; keep the same path every rep."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "kettlebell-squat",
+  "name": "Kettlebell Squat",
+  "group": "QUADRICEPS",
+  "primaryMuscles": [
+   "quadriceps"
+  ],
+  "secondaryMuscles": [
+   "glutes",
+   "hamstrings",
+   "core"
+  ],
+  "equipment": "Kettlebell",
+  "instructions": [
+   "Set up for the kettlebell squat as pictured, braced through the trunk.",
+   "Move through the full comfortable range under control, as shown start to peak.",
+   "Return slowly to the start position and repeat; keep the same path every rep."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "kettlebell-sumo-deadlift",
+  "name": "Kettlebell Sumo Deadlift",
+  "group": "BACK",
+  "primaryMuscles": [
+   "glutes",
+   "hamstrings"
+  ],
+  "secondaryMuscles": [
+   "lats",
+   "traps",
+   "spinal erectors",
+   "core"
+  ],
+  "equipment": "Kettlebell",
+  "instructions": [
+   "Set up for the kettlebell sumo deadlift as pictured, braced through the trunk.",
+   "Move through the full comfortable range under control, as shown start to peak.",
+   "Return slowly to the start position and repeat; keep the same path every rep."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "kettlebell-sumo-high-pull",
+  "name": "Kettlebell Sumo High Pull",
+  "group": "FUNCTIONAL",
+  "primaryMuscles": [
+   "core"
+  ],
+  "secondaryMuscles": [
+   "glutes",
+   "shoulders"
+  ],
+  "equipment": "Kettlebell",
+  "instructions": [
+   "Set up for the kettlebell sumo high pull as pictured, braced through the trunk.",
+   "Move through the full comfortable range under control, as shown start to peak.",
+   "Return slowly to the start position and repeat; keep the same path every rep."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "kettlebell-svend-press",
+  "name": "Kettlebell Svend Press",
+  "group": "SHOULDERS",
+  "primaryMuscles": [
+   "anterior deltoid"
+  ],
+  "secondaryMuscles": [
+   "lateral deltoid",
+   "triceps",
+   "core"
+  ],
+  "equipment": "Kettlebell",
+  "instructions": [
+   "Set up for the kettlebell svend press as pictured, braced through the trunk.",
+   "Move through the full comfortable range under control, as shown start to peak.",
+   "Return slowly to the start position and repeat; keep the same path every rep."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "kettlebell-swing-clean",
+  "name": "Kettlebell Swing Clean",
+  "group": "BACK",
+  "primaryMuscles": [
+   "glutes",
+   "hamstrings"
+  ],
+  "secondaryMuscles": [
+   "lats",
+   "traps",
+   "spinal erectors",
+   "core"
+  ],
+  "equipment": "Kettlebell",
+  "instructions": [
+   "Set up for the kettlebell swing clean as pictured, braced through the trunk.",
+   "Move through the full comfortable range under control, as shown start to peak.",
+   "Return slowly to the start position and repeat; keep the same path every rep."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "kettlebell-tibialis-raise",
+  "name": "Kettlebell Tibialis Raise",
+  "group": "CALVES",
+  "primaryMuscles": [
+   "calves"
+  ],
+  "secondaryMuscles": [
+   "core"
+  ],
+  "equipment": "Kettlebell",
+  "instructions": [
+   "Set up for the kettlebell tibialis raise as pictured, braced through the trunk.",
+   "Move through the full comfortable range under control, as shown start to peak.",
+   "Return slowly to the start position and repeat; keep the same path every rep."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "kettlebell-windmills",
+  "name": "Kettlebell Windmills",
+  "group": "FUNCTIONAL",
+  "primaryMuscles": [
+   "core"
+  ],
+  "secondaryMuscles": [
+   "glutes",
+   "shoulders",
+   "grip"
+  ],
+  "equipment": "Kettlebell",
+  "instructions": [
+   "Set up for the kettlebell windmills as pictured, braced through the trunk.",
+   "Move through the full comfortable range under control, as shown start to peak.",
+   "Return slowly to the start position and repeat; keep the same path every rep."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "kettlebell-wrist-curl",
+  "name": "Kettlebell Wrist Curl",
+  "group": "FOREARMS",
+  "primaryMuscles": [
+   "forearms",
+   "brachioradialis"
+  ],
+  "secondaryMuscles": [
+   "biceps",
+   "grip"
+  ],
+  "equipment": "Kettlebell",
+  "instructions": [
+   "Set up for the kettlebell wrist curl as pictured, braced through the trunk.",
+   "Move through the full comfortable range under control, as shown start to peak.",
+   "Return slowly to the start position and repeat; keep the same path every rep."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "knee-push-ups",
+  "name": "Knee Push Ups",
+  "group": "CHEST",
+  "primaryMuscles": [
+   "pec major"
+  ],
+  "secondaryMuscles": [
+   "anterior deltoid",
+   "triceps"
+  ],
+  "equipment": "Bodyweight",
+  "instructions": [
+   "Set up for the knee push ups as pictured, braced through the trunk.",
+   "Move through the full comfortable range under control, as shown start to peak.",
+   "Return slowly to the start position and repeat; keep the same path every rep."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "knee-to-chest-stretch",
+  "name": "Knee To Chest Stretch",
+  "group": "RECOVERY",
+  "primaryMuscles": [
+   "— (recovery/mobility, not a strength exercise)"
+  ],
+  "secondaryMuscles": [
+   "flexibility",
+   "core"
+  ],
+  "equipment": "Bodyweight, Mat",
+  "instructions": [
+   "Set up for the knee to chest stretch as pictured, moving slowly into the position.",
+   "Breathe steadily and settle into a comfortable stretch — never force the range.",
+   "Hold, then ease out slowly. Switch sides if the position is one-sided."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "kneeling-cable-row",
+  "name": "Kneeling Cable Row",
+  "group": "BACK",
+  "primaryMuscles": [
+   "lats"
+  ],
+  "secondaryMuscles": [
+   "rhomboids",
+   "biceps",
+   "upper back"
+  ],
+  "equipment": "Cable machine",
+  "instructions": [
+   "Set up for the kneeling cable row as pictured, braced through the trunk.",
+   "Move through the full comfortable range under control, as shown start to peak.",
+   "Return slowly to the start position and repeat; keep the same path every rep."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "kneeling-hip-flexor-stretch",
+  "name": "Kneeling Hip Flexor Stretch",
+  "group": "RECOVERY",
+  "primaryMuscles": [
+   "— (recovery/mobility, not a strength exercise)"
+  ],
+  "secondaryMuscles": [
+   "flexibility",
+   "core"
+  ],
+  "equipment": "Bodyweight, Mat",
+  "instructions": [
+   "Set up for the kneeling hip flexor stretch as pictured, moving slowly into the position.",
+   "Breathe steadily and settle into a comfortable stretch — never force the range.",
+   "Hold, then ease out slowly. Switch sides if the position is one-sided."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "kneeling-wrist-stretch",
+  "name": "Kneeling Wrist Stretch",
+  "group": "RECOVERY",
+  "primaryMuscles": [
+   "— (recovery/mobility, not a strength exercise)"
+  ],
+  "secondaryMuscles": [
+   "flexibility",
+   "core"
+  ],
+  "equipment": "Bodyweight, Mat",
+  "instructions": [
+   "Set up for the kneeling wrist stretch as pictured, moving slowly into the position.",
+   "Breathe steadily and settle into a comfortable stretch — never force the range.",
+   "Hold, then ease out slowly. Switch sides if the position is one-sided."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "l-sit",
+  "name": "L Sit",
+  "group": "ABS / CORE",
+  "primaryMuscles": [
+   "rectus abdominis"
+  ],
+  "secondaryMuscles": [
+   "hip flexors",
+   "obliques",
+   "core"
+  ],
+  "equipment": "Pull-up bar",
+  "instructions": [
+   "Set up for the l sit as pictured, braced through the trunk.",
+   "Hold the position with steady breathing, keeping the shape shown.",
+   "Stop the set when the position can no longer be held cleanly."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "landmine-press",
+  "name": "Landmine Press",
+  "group": "SHOULDERS",
+  "primaryMuscles": [
+   "anterior deltoid"
+  ],
+  "secondaryMuscles": [
+   "lateral deltoid",
+   "triceps",
+   "core"
+  ],
+  "equipment": "Landmine, Barbell, Weight plate",
+  "instructions": [
+   "Set up for the landmine press as pictured, braced through the trunk.",
+   "Move through the full comfortable range under control, as shown start to peak.",
+   "Return slowly to the start position and repeat; keep the same path every rep."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "landmine-single-arm-overhead-hold",
+  "name": "Landmine Single Arm Overhead Hold",
+  "group": "BACK",
+  "primaryMuscles": [
+   "traps"
+  ],
+  "secondaryMuscles": [
+   "forearms",
+   "grip",
+   "core"
+  ],
+  "equipment": "Landmine, Barbell, Weight plate",
+  "instructions": [
+   "Set up for the landmine single arm overhead hold as pictured, braced through the trunk.",
+   "Hold the position with steady breathing, keeping the shape shown.",
+   "Stop the set when the position can no longer be held cleanly."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "lat-pulldown",
+  "name": "Lat Pulldown",
+  "group": "BACK",
+  "primaryMuscles": [
+   "lats"
+  ],
+  "secondaryMuscles": [
+   "rhomboids",
+   "biceps",
+   "upper back"
+  ],
+  "equipment": "Bodyweight",
+  "instructions": [
+   "Set up for the lat pulldown as pictured, braced through the trunk.",
+   "Move through the full comfortable range under control, as shown start to peak.",
+   "Return slowly to the start position and repeat; keep the same path every rep."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "lateral-leg-swing",
+  "name": "Lateral Leg Swing",
+  "group": "RECOVERY",
+  "primaryMuscles": [
+   "— (recovery/mobility, not a strength exercise)"
+  ],
+  "secondaryMuscles": [
+   "flexibility",
+   "core"
+  ],
+  "equipment": "Bodyweight",
+  "instructions": [
+   "Set up for the lateral leg swing as pictured, moving slowly into the position.",
+   "Breathe steadily and settle into a comfortable stretch — never force the range.",
+   "Hold, then ease out slowly. Switch sides if the position is one-sided."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "lateral-raise",
+  "name": "Lateral Raise",
+  "group": "SHOULDERS",
+  "primaryMuscles": [
+   "lateral deltoid"
+  ],
+  "secondaryMuscles": [
+   "traps",
+   "core"
+  ],
+  "equipment": "Bodyweight",
+  "instructions": [
+   "Set up for the lateral raise as pictured, braced through the trunk.",
+   "Move through the full comfortable range under control, as shown start to peak.",
+   "Return slowly to the start position and repeat; keep the same path every rep."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "lean-back-90-90-hold",
+  "name": "Lean-Back 90/90 Hold",
+  "group": "RECOVERY",
+  "primaryMuscles": [
+   "— (recovery/mobility, not a strength exercise)"
+  ],
+  "secondaryMuscles": [
+   "flexibility",
+   "core"
+  ],
+  "equipment": "Bodyweight",
+  "instructions": [
+   "Set up for the lean back 90 90 hold as pictured, moving slowly into the position.",
+   "Breathe steadily and settle into a comfortable stretch — never force the range.",
+   "Hold, then ease out slowly. Switch sides if the position is one-sided."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "leg-swing-front-to-back",
+  "name": "Leg Swing Front To Back",
+  "group": "RECOVERY",
+  "primaryMuscles": [
+   "— (recovery/mobility, not a strength exercise)"
+  ],
+  "secondaryMuscles": [
+   "flexibility",
+   "core"
+  ],
+  "equipment": "Bodyweight",
+  "instructions": [
+   "Set up for the leg swing front to back as pictured, moving slowly into the position.",
+   "Breathe steadily and settle into a comfortable stretch — never force the range.",
+   "Hold, then ease out slowly. Switch sides if the position is one-sided."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "legs-up-the-wall",
+  "name": "Legs Up The Wall",
+  "group": "RECOVERY",
+  "primaryMuscles": [
+   "— (recovery/mobility, not a strength exercise)"
+  ],
+  "secondaryMuscles": [
+   "flexibility",
+   "core"
+  ],
+  "equipment": "Bodyweight",
+  "instructions": [
+   "Set up for the legs up the wall as pictured, moving slowly into the position.",
+   "Breathe steadily and settle into a comfortable stretch — never force the range.",
+   "Hold, then ease out slowly. Switch sides if the position is one-sided."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "lizard-stretch",
+  "name": "Lizard Stretch",
+  "group": "RECOVERY",
+  "primaryMuscles": [
+   "— (recovery/mobility, not a strength exercise)"
+  ],
+  "secondaryMuscles": [
+   "flexibility",
+   "core"
+  ],
+  "equipment": "Bodyweight, Mat",
+  "instructions": [
+   "Set up for the lizard stretch as pictured, moving slowly into the position.",
+   "Breathe steadily and settle into a comfortable stretch — never force the range.",
+   "Hold, then ease out slowly. Switch sides if the position is one-sided."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "locust-pose",
+  "name": "Locust Pose",
+  "group": "RECOVERY",
+  "primaryMuscles": [
+   "— (recovery/mobility, not a strength exercise)"
+  ],
+  "secondaryMuscles": [
+   "flexibility",
+   "core"
+  ],
+  "equipment": "Bodyweight, Mat",
+  "instructions": [
+   "Set up for the locust pose as pictured, moving slowly into the position.",
+   "Breathe steadily and settle into a comfortable stretch — never force the range.",
+   "Hold, then ease out slowly. Switch sides if the position is one-sided."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "low-lunge",
+  "name": "Low Lunge",
+  "group": "RECOVERY",
+  "primaryMuscles": [
+   "— (recovery/mobility, not a strength exercise)"
+  ],
+  "secondaryMuscles": [
+   "flexibility",
+   "core"
+  ],
+  "equipment": "Bodyweight",
+  "instructions": [
+   "Set up for the low lunge as pictured, moving slowly into the position.",
+   "Breathe steadily and settle into a comfortable stretch — never force the range.",
+   "Hold, then ease out slowly. Switch sides if the position is one-sided."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "low-lunge-to-half-split",
+  "name": "Low Lunge To Half Split",
+  "group": "RECOVERY",
+  "primaryMuscles": [
+   "— (recovery/mobility, not a strength exercise)"
+  ],
+  "secondaryMuscles": [
+   "flexibility",
+   "core"
+  ],
+  "equipment": "Bodyweight",
+  "instructions": [
+   "Set up for the low lunge to half split as pictured, moving slowly into the position.",
+   "Breathe steadily and settle into a comfortable stretch — never force the range.",
+   "Hold, then ease out slowly. Switch sides if the position is one-sided."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "lunge",
+  "name": "Lunge",
+  "group": "QUADRICEPS",
+  "primaryMuscles": [
+   "quadriceps"
+  ],
+  "secondaryMuscles": [
+   "glutes",
+   "hamstrings",
+   "core"
+  ],
+  "equipment": "Bodyweight",
+  "instructions": [
+   "Set up for the lunge as pictured, braced through the trunk.",
+   "Move through the full comfortable range under control, as shown start to peak.",
+   "Return slowly to the start position and repeat; keep the same path every rep."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "lying-quad-stretch",
+  "name": "Lying Quad Stretch",
+  "group": "RECOVERY",
+  "primaryMuscles": [
+   "— (recovery/mobility, not a strength exercise)"
+  ],
+  "secondaryMuscles": [
+   "flexibility",
+   "core"
+  ],
+  "equipment": "Bodyweight, Mat",
+  "instructions": [
+   "Set up for the lying quad stretch as pictured, moving slowly into the position.",
+   "Breathe steadily and settle into a comfortable stretch — never force the range.",
+   "Hold, then ease out slowly. Switch sides if the position is one-sided."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "lying-tricep-extension",
+  "name": "Lying Triceps Extension",
+  "group": "TRICEPS",
+  "primaryMuscles": [
+   "triceps"
+  ],
+  "secondaryMuscles": [
+   "anterior deltoid",
+   "pec major"
+  ],
+  "equipment": "Bodyweight, Flat bench",
+  "instructions": [
+   "Set up for the lying triceps extension as pictured, braced through the trunk.",
+   "Move through the full comfortable range under control, as shown start to peak.",
+   "Return slowly to the start position and repeat; keep the same path every rep."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "medicine-ball-side-throw",
+  "name": "Medicine Ball Side Throw",
+  "group": "BACK",
+  "primaryMuscles": [
+   "lats"
+  ],
+  "secondaryMuscles": [
+   "rhomboids",
+   "biceps",
+   "upper back"
+  ],
+  "equipment": "Medicine ball",
+  "instructions": [
+   "Set up for the medicine ball side throw as pictured, braced through the trunk.",
+   "Move through the full comfortable range under control, as shown start to peak.",
+   "Return slowly to the start position and repeat; keep the same path every rep."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "mountain-pose",
+  "name": "Mountain Pose",
+  "group": "RECOVERY",
+  "primaryMuscles": [
+   "— (recovery/mobility, not a strength exercise)"
+  ],
+  "secondaryMuscles": [
+   "flexibility",
+   "core"
+  ],
+  "equipment": "Bodyweight, Mat",
+  "instructions": [
+   "Set up for the mountain pose as pictured, moving slowly into the position.",
+   "Breathe steadily and settle into a comfortable stretch — never force the range.",
+   "Hold, then ease out slowly. Switch sides if the position is one-sided."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "muscle-snatch",
+  "name": "Muscle Snatch",
+  "group": "BACK",
+  "primaryMuscles": [
+   "glutes",
+   "hamstrings"
+  ],
+  "secondaryMuscles": [
+   "lats",
+   "traps",
+   "spinal erectors",
+   "core"
+  ],
+  "equipment": "Barbell",
+  "instructions": [
+   "Set up for the muscle snatch as pictured, braced through the trunk.",
+   "Move through the full comfortable range under control, as shown start to peak.",
+   "Return slowly to the start position and repeat; keep the same path every rep."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "neck-side-stretch",
+  "name": "Neck Side Stretch",
+  "group": "RECOVERY",
+  "primaryMuscles": [
+   "— (recovery/mobility, not a strength exercise)"
+  ],
+  "secondaryMuscles": [
+   "flexibility",
+   "core"
+  ],
+  "equipment": "Bodyweight, Mat",
+  "instructions": [
+   "Set up for the neck side stretch as pictured, moving slowly into the position.",
+   "Breathe steadily and settle into a comfortable stretch — never force the range.",
+   "Hold, then ease out slowly. Switch sides if the position is one-sided."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "neutral-grip-pull-ups",
+  "name": "Neutral Grip Pull Ups",
+  "group": "BACK",
+  "primaryMuscles": [
+   "lats"
+  ],
+  "secondaryMuscles": [
+   "rhomboids",
+   "biceps",
+   "upper back"
+  ],
+  "equipment": "Pull-up bar",
+  "instructions": [
+   "Set up for the neutral grip pull ups as pictured, braced through the trunk.",
+   "Move through the full comfortable range under control, as shown start to peak.",
+   "Return slowly to the start position and repeat; keep the same path every rep."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "ohp",
+  "name": "Barbell Overhead Press",
+  "group": "SHOULDERS",
+  "primaryMuscles": [
+   "anterior deltoid"
+  ],
+  "secondaryMuscles": [
+   "lateral deltoid",
+   "triceps",
+   "core"
+  ],
+  "equipment": "Barbell",
+  "instructions": [
+   "Set up for the barbell overhead press as pictured, braced through the trunk.",
+   "Move through the full comfortable range under control, as shown start to peak.",
+   "Return slowly to the start position and repeat; keep the same path every rep."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "one-arm-dumbbell-push-press",
+  "name": "One Arm Dumbbell Push Press",
+  "group": "SHOULDERS",
+  "primaryMuscles": [
+   "anterior deltoid"
+  ],
+  "secondaryMuscles": [
+   "lateral deltoid",
+   "triceps",
+   "core"
+  ],
+  "equipment": "Dumbbell",
+  "instructions": [
+   "Set up for the one arm dumbbell push press as pictured, braced through the trunk.",
+   "Move through the full comfortable range under control, as shown start to peak.",
+   "Return slowly to the start position and repeat; keep the same path every rep."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "one-arm-dumbbell-shoulder-press",
+  "name": "One Arm Dumbbell Shoulder Press",
+  "group": "SHOULDERS",
+  "primaryMuscles": [
+   "anterior deltoid"
+  ],
+  "secondaryMuscles": [
+   "lateral deltoid",
+   "triceps",
+   "core"
+  ],
+  "equipment": "Dumbbell",
+  "instructions": [
+   "Set up for the one arm dumbbell shoulder press as pictured, braced through the trunk.",
+   "Move through the full comfortable range under control, as shown start to peak.",
+   "Return slowly to the start position and repeat; keep the same path every rep."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "one-arm-dumbbell-swing",
+  "name": "One Arm Dumbbell Swing",
+  "group": "BACK",
+  "primaryMuscles": [
+   "glutes",
+   "hamstrings"
+  ],
+  "secondaryMuscles": [
+   "lats",
+   "traps",
+   "spinal erectors",
+   "core"
+  ],
+  "equipment": "Dumbbell",
+  "instructions": [
+   "Set up for the one arm dumbbell swing as pictured, braced through the trunk.",
+   "Move through the full comfortable range under control, as shown start to peak.",
+   "Return slowly to the start position and repeat; keep the same path every rep."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "one-arm-kettlebell-bicep-curl",
+  "name": "One Arm Kettlebell Biceps Curl",
+  "group": "BICEPS",
+  "primaryMuscles": [
+   "biceps"
+  ],
+  "secondaryMuscles": [
+   "brachialis",
+   "forearms"
+  ],
+  "equipment": "Kettlebell",
+  "instructions": [
+   "Set up for the one arm kettlebell biceps curl as pictured, braced through the trunk.",
+   "Move through the full comfortable range under control, as shown start to peak.",
+   "Return slowly to the start position and repeat; keep the same path every rep."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "one-arm-kettlebell-bottoms-up-press",
+  "name": "One Arm Kettlebell Bottoms Up Press",
+  "group": "SHOULDERS",
+  "primaryMuscles": [
+   "anterior deltoid"
+  ],
+  "secondaryMuscles": [
+   "lateral deltoid",
+   "triceps",
+   "core"
+  ],
+  "equipment": "Kettlebell",
+  "instructions": [
+   "Set up for the one arm kettlebell bottoms up press as pictured, braced through the trunk.",
+   "Move through the full comfortable range under control, as shown start to peak.",
+   "Return slowly to the start position and repeat; keep the same path every rep."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "one-arm-kettlebell-floor-glute-bridge-press",
+  "name": "One Arm Kettlebell Floor Glute Bridge Press",
+  "group": "GLUTES",
+  "primaryMuscles": [
+   "glutes"
+  ],
+  "secondaryMuscles": [
+   "gluteus medius",
+   "hamstrings",
+   "core"
+  ],
+  "equipment": "Kettlebell",
+  "instructions": [
+   "Set up for the one arm kettlebell floor glute bridge press as pictured, braced through the trunk.",
+   "Move through the full comfortable range under control, as shown start to peak.",
+   "Return slowly to the start position and repeat; keep the same path every rep."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "one-arm-kettlebell-floor-press",
+  "name": "One Arm Kettlebell Floor Press",
+  "group": "CHEST",
+  "primaryMuscles": [
+   "pec major"
+  ],
+  "secondaryMuscles": [
+   "anterior deltoid",
+   "triceps"
+  ],
+  "equipment": "Kettlebell, Flat bench",
+  "instructions": [
+   "Set up for the one arm kettlebell floor press as pictured, braced through the trunk.",
+   "Move through the full comfortable range under control, as shown start to peak.",
+   "Return slowly to the start position and repeat; keep the same path every rep."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "one-arm-kettlebell-front-squat",
+  "name": "One Arm Kettlebell Front Squat",
+  "group": "QUADRICEPS",
+  "primaryMuscles": [
+   "quadriceps"
+  ],
+  "secondaryMuscles": [
+   "glutes",
+   "hamstrings",
+   "core"
+  ],
+  "equipment": "Kettlebell",
+  "instructions": [
+   "Set up for the one arm kettlebell front squat as pictured, braced through the trunk.",
+   "Move through the full comfortable range under control, as shown start to peak.",
+   "Return slowly to the start position and repeat; keep the same path every rep."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "one-arm-kettlebell-push-press",
+  "name": "One Arm Kettlebell Push Press",
+  "group": "SHOULDERS",
+  "primaryMuscles": [
+   "anterior deltoid"
+  ],
+  "secondaryMuscles": [
+   "lateral deltoid",
+   "triceps",
+   "core"
+  ],
+  "equipment": "Kettlebell",
+  "instructions": [
+   "Set up for the one arm kettlebell push press as pictured, braced through the trunk.",
+   "Move through the full comfortable range under control, as shown start to peak.",
+   "Return slowly to the start position and repeat; keep the same path every rep."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "one-arm-kettlebell-row",
+  "name": "One Arm Kettlebell Row",
+  "group": "BACK",
+  "primaryMuscles": [
+   "lats"
+  ],
+  "secondaryMuscles": [
+   "rhomboids",
+   "biceps",
+   "upper back"
+  ],
+  "equipment": "Kettlebell",
+  "instructions": [
+   "Set up for the one arm kettlebell row as pictured, braced through the trunk.",
+   "Move through the full comfortable range under control, as shown start to peak.",
+   "Return slowly to the start position and repeat; keep the same path every rep."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "one-arm-kettlebell-shoulder-press",
+  "name": "One Arm Kettlebell Shoulder Press",
+  "group": "SHOULDERS",
+  "primaryMuscles": [
+   "anterior deltoid"
+  ],
+  "secondaryMuscles": [
+   "lateral deltoid",
+   "triceps",
+   "core"
+  ],
+  "equipment": "Kettlebell",
+  "instructions": [
+   "Set up for the one arm kettlebell shoulder press as pictured, braced through the trunk.",
+   "Move through the full comfortable range under control, as shown start to peak.",
+   "Return slowly to the start position and repeat; keep the same path every rep."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "one-arm-kettlebell-swing",
+  "name": "One Arm Kettlebell Swing",
+  "group": "BACK",
+  "primaryMuscles": [
+   "glutes",
+   "hamstrings"
+  ],
+  "secondaryMuscles": [
+   "lats",
+   "traps",
+   "spinal erectors",
+   "core"
+  ],
+  "equipment": "Kettlebell",
+  "instructions": [
+   "Set up for the one arm kettlebell swing as pictured, braced through the trunk.",
+   "Move through the full comfortable range under control, as shown start to peak.",
+   "Return slowly to the start position and repeat; keep the same path every rep."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "one-arm-kettlebell-tricep-kickback",
+  "name": "One Arm Kettlebell Triceps Kickback",
+  "group": "TRICEPS",
+  "primaryMuscles": [
+   "triceps"
+  ],
+  "secondaryMuscles": [
+   "anterior deltoid",
+   "pec major"
+  ],
+  "equipment": "Kettlebell",
+  "instructions": [
+   "Set up for the one arm kettlebell triceps kickback as pictured, braced through the trunk.",
+   "Move through the full comfortable range under control, as shown start to peak.",
+   "Return slowly to the start position and repeat; keep the same path every rep."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "one-arm-lat-pulldown",
+  "name": "One Arm Lat Pulldown",
+  "group": "BACK",
+  "primaryMuscles": [
+   "lats"
+  ],
+  "secondaryMuscles": [
+   "rhomboids",
+   "biceps",
+   "upper back"
+  ],
+  "equipment": "Bodyweight",
+  "instructions": [
+   "Set up for the one arm lat pulldown as pictured, braced through the trunk.",
+   "Move through the full comfortable range under control, as shown start to peak.",
+   "Return slowly to the start position and repeat; keep the same path every rep."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "one-arm-seated-cable-row",
+  "name": "One Arm Seated Cable Row",
+  "group": "BACK",
+  "primaryMuscles": [
+   "lats"
+  ],
+  "secondaryMuscles": [
+   "rhomboids",
+   "biceps",
+   "upper back"
+  ],
+  "equipment": "Cable machine",
+  "instructions": [
+   "Set up for the one arm seated cable row as pictured, braced through the trunk.",
+   "Move through the full comfortable range under control, as shown start to peak.",
+   "Return slowly to the start position and repeat; keep the same path every rep."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "one-arm-single-leg-dumbbell-romanian-deadlift",
+  "name": "One Arm Single Leg Dumbbell Romanian Deadlift",
+  "group": "BACK",
+  "primaryMuscles": [
+   "glutes",
+   "hamstrings"
+  ],
+  "secondaryMuscles": [
+   "lats",
+   "traps",
+   "spinal erectors",
+   "core"
+  ],
+  "equipment": "Dumbbell",
+  "instructions": [
+   "Set up for the one arm single leg dumbbell romanian deadlift as pictured, braced through the trunk.",
+   "Move through the full comfortable range under control, as shown start to peak.",
+   "Return slowly to the start position and repeat; keep the same path every rep."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "one-arm-single-leg-kettlebell-romanian-deadlift",
+  "name": "One Arm Single Leg Kettlebell Romanian Deadlift",
+  "group": "BACK",
+  "primaryMuscles": [
+   "glutes",
+   "hamstrings"
+  ],
+  "secondaryMuscles": [
+   "lats",
+   "traps",
+   "spinal erectors",
+   "core"
+  ],
+  "equipment": "Kettlebell",
+  "instructions": [
+   "Set up for the one arm single leg kettlebell romanian deadlift as pictured, braced through the trunk.",
+   "Move through the full comfortable range under control, as shown start to peak.",
+   "Return slowly to the start position and repeat; keep the same path every rep."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "overhead-squat",
+  "name": "Overhead Squat",
+  "group": "QUADRICEPS",
+  "primaryMuscles": [
+   "quadriceps"
+  ],
+  "secondaryMuscles": [
+   "glutes",
+   "hamstrings",
+   "core"
+  ],
+  "equipment": "Barbell, Squat rack",
+  "instructions": [
+   "Set up for the overhead squat as pictured, braced through the trunk.",
+   "Move through the full comfortable range under control, as shown start to peak.",
+   "Return slowly to the start position and repeat; keep the same path every rep."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "pilates-side-bend",
+  "name": "Pilates Side Bend",
+  "group": "ABS / CORE",
+  "primaryMuscles": [
+   "obliques"
+  ],
+  "secondaryMuscles": [
+   "rectus abdominis",
+   "core"
+  ],
+  "equipment": "Bodyweight, Mat",
+  "instructions": [
+   "Set up for the pilates side bend as pictured, braced through the trunk.",
+   "Move through the full comfortable range under control, as shown start to peak.",
+   "Return slowly to the start position and repeat; keep the same path every rep."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "pilates-spine-stretch-forward",
+  "name": "Pilates Spine Stretch Forward",
+  "group": "RECOVERY",
+  "primaryMuscles": [
+   "— (recovery/mobility, not a strength exercise)"
+  ],
+  "secondaryMuscles": [
+   "flexibility",
+   "core"
+  ],
+  "equipment": "Bodyweight, Mat",
+  "instructions": [
+   "Set up for the pilates spine stretch forward as pictured, moving slowly into the position.",
+   "Breathe steadily and settle into a comfortable stretch — never force the range.",
+   "Hold, then ease out slowly. Switch sides if the position is one-sided."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "pilates-spine-twist",
+  "name": "Pilates Spine Twist",
+  "group": "RECOVERY",
+  "primaryMuscles": [
+   "— (recovery/mobility, not a strength exercise)"
+  ],
+  "secondaryMuscles": [
+   "flexibility",
+   "core"
+  ],
+  "equipment": "Bodyweight, Mat",
+  "instructions": [
+   "Set up for the pilates spine twist as pictured, moving slowly into the position.",
+   "Breathe steadily and settle into a comfortable stretch — never force the range.",
+   "Hold, then ease out slowly. Switch sides if the position is one-sided."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "planche",
+  "name": "Planche",
+  "group": "CHEST",
+  "primaryMuscles": [
+   "pec major"
+  ],
+  "secondaryMuscles": [
+   "anterior deltoid",
+   "triceps"
+  ],
+  "equipment": "Bodyweight",
+  "instructions": [
+   "Set up for the planche as pictured, braced through the trunk.",
+   "Hold the position with steady breathing, keeping the shape shown.",
+   "Stop the set when the position can no longer be held cleanly."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "planche-lean-floor",
+  "name": "Planche Lean Floor",
+  "group": "CHEST",
+  "primaryMuscles": [
+   "pec major"
+  ],
+  "secondaryMuscles": [
+   "anterior deltoid",
+   "triceps"
+  ],
+  "equipment": "Bodyweight",
+  "instructions": [
+   "Set up for the planche lean floor as pictured, braced through the trunk.",
+   "Hold the position with steady breathing, keeping the shape shown.",
+   "Stop the set when the position can no longer be held cleanly."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "plank-knee-tuck",
+  "name": "Plank Knee Tuck",
+  "group": "ABS / CORE",
+  "primaryMuscles": [
+   "transverse abdominis"
+  ],
+  "secondaryMuscles": [
+   "rectus abdominis",
+   "obliques",
+   "core"
+  ],
+  "equipment": "Bodyweight, Mat",
+  "instructions": [
+   "Set up for the plank knee tuck as pictured, braced through the trunk.",
+   "Hold the position with steady breathing, keeping the shape shown.",
+   "Stop the set when the position can no longer be held cleanly."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
  }
 ]
