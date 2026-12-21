@@ -777,6 +777,84 @@ final class MesocycleTests: XCTestCase {
         XCTAssertEqual(singleRepTarget(previousBestReps: 2, repRange: 8...12, repsPct: 0.1), 1)
     }
 
+    // Patch 383: ramp baseline is the pre-deload usual, not
+    // the deload performance scaled a second time. Michael's
+    // case: pushdown best 10 before the deload, 7 during it,
+    // ramp week 1 at 70% must read 7 (continue the deload
+    // level), and at 60% must read 6 — never 70%/60% of 7.
+    // The start date was reset to Dec 20, 2026 (first day of
+    // the new cycle), so the deload week before it only
+    // classifies as deload through the backwards pattern.
+    func testMesocycleRampBaseline() throws {
+        let resetStart = try makeTestDate(year: 2026, month: 12, day: 20)
+        XCTAssertEqual(
+            mesocycleRampBaselinePhase(
+                startDate: resetStart,
+                date: try makeTestDate(year: 2026, month: 12, day: 13),
+                hardWeeks: 5),
+            .deload)
+        XCTAssertEqual(
+            mesocycleRampBaselinePhase(
+                startDate: resetStart,
+                date: try makeTestDate(year: 2026, month: 12, day: 19),
+                hardWeeks: 5),
+            .deload)
+        XCTAssertEqual(
+            mesocycleRampBaselinePhase(
+                startDate: resetStart,
+                date: try makeTestDate(year: 2026, month: 12, day: 6),
+                hardWeeks: 5),
+            .peak)
+        // Anchored start (Nov 7): the same weeks classify
+        // through the ordinary repeating-cycle phase.
+        let anchoredStart = try makeTestDate(year: 2026, month: 11, day: 7)
+        XCTAssertEqual(
+            mesocycleRampBaselinePhase(
+                startDate: anchoredStart,
+                date: try makeTestDate(year: 2026, month: 12, day: 12),
+                hardWeeks: 5),
+            .deload)
+        XCTAssertEqual(
+            mesocycleRampBaselinePhase(
+                startDate: anchoredStart,
+                date: try makeTestDate(year: 2026, month: 12, day: 5),
+                hardWeeks: 5),
+            .peak)
+
+        let candidates = [
+            // Current cycle: never the baseline, even at a
+            // higher number (earlier ramp weeks are reduced).
+            MesocycleRampBaselineCandidate(
+                date: try makeTestDate(year: 2026, month: 12, day: 21),
+                bestReps: 12, phase: .build(week: 1)),
+            // Deload: already scaled down, skipped.
+            MesocycleRampBaselineCandidate(
+                date: try makeTestDate(year: 2026, month: 12, day: 13),
+                bestReps: 7, phase: .deload),
+            // Pre-deload peak: the usual performance.
+            MesocycleRampBaselineCandidate(
+                date: try makeTestDate(year: 2026, month: 12, day: 6),
+                bestReps: 10, phase: .peak),
+            MesocycleRampBaselineCandidate(
+                date: try makeTestDate(year: 2026, month: 11, day: 29),
+                bestReps: 9, phase: .build(week: 4)),
+        ]
+        let baseline = mesocycleRampBaselineBestReps(
+            candidates: candidates, cycleStart: resetStart)
+        XCTAssertEqual(baseline, 10)
+        XCTAssertEqual(
+            singleRepTarget(previousBestReps: baseline, repRange: 8...12, repsPct: 0.70), 7)
+        XCTAssertEqual(
+            singleRepTarget(previousBestReps: baseline, repRange: 8...12, repsPct: 0.60), 6)
+        // Deload-only history has no baseline: the ramp
+        // falls back to the range midpoint, not 70% of 7.
+        let deloadOnly = mesocycleRampBaselineBestReps(
+            candidates: [candidates[1]], cycleStart: resetStart)
+        XCTAssertNil(deloadOnly)
+        XCTAssertEqual(
+            singleRepTarget(previousBestReps: deloadOnly, repRange: 8...12, repsPct: 0.70), 7)
+    }
+
     // Patch 268: the exact deload line from settings.
     // Patch 268.1: no "Deload Week:" prefix (the title
     // already says it; the prefix wrapped to two lines).

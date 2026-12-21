@@ -230,6 +230,89 @@ public func singleRepTarget(previousBestReps: Int?, repRange: ClosedRange<Int>, 
     return max(1, Int((base * pct).rounded()))
 }
 
+/// Patch 383: one completed session considered as the ramp
+/// baseline — the "usual" performance the ramp percentages
+/// scale. `phase` is the session's mesocycle phase (see
+/// `mesocycleRampBaselinePhase`); deload sessions never
+/// qualify, because their reps were already scaled down.
+public struct MesocycleRampBaselineCandidate: Equatable {
+    public var date: Date
+    public var bestReps: Int
+    public var phase: CyclePhase
+
+    public init(date: Date, bestReps: Int, phase: CyclePhase) {
+        self.date = date
+        self.bestReps = bestReps
+        self.phase = phase
+    }
+}
+
+/// Patch 383: the phase a past session counts as for ramp
+/// baseline purposes. On/after the stored start date this is
+/// the ordinary repeating-cycle `phase`. Before it, the
+/// cycle pattern extends backwards from the start date —
+/// the deload week(s) immediately before a cycle start are
+/// still the deload, and the hard weeks before them are
+/// build/peak. This matters when the start date was reset
+/// to the first day of a new cycle (Michael, Dec 20, 2026:
+/// start Dec 20, deload the week before): plain `phase`
+/// reads that deload week as .off, so a baseline search
+/// trusting it would take the already-reduced deload reps
+/// as "usual" and scale them down a second time. Fatigue
+/// extension weeks only exist inside the anchored first
+/// cycle, so the backwards pattern uses the plain deload
+/// length.
+public func mesocycleRampBaselinePhase(
+    startDate: Date, date: Date, hardWeeks: Int,
+    deloadWeeks: Int = 1, extraDeloadWeeks: Int = 0
+) -> CyclePhase {
+    guard hardWeeks >= 1 else { return .off }
+    let offset = mesocycleDaysBetween(startDate, date)
+    if offset >= 0 {
+        return phase(
+            startDate: startDate, today: date, hardWeeks: hardWeeks,
+            deloadWeeks: deloadWeeks, extraDeloadWeeks: extraDeloadWeeks)
+    }
+    // Floor division: 1–7 days before the start is week -1
+    // (the last deload week), 8–14 days before is week -2.
+    let weekOffset = -((-offset + 6) / 7)
+    let cycleWeeks = hardWeeks + max(1, deloadWeeks)
+    let position = ((weekOffset % cycleWeeks) + cycleWeeks) % cycleWeeks
+    if position < hardWeeks - 1 {
+        return .build(week: position + 1)
+    }
+    if position == hardWeeks - 1 {
+        return .peak
+    }
+    return .deload
+}
+
+/// Patch 383: the ramp baseline best reps — the most recent
+/// qualifying session strictly before the current cycle
+/// started, skipping deload sessions. Anchoring before the
+/// cycle (not merely "last session, unless it was deload")
+/// keeps every ramp week scaling the same usual
+/// performance: week 2 must not scale week 1's already
+/// ramped-down reps either. Nil when no session qualifies
+/// (first cycle, exercise introduced in the deload), so
+/// the caller falls back to the rep-range midpoint instead
+/// of compounding a reduced number.
+public func mesocycleRampBaselineBestReps(
+    candidates: [MesocycleRampBaselineCandidate], cycleStart: Date
+) -> Int? {
+    let start = mesocycleCalendar.startOfDay(for: cycleStart)
+    return candidates
+        .filter {
+            $0.bestReps > 0 && $0.phase != .deload
+                && mesocycleCalendar.startOfDay(for: $0.date) < start
+        }
+        .sorted {
+            if $0.date != $1.date { return $0.date > $1.date }
+            return $0.bestReps > $1.bestReps
+        }
+        .first?.bestReps
+}
+
 /// Ramp chip options on the detail page (Patch 268).
 public let mesocycleRampStartChipOptions: [Double] = [0.50, 0.60, 0.70, 0.80]
 public let mesocycleRampEndChipOptions: [Double] = [0.90, 1.00]
