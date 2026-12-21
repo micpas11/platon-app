@@ -99,11 +99,10 @@ struct ProgressView: View {
     @State private var checkInRecordToDelete: CheckInRecord?
     /// Patch 301: check-in history rows are collapsed summary
     /// rows (date + verdict) — the evidence snapshot only shows
-    /// on the tapped row, and the list shows the newest five
-    /// until "Show all" is tapped, so it stops growing into a
-    /// wall of text. Both reset on tab return (onAppear).
+    /// on the tapped row. Patch 391 (user, Dec 20, 2026): only
+    /// the most recent check-in shows; prior ones are discarded
+    /// from this display. Resets on tab return (onAppear).
     @State private var expandedCheckInIDs: Set<PersistentIdentifier> = []
-    @State private var showAllCheckIns = false
     /// Reports pushed-ness to MainTabView (Patch 93.3): the
     /// floating tab bar hides on any pushed page. Defaults to
     /// always-false so standalone/preview construction is
@@ -583,32 +582,16 @@ struct ProgressView: View {
                     if checkIns.isEmpty {
                         PlatonEmptyState(message: "No check-ins yet. Weekly check-ins start from the Dashboard row when one is due.", compact: true, showsIcon: false)
                     } else {
-                        // Patch 301: collapsed summary rows —
-                        // date + verdict only; tap a row for the
+                        // Patch 301: collapsed summary row —
+                        // date + verdict only; tap it for the
                         // evidence snapshot, calorie change, and
-                        // edit/delete. Newest five until "Show
-                        // all", so the section stops growing
-                        // into a wall of text (Dec 18 screenshot:
-                        // two records already filled the screen).
-                        VStack(spacing: PlatonLayout.gapRow) {
-                            ForEach(showAllCheckIns ? checkIns : Array(checkIns.prefix(5))) { record in
-                                checkInHistoryRow(record)
-                            }
-                            if checkIns.count > 5 {
-                                Button {
-                                    showAllCheckIns.toggle()
-                                    if !showAllCheckIns { expandedCheckInIDs = [] }
-                                } label: {
-                                    Text(showAllCheckIns
-                                        ? "Show fewer check-ins"
-                                        : "Show all \(checkIns.count) check-ins")
-                                        .font(.system(size: PlatonType.sub, weight: .semibold))
-                                        .foregroundStyle(PlatonColor.accent)
-                                        .frame(maxWidth: .infinity, minHeight: 44)
-                                        .contentShape(Rectangle())
-                                }
-                                .buttonStyle(.plain)
-                            }
+                        // edit/delete. Patch 391 (user, Dec 20,
+                        // 2026): most recent check-in only —
+                        // prior ones are discarded from this
+                        // display (records themselves untouched,
+                        // so export/history logic is unchanged).
+                        if let latest = checkIns.first {
+                            checkInHistoryRow(latest)
                         }
                     }
                 }
@@ -661,7 +644,6 @@ struct ProgressView: View {
                     dailyCheckInsExpanded = false
                     // Patch 301: check-in rows collapse too.
                     expandedCheckInIDs = []
-                    showAllCheckIns = false
                     weightRange = "14d"
                     macroChartMetric = .calories
                     macroWeekOffset = 0
