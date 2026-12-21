@@ -5903,7 +5903,9 @@ struct LiveWorkoutView: View {
             // whole workout. Same overlay slot, so paint order
             // against the menu/pop/rest overlays is unchanged.
             .overlay {
-                LiveSetDonePillLayer(isVisible: focusedSetField != nil, extraLift: restRemaining != nil ? 56 : 0) {
+                // Patch 380: the rest row sits 16pt higher, so
+                // the Done pill needs the same extra clearance.
+                LiveSetDonePillLayer(isVisible: focusedSetField != nil, extraLift: restRemaining != nil ? 72 : 0) {
                     focusedSetField = nil
                 }
             }
@@ -6211,7 +6213,9 @@ struct LiveWorkoutView: View {
             }
         }
         .padding(PlatonLayout.margin)
-        .padding(.bottom, PlatonLayout.bottomClearance)
+        // Patch 380: reserve the rest bar's extra 16pt lift so
+        // the last card can still scroll fully clear of it.
+        .padding(.bottom, PlatonLayout.bottomClearance + 16)
     }
 
     /// Consecutive runs of superset-linked exercises form one
@@ -7334,7 +7338,12 @@ struct LiveWorkoutView: View {
                     // clipped by the physical screen edge. Keep an
                     // 8pt floor so the row always sits a tiny bit
                     // clear, without floating it above the keyboard.
-                    .padding(.bottom, max(min(proxy.safeAreaInsets.bottom, 34), 8))
+                    // Patch 380: Michael's Dec 20 screenshot still
+                    // had the row crowding the home indicator, so
+                    // add a further 16pt lift in every state. The
+                    // card background still reaches the bottom
+                    // edge; only the timer row moves up.
+                    .padding(.bottom, max(min(proxy.safeAreaInsets.bottom, 34), 8) + 16)
                     .background(PlatonColor.surfaceSolid)
                     .clipShape(UnevenRoundedRectangle(topLeadingRadius: PlatonLayout.radiusRow, topTrailingRadius: PlatonLayout.radiusRow, style: .continuous))
                     .overlay(alignment: .top) {
