@@ -7742,6 +7742,13 @@ struct LiveWorkoutView: View {
                 // W-16: see `exerciseCard` — the extra 2pt
                 // vertical padding inside the card only.
                 HStack(spacing: 7) {
+                    // Patch 378: the SUPERSET pill itself toggles
+                    // the group too — the bare chevron alone was
+                    // undiscoverable (Michael, Dec 20: "There's
+                    // no way" to collapse a superset).
+                    Button {
+                        toggleGroupCollapse(groupKey: groupKey, isCollapsed: isCollapsed)
+                    } label: {
                     HStack(spacing: 7) {
                         Image(systemName: "link")
                             .font(.system(size: PlatonLayout.glyphChevron, weight: .semibold))
@@ -7766,13 +7773,13 @@ struct LiveWorkoutView: View {
                         Capsule()
                             .stroke(PlatonColor.accent, lineWidth: 1.5)
                     )
+                    .contentShape(Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(isCollapsed ? "Expand superset" : "Collapse superset")
                     Spacer()
                     collapseChevronButton(isCollapsed: isCollapsed) {
-                        if isCollapsed {
-                            collapsedGroupIDs.remove(groupKey)
-                        } else {
-                            collapsedGroupIDs.insert(groupKey)
-                        }
+                        toggleGroupCollapse(groupKey: groupKey, isCollapsed: isCollapsed)
                     }
                 }
                 if !isCollapsed {
@@ -7822,11 +7829,26 @@ struct LiveWorkoutView: View {
         }
     }
 
+    /// Patch 378: one toggle for the group chevron and the
+    /// SUPERSET pill, so both surfaces fold/unfold identically.
+    private func toggleGroupCollapse(groupKey: UUID, isCollapsed: Bool) {
+        if isCollapsed {
+            collapsedGroupIDs.remove(groupKey)
+        } else {
+            collapsedGroupIDs.insert(groupKey)
+        }
+    }
+
     /// Collapse chevron (Patch 178): a BARE glyph, no circle
     /// chrome — the reference shows a plain chevron, and the
     /// governing `.live-iconbtn` circle rule does not apply to
     /// exercise/group headers. The 44pt frame keeps the tap
     /// target usable; only the visible chrome is gone.
+    /// Patch 378: `.contentShape(Rectangle())` makes the whole
+    /// 44pt frame tappable — without it only the glyph's own
+    /// pixels took the tap, so near-misses did nothing and the
+    /// superset read as uncollapsible. Singles share this
+    /// button, so their chevrons get the same full target.
     private func collapseChevronButton(isCollapsed: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: isCollapsed ? "chevron.down" : "chevron.up")
@@ -7834,6 +7856,7 @@ struct LiveWorkoutView: View {
                 .font(.system(size: PlatonLayout.glyphChevron, weight: .semibold))
                 .foregroundStyle(PlatonColor.text)
                 .frame(width: 44, height: 44)
+                .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityLabel(isCollapsed ? "Expand" : "Collapse")
