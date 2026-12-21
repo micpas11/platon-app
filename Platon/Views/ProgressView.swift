@@ -82,6 +82,11 @@ struct ProgressView: View {
     /// It was the one Progress section with no collapse state
     /// at all, so its chart card always sat open.
     @State private var dailyCheckInsExpanded = false
+    /// Patch 392 (user, Dec 20, 2026): weekly Check-ins joins
+    /// Daily check-ins as a collapsed Bonus tracking row —
+    /// same card-row font/color as Steps/Progress photos,
+    /// not a big section header. Tab return collapses it.
+    @State private var checkInsExpanded = false
     @State private var path: [ProgressPage] = []
     /// Patch 206 (W4-27): marks a pushed page so root `onAppear`
     /// can tell a pop (keep section state) from a tab return
@@ -506,7 +511,8 @@ struct ProgressView: View {
                     }
 
                     // Bonus Tracking: eyebrow header (reference),
-                    // then the Steps row and the Progress Photos row.
+                    // then Steps, Progress photos, Daily check-ins,
+                    // and Check-ins rows (Patch 392).
                     Text("BONUS TRACKING")
                         .platonEyebrow()
                     VStack(spacing: PlatonLayout.gap) {
@@ -557,41 +563,40 @@ struct ProgressView: View {
                             }
                         }
                         .buttonStyle(.plain)
-                    }
-
-                    // Patch 281 (QA D7): Recovery placeholder
-                    // card removed — HealthKit is dormant
-                    // (paid account), so Sleep/HR/HRV/Steps
-                    // tiles could only ever show "—". Daily
-                    // check-in trend below is the real
-                    // recovery signal in this build.
-
-                    // Patch 275: daily check-in trend
-                    // (soreness + sleep hours, last 30 entries).
-                    // Patch 390: collapsed by default like the
-                    // summary cards above.
-                    AnyView(DailyCheckInTrendCard(
-                        entries: dailyCheckInHistory(from: dailyCheckInHistoryRaw),
-                        isExpanded: $dailyCheckInsExpanded))
-
-                    // Check-in history (Patch 102): photo/tape
-                    // entries moved behind the Progress Photos
-                    // row above, so this list is check-ins only,
-                    // newest first.
-                    PlatonSectionHeader(title: "Check-ins")
-                    if checkIns.isEmpty {
-                        PlatonEmptyState(message: "No check-ins yet. Weekly check-ins start from the Dashboard row when one is due.", compact: true, showsIcon: false)
-                    } else {
-                        // Patch 301: collapsed summary row —
-                        // date + verdict only; tap it for the
-                        // evidence snapshot, calorie change, and
-                        // edit/delete. Patch 391 (user, Dec 20,
-                        // 2026): most recent check-in only —
-                        // prior ones are discarded from this
-                        // display (records themselves untouched,
-                        // so export/history logic is unchanged).
-                        if let latest = checkIns.first {
-                            checkInHistoryRow(latest)
+                        // Patch 392 (user, Dec 20, 2026): Daily
+                        // check-ins and Check-ins are Bonus
+                        // tracking rows now — collapsed pills/
+                        // rows matching Steps/Progress photos
+                        // (icon tile, body-bold title, muted
+                        // subline), replacing the big white
+                        // section headers that sat below.
+                        bonusToggleRow(
+                            title: "Daily check-ins",
+                            subtitle: "Soreness and sleep trend",
+                            systemImage: "checkmark.circle",
+                            isExpanded: $dailyCheckInsExpanded)
+                        if dailyCheckInsExpanded {
+                            // Patch 275 trend; AnyView boundary
+                            // keeps the root body shallow.
+                            AnyView(DailyCheckInTrendCard(
+                                entries: dailyCheckInHistory(from: dailyCheckInHistoryRaw)))
+                        }
+                        bonusToggleRow(
+                            title: "Check-ins",
+                            subtitle: checkIns.isEmpty
+                                ? "No weekly check-ins yet"
+                                : "Most recent weekly check-in",
+                            systemImage: "calendar",
+                            isExpanded: $checkInsExpanded)
+                        if checkInsExpanded {
+                            if checkIns.isEmpty {
+                                PlatonEmptyState(message: "No check-ins yet. Weekly check-ins start from the Dashboard row when one is due.", compact: true, showsIcon: false)
+                            } else if let latest = checkIns.first {
+                                // Patch 391: most recent only;
+                                // prior ones discarded from
+                                // display, records untouched.
+                                checkInHistoryRow(latest)
+                            }
                         }
                     }
                 }
@@ -641,7 +646,9 @@ struct ProgressView: View {
                     nutritionExpanded = false
                     workoutsExpanded = false
                     // Patch 390: daily check-in trend too.
+                    // Patch 392: weekly Check-ins row too.
                     dailyCheckInsExpanded = false
+                    checkInsExpanded = false
                     // Patch 301: check-in rows collapse too.
                     expandedCheckInIDs = []
                     weightRange = "14d"
@@ -1223,6 +1230,60 @@ struct ProgressView: View {
             }
         }
         return best.values.sorted { $0.name < $1.name }
+    }
+
+    /// Patch 392 (user, Dec 20, 2026): the shared Bonus
+    /// tracking toggle row — identical construction to the
+    /// Progress photos row above it (PlatonCard, linkSoft
+    /// icon tile, body-bold title in text ink, sub-medium
+    /// muted subline, faint chevron), so Daily check-ins
+    /// and Check-ins match the rest of Bonus tracking in
+    /// font and color instead of reading as big section
+    /// headers. Chevron points down collapsed, up expanded.
+    private func bonusToggleRow(
+        title: String,
+        subtitle: String,
+        systemImage: String,
+        isExpanded: Binding<Bool>
+    ) -> some View {
+        Button {
+            isExpanded.wrappedValue.toggle()
+        } label: {
+            PlatonCard {
+                HStack(spacing: PlatonLayout.gap) {
+                    ZStack {
+                        RoundedRectangle(cornerRadius: PlatonLayout.radiusM, style: .continuous)
+                            .fill(PlatonColor.linkSoft)
+                            .frame(width: PlatonLayout.tileStandard, height: PlatonLayout.tileStandard)
+                            .overlay(
+                                RoundedRectangle(cornerRadius: PlatonLayout.radiusM, style: .continuous)
+                                    .stroke(PlatonColor.glassLine, lineWidth: 1)
+                            )
+                        Image(systemName: systemImage)
+                            .font(.system(size: PlatonLayout.tileStandardGlyph))
+                            .foregroundStyle(PlatonColor.accent)
+                    }
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(title)
+                            .font(.system(size: PlatonType.body, weight: .bold))
+                            .foregroundStyle(PlatonColor.text)
+                        Text(subtitle)
+                            .font(.system(size: PlatonType.sub, weight: .medium))
+                            .foregroundStyle(PlatonColor.muted)
+                    }
+                    .lineLimit(1)
+                    Spacer()
+                    Image(systemName: "chevron.down")
+                        .font(.system(size: PlatonLayout.glyphChevron, weight: .medium))
+                        .foregroundStyle(PlatonColor.faint)
+                        .rotationEffect(.degrees(isExpanded.wrappedValue ? 180 : 0))
+                        .animation(PlatonMotion.spring, value: isExpanded.wrappedValue)
+                }
+            }
+        }
+        .buttonStyle(.plain)
+        .accessibilityValue(isExpanded.wrappedValue ? "Expanded" : "Collapsed")
+        .accessibilityHint(isExpanded.wrappedValue ? "Tap to collapse" : "Tap to expand")
     }
 
     private var stepsRow: some View {
@@ -3978,13 +4039,12 @@ private struct ProgressCameraPicker: UIViewControllerRepresentable {
 
 /// Soreness (1–5) and sleep hours over the last 30 daily
 /// check-ins, shared chart style + scrub callout. Empty until
-/// the first daily check-in is saved. Patch 390: collapsed
-/// by default — the header row is the toggle, like the
-/// Weight/Nutrition/Workouts summary cards; the parent owns
-/// the state so a tab return collapses it with the rest.
+/// the first daily check-in is saved. Patch 390: collapsed by default.
+/// Patch 392: the toggle is the parent's Bonus tracking
+/// row; this card is the expanded content only, and the
+/// parent owns the state so a tab return collapses it.
 private struct DailyCheckInTrendCard: View {
     var entries: [DailyCheckInEntry]
-    @Binding var isExpanded: Bool
     @State private var selectedDate: Date?
 
     private var recent: [DailyCheckInEntry] { Array(entries.suffix(30)) }
@@ -4026,43 +4086,22 @@ private struct DailyCheckInTrendCard: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: PlatonLayout.gap) {
-            // Patch 390: the whole 44pt header row toggles,
-            // chevron rotating like the summary cards. The
-            // header component keeps its uniform height/tuck;
-            // only the trailing chevron is added.
-            Button {
-                isExpanded.toggle()
-            } label: {
-                PlatonSectionHeader(title: "Daily check-ins") {
-                    Image(systemName: "chevron.down")
-                        .font(.system(size: PlatonLayout.glyphChevron, weight: .medium))
-                        .foregroundStyle(PlatonColor.faint)
-                        .rotationEffect(.degrees(isExpanded ? 180 : 0))
-                        .animation(PlatonMotion.spring, value: isExpanded)
-                }
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityValue(isExpanded ? "Expanded" : "Collapsed")
-            .accessibilityHint(isExpanded ? "Tap to collapse" : "Tap for the soreness and sleep trend")
-            if isExpanded {
-                if recent.isEmpty {
-                    PlatonEmptyState(
-                        message: "No daily check-ins yet. Answer the Dashboard check-in and your soreness and sleep trend will show here.",
-                        compact: true, showsIcon: false)
-                } else {
-                    PlatonCard {
-                        VStack(alignment: .leading, spacing: PlatonLayout.gap) {
-                            summaryChips
-                            if plottable.isEmpty {
-                                Text("Logged — add soreness or sleep hours in the Dashboard check-in and the trend will show here.")
-                                    .font(.system(size: PlatonType.sub, weight: .medium))
-                                    .foregroundStyle(PlatonColor.muted)
-                            } else {
-                                chart
-                            }
-                        }
+        // Patch 392: expanded content only — the Bonus
+        // tracking row above is the collapsed pill/toggle.
+        if recent.isEmpty {
+            PlatonEmptyState(
+                message: "No daily check-ins yet. Answer the Dashboard check-in and your soreness and sleep trend will show here.",
+                compact: true, showsIcon: false)
+        } else {
+            PlatonCard {
+                VStack(alignment: .leading, spacing: PlatonLayout.gap) {
+                    summaryChips
+                    if plottable.isEmpty {
+                        Text("Logged — add soreness or sleep hours in the Dashboard check-in and the trend will show here.")
+                            .font(.system(size: PlatonType.sub, weight: .medium))
+                            .foregroundStyle(PlatonColor.muted)
+                    } else {
+                        chart
                     }
                 }
             }
