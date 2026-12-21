@@ -13,6 +13,17 @@ import Foundation
 /// wherever useful) before the plain equipment glyph. Free
 /// licence = in-app use with attribution; the credit line
 /// lives under Settings -> Legal. Character frames always win.
+/// Patch 409 (Dec 21, 2026): audit of all 746 pictures on
+/// Michael's Mac vs this map — 733 wired, 13 unwired (webp
+/// duplicates, character sheet, alternate frames); the Banded
+/// rows showing a band loop (Bent Over Row, Bicep Curls,
+/// Deadlift, Donkey Kicks) have NO character frame supplied,
+/// so equipment was not overriding artwork. But a generic
+/// implement picture repeated down the library reads as the
+/// exercise thumbnail and looks wrong (his screenshot), so
+/// the fallback is now distinctive machines/apparatus only;
+/// generic band/cable/dumbbell/barbell/kettlebell/bench/plate
+/// work keeps the plain glyph until its character frame lands.
 public enum ThumbnailMap {
 
     /// One start/peak pair plus the primary-muscle label shown
@@ -48,10 +59,14 @@ public enum ThumbnailMap {
     /// Patch 407: equipment-thumbnail filename for an exercise
     /// with no character frame, matched from its name +
     /// canonical equipment string, most specific machine first.
-    /// `nil` = plain glyph (bodyweight/mat work with no
-    /// equipment picture worth showing).
+    /// `nil` = plain glyph (bodyweight/mat work and generic
+    /// implements, Patch 409).
     public static func equipmentImageName(name: String, equipment: String) -> String? {
         let hay = (name + " " + equipment).lowercased()
+        // Patch 409: a band exercise never takes a machine
+        // picture by name overlap (Banded Single Arm Lat
+        // Pulldown matched the lat-pulldown machine).
+        if name.lowercased().contains("band") { return nil }
         let rules: [([String], String)] = [
             (["hip thrust machine", "glute drive"], "hip-thrust-machine.webp"),
             (["donkey calf"], "donkey-calf-raise-machine.webp"),
@@ -83,23 +98,12 @@ public enum ThumbnailMap {
             (["smith"], "smith-machine.webp"),
             (["landmine"], "landmine.webp"),
             (["trap bar", "hex bar"], "trap-bar.webp"),
-            (["ez bar", "ez-bar"], "ez-bar.webp"),
-            // Patch 408: a named band wins over the generic
-            // implement also listed (Banded Deadlift showed a
-            // barbell); specific machines above still win.
-            (["mini band", "loop band"], "loop-band.webp"),
-            (["band"], "resistance-band.webp"),
-            (["cable"], "cable.webp"),
-            (["kettlebell"], "kettlebell.webp"),
-            (["dumbbell"], "dumbbell.webp"),
-            (["barbell"], "barbell.webp"),
-            (["slam ball"], "slam-ball.webp"),
-            (["wall ball"], "wall-ball.webp"),
-            (["medicine ball"], "medicine-ball.webp"),
-            (["battle rope"], "battle-rope.webp"),
-            (["climbing rope"], "climbing-rope.webp"),
-            (["jump rope"], "jump-rope.webp"),
-            (["sandbag"], "sandbag.webp"),
+            // Patch 409: no generic-implement fallback (band,
+            // cable, kettlebell, dumbbell, barbell, EZ bar,
+            // balls, ropes, sandbag, bench, plates) — repeated
+            // down the library it masquerades as the exercise
+            // thumbnail. Those rows keep the plain glyph; only
+            // distinctive machines/apparatus below qualify.
             (["sled"], "sled.webp"),
             (["rings"], "rings.webp"),
             (["suspension", "trx"], "suspension-trainer.webp"),
@@ -107,11 +111,7 @@ public enum ThumbnailMap {
             (["stability ball", "exercise ball"], "stability-ball.webp"),
             (["ab wheel"], "ab-wheel.webp"),
             (["pull-up bar", "pull up bar", "chin-up", "chin up"], "pull-up-bar.webp"),
-            (["incline bench"], "incline-bench.webp"),
-            (["decline bench"], "decline-bench.webp"),
-            (["flat bench", "bench"], "flat-bench.webp"),
             (["plyo box", "box jump", "step-up", "step up"], "plyo-box.webp"),
-            (["weight plate", "plate pinch", "plate pullover"], "plates.webp"),
             (["treadmill"], "treadmill.webp"),
             (["elliptical"], "elliptical.webp"),
             (["stair"], "stair-climber.webp"),
