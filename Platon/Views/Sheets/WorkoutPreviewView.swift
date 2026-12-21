@@ -424,10 +424,23 @@ struct WorkoutPreviewView: View {
 
     var body: some View {
         VStack(spacing: 0) {
+            // Patch 402 (ghost scroll): the header is pinned
+            // ABOVE the ScrollView, like every pushed page's
+            // chrome bar. Inside the scroll it rode up under
+            // the status bar / Dynamic Island while scrolling
+            // (Dec 21 video: "Pull A (Back, Shoulder &
+            // Biceps)" doubled over the clock) — the scroll
+            // viewport extends into the top safe area when it
+            // is the page's first view. Pinned, the rows clip
+            // below the header and the back circle stays
+            // reachable. Rest layout is unchanged: same top
+            // and side margins, targets keep their own top
+            // padding inside the scroll.
+            headerView
+                .padding(.top, PlatonLayout.margin)
+                .padding(.horizontal, PlatonLayout.margin)
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
-                    headerView
-                        .padding(.top, PlatonLayout.margin)
                     if !targets.isEmpty {
                         DayTargetMusclesRow(targets: targets)
                     }
@@ -455,7 +468,10 @@ struct WorkoutPreviewView: View {
         .navigationBarBackButtonHidden(true)
         .navigationDestination(isPresented: detailBinding) {
             if let entry = detailEntry {
-                ExerciseDetailView(entry: entry)
+                // Patch 402: back returns to this preview.
+                // `dismiss()` cleared the preview destination
+                // too and landed on the schedule (Dec 21 video).
+                ExerciseDetailView(entry: entry, onBack: { detailEntry = nil })
             }
         }
         // Patch 99.11: the `+` picker — a partial sheet with

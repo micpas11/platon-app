@@ -6656,7 +6656,9 @@ struct LiveWorkoutView: View {
     @ViewBuilder
     private var notesHistoryDestination: some View {
         if let exercise = notesHistoryExercise {
-            NotesHistoryView(exercise: exercise, sessions: sessions) { text in
+            // Patch 402: back to the live workout, one level.
+            NotesHistoryView(exercise: exercise, sessions: sessions,
+                             onBack: { notesHistoryExercise = nil }) { text in
                 // The live exercise holds one note: a new note
                 // from the sheet prepends to it (newest first),
                 // mirroring the recorded-session fallback, so
@@ -6673,7 +6675,8 @@ struct LiveWorkoutView: View {
     @ViewBuilder
     private var detailDestination: some View {
         if let entry = detailEntry {
-            ExerciseDetailView(entry: entry)
+            // Patch 402: back to the live workout, one level.
+            ExerciseDetailView(entry: entry, onBack: { detailEntry = nil })
         }
     }
 
@@ -10939,7 +10942,8 @@ private struct AddExerciseSheet: View {
             }
         }
         .navigationDestination(item: $detailEntry) { entry in
-            ExerciseDetailView(entry: entry)
+            // Patch 402: back to the exercise list, one level.
+            ExerciseDetailView(entry: entry, onBack: { detailEntry = nil })
         }
         // Patch 283 (QA W13): the search text prefills the
         // name; a created exercise goes straight into this
@@ -11032,6 +11036,11 @@ private struct NotesHistoryView: View {
     /// the note onto the live exercise; when nil, the fallback
     /// below writes to the newest recorded session instead.
     /// Nil means "no live destination": the fallback applies.
+    /// Patch 402: explicit one-level back (see
+    /// `ExerciseDetailView.onBack`); nil = `dismiss()`.
+    /// Declared before `onAddNote` so the live-workout
+    /// call site's trailing closure still binds `onAddNote`.
+    var onBack: (() -> Void)? = nil
     var onAddNote: ((String) -> Void)? = nil
     @Environment(\.dismiss) private var dismiss
     @Environment(\.modelContext) private var modelContext
@@ -11133,7 +11142,7 @@ private struct NotesHistoryView: View {
             .padding(PlatonLayout.margin)
             .padding(.bottom, PlatonLayout.bottomClearance)
         }
-        .platonSheetTopChrome(title: "Notes history")
+        .platonSheetTopChrome(title: "Notes history", onBack: onBack) { EmptyView() } // Patch 402
         .overlay {
             if showDeleteAlert {
                 PlatonPopDialog(title: "Delete this note?", onClose: {
@@ -12276,6 +12285,9 @@ struct LibraryDayOption: Hashable {
 /// on the detail.
 private struct LibraryDayChooserView: View {
     var days: [LibraryDayOption]
+    /// Patch 402: explicit one-level back (see
+    /// `ExerciseDetailView.onBack`); nil = `dismiss()`.
+    var onBack: (() -> Void)? = nil
     var onAdd: ([Int]) -> Void
 
     @State private var selectedWeekdays: Set<Int> = []
@@ -12369,7 +12381,7 @@ private struct LibraryDayChooserView: View {
             .padding(PlatonLayout.margin)
             .padding(.bottom, PlatonLayout.bottomClearance)
         }
-        .platonSheetTopChrome(title: "Add to workout")
+        .platonSheetTopChrome(title: "Add to workout", onBack: onBack) { EmptyView() } // Patch 402
     }
 }
 
@@ -12863,7 +12875,9 @@ struct ExerciseBrowserView: View {
         }
         .navigationDestination(isPresented: selectedEntryBinding) {
             if let entry = selectedEntry {
-                ExerciseDetailView(entry: entry, dayOptions: dayOptions, onAddToDays: onAddToDays)
+                // Patch 402: back to the library list, one level.
+                ExerciseDetailView(entry: entry, dayOptions: dayOptions, onAddToDays: onAddToDays,
+                                   onBack: { selectedEntry = nil })
             }
         }
         // Patch 283 (QA W13): the search text prefills the
@@ -13697,6 +13711,17 @@ private struct PhotoVisibilityModifier: ViewModifier {
 
 struct ExerciseDetailView: View {
     var entry: ExerciseEntry
+    /// Patch 402: explicit one-level back. This page is
+    /// pushed by a boolean `navigationDestination` from a
+    /// page that was itself pushed the same way (preview,
+    /// library, live workout); `dismiss()` there cleared
+    /// the OUTER destination too, landing on the tab root
+    /// instead of the page underneath (Dec 21 video:
+    /// preview -> Straight-Bar Pushdown -> back -> schedule).
+    /// Callers pass a closure clearing only their own
+    /// detail binding, so back pops exactly one level.
+    /// Nil keeps the chrome's `dismiss()` default.
+    var onBack: (() -> Void)? = nil
     /// Patch 99: "Add to workout" destinations, supplied only
     /// by the standalone Library; the callback adds to every
     /// picked weekday and returns the ones it landed on.
@@ -14039,14 +14064,16 @@ struct ExerciseDetailView: View {
             .frame(height: 28)
             .allowsHitTesting(false)
         }
-        .platonSheetTopChrome(title: displayEntry.name)
+        .platonSheetTopChrome(title: displayEntry.name, onBack: onBack) { EmptyView() } // Patch 402
         .navigationDestination(isPresented: notesHistoryBinding) {
             if let exercise = notesHistoryExercise {
-                NotesHistoryView(exercise: exercise, sessions: sessions)
+                // Patch 402: back returns here, not past it.
+                NotesHistoryView(exercise: exercise, sessions: sessions,
+                                 onBack: { notesHistoryExercise = nil })
             }
         }
         .navigationDestination(isPresented: $showDayChooser) {
-            LibraryDayChooserView(days: dayOptions) { weekdays in
+            LibraryDayChooserView(days: dayOptions, onBack: { showDayChooser = false }) { weekdays in
                 addedWeekdays = onAddToDays?(weekdays, displayEntry)
                 showDayChooser = false
             }
@@ -14069,7 +14096,9 @@ struct ExerciseDetailView: View {
                         Button("Delete exercise") {
                             showDeleteCustomConfirm = false
                             if ExerciseLibrary.deleteCustomExercise(id: displayEntry.id) {
-                                dismiss()
+                                // Patch 402: one level back, like
+                                // the back circle (see `onBack`).
+                                if let onBack { onBack() } else { dismiss() }
                             }
                         }
                         .platonDanger()
