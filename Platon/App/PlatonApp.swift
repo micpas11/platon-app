@@ -268,7 +268,14 @@ struct PlatonApp: App {
             .onReceive(minuteTimer) { date in
                 // Patch 100: only the System appearance follows
                 // the clock; explicit Light/Dark ignore the tick.
-                if PlatonAppearance(rawValue: appearanceRaw) == .system {
+                // Patch 399: store the tick only when the
+                // scheme actually flips (at most twice a day)
+                // — assigning `now` every minute re-evaluated
+                // the whole scene for nothing.
+                guard PlatonAppearance(rawValue: appearanceRaw) == .system else { return }
+                let location = solarLocation
+                if PlatonAppearance.colorScheme(for: date, location: location)
+                    != PlatonAppearance.colorScheme(for: now, location: location) {
                     now = date
                 }
             }

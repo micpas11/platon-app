@@ -607,10 +607,6 @@ struct FoodSearchView: View {
     /// variants were promoted by name — both against the
     /// Dec 11 rule that his own foods rank first, always. The
     /// results list now renders the one ranked order flat.
-    private func resultsSectionHeader(_ title: String) -> some View {
-        PlatonSectionHeader(title: title, topPadding: 0)
-    }
-
     /// The note under a browse header when the active filter
     /// hides every row. Only reachable for Favorites/Custom:
     /// Smart and All pass everything, so they can never empty
@@ -893,6 +889,11 @@ struct FoodSearchView: View {
         // exact logged portion stands in instead — nothing
         // invented, macros exactly as logged.
         let bundledByName = FoodDatabase.lookupItemsByNames(oftenLoggedNames)
+        // Patch 399: resolve every recent's foodKey in one
+        // batched catalogue pass instead of one 500,000-row
+        // scan per entry on the main thread.
+        let bundledByKey = FoodDatabase.lookupItemsByFoodKeys(
+            recentEntries.compactMap(\.foodKey))
         let liveCache = LiveFoodCache.itemsByFoodKey()
         let customItems = customFoods.map { customFoodItem($0) }
         func brandMatches(_ item: FoodItem, _ entry: FoodEntry) -> Bool {
@@ -920,7 +921,7 @@ struct FoodSearchView: View {
             if let key = entry.foodKey, !key.isEmpty {
                 resolved = liveCache[canonicalFoodKey(key)]
                     ?? customItems.first { foodKeysAreEquivalent($0.foodKey, key) }
-                    ?? FoodDatabase.lookupByFoodKey(key)
+                    ?? bundledByKey[key]
                 if let candidate = resolved, !brandMatches(candidate, entry) {
                     resolved = nil
                 }
@@ -1618,11 +1619,22 @@ struct FoodSearchView: View {
                             date: date,
                             onSelect: { item in
                                 pendingScannerHandoff = .select(item)
-                                showingScanner = false
+                                // Patch 399: cut, don't slide —
+                                // the cover dismissal animation
+                                // was dead time on every scan
+                                // before Add Food could push.
+                                // Sequencing (Patch 243) is
+                                // unchanged: push still waits
+                                // for onDismiss.
+                                UIView.performWithoutAnimation {
+                                    showingScanner = false
+                                }
                             },
                             onAddCustom: { prefill in
                                 pendingScannerHandoff = .addCustom(prefill)
-                                showingScanner = false
+                                UIView.performWithoutAnimation {
+                                    showingScanner = false
+                                }
                             },
                             onBack: { showingScanner = false }
                         )

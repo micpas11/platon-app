@@ -40,7 +40,15 @@ enum OpenFoodFactsService {
         case badNutrition(name: String, brand: String?, barcode: String)
     }
 
-    private static let productBase = "https://world.openfoodfacts.org/api/v0/product"
+    /// Patch 399: v2 product endpoint with a `fields`
+    /// filter — the parser reads eight fields, but the old
+    /// v0 request downloaded the whole product document
+    /// (images, ingredients, ecoscore…) on every live
+    /// barcode lookup. Response shape (`code`/`product`/
+    /// `status`) is the same one `parseProduct` reads.
+    private static let productBase = "https://world.openfoodfacts.org/api/v2/product"
+    private static let productFields =
+        "code,product_name,product_name_en,brands,serving_size,serving_quantity,serving_quantity_unit,nutriments"
     /// User-Agent identifying the app, as Open Food Facts requires.
     /// No contact URL is claimed: none is published for this app.
     private static let userAgent = "Platon/1.0"
@@ -84,7 +92,7 @@ enum OpenFoodFactsService {
         let code = barcode.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !code.isEmpty,
               let encoded = code.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed),
-              let url = URL(string: "\(productBase)/\(encoded).json") else {
+              let url = URL(string: "\(productBase)/\(encoded).json?fields=\(productFields)") else {
             return .failure(.unavailable)
         }
         do {

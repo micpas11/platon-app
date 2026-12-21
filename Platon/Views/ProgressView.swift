@@ -1155,15 +1155,19 @@ struct ProgressView: View {
     /// card grew into a wall. AnyView boundary keeps the
     /// root body shallow (stack-depth rule).
     private var workoutsSection: some View {
-        Group {
-            if finishedSessions.isEmpty {
+        // Patch 399: hoist — `finishedSessions` re-filtered
+        // all history (with a Calendar call per session) on
+        // each of its five accesses here.
+        let finished = finishedSessions
+        return Group {
+            if finished.isEmpty {
                 PlatonEmptyState(message: "No finished workouts yet.", compact: true, showsIcon: false)
             } else {
                 AnyView(WorkoutProgressSummaryView(
-                    consistency: analysisConsistency(sessions: finishedSessions, weekStart: profile?.weekStart ?? .monday),
-                    finishedCount: finishedSessions.count,
-                    monthlySets: analysisMonthlyCountingSets(sessions: finishedSessions),
-                    records: analysisPersonalRecords(sessions: finishedSessions)
+                    consistency: analysisConsistency(sessions: finished, weekStart: profile?.weekStart ?? .monday),
+                    finishedCount: finished.count,
+                    monthlySets: analysisMonthlyCountingSets(sessions: finished),
+                    records: analysisPersonalRecords(sessions: finished)
                 ) {
                     path.append(.workoutsAnalysis)
                 })
@@ -1194,7 +1198,13 @@ struct ProgressView: View {
         // are reverse-sorted). The old signature reduced over
         // every exercise/set on every access, defeating the
         // memo. Same flagged caveat as Dashboard's memo.
-        let signature = "\(sessions.count)|\(sessions.first?.date.timeIntervalSince1970 ?? 0)"
+        // Patch 399: fold in total stored exercise bytes +
+        // date sum, so editing/deleting sets in an OLDER
+        // session (Review) busts the memo — count+latest
+        // alone served stale PRs after such edits. Scalar
+        // folds over sessions, still far cheaper than the
+        // set scan they guard.
+        let signature = "\(sessions.count)|\(sessions.first?.date.timeIntervalSince1970 ?? 0)|\(sessions.reduce(0) { $0 + $1.exercisesData.count })|\(sessions.reduce(0.0) { $0 + $1.date.timeIntervalSince1970 })"
         if prMemo.signature == signature { return prMemo.records }
         let records = computePersonalRecords
         prMemo.signature = signature
@@ -1987,10 +1997,6 @@ private struct StepGoalDetailView: View {
 
     private func goalDays(over days: [Date]) -> Int {
         days.compactMap { steps(for: $0) }.filter { $0 >= goal }.count
-    }
-
-    private var trendMax: Double {
-        max(Double(goal), Double(trendValues.map(\.steps).max() ?? 0), 1)
     }
 
     /// (isDown, magnitude) vs the prior window, nil when the
@@ -4104,7 +4110,6 @@ private struct DailyCheckInTrendCard: View {
     private var plottable: [DailyCheckInEntry] {
         recent.filter { $0.date != nil && ($0.soreness > 0 || $0.sleepHours != nil) }
     }
-    private var hasSoreness: Bool { plottable.contains { $0.soreness > 0 } }
     private var hasSleep: Bool { plottable.contains { $0.sleepHours != nil } }
 
     /// Patch 301: the Y axis fits the data instead of a fixed

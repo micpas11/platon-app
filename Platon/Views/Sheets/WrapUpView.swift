@@ -253,8 +253,12 @@ struct WrapUpView: View {
                     // PR badge (rows that hit a PR only) live
                     // in the header.
                     VStack(spacing: PlatonLayout.gapRow) {
-                        ForEach(rowModels.indices, id: \.self) { index in
-                            let row = rowModels[index]
+                        // Patch 399: hoist — `rowModels` is a
+                        // computed rebuild, and indexing it
+                        // per row made this O(n²) rebuilds.
+                        let models = rowModels
+                        ForEach(models.indices, id: \.self) { index in
+                            let row = models[index]
                             let isExpanded = expandedRows.contains(index)
                             // Patch 206 (F165): shared flat card;
                             // header/expanded content carries
@@ -501,7 +505,7 @@ struct WrapUpView: View {
         var best: (name: String, pct: Int)?
         for row in rowModels {
             guard let volume = row.volume, let prevVol = row.previousVolume, prevVol > 0, !row.isNew else { continue }
-            let pct = Int(floor((volume / prevVol - 1) * 100 + 0.5))
+            let pct = Self.volumeChangePct(volume: volume, previous: prevVol)
             if pct > 0, best.map({ pct > $0.pct }) ?? true {
                 best = (row.name, pct)
             }
@@ -548,7 +552,7 @@ struct WrapUpView: View {
 
     private func setValueText(_ detail: WrapUpSetDetail) -> String {
         if detail.isHold {
-            return detail.seconds.map { fmtMMSS(Int($0)) } ?? "—"
+            return detail.seconds.map { fmtMMSS(cappedInt($0)) } ?? "—"
         }
         return "\(displayWeight(detail.weight).cleanNumber) \(weightUnit) × \(detail.reps)"
     }
@@ -559,7 +563,7 @@ struct WrapUpView: View {
     private func setPreviousText(_ detail: WrapUpSetDetail) -> String {
         if detail.isHold {
             guard let previousSeconds = detail.previousSeconds else { return "—" }
-            return fmtMMSS(Int(previousSeconds))
+            return fmtMMSS(cappedInt(previousSeconds))
         }
         guard let previousWeight = detail.previousWeight, let previousReps = detail.previousReps else { return "—" }
         return "\(displayWeight(previousWeight).cleanNumber) \(weightUnit) × \(previousReps)"
@@ -568,6 +572,15 @@ struct WrapUpView: View {
     /// Zero-padded mm:ss ("01:00"), mirroring the live
     /// view's `fmtRest`. Local copy: this view has no access
     /// to the live view's private formatter.
+    /// Patch 399: one volume-change percent (was the same
+    /// formula in three places), through `cappedInt` so a
+    /// huge typed weight clamps instead of trapping `Int()`
+    /// in render/share. Identical in range: the floored
+    /// value is already integral.
+    private static func volumeChangePct(volume: Double, previous: Double) -> Int {
+        cappedInt(floor((volume / previous - 1) * 100 + 0.5))
+    }
+
     private func fmtMMSS(_ seconds: Int) -> String {
         "\(String(format: "%02d", seconds / 60)):\(String(format: "%02d", seconds % 60))"
     }
@@ -605,7 +618,7 @@ struct WrapUpView: View {
     private func bodyweightWorkText(sets: [WrapUpSetDetail]) -> String {
         let reps = sets.reduce(0) { $0 + $1.reps }
         if reps > 0 { return "\(reps) rep\(reps == 1 ? "" : "s")" }
-        let seconds = Int(sets.reduce(0.0) { $0 + ($1.seconds ?? 0) })
+        let seconds = cappedInt(sets.reduce(0.0) { $0 + ($1.seconds ?? 0) })
         if seconds > 0 { return "\(seconds / 60):\(String(format: "%02d", seconds % 60)) total" }
         return "Bodyweight"
     }
@@ -619,7 +632,7 @@ struct WrapUpView: View {
             return "new to this workout"
         }
         if let prevVol = row.previousVolume, prevVol > 0 {
-            let pct = Int(floor((volume / prevVol - 1) * 100 + 0.5))
+            let pct = Self.volumeChangePct(volume: volume, previous: prevVol)
             if pct == 0 { return "no change vs. last session" }
             return (pct > 0 ? "+" : "−") + "\(abs(pct))% volume vs. last time"
         }
@@ -749,7 +762,7 @@ struct WrapUpView: View {
             // "+ ADDED" renders above the name; no chip here.
             EmptyView()
         } else if let prevVol, prevVol > 0 {
-            let pct = Int(floor((vol / prevVol - 1) * 100 + 0.5))
+            let pct = Self.volumeChangePct(volume: vol, previous: prevVol)
             HStack(spacing: 6) {
                 if pct == 0 {
                     Text("No change")

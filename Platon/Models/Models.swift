@@ -655,7 +655,15 @@ private enum DecodedJSONCache {
 
     private static func store(key: Key, data: Data, value: Any) {
         lock.lock()
-        if entries.count >= capacity { entries.removeAll() }
+        // Patch 399: evict a quarter only when inserting a
+        // NEW key at capacity. Clearing wholesale on every
+        // store past ~500 sessions thrashed the cache into
+        // re-decoding everything, repeatedly.
+        if entries[key] == nil, entries.count >= capacity {
+            for evicted in entries.keys.prefix(capacity / 4) {
+                entries.removeValue(forKey: evicted)
+            }
+        }
         entries[key] = Entry(data: data, value: value)
         lock.unlock()
     }

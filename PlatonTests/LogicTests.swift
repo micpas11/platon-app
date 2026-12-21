@@ -390,6 +390,25 @@ final class WeightLogicTests: XCTestCase {
         XCTAssertNil(rollingMedian(weighIns: weighIns, endDate: end, days: 7))
     }
 
+    // Patch 399: the range-compare window must keep the
+    // exact day boundaries — window-start midnight and
+    // end-day late evening in, the instants just outside
+    // either end out.
+    func testRollingMedianWindowBoundaries() throws {
+        let calendar = Calendar.current
+        let endDay = calendar.startOfDay(for: try makeTestDate(year: 2026, month: 11, day: 8))
+        let windowStart = try XCTUnwrap(calendar.date(byAdding: .day, value: -6, to: endDay))
+        let weighIns: [(date: Date, weightLbs: Double)] = [
+            (date: windowStart.addingTimeInterval(-3600), weightLbs: 200.0),
+            (date: windowStart, weightLbs: 150.0),
+            (date: endDay.addingTimeInterval(23 * 3600), weightLbs: 148.0),
+            (date: endDay.addingTimeInterval(24 * 3600), weightLbs: 100.0),
+        ]
+        let median = try XCTUnwrap(rollingMedian(
+            weighIns: weighIns, endDate: endDay, days: 7))
+        XCTAssertEqual(median, 149.0, accuracy: 0.001)
+    }
+
     // Patch 359: current weight pulls the rolling trend and
     // never blanks while a past weigh-in exists. Trailing window
     // wins when it has data (Nov 14-20: 147, 146 -> 146.5); a gap

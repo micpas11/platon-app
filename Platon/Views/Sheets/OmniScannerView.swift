@@ -240,14 +240,20 @@ struct OmniScannerPage: View {
             onCode: { code in
                 // Idle guard: overlapping detections while a
                 // lookup/staging is in flight are dropped.
+                // Patch 399: acceptance is reported back, so
+                // a code dropped here (Label mode, checking,
+                // suppressed) is NOT consumed — it delivers
+                // again once the page can take it, instead of
+                // stalling until it leaves and re-enters frame.
                 guard mode == .barcode, phase == .idle else {
-                    return
+                    return false
                 }
                 guard code != suppressedCode else {
-                    return
+                    return false
                 }
                 barcodeText = code
                 lookUp(code: code)
+                return true
             },
             onPhoto: { data in
                 // Patch 295: route by the mode captured at
@@ -511,11 +517,24 @@ struct OmniScannerPage: View {
             // copies only contribute name/brand. Grossly
             // implausible saved values do not beat a plausible
             // catalogue row.
-            let wanted = FoodDatabase.normalizedBarcode(code)
-            let override = customFoods.first(where: {
-                guard let barcode = $0.barcode, !barcode.isEmpty else { return false }
-                return FoodDatabase.normalizedBarcode(barcode) == wanted
-            })
+            // Patch 399: match on barcode VARIANTS (UPC-E
+            // expansion included), like Add Food — a copy
+            // saved under the UPC-A form must win when the
+            // scan reads the compressed UPC-E, and the
+            // reverse. Among duplicates, an explicitly
+            // nutrition-edited copy wins over an unedited one.
+            let wantedVariants = Set(
+                FoodDatabase.barcodeLookupVariants(code)
+                    .map { FoodDatabase.normalizedBarcode($0) })
+            let overrideMatches = customFoods.filter { custom in
+                guard let barcode = custom.barcode, !barcode.isEmpty else { return false }
+                let variants = Set(
+                    FoodDatabase.barcodeLookupVariants(barcode)
+                        .map { FoodDatabase.normalizedBarcode($0) })
+                return !variants.isDisjoint(with: wantedVariants)
+            }
+            let override = overrideMatches.first(where: { $0.nutritionEdited })
+                ?? overrideMatches.first
             func overrideItem(_ override: CustomFood) -> FoodItem {
                 FoodItem(
                     name: override.name, brand: override.brand,
@@ -581,6 +600,23 @@ struct OmniScannerPage: View {
                     return first
                 }
             }
+            // Patch 399: an explicitly nutrition-edited,
+            // plausible saved copy wins outright — its win
+            // never depended on the catalogue row, so don't
+            // wait for it.
+            if let override, override.nutritionEdited,
+               OpenFoodFactsService.barcodeNutritionIsPlausible(
+                   calories: override.calories, protein: override.protein,
+                   carbs: override.carbs, fat: override.fat) {
+                selectFound(overrideItem(override), generation: generation)
+                return
+            }
+            // Patch 399: a live result already on device
+            // (stored when this barcode was last resolved or
+            // logged) answers where the live lookup would
+            // run, instead of paying the network again on
+            // every rescan.
+            let cachedLive = LiveFoodCache.itemsByFoodKey()[canonicalFoodKey(code)]
             let bundled = await Task.detached(priority: .userInitiated) {
                 FoodDatabase.lookupBarcode(code)
             }.value
@@ -613,22 +649,26 @@ struct OmniScannerPage: View {
                 if OpenFoodFactsService.barcodeNutritionNeedsCrossCheck(
                     calories: bundled.calories, protein: bundled.protein,
                     carbs: bundled.carbs, fat: bundled.fat) {
-                    let result = await liveResult(deadlineSeconds: 4)
-                    guard generation == lookupGeneration else { return }
                     // Only replace the bundled row when the
                     // live result is on the same serving basis;
                     // a per-100 g fallback must not silently
                     // change the portion.
-                    let sameBasis: Bool = {
-                        guard case .success(let item) = result else { return false }
+                    func sameBasis(_ item: FoodItem) -> Bool {
                         if let liveWeight = item.servingWeightGrams,
                            let bundledWeight = bundled.servingWeightGrams {
                             return abs(liveWeight - bundledWeight) <= 1
                         }
                         return abs(item.serving - bundled.serving) <= 0.001
                             && item.servingUnit.lowercased() == bundled.servingUnit.lowercased()
-                    }()
-                    if case .success(let item) = result, sameBasis {
+                    }
+                    if let cachedLive, sameBasis(cachedLive) {
+                        selectFound(identityOverlay(cachedLive), generation: generation)
+                        return
+                    }
+                    let result = await liveResult(deadlineSeconds: 4)
+                    guard generation == lookupGeneration else { return }
+                    if case .success(let item) = result, sameBasis(item) {
+                        LiveFoodCache.store(item)
                         selectFound(identityOverlay(item), generation: generation)
                     } else {
                         selectFound(identityOverlay(bundled), generation: generation)
@@ -636,6 +676,10 @@ struct OmniScannerPage: View {
                     return
                 }
                 selectFound(identityOverlay(bundled), generation: generation)
+                return
+            }
+            if let cachedLive {
+                selectFound(identityOverlay(cachedLive), generation: generation)
                 return
             }
             let result = await liveResult()
@@ -656,6 +700,7 @@ struct OmniScannerPage: View {
             }
             switch result {
             case .success(let item):
+                LiveFoodCache.store(item)
                 selectFound(item, generation: generation)
                 return
             case .failure(.noNutrition(let name, let brand, let foundCode)):
@@ -810,7 +855,7 @@ private struct OmniCameraView: UIViewRepresentable {
     var isActive: Bool
     var torchOn: Bool
     var captureRequest: Int
-    var onCode: (String) -> Void
+    var onCode: (String) -> Bool
     var onPhoto: (Data) -> Void
     var onPhotoError: () -> Void
     var onDenied: (String) -> Void
@@ -848,7 +893,7 @@ private struct OmniCameraView: UIViewRepresentable {
 
         // Patch 241: mutable so `updateUIView` can refresh them
         // (see there).
-        var onCode: (String) -> Void
+        var onCode: (String) -> Bool
         var onPhoto: (Data) -> Void
         var onPhotoError: () -> Void
         var onDenied: (String) -> Void
@@ -864,8 +909,14 @@ private struct OmniCameraView: UIViewRepresentable {
         private var lastCaptureRequest = 0
         private var wantsActive = true
         private var wantsTorch = false
+        /// Patch 399: one serial queue owns session
+        /// start/stop/teardown. The old concurrent global
+        /// queue let a queued stop land after a later start
+        /// and leave a dead preview.
+        private let sessionQueue = DispatchQueue(
+            label: "platon.scanner.session", qos: .userInitiated)
 
-        init(onCode: @escaping (String) -> Void,
+        init(onCode: @escaping (String) -> Bool,
              onPhoto: @escaping (Data) -> Void,
              onPhotoError: @escaping () -> Void,
              onDenied: @escaping (String) -> Void) {
@@ -906,12 +957,13 @@ private struct OmniCameraView: UIViewRepresentable {
             if !isActive { lastDeliveredCode = nil }
             guard let session else { return }
             if isActive, !session.isRunning {
-                DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+                sessionQueue.async { [weak self] in
                     guard let self, session === self.session, wantsActive else { return }
                     session.startRunning()
                 }
             } else if !isActive, session.isRunning {
-                DispatchQueue.global(qos: .userInitiated).async {
+                sessionQueue.async { [weak self] in
+                    guard let self, session === self.session, !wantsActive else { return }
                     session.stopRunning()
                 }
             }
@@ -957,7 +1009,7 @@ private struct OmniCameraView: UIViewRepresentable {
             session = nil
             photoOutput = nil
             device = nil
-            DispatchQueue.global(qos: .userInitiated).async {
+            sessionQueue.async {
                 running.stopRunning()
             }
         }
@@ -1008,7 +1060,7 @@ private struct OmniCameraView: UIViewRepresentable {
             self.session = session
             self.photoOutput = photoOutput
             self.device = device
-            DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            sessionQueue.async { [weak self] in
                 guard let self, session === self.session, wantsActive else { return }
                 session.startRunning()
                 DispatchQueue.main.async { [weak self] in
@@ -1026,18 +1078,25 @@ private struct OmniCameraView: UIViewRepresentable {
             didOutput metadataObjects: [AVMetadataObject],
             from connection: AVCaptureConnection
         ) {
-            guard !cancelled,
-                  let code = metadataObjects.first as? AVMetadataMachineReadableCodeObject,
-                  let value = code.stringValue, !value.isEmpty else { return }
+            guard !cancelled else { return }
+            // Patch 399: prefer the retail barcode when the
+            // package also carries a Code 39/128 — arbitrary
+            // first-object order could send a warehouse code
+            // to the live lookup instead.
+            let readable = metadataObjects.compactMap {
+                $0 as? AVMetadataMachineReadableCodeObject
+            }
+            let preferred = readable.first {
+                $0.type == .ean13 || $0.type == .upce || $0.type == .ean8
+            } ?? readable.first
+            guard let value = preferred?.stringValue, !value.isEmpty else { return }
             // Patch 241: one delivery per code per activation.
+            // Patch 399: only an ACCEPTED delivery counts —
+            // the delegate queue is main, so acceptance is
+            // known synchronously.
             guard value != lastDeliveredCode else { return }
-            lastDeliveredCode = value
-            // The page's phase guard drops overlaps; deliver
-            // on the next runloop turn, never synchronously
-            // from the capture callback.
-            DispatchQueue.main.async { [weak self] in
-                guard let self, !cancelled else { return }
-                onCode(value)
+            if onCode(value) {
+                lastDeliveredCode = value
             }
         }
 

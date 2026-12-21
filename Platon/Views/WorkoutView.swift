@@ -7126,10 +7126,19 @@ struct LiveWorkoutView: View {
         // Live Activity (start ends any existing rest activity
         // first, so at most one is live). The deadline is the
         // single source of truth here and in the activity.
-        if let deadline = restDeadline {
+        // Patch 399: the extension is parked
+        // (`isExtensionAvailable == false`), so building
+        // the card state — synchronous thumbnail decode +
+        // up to nine JPEG encodes — was pure waste on
+        // every rest-starting tick. `end()` still runs so
+        // stale-activity cleanup is kept;
+        // state building returns with the extension.
+        if RestLiveActivity.isExtensionAvailable, let deadline = restDeadline {
             let state = restActivityState(deadline: deadline, exerciseIndex: exerciseIndex)
             lastRestActivityState = state
             RestLiveActivity.start(state: state)
+        } else {
+            RestLiveActivity.end()
         }
     }
 

@@ -71,12 +71,18 @@ public func rollingMedian(
     guard days >= 1 else { return nil }
     let endStart = weightCalendar.startOfDay(for: endDate)
     guard let windowStart = weightCalendar.date(byAdding: .day, value: -(days - 1), to: endStart) else { return nil }
+    // Patch 399: range-compare on the raw date first, so
+    // only in-window readings (≤ `days`) pay a Calendar
+    // `startOfDay` — history-length scans per render paid
+    // one per weigh-in ever logged. Same window: a reading
+    // is in iff its day start is in [windowStart, endStart],
+    // i.e. its date is in [windowStart, endStart + 1 day).
+    guard let windowEnd = weightCalendar.date(byAdding: .day, value: 1, to: endStart) else { return nil }
     var readingsByDay: [Date: [Double]] = [:]
-    for weighIn in weighIns where weighIn.weightLbs.isFinite {
+    for weighIn in weighIns where weighIn.weightLbs.isFinite
+        && weighIn.date >= windowStart && weighIn.date < windowEnd {
         let day = weightCalendar.startOfDay(for: weighIn.date)
-        if day >= windowStart, day <= endStart {
-            readingsByDay[day, default: []].append(weighIn.weightLbs)
-        }
+        readingsByDay[day, default: []].append(weighIn.weightLbs)
     }
     return medianOfValues(readingsByDay.values.map { $0.reduce(0, +) / Double($0.count) })
 }
@@ -101,11 +107,14 @@ public func currentTrendWeight(
         return trend
     }
     let endStart = weightCalendar.startOfDay(for: endDate)
+    // Patch 399: latest past day from the max raw date —
+    // one Calendar call instead of one per reading.
+    guard let windowEnd = weightCalendar.date(byAdding: .day, value: 1, to: endStart) else { return nil }
     let latestPastDay = weighIns
-        .filter { $0.weightLbs.isFinite }
-        .map { weightCalendar.startOfDay(for: $0.date) }
-        .filter { $0 <= endStart }
+        .filter { $0.weightLbs.isFinite && $0.date < windowEnd }
+        .map(\.date)
         .max()
+        .map { weightCalendar.startOfDay(for: $0) }
     guard let latestPastDay else { return nil }
     return rollingMedian(weighIns: weighIns, endDate: latestPastDay, days: days)
 }
@@ -132,12 +141,13 @@ public func tdeeWeight(
     guard days >= 1, minimumDays >= 1 else { return nil }
     let endStart = weightCalendar.startOfDay(for: endDate)
     guard let windowStart = weightCalendar.date(byAdding: .day, value: -(days - 1), to: endStart) else { return nil }
+    // Patch 399: same range-compare as `rollingMedian`.
+    // Non-finite readings still count toward distinct days
+    // here (pre-existing quirk, preserved deliberately).
+    guard let windowEnd = weightCalendar.date(byAdding: .day, value: 1, to: endStart) else { return nil }
     var distinctDays: Set<Date> = []
-    for weighIn in weighIns {
-        let day = weightCalendar.startOfDay(for: weighIn.date)
-        if day >= windowStart, day <= endStart {
-            distinctDays.insert(day)
-        }
+    for weighIn in weighIns where weighIn.date >= windowStart && weighIn.date < windowEnd {
+        distinctDays.insert(weightCalendar.startOfDay(for: weighIn.date))
     }
     guard distinctDays.count >= minimumDays else { return nil }
     return rollingMedian(weighIns: weighIns, endDate: endDate, days: days)

@@ -347,6 +347,34 @@ public enum FoodDatabase {
     /// bundle (seq) order the old file order used to be.
     private static let foodColumns = "name, brand, serving, servingUnit, calories, protein, carbs, fat, fiber, sugar, sodium, cholesterol, vitaminC, vitaminD, vitaminB12, calcium, iron, magnesium, potassium, zinc, barcode, source, servingWeightGrams, unitWeightsGrams, search_name, search_brand, rowid"
 
+    /// Patch 399: exact-name / foodKey resolutions, memoized.
+    /// `name` and `source` carry no index in the shipped
+    /// database, so every exact resolution is a 500,000-row
+    /// scan — and Recents/paired/recipe paths re-resolve the
+    /// same keys on every browse computation. The catalogue
+    /// is immutable for the process lifetime, so a resolution
+    /// (including a miss) never changes; caching it is exact.
+    /// Both caches are only touched inside
+    /// `BundledSQLiteStore.withDatabase`, whose lock
+    /// serializes access. Bounded: past the cap they clear
+    /// wholesale, which only costs re-scans.
+    private static var exactNameCache: [String: (rowid: Int64, item: FoodItem)] = [:]
+    private static var exactNameMisses: Set<String> = []
+    private static var foodKeyCache: [String: FoodItem] = [:]
+    private static var foodKeyMisses: Set<String> = []
+    private static let exactCacheCap = 1024
+
+    private static func trimExactCachesIfNeeded() {
+        if exactNameCache.count + exactNameMisses.count > exactCacheCap {
+            exactNameCache.removeAll()
+            exactNameMisses.removeAll()
+        }
+        if foodKeyCache.count + foodKeyMisses.count > exactCacheCap {
+            foodKeyCache.removeAll()
+            foodKeyMisses.removeAll()
+        }
+    }
+
     /// Maps one result row to a `FoodItem`. Column order is
     /// `foodColumns` order (0-based): 0 name, 1 brand, 2 serving,
     /// 3 servingUnit, 4 calories, 5 protein, 6 carbs, 7 fat,
@@ -640,6 +668,22 @@ public enum FoodDatabase {
     private static func lookupByFoodKeyLocked(db: OpaquePointer, key: String) -> FoodItem? {
         let trimmed = key.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return nil }
+        // Patch 399: memoized (see exactNameCache). Barcode
+        // keys are indexed and cheap, but caching them too
+        // keeps one rule for every key form.
+        if let cached = foodKeyCache[trimmed] { return cached }
+        if foodKeyMisses.contains(trimmed) { return nil }
+        let resolved = lookupByFoodKeyUncached(db: db, trimmedKey: trimmed)
+        if let resolved {
+            foodKeyCache[trimmed] = resolved
+        } else {
+            foodKeyMisses.insert(trimmed)
+        }
+        trimExactCachesIfNeeded()
+        return resolved
+    }
+
+    private static func lookupByFoodKeyUncached(db: OpaquePointer, trimmedKey trimmed: String) -> FoodItem? {
         if let byBarcode = lookupBarcodeLocked(db: db, code: trimmed) { return byBarcode }
         let parts = trimmed.split(separator: ":", maxSplits: 1).map(String.init)
         guard parts.count == 2 else { return nil }
@@ -702,19 +746,101 @@ public enum FoodDatabase {
     private static func itemsByNamesLocked(db: OpaquePointer, names: [String]) -> [String: (rowid: Int64, item: FoodItem)] {
         let distinct = Array(Set(names))
         guard !distinct.isEmpty else { return [:] }
-        let placeholders = distinct.map { _ in "?" }.joined(separator: ",")
-        let rows = sqliteQuery(db, sql: "SELECT \(foodColumns) FROM foods WHERE name IN (\(placeholders)) ORDER BY rowid", bind: { statement in
-            for (offset, name) in distinct.enumerated() {
+        // Patch 399: serve known names from the exact cache;
+        // only unresolved names pay the scan, and the scan
+        // returns first-per-name rows only (`MIN(rowid)`
+        // grouped) instead of every duplicate match — the
+        // top name alone has 287 rows.
+        var byName: [String: (rowid: Int64, item: FoodItem)] = [:]
+        var unresolved: [String] = []
+        for name in distinct {
+            if let cached = exactNameCache[name] {
+                byName[name] = cached
+            } else if !exactNameMisses.contains(name) {
+                unresolved.append(name)
+            }
+        }
+        guard !unresolved.isEmpty else { return byName }
+        let placeholders = unresolved.map { _ in "?" }.joined(separator: ",")
+        let rows = sqliteQuery(db, sql: "SELECT \(foodColumns) FROM foods WHERE rowid IN (SELECT MIN(rowid) FROM foods WHERE name IN (\(placeholders)) GROUP BY name) ORDER BY rowid", bind: { statement in
+            for (offset, name) in unresolved.enumerated() {
                 sqliteBindText(statement, Int32(offset + 1), name)
             }
         }, map: { statement in
             (name: sqliteColumnText(statement, 0) ?? "", rowid: sqlite3_column_int64(statement, 26), item: foodItem(from: statement))
         })
-        var byName: [String: (rowid: Int64, item: FoodItem)] = [:]
         for row in rows where byName[row.name] == nil {
             byName[row.name] = (rowid: row.rowid, item: row.item)
+            exactNameCache[row.name] = (rowid: row.rowid, item: row.item)
         }
+        for name in unresolved where byName[name] == nil {
+            exactNameMisses.insert(name)
+        }
+        trimExactCachesIfNeeded()
         return byName
+    }
+
+    /// Patch 399: batch form of `lookupByFoodKey` — one
+    /// scan resolves every `source:name` key (first row per
+    /// pair), barcode keys stay on the index, and every
+    /// result lands in the foodKey cache. Recents used to
+    /// pay one 500,000-row scan per recent entry.
+    public static func lookupItemsByFoodKeys(_ keys: [String]) -> [String: FoodItem] {
+        BundledSQLiteStore.withDatabase { db in
+            var resolved: [String: FoodItem] = [:]
+            var pairs: [(key: String, source: String, name: String)] = []
+            for key in Set(keys) {
+                let trimmed = key.trimmingCharacters(in: .whitespacesAndNewlines)
+                guard !trimmed.isEmpty else { continue }
+                if let cached = foodKeyCache[trimmed] {
+                    resolved[key] = cached
+                    continue
+                }
+                if foodKeyMisses.contains(trimmed) { continue }
+                if let byBarcode = lookupBarcodeLocked(db: db, code: trimmed) {
+                    foodKeyCache[trimmed] = byBarcode
+                    resolved[key] = byBarcode
+                    continue
+                }
+                let parts = trimmed.split(separator: ":", maxSplits: 1).map(String.init)
+                guard parts.count == 2 else {
+                    foodKeyMisses.insert(trimmed)
+                    continue
+                }
+                let name = parts[1].split(separator: "|", maxSplits: 1).map(String.init).first ?? parts[1]
+                pairs.append((key: key, source: parts[0], name: name))
+            }
+            if !pairs.isEmpty {
+                let conditions = pairs.map { _ in "(source = ? AND name = ?)" }.joined(separator: " OR ")
+                let rows = sqliteQuery(db, sql: "SELECT \(foodColumns) FROM foods WHERE rowid IN (SELECT MIN(rowid) FROM foods WHERE \(conditions) GROUP BY source, name) ORDER BY rowid", bind: { statement in
+                    var index: Int32 = 1
+                    for pair in pairs {
+                        sqliteBindText(statement, index, pair.source)
+                        sqliteBindText(statement, index + 1, pair.name)
+                        index += 2
+                    }
+                }, map: { statement in
+                    (rowid: sqlite3_column_int64(statement, 26), item: foodItem(from: statement))
+                })
+                // Key rows back to their (source, name) pair
+                // through the item itself: source + name is
+                // exactly what the query matched on.
+                var itemBySourceName: [String: FoodItem] = [:]
+                for row in rows {
+                    itemBySourceName["\(row.item.source):\(row.item.name)"] = row.item
+                }
+                for pair in pairs {
+                    if let item = itemBySourceName["\(pair.source):\(pair.name)"] {
+                        foodKeyCache[pair.key.trimmingCharacters(in: .whitespacesAndNewlines)] = item
+                        resolved[pair.key] = item
+                    } else {
+                        foodKeyMisses.insert(pair.key.trimmingCharacters(in: .whitespacesAndNewlines))
+                    }
+                }
+            }
+            trimExactCachesIfNeeded()
+            return resolved
+        } ?? [:]
     }
 
     /// Bundled resolutions for a set of history keys (paired-foods
@@ -1878,6 +2004,19 @@ private enum BundledSQLiteStore {
             sqlite3_close(db)
             unavailable = true
             return nil
+        }
+        // Patch 399: read-only catalogue tuning. mmap lets
+        // the OS page the 212 MB bundle file in on demand
+        // instead of copying pages through SQLite's small
+        // default cache; a 64 MB page cache keeps the FTS
+        // and barcode indexes resident across searches.
+        // Failures are ignored — defaults still work.
+        for pragma in [
+            "PRAGMA mmap_size = 268435456",
+            "PRAGMA cache_size = -65536",
+            "PRAGMA temp_store = MEMORY",
+        ] {
+            sqlite3_exec(db, pragma, nil, nil, nil)
         }
         handle = db
         return db

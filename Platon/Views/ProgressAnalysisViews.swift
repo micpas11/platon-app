@@ -3994,21 +3994,29 @@ struct WorkoutsAnalysisView: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: PlatonLayout.gap) {
-            if finishedSessions.isEmpty {
+        // Patch 399: hoist — `finishedSessions` re-filtered
+        // all history on each of ~10 accesses in this body,
+        // and last/previous each re-derived it again.
+        let finished = finishedSessions
+        let last = finished.first
+        let previous = last.flatMap { last in
+            finished.dropFirst().first { $0.workoutName == last.workoutName }
+        }
+        return VStack(alignment: .leading, spacing: PlatonLayout.gap) {
+            if finished.isEmpty {
                 PlatonEmptyState(message: "No finished workouts yet.", compact: true, showsIcon: false)
             } else {
                 AnyView(AnalysisSectionDisclosure(
                     title: "HISTORY",
-                    summary: lastCompleted.map {
-                        "\(finishedSessions.count) workout\(finishedSessions.count == 1 ? "" : "s") · last \($0.workoutName)"
-                    } ?? "\(finishedSessions.count) workout\(finishedSessions.count == 1 ? "" : "s")",
+                    summary: last.map {
+                        "\(finished.count) workout\(finished.count == 1 ? "" : "s") · last \($0.workoutName)"
+                    } ?? "\(finished.count) workout\(finished.count == 1 ? "" : "s")",
                     isExpanded: $historyExpanded,
                     content: AnyView(VStack(alignment: .leading, spacing: PlatonLayout.gap) {
-                        if let last = lastCompleted {
-                            AnyView(LastCompletedCardView(session: last, previousSession: previousSameName))
+                        if let last = last {
+                            AnyView(LastCompletedCardView(session: last, previousSession: previous))
                         }
-                        AnyView(RecentWorkoutsListView(sessions: finishedSessions))
+                        AnyView(RecentWorkoutsListView(sessions: finished))
                     })
                 ))
                 AnyView(AnalysisSectionDisclosure(
@@ -4016,7 +4024,7 @@ struct WorkoutsAnalysisView: View {
                     summary: "Exercise progress chart",
                     isExpanded: $recordsExpanded,
                     content: AnyView(ExerciseProgressSectionView(
-                        sessions: finishedSessions,
+                        sessions: finished,
                         onOpenExerciseHistory: onOpenExerciseHistory
                     ))
                 ))
@@ -4025,7 +4033,7 @@ struct WorkoutsAnalysisView: View {
                     summary: "\(muscleWeekOffset == 0 ? "This week" : "Last week") · target 10 sets per muscle",
                     isExpanded: $muscleExpanded,
                     content: AnyView(MuscleFigureBlockView(
-                        sessions: finishedSessions,
+                        sessions: finished,
                         weekStart: profile?.weekStart ?? .monday,
                         weekOffset: $muscleWeekOffset,
                         showBackFigure: $showBackFigure,
@@ -4036,7 +4044,7 @@ struct WorkoutsAnalysisView: View {
                     title: "VOLUME TREND",
                     summary: "Latest vs. previous, by workout",
                     isExpanded: $volumeExpanded,
-                    content: AnyView(VolumeTrendSectionView(sessions: finishedSessions))
+                    content: AnyView(VolumeTrendSectionView(sessions: finished))
                 ))
             }
         }
