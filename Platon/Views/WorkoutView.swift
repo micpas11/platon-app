@@ -8514,6 +8514,13 @@ struct LiveWorkoutView: View {
         // members keep their existing DONE-only presentation.
         let showsTargetSubline = targetSubline != nil
             && (!isDone || (groupLetter != nil && !headerOnly))
+        // Patch 397: PR rides beside DONE on the same row
+        // instead of the badge row below it, so a PR card is
+        // exactly as tall as a DONE-only card (Michael,
+        // Dec 21). The remaining badges (PEAK WEEK) keep
+        // the row below.
+        let badgeSpecs = liveBadgeSpecs(for: exercise, entry: entry, previous: previous)
+        let prBadge = badgeSpecs.first { $0.style == .pr }
         return HStack(alignment: .top, spacing: PlatonLayout.gap) {
             ExerciseThumbnailView(exerciseId: exercise.exerciseId, size: 46)
             // Patch 178.2 (H4): name/subline gap 5 → 7pt (the
@@ -8542,8 +8549,8 @@ struct LiveWorkoutView: View {
                 // exercise shows the DONE pill in the subline's
                 // place instead. Patch 379 keeps both lines on
                 // expanded superset members (target first, DONE
-                // below it). Status badges (PEAK WEEK, PR)
-                // stay in the badge row below.
+                // below it). Patch 397: PR sits beside DONE;
+                // PEAK WEEK stays in the badge row below.
                 if showsTargetSubline, let targetSubline {
                     Text(targetSubline)
                         // Patch 206 (F229): sub medium muted.
@@ -8553,12 +8560,19 @@ struct LiveWorkoutView: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 if isDone {
-                    liveBadgeChip(spec: LiveBadgeSpec(text: "DONE", style: .done))
+                    HStack(spacing: 7) {
+                        liveBadgeChip(spec: LiveBadgeSpec(text: "DONE", style: .done))
+                        if let prBadge {
+                            liveBadgeChip(spec: prBadge)
+                        }
+                    }
                 }
                 // Patch 180: no badge row in header-only mode
                 // (collapsed group members — reference).
+                // Patch 397: PR already rode beside DONE
+                // above, so only the other badges render here.
                 if !headerOnly {
-                    liveBadges(for: exercise, entry: entry, previous: previous)
+                    liveBadges(specs: badgeSpecs.filter { $0.style != .pr })
                 }
             }
             .padding(.top, 2)
@@ -8663,8 +8677,7 @@ struct LiveWorkoutView: View {
         }
     }
 
-    private func liveBadges(for exercise: LoggedExercise, entry: ExerciseEntry?, previous: [LoggedSet]) -> some View {
-        let specs = liveBadgeSpecs(for: exercise, entry: entry, previous: previous)
+    private func liveBadges(specs: [LiveBadgeSpec]) -> some View {
         return Group {
             if !specs.isEmpty {
                 BadgeFlow(spacing: 7) {
