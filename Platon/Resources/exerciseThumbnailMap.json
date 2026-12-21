@@ -1,4 +1,9 @@
 {
+ "ab-crunch-machine": {
+  "muscle": "Rectus Abdominis",
+  "peak": "machine-seated-crunch-peak.jpg",
+  "start": "machine-seated-crunch-start.jpg"
+ },
  "ab-wheel-rollout": {
   "muscle": "Rectus Abdominis",
   "peak": "ab-wheel-rollout-peak.jpg",
@@ -138,6 +143,11 @@
   "muscle": "Transverse Abdominis",
   "peak": "hollow-body-hold-main.jpg",
   "start": null
+ },
+ "bodyweight-mountain-climbers": {
+  "muscle": "Rectus Abdominis",
+  "peak": "mountain-climbers-peak.jpg",
+  "start": "mountain-climbers-start.jpg"
  },
  "box-jump": {
   "muscle": "Quadriceps",
@@ -344,6 +354,11 @@
   "peak": "dumbbell-tricep-extension-peak.jpg",
   "start": "dumbbell-tricep-extension-start.jpg"
  },
+ "dumbbell-preacher-curl": {
+  "muscle": "Biceps",
+  "peak": "one-arm-dumbbell-preacher-curl-peak.jpg",
+  "start": "one-arm-dumbbell-preacher-curl-start.jpg"
+ },
  "dumbbell-pullover": {
   "muscle": "Pec Major",
   "peak": "bent-arm-barbell-pullover-peak.jpg",
@@ -484,6 +499,11 @@
   "peak": "kettlebell-swing-peak.jpg",
   "start": "kettlebell-swing-start.jpg"
  },
+ "landmine-press-single-arm": {
+  "muscle": "Anterior Deltoid",
+  "peak": "one-arm-landmine-press-peak.jpg",
+  "start": "one-arm-landmine-press-start.jpg"
+ },
  "lateral-band-walk-resistance-band": {
   "muscle": "Gluteus Medius",
   "peak": "banded-lateral-walk-peak.jpg",
@@ -524,10 +544,35 @@
   "peak": "chest-press-machine-peak.jpg",
   "start": "chest-press-machine-start.jpg"
  },
+ "machine-hip-thrust": {
+  "muscle": "Glutes",
+  "peak": "plate-loaded-glute-drive-peak.jpg",
+  "start": "plate-loaded-glute-drive-start.jpg"
+ },
+ "machine-lateral-raise": {
+  "muscle": "Lateral Deltoid",
+  "peak": "plate-loaded-lateral-raise-peak.jpg",
+  "start": "plate-loaded-lateral-raise-start.jpg"
+ },
  "machine-preacher-curl": {
   "muscle": "Biceps",
   "peak": "machine-preacher-curl-peak.jpg",
-  "start": null
+  "start": "machine-preacher-curl-start.jpg"
+ },
+ "machine-shoulder-press": {
+  "muscle": "Anterior Deltoid",
+  "peak": "machine-shoulder-press-peak.jpg",
+  "start": "machine-shoulder-press-start.jpg"
+ },
+ "machine-triceps-extension": {
+  "muscle": "Triceps",
+  "peak": "machine-triceps-extension-peak.jpg",
+  "start": "machine-triceps-extension-start.jpg"
+ },
+ "medicine-ball-slam": {
+  "muscle": "Core",
+  "peak": "medicine-ball-slam-peak.jpg",
+  "start": "medicine-ball-slam-start.jpg"
  },
  "mini-band-clamshell": {
   "muscle": "Gluteus Medius",
@@ -539,6 +584,16 @@
   "peak": "banded-lateral-walk-peak.jpg",
   "start": "banded-lateral-walk-start.jpg"
  },
+ "muscle-up": {
+  "muscle": "Lats",
+  "peak": "muscle-ups-peak.jpg",
+  "start": "muscle-ups-start.jpg"
+ },
+ "nordic-hamstring-curl-bodyweight": {
+  "muscle": "Hamstrings",
+  "peak": "nordic-hamstring-curl-peak.jpg",
+  "start": "nordic-hamstring-curl-start.jpg"
+ },
  "pallof-press-cable-band": {
   "muscle": "Transverse Abdominis",
   "peak": "cable-pallof-press-peak.jpg",
@@ -548,6 +603,11 @@
   "muscle": "Pec Major",
   "peak": "machine-chest-fly-peak.jpg",
   "start": "machine-chest-fly-start.jpg"
+ },
+ "pistol-squat-bodyweight": {
+  "muscle": "Quadriceps",
+  "peak": "pistol-squat-peak.jpg",
+  "start": "pistol-squat-start.jpg"
  },
  "plank-bodyweight": {
   "muscle": "Transverse Abdominis",
@@ -563,6 +623,11 @@
   "muscle": "Lats",
   "peak": "behind-the-neck-pull-ups-peak.jpg",
   "start": "behind-the-neck-pull-ups-start.jpg"
+ },
+ "pull-up-negatives": {
+  "muscle": "Lats",
+  "peak": "negative-pull-ups-peak.jpg",
+  "start": "negative-pull-ups-start.jpg"
  },
  "push-up-bodyweight": {
   "muscle": "Pec Major",
@@ -584,6 +649,11 @@
   "peak": "bodyweight-reverse-lunge-peak.jpg",
   "start": "bodyweight-reverse-lunge-start.jpg"
  },
+ "reverse-pec-deck-fly-machine": {
+  "muscle": "Posterior Deltoid",
+  "peak": "machine-reverse-fly-peak.jpg",
+  "start": "machine-reverse-fly-start.jpg"
+ },
  "rope-hammer-curl-cable": {
   "muscle": "Brachialis",
   "peak": "cable-hammer-curl-peak.jpg",
@@ -593,6 +663,11 @@
   "muscle": "Upper Back",
   "peak": "bench-pull-peak.jpg",
   "start": "bench-pull-start.jpg"
+ },
+ "seated-dip-triceps-press-machine": {
+  "muscle": "Triceps",
+  "peak": "plate-loaded-seated-dip-machine-peak.jpg",
+  "start": null
  },
  "seated-flat-cable-press": {
   "muscle": "Pec Major",
