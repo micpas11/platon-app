@@ -492,7 +492,7 @@ struct WorkoutPreviewView: View {
         .sheet(isPresented: swapPlanBinding) {
             if let index = swapPlanIndex,
                plan.exercises.indices.contains(index),
-               let entry = ExerciseLibrary.loadAll().first(where: { $0.id == plan.exercises[index].exerciseId }) {
+               let entry = ExerciseLibrary.entry(forId: plan.exercises[index].exerciseId) {
                 PlatonSheet {
                     SwapExerciseSheet(exerciseId: entry.id, exerciseName: entry.name, excludedExerciseIds: Set(plan.exercises.map(\.exerciseId))) { replacement in
                         onSwapPlanExercise?(index, replacement)
@@ -516,7 +516,7 @@ struct WorkoutPreviewView: View {
         .sheet(isPresented: swapSessionBinding) {
             if let index = swapSessionIndex,
                let session, session.exercises.indices.contains(index),
-               let entry = ExerciseLibrary.loadAll().first(where: { $0.id == session.exercises[index].exerciseId }) {
+               let entry = ExerciseLibrary.entry(forId: session.exercises[index].exerciseId) {
                 PlatonSheet {
                     SwapExerciseSheet(exerciseId: entry.id, exerciseName: entry.name, excludedExerciseIds: Set(session.exercises.map(\.exerciseId))) { replacement in
                         // Patch 206 (F151): tombstone the OLD
@@ -543,7 +543,7 @@ struct WorkoutPreviewView: View {
             if let index = editPlanIndex,
                plan.exercises.indices.contains(index) {
                 let exercise = plan.exercises[index]
-                let name = ExerciseLibrary.loadAll().first { $0.id == exercise.exerciseId }?.name ?? exercise.exerciseId
+                let name = ExerciseLibrary.entry(forId: exercise.exerciseId)?.name ?? exercise.exerciseId
                 EditPlanSetsSheet(
                     exerciseId: exercise.exerciseId,
                     exerciseName: name,
@@ -893,7 +893,7 @@ struct WorkoutPreviewView: View {
         let isSupersetFirst = isGroupFirst && row.isSupersetWithNext
         return HStack(spacing: PlatonLayout.gap) {
             Button {
-                if let entry = ExerciseLibrary.loadAll().first(where: { $0.id == row.exerciseId }) {
+                if let entry = ExerciseLibrary.entry(forId: row.exerciseId) {
                     detailEntry = entry
                 } else {
                     // Patch 295: never a silent dead tap.
@@ -1366,7 +1366,7 @@ private struct EditPlanSetsSheet: View {
 
     /// "Muscle · equipment", the day editor's meta line.
     private var meta: String {
-        guard let entry = ExerciseLibrary.loadAll().first(where: { $0.id == exerciseId }) else { return "" }
+        guard let entry = ExerciseLibrary.entry(forId: exerciseId) else { return "" }
         let muscle = entry.group.capitalized
         return entry.equipment.isEmpty ? muscle : "\(muscle) · \(entry.equipment)"
     }
@@ -1480,7 +1480,7 @@ private struct EditSessionSetsSheet: View {
 
     /// "Muscle · equipment", the day editor's meta line.
     private var meta: String {
-        guard let entry = ExerciseLibrary.loadAll().first(where: { $0.id == exerciseId }) else { return "" }
+        guard let entry = ExerciseLibrary.entry(forId: exerciseId) else { return "" }
         let muscle = entry.group.capitalized
         return entry.equipment.isEmpty ? muscle : "\(muscle) · \(entry.equipment)"
     }
@@ -1654,7 +1654,7 @@ private struct PlanSupersetPickerSheet: View {
     }
 
     private var sourceName: String {
-        ExerciseLibrary.loadAll().first { $0.id == source.exerciseId }?.name ?? source.exerciseId
+        ExerciseLibrary.entry(forId: source.exerciseId)?.name ?? source.exerciseId
     }
 
     /// `.swap-row` geometry, mirroring the live picker's row:
@@ -1663,7 +1663,7 @@ private struct PlanSupersetPickerSheet: View {
     /// "muscle · N sets" with the prescribed set count.
     private func supersetRow(_ index: Int) -> some View {
         let exercise = exercises[index]
-        let entry = ExerciseLibrary.loadAll().first { $0.id == exercise.exerciseId }
+        let entry = ExerciseLibrary.entry(forId: exercise.exerciseId)
         let muscle = entry?.primaryMuscles.first ?? entry?.group
         let subline = muscle.map { "\($0.prefix(1).uppercased() + $0.dropFirst()) · \(exercise.sets) \(exercise.sets == 1 ? "set" : "sets")" } ?? "\(exercise.sets) \(exercise.sets == 1 ? "set" : "sets")"
         return PlatonCard(density: .row, minHeight: PlatonLayout.rowCardHeight) {
@@ -1763,7 +1763,7 @@ private struct SessionSupersetPickerSheet: View {
     /// count.
     private func supersetRow(_ index: Int) -> some View {
         let logged = exercises[index]
-        let entry = ExerciseLibrary.loadAll().first { $0.id == logged.exerciseId }
+        let entry = ExerciseLibrary.entry(forId: logged.exerciseId)
         let muscle = entry?.primaryMuscles.first ?? entry?.group
         let subline = muscle.map { "\($0.prefix(1).uppercased() + $0.dropFirst()) · \(logged.sets.count) \(logged.sets.count == 1 ? "set" : "sets")" } ?? "\(logged.sets.count) \(logged.sets.count == 1 ? "set" : "sets")"
         return PlatonCard(density: .row, minHeight: PlatonLayout.rowCardHeight) {

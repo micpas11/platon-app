@@ -2138,6 +2138,9 @@ private struct BeverageSearchView: View {
     /// The trimmed query currently debouncing or searching.
     @State private var pendingSearchQuery: String?
     @State private var searchTask: Task<Void, Never>?
+    /// Patch 377: cancel flag for the detached drink search
+    /// (mirrors FoodSearch Patch 363).
+    @State private var searchCancelFlag: SearchCancelFlag?
     @State private var searchGeneration = 0
     /// The favorites/customs/history/filter signature the
     /// settled typed results were computed under (Patch 238;
@@ -2533,6 +2536,7 @@ private struct BeverageSearchView: View {
     private func scheduleTypedSearch() {
         let trimmed = trimmedQuery
         searchTask?.cancel()
+        searchCancelFlag?.cancel()
         searchTask = nil
         if trimmed.isEmpty {
             searchGeneration += 1
@@ -2565,6 +2569,7 @@ private struct BeverageSearchView: View {
         let trimmed = trimmedQuery
         guard !trimmed.isEmpty else { return }
         searchTask?.cancel()
+        searchCancelFlag?.cancel()
         searchTask = nil
         pendingSearchQuery = trimmed
         searchGeneration += 1
@@ -2591,6 +2596,9 @@ private struct BeverageSearchView: View {
         let foldedBoost = foldedBoostCounts(boost)
         let customs = customDrinkSnapshots(foldedFavorites: foldedFavorites)
         let filterRawValue = drinkFilter.rawValue
+        searchCancelFlag?.cancel()
+        let cancelFlag = SearchCancelFlag()
+        searchCancelFlag = cancelFlag
         let computed = await Task.detached(priority: .userInitiated) {
             Self.computeTypedDrinks(
                 query: query,
@@ -2599,7 +2607,8 @@ private struct BeverageSearchView: View {
                 foldedFavoriteSet: foldedFavorites,
                 boost: boost,
                 foldedBoost: foldedBoost,
-                filterRawValue: filterRawValue
+                filterRawValue: filterRawValue,
+                shouldCancel: { cancelFlag.isCancelled }
             )
         }.value
         guard generation == searchGeneration, query == trimmedQuery else { return }
@@ -2631,10 +2640,11 @@ private struct BeverageSearchView: View {
         foldedFavoriteSet: Set<String>,
         boost: [String: Int],
         foldedBoost: [String: Int],
-        filterRawValue: String
+        filterRawValue: String,
+        shouldCancel: (@Sendable () -> Bool)? = nil
     ) -> (rows: [ResolvedDrinkRow], hadMatchesBeforeFilter: Bool) {
         let filter = FoodSearchFilter(rawValue: filterRawValue) ?? .smart
-        let searched = DrinkCatalog.searchDrinks(query, favorites: favoriteSet, boost: boost)
+        let searched = DrinkCatalog.searchDrinks(query, favorites: favoriteSet, boost: boost, shouldCancel: shouldCancel)
         let q = foldedSearchText(query)
         let matchingCustoms = customRows.filter { row in
             let haystack = row.name + " " + row.kind + " " + (row.brand ?? "") + " " + (row.category ?? "")
@@ -3225,6 +3235,8 @@ private struct BeverageSearchView: View {
             // in-flight landing; `onAppear` reschedules if
             // the query still needs results.
             searchTask?.cancel()
+            searchCancelFlag?.cancel()
+        searchCancelFlag?.cancel()
             searchTask = nil
             pendingSearchQuery = nil
             searchGeneration += 1

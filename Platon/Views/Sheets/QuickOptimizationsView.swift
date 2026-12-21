@@ -636,7 +636,7 @@ func applyOptimizationChange(_ change: OptimizationChange, row: OptimizationRow,
         days[dayIndex].exercises[exerciseIndex].repRangeLower = newLower
         days[dayIndex].exercises[exerciseIndex].repRangeUpper = max(newLower + 1, before.repRangeUpper - 2)
     case .swapVariation:
-        if let current = ExerciseLibrary.loadAll().first(where: { $0.id == row.exerciseId }) {
+        if let current = ExerciseLibrary.entry(forId: row.exerciseId) {
             // Patch 331: never swap into an exercise already
             // on the day (duplicate template rows).
             let onDay = Set(days[dayIndex].exercises.map(\.exerciseId))

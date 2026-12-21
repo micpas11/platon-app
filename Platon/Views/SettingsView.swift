@@ -4692,16 +4692,15 @@ private struct WorkoutCalendarDetailView: View {
     private var events: [CalendarWorkoutEvent] {
         guard let program = activeProgram else { return [] }
         let parts = Calendar.current.dateComponents([.hour, .minute], from: startTime)
-        let names = Dictionary(
-            ExerciseLibrary.loadAll().map { ($0.id, $0.name) },
-            uniquingKeysWith: { first, _ in first })
+        // Patch 377: O(1) entry lookup per exercise instead
+        // of building a 381-entry name dictionary per access.
         return calendarWorkoutEvents(
             days: program.days.map {
                 CalendarScheduleDay(
                     weekday: $0.weekday, workoutName: $0.workoutName,
                     isRest: $0.isRest,
                     detailLines: $0.exercises.map {
-                        "\(names[$0.exerciseId] ?? $0.exerciseId) — \($0.sets) set\($0.sets == 1 ? "" : "s")"
+                        "\(ExerciseLibrary.entry(forId: $0.exerciseId)?.name ?? $0.exerciseId) — \($0.sets) set\($0.sets == 1 ? "" : "s")"
                     })
             },
             programName: program.name, weeks: weeks,

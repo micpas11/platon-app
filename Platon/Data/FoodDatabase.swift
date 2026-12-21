@@ -392,9 +392,13 @@ public enum FoodDatabase {
 
     /// Parses the stored `unitWeightsGrams` JSON text. A malformed
     /// value reads as nil (no verified weights), never a crash.
+    /// Patch 377: shared decoder (callers run under the
+    /// single database lock); was a fresh JSONDecoder per row.
+    private static let unitWeightsDecoder = JSONDecoder()
+
     private static func unitWeights(from json: String?) -> [String: Double]? {
         guard let json, let data = json.data(using: .utf8) else { return nil }
-        return try? JSONDecoder().decode([String: Double].self, from: data)
+        return try? unitWeightsDecoder.decode([String: Double].self, from: data)
     }
 
     /// Ranked food search (capped at 100 results).
@@ -767,7 +771,15 @@ public enum FoodDatabase {
         return BundledSQLiteStore.withDatabase { db in
             // Patch 261: promotion terms once per search.
             let qualifiedPromotion = qualifiedPromotionTerms(favorites: favorites, oftenLogged: oftenLogged, boost: boost)
-            let unqualifiedPromotion = unqualifiedPromotionTerms(favorites: favorites, oftenLogged: oftenLogged, boost: boost)
+            // Patch 377: built lazily — since Patch 363 the
+            // LIKE flavour is only used for short tokens.
+            var unqualifiedCache: (terms: [String], binds: [TierFetchOrderBind])?
+            func unqualifiedPromotion() -> (terms: [String], binds: [TierFetchOrderBind]) {
+                if let unqualifiedCache { return unqualifiedCache }
+                let built = unqualifiedPromotionTerms(favorites: favorites, oftenLogged: oftenLogged, boost: boost)
+                unqualifiedCache = built
+                return built
+            }
             // Patch 206 (F185): capped fetches, promotion-ordered
             // like tiered search. The uncapped form materialized
             // every all-token match (18k+ rows for one broad
@@ -792,7 +804,7 @@ public enum FoodDatabase {
                     db: db,
                     whereClause: tokens.map { _ in "(search_name || ' ' || search_brand) LIKE ? ESCAPE '\\'" }.joined(separator: " AND "),
                     patterns: tokens.map { "%" + likeEscaped($0) + "%" },
-                    promotion: unqualifiedPromotion
+                    promotion: unqualifiedPromotion()
                 )
             }
             var seen = Set<Int64>()
@@ -1562,7 +1574,14 @@ extension FoodDatabase {
         // Patch 261: promotion terms once per search (were
         // rebuilt by every tier fetch below).
         let qualifiedPromotion = qualifiedPromotionTerms(favorites: favorites, oftenLogged: oftenLogged, boost: boost)
-        let unqualifiedPromotion = unqualifiedPromotionTerms(favorites: favorites, oftenLogged: oftenLogged, boost: boost)
+        // Patch 377: lazy LIKE flavour (see searchByTokens).
+        var unqualifiedCache: (terms: [String], binds: [TierFetchOrderBind])?
+        func unqualifiedPromotion() -> (terms: [String], binds: [TierFetchOrderBind]) {
+            if let unqualifiedCache { return unqualifiedCache }
+            let built = unqualifiedPromotionTerms(favorites: favorites, oftenLogged: oftenLogged, boost: boost)
+            unqualifiedCache = built
+            return built
+        }
         var seen = Set<Int64>()
         // Every fresh row, tagged with its first tier (dedupe:
         // earliest tier wins) and its gather sequence. The final
@@ -1611,7 +1630,7 @@ extension FoodDatabase {
                     db: db,
                     whereClause: "search_name LIKE ? ESCAPE '\\'",
                     patterns: [likeEscaped(foldedQuery) + "%"],
-                    promotion: unqualifiedPromotion
+                    promotion: unqualifiedPromotion()
                 )
             }
             gather(rows, keep: { $0.searchName.hasPrefix(foldedQuery) }, tier: 1)
@@ -1629,7 +1648,7 @@ extension FoodDatabase {
                     db: db,
                     whereClause: tokens.map { _ in "search_name LIKE ? ESCAPE '\\'" }.joined(separator: " AND "),
                     patterns: tokens.map { "%" + likeEscaped($0) + "%" },
-                    promotion: unqualifiedPromotion
+                    promotion: unqualifiedPromotion()
                 )
             }
             gather(rows, keep: { row in tokens.allSatisfy { row.searchName.contains($0) } }, tier: 2)
@@ -1646,7 +1665,7 @@ extension FoodDatabase {
                     db: db,
                     whereClause: tokens.map { _ in "(search_name || ' ' || search_brand) LIKE ? ESCAPE '\\'" }.joined(separator: " AND "),
                     patterns: tokens.map { "%" + likeEscaped($0) + "%" },
-                    promotion: unqualifiedPromotion
+                    promotion: unqualifiedPromotion()
                 )
             }
             gather(rows, keep: { row in
@@ -1680,7 +1699,7 @@ extension FoodDatabase {
                 db: db,
                 whereClause: "search_name LIKE ? ESCAPE '\\' OR search_brand LIKE ? ESCAPE '\\'",
                 patterns: ["%" + likeEscaped(foldedQuery) + "%", "%" + likeEscaped(foldedQuery) + "%"],
-                promotion: unqualifiedPromotion
+                promotion: unqualifiedPromotion()
             )
             gather(rows, keep: { $0.searchName.contains(foldedQuery) || $0.searchBrand.contains(foldedQuery) }, tier: 4)
         }
@@ -2196,14 +2215,14 @@ enum DrinkCatalog {
     /// (see `FoodDatabase.search`): log-count map keyed by
     /// drink name, applied after favorites, before bundle
     /// order. Callers that pass none keep the pre-117 order.
-    static func searchDrinks(_ query: String, favorites: Set<String>, boost: [String: Int]? = nil) -> [Row] {
+    static func searchDrinks(_ query: String, favorites: Set<String>, boost: [String: Int]? = nil, shouldCancel: (@Sendable () -> Bool)? = nil) -> [Row] {
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return loadAllDrinks() }
         let folded = foldedSearchText(trimmed)
         guard !folded.isEmpty else { return [] }
         let tokens = foldedQueryTokens(folded)
         return BundledSQLiteStore.withDatabase { db in
-            tieredDrinkSearch(db: db, foldedQuery: folded, tokens: tokens, favorites: favorites, boost: boost)
+            tieredDrinkSearch(db: db, foldedQuery: folded, tokens: tokens, favorites: favorites, boost: boost, shouldCancel: shouldCancel)
         } ?? []
     }
 
@@ -2366,8 +2385,13 @@ enum DrinkCatalog {
         foldedQuery: String,
         tokens: [String],
         favorites: Set<String>,
-        boost: [String: Int]?
+        boost: [String: Int]?,
+        shouldCancel: (@Sendable () -> Bool)? = nil
     ) -> [Row] {
+        // Patch 377: mirror Patch 363 food-search cancellation
+        // — a typed-past drink search stops between tiers
+        // instead of holding the database lock to completion.
+        func cancelled() -> Bool { shouldCancel?() ?? false }
         // Patch 137, P49 §5A/§5B, drinks parity: the same merged
         // sort as foods — favorites (by drink NAME, as today),
         // then log-count boost by name, then tier, then the
@@ -2380,7 +2404,14 @@ enum DrinkCatalog {
         // Patch 261: promotion terms once per search, both
         // flavours (qualified for FTS joins, bare for LIKE).
         let qualifiedPromotion = drinkPromotionTerms(favoriteNames: favorites, boost: boost, nameExpression: "drinks.name")
-        let unqualifiedPromotion = drinkPromotionTerms(favoriteNames: favorites, boost: boost, nameExpression: "name")
+        // Patch 377: lazy LIKE flavour (see searchByTokens).
+        var unqualifiedCache: (terms: [String], binds: [(text: String?, int: Int64?)])?
+        func unqualifiedPromotion() -> (terms: [String], binds: [(text: String?, int: Int64?)]) {
+            if let unqualifiedCache { return unqualifiedCache }
+            let built = drinkPromotionTerms(favoriteNames: favorites, boost: boost, nameExpression: "name")
+            unqualifiedCache = built
+            return built
+        }
         var seen = Set<Int64>()
         var gathered: [(sequence: Int, tier: Int, row: LightDrinkRow)] = []
         var nextSequence = 0
@@ -2410,11 +2441,12 @@ enum DrinkCatalog {
                     db: db,
                     whereClause: "search_name LIKE ? ESCAPE '\\'",
                     patterns: [likeEscaped(foldedQuery) + "%"],
-                    promotion: unqualifiedPromotion
+                    promotion: unqualifiedPromotion()
                 )
             }
             gather(rows, keep: { $0.searchName.hasPrefix(foldedQuery) }, tier: 1)
         }
+        if cancelled() { return [] }
         // Tier 2: every query token in the folded name.
         if !tokens.isEmpty {
             var rows = fetchDrinkTierFTS(db: db, match: ftsAndMatch(column: "search_name", tokens: tokens), promotion: qualifiedPromotion, keepFirstSQL: tokens.map { _ in "drinks.search_name LIKE ? ESCAPE '\\'" }.joined(separator: " AND "), keepFirstBinds: tokens.map { "%" + likeEscaped($0) + "%" })
@@ -2424,7 +2456,7 @@ enum DrinkCatalog {
                     db: db,
                     whereClause: tokens.map { _ in "search_name LIKE ? ESCAPE '\\'" }.joined(separator: " AND "),
                     patterns: tokens.map { "%" + likeEscaped($0) + "%" },
-                    promotion: unqualifiedPromotion
+                    promotion: unqualifiedPromotion()
                 )
             }
             gather(rows, keep: { row in tokens.allSatisfy { row.searchName.contains($0) } }, tier: 2)
@@ -2440,7 +2472,7 @@ enum DrinkCatalog {
                     db: db,
                     whereClause: tokens.map { _ in "(search_name || ' ' || search_brand || ' ' || search_category) LIKE ? ESCAPE '\\'" }.joined(separator: " AND "),
                     patterns: tokens.map { "%" + likeEscaped($0) + "%" },
-                    promotion: unqualifiedPromotion
+                    promotion: unqualifiedPromotion()
                 )
             }
             gather(rows, keep: { row in
@@ -2455,6 +2487,7 @@ enum DrinkCatalog {
         // category, matching tier 3. Patch 137: the fetch is
         // trigram-OR (see `ftsTrigramMatch`); ordering is the
         // local-IDF score below.
+        if cancelled() { return [] }
         if !tokens.isEmpty, let fuzzy = ftsTrigramMatch(tokens: tokens) {
             gather(
                 fetchDrinkTierFuzzy(db: db, match: fuzzy, limit: 1000, promotion: qualifiedPromotion),
@@ -2466,7 +2499,7 @@ enum DrinkCatalog {
                 db: db,
                 whereClause: "(search_name || ' ' || search_brand || ' ' || search_category) LIKE ? ESCAPE '\\'",
                 patterns: ["%" + likeEscaped(foldedQuery) + "%"],
-                promotion: unqualifiedPromotion
+                promotion: unqualifiedPromotion()
             )
             gather(rows, keep: { row in
                 let haystack = row.searchName + " " + row.searchBrand + " " + row.searchCategory

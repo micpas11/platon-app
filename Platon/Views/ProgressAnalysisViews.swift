@@ -3488,8 +3488,9 @@ struct MuscleFigureBlockView: View {
     /// the coverage buckets. The 10-set weekly target per muscle
     /// is labelled in the UI. Library is cached (W4-26: it was
     /// reloaded on every body evaluation).
-    private static let libraryById: [String: ExerciseEntry] =
-        Dictionary(uniqueKeysWithValues: ExerciseLibrary.loadAll().map { ($0.id, $0) })
+    // Patch 377: shared ExerciseLibrary.entry(forId:) — the
+    // old static dictionary never saw customs created after
+    // first access and trapped on duplicate ids.
 
     private func coverageBucket(forCanonical name: String) -> String? {
         switch name {
@@ -3519,7 +3520,7 @@ struct MuscleFigureBlockView: View {
         for session in sessions where session.date >= start && session.date < end
             && session.date.dayStart <= Date().dayStart {
             for exercise in session.exercises {
-                guard let entry = Self.libraryById[exercise.exerciseId] else { continue }
+                guard let entry = ExerciseLibrary.entry(forId: exercise.exerciseId) else { continue }
                 let sets = Double(exercise.sets.filter {
                     $0.isComplete && ($0.type == .working || $0.type == .drop)
                 }.count)

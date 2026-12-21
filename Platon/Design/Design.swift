@@ -2432,15 +2432,32 @@ extension UINavigationController {
 /// Idempotent; the proxy is retained by associated object for
 /// the controller's lifetime.
 struct PlatonNavigationCutConfigurator: UIViewRepresentable {
+    /// Patch 377: coalesce installs queued in the same
+    /// runloop turn. `updateUIView` fires on every parent
+    /// update (per keystroke in sheets) and each queued a
+    /// full VC-tree walk; one queued walk sees every
+    /// controller created before it runs, so semantics are
+    /// unchanged. Main-thread only (UIViewRepresentable).
+    private static var installQueued = false
+
+    private static func queueInstall(from view: UIView) {
+        guard !installQueued else { return }
+        installQueued = true
+        DispatchQueue.main.async {
+            installQueued = false
+            install(from: view)
+        }
+    }
+
     func makeUIView(context: Context) -> UIView {
         let view = UIView()
         view.isUserInteractionEnabled = false
         view.backgroundColor = .clear
-        DispatchQueue.main.async { Self.install(from: view) }
+        Self.queueInstall(from: view)
         return view
     }
     func updateUIView(_ uiView: UIView, context: Context) {
-        DispatchQueue.main.async { Self.install(from: uiView) }
+        Self.queueInstall(from: uiView)
     }
     private static func install(from view: UIView) {
         // Patch 349: arm the delegate-setter swizzle first, so
@@ -2464,7 +2481,10 @@ struct PlatonNavigationCutConfigurator: UIViewRepresentable {
             // skipped this walk's background paint, so the
             // outgoing page showed through the incoming
             // page's clear areas during the cut.
-            nav.view.backgroundColor = UIColor(PlatonColor.sheetBg)
+            let sheetBg = UIColor(PlatonColor.sheetBg)
+            if nav.view.backgroundColor != sheetBg {
+                nav.view.backgroundColor = sheetBg
+            }
             if nav.delegate is PlatonNavigationDelegateProxy { continue }
             let proxy = PlatonNavigationDelegateProxy(forward: nav.delegate)
             objc_setAssociatedObject(nav, &platonNavProxyKey, proxy, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)

@@ -908,8 +908,25 @@ enum LiveFoodCache {
         }
     }
 
+    /// Patch 377: decoded-store cache keyed by the exact
+    /// stored bytes (standard defaults only). Browse
+    /// computations re-decoded up to 200 items per keystroke.
+    private static let decodeCacheLock = NSLock()
+    private static var decodeCache: (data: Data, entries: [String: Entry])?
+
     static func load(from defaults: UserDefaults = .standard) -> [String: Entry] {
-        decode(defaults.data(forKey: defaultsKey))
+        let data = defaults.data(forKey: defaultsKey)
+        guard defaults === UserDefaults.standard, let data else {
+            return decode(data)
+        }
+        decodeCacheLock.lock()
+        defer { decodeCacheLock.unlock() }
+        if let decodeCache, decodeCache.data == data {
+            return decodeCache.entries
+        }
+        let entries = decode(data)
+        decodeCache = (data, entries)
+        return entries
     }
 
     /// Every cached item by canonical foodKey (Recents/paired

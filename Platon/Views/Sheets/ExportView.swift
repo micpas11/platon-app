@@ -747,12 +747,14 @@ struct ExportView: View {
         isExporting = true
         Task { @MainActor in
             await Task.yield()
+            // Patch 377: sections (and their row counts)
+            // computed once, not twice.
+            let allSections = exportSections
             var files: [(filename: String, csv: String)] = []
-            for section in exportSections {
+            for section in allSections {
                 files.append((section.filename, section.buildCSV()))
                 await Task.yield()
             }
-            let allSections = exportSections
             // Patch 206 (W6-16): merged join + file write off
             // the main actor, into a unique temp directory.
             let merged = await CSVExportService.mergedCSVOffMain(files)

@@ -2570,7 +2570,7 @@ struct ProgramDayEditorView: View {
             // on the day are excluded, so a swap can never
             // duplicate (the old picker's Added rule).
             if let index = swapExerciseIndex, exercises.indices.contains(index),
-               let entry = ExerciseLibrary.loadAll().first(where: { $0.id == exercises[index].exerciseId }) {
+               let entry = ExerciseLibrary.entry(forId: exercises[index].exerciseId) {
                 PlatonSheet {
                     SwapExerciseSheet(exerciseId: entry.id, exerciseName: entry.name,
                                       excludedExerciseIds: Set(exercises.map(\.exerciseId))) { replacement in

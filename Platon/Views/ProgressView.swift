@@ -2894,7 +2894,13 @@ private enum ProgressPhotoStore {
     /// materializing the full image, and cache by filename.
     /// The edit form still loads full-size via `loadImage` —
     /// it re-saves what it loaded, so it must not downsample.
-    private static let thumbnailCache = NSCache<NSString, UIImage>()
+    /// Patch 377: cost-bounded like the exercise cache
+    /// (was unbounded; NSCache still evicts under pressure).
+    private static let thumbnailCache: NSCache<NSString, UIImage> = {
+        let cache = NSCache<NSString, UIImage>()
+        cache.totalCostLimit = 32 * 1024 * 1024
+        return cache
+    }()
 
     static func loadThumbnail(filename: String) -> UIImage? {
         if let cached = thumbnailCache.object(forKey: filename as NSString) {
@@ -2912,7 +2918,7 @@ private enum ProgressPhotoStore {
             return nil
         }
         let image = UIImage(cgImage: cgImage)
-        thumbnailCache.setObject(image, forKey: filename as NSString)
+        thumbnailCache.setObject(image, forKey: filename as NSString, cost: cgImage.width * cgImage.height * 4)
         return image
     }
 

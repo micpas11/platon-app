@@ -11992,6 +11992,10 @@ struct ExerciseBrowserView: View {
         return entries
     }
 
+    /// Patch 377: id set for the browse-All filter (was an
+    /// O(381^2) `modeEntries.contains(entry)` per body pass).
+    private var modeEntryIds: Set<String> { Set(modeEntries.map(\.id)) }
+
     private var isSearching: Bool { !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
 
     /// Token-ranked search (the shared `searchMatchRank`):
@@ -12353,7 +12357,7 @@ struct ExerciseBrowserView: View {
         case .browse:
             // The library search with an empty query: the whole
             // library, alphabetical, no cap.
-            cardList(ExerciseLibrary.search("").filter { entry in modeEntries.contains(entry) })
+            cardList(ExerciseLibrary.search("").filter { entry in modeEntryIds.contains(entry.id) })
         case .pick:
             // The picker list: file order, 40-cap. Patch 283
             // (QA W13): custom exercises lead (alphabetical),
@@ -12676,9 +12680,29 @@ private enum ExerciseImageCache {
     static func cached(fileName: String, maxPixel: Int) -> UIImage? {
         cache.object(forKey: "\(fileName)|\(maxPixel)" as NSString)
     }
+    /// Patch 377: in-flight decode coalescing — duplicate
+    /// rows / re-scrolls before the cache fills used to launch
+    /// duplicate decodes of the same frame.
+    private static let inFlightLock = NSLock()
+    private static var inFlight: [String: [(UIImage?) -> Void]] = [:]
+
     static func load(fileName: String, maxPixel: Int, subdirectory: String = "ExerciseThumbnails", completion: @escaping (UIImage?) -> Void) {
         let key = "\(fileName)|\(maxPixel)" as NSString
         if let hit = cache.object(forKey: key) { completion(hit); return }
+        inFlightLock.lock()
+        if inFlight[key as String] != nil {
+            inFlight[key as String]?.append(completion)
+            inFlightLock.unlock()
+            return
+        }
+        inFlight[key as String] = [completion]
+        inFlightLock.unlock()
+        func finish(_ image: UIImage?) {
+            inFlightLock.lock()
+            let waiters = inFlight.removeValue(forKey: key as String) ?? []
+            inFlightLock.unlock()
+            DispatchQueue.main.async { waiters.forEach { $0(image) } }
+        }
         DispatchQueue.global(qos: .userInitiated).async {
             let base = (fileName as NSString).deletingPathExtension
             let ext = (fileName as NSString).pathExtension
@@ -12690,14 +12714,14 @@ private enum ExerciseImageCache {
                       kCGImageSourceThumbnailMaxPixelSize: maxPixel,
                       kCGImageSourceCreateThumbnailWithTransform: true
                   ] as CFDictionary) else {
-                DispatchQueue.main.async { completion(nil) }
+                finish(nil)
                 return
             }
             let image = UIImage(cgImage: cg)
             // Patch 261: cost = decoded bytes so the 32 MB
             // limit actually bounds the cache.
             cache.setObject(image, forKey: key, cost: cg.width * cg.height * 4)
-            DispatchQueue.main.async { completion(image) }
+            finish(image)
         }
     }
 }
@@ -12748,7 +12772,7 @@ struct ExerciseThumbnailView: View {
                             RoundedRectangle(cornerRadius: PlatonLayout.radiusMD, style: .continuous)
                                 .stroke(PlatonColor.line.opacity(0.5), lineWidth: showsFallbackBorder ? 1 : 0)
                         )
-                    EquipmentGlyphView(kind: thumbnailGlyph(forEquipment: ExerciseLibrary.loadAll().first { $0.id == exerciseId }?.equipment ?? ""))
+                    EquipmentGlyphView(kind: thumbnailGlyph(forEquipment: ExerciseLibrary.entry(forId: exerciseId)?.equipment ?? ""))
                 }
             }
         }

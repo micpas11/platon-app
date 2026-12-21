@@ -429,12 +429,26 @@ struct WrapUpView: View {
 
     /// `dateLabelFor` (L36457): "Mon D, YYYY" — no weekday, no
     /// leading zero. Nil when the caller passed no date.
-    private var dateLabel: String? {
-        guard let workoutDate else { return nil }
+    /// Patch 377: shared formatters (fixed en-US locale, so
+    /// statics are behaviour-identical; was one per render/row).
+    private static let dateFormatter: DateFormatter = {
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en-US")
         formatter.dateFormat = "MMM d, yyyy"
-        return formatter.string(from: workoutDate)
+        return formatter
+    }()
+    private static let volumeFormatter: NumberFormatter = {
+        let formatter = NumberFormatter()
+        formatter.locale = Locale(identifier: "en-US")
+        formatter.numberStyle = .decimal
+        formatter.maximumFractionDigits = 0
+        formatter.roundingMode = .halfUp
+        return formatter
+    }()
+
+    private var dateLabel: String? {
+        guard let workoutDate else { return nil }
+        return Self.dateFormatter.string(from: workoutDate)
     }
 
     /// Duration text (L37963): "N min" when a positive
@@ -708,13 +722,8 @@ struct WrapUpView: View {
     /// values are the entered values, as the history rows
     /// label the same values.
     private func wrapVolumeText(_ volume: Double) -> String {
-        let formatter = NumberFormatter()
-        formatter.locale = Locale(identifier: "en-US")
-        formatter.numberStyle = .decimal
-        formatter.maximumFractionDigits = 0
-        formatter.roundingMode = .halfUp
         let shown = displayWeight(volume)
-        return (formatter.string(from: NSNumber(value: shown)) ?? "\(cappedInt(shown))") + " \(weightUnit)"
+        return (Self.volumeFormatter.string(from: NSNumber(value: shown)) ?? "\(cappedInt(shown))") + " \(weightUnit)"
     }
 
     /// The comparison chip for one exercise row (Patch 186

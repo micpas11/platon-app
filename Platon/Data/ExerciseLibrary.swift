@@ -258,8 +258,42 @@ public enum ExerciseLibrary {
     /// exercise resolves by id and name everywhere with no
     /// per-surface wiring. Returns the customs alone if the
     /// bundle resource is missing — never crashes.
+    /// Patch 377: combined array + id index + alphabetical
+    /// search rows cached against `customVersion` (bumped on
+    /// every custom write/reload). `loadAll()` used to allocate
+    /// a fresh 381-entry array on every call — per thumbnail
+    /// row in body — and callers linear-scanned it for an id.
+    private static var combinedCache: (version: Int, entries: [ExerciseEntry], byId: [String: ExerciseEntry], alphabetical: [(entry: ExerciseEntry, haystack: String)])?
+
+    private static func combined() -> (entries: [ExerciseEntry], byId: [String: ExerciseEntry], alphabetical: [(entry: ExerciseEntry, haystack: String)]) {
+        let version = customVersion
+        customLock.lock()
+        defer { customLock.unlock() }
+        if let combinedCache, combinedCache.version == version {
+            return (combinedCache.entries, combinedCache.byId, combinedCache.alphabetical)
+        }
+        let entries = cachedEntries + customEntriesLocked()
+        var byId: [String: ExerciseEntry] = [:]
+        byId.reserveCapacity(entries.count)
+        for entry in entries where byId[entry.id] == nil { byId[entry.id] = entry }
+        let alphabetical = entries
+            .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+            .map { entry in
+                (entry: entry,
+                 haystack: ([entry.name, entry.equipment] + entry.primaryMuscles + entry.secondaryMuscles).joined(separator: " "))
+            }
+        combinedCache = (version, entries, byId, alphabetical)
+        return (entries, byId, alphabetical)
+    }
+
     public static func loadAll() -> [ExerciseEntry] {
-        cachedEntries + customEntries()
+        combined().entries
+    }
+
+    /// Patch 377: O(1) first-match lookup (same result as
+    /// `loadAll().first { $0.id == id }`, customs included).
+    public static func entry(forId id: String) -> ExerciseEntry? {
+        combined().byId[id]
     }
 
     // MARK: - Custom exercises (Patch 283, QA W13)
@@ -298,6 +332,12 @@ public enum ExerciseLibrary {
     public static func customEntries() -> [ExerciseEntry] {
         customLock.lock()
         defer { customLock.unlock() }
+        return customEntriesLocked()
+    }
+
+    /// Caller must hold `customLock` (Patch 377: lets
+    /// `combined()` build under one lock acquisition).
+    private static func customEntriesLocked() -> [ExerciseEntry] {
         if let cachedCustomEntries { return cachedCustomEntries }
         let decoded = decodeCustomEntries(from: .standard)
         cachedCustomEntries = decoded
@@ -622,11 +662,12 @@ public enum ExerciseLibrary {
     /// bundled library, same ranking.
     public static func search(_ query: String) -> [ExerciseEntry] {
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        let sorted = loadAll().sorted {
-            $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending
-        }
+        // Patch 377: alphabetical order + haystacks cached
+        // against customVersion instead of re-sorting and
+        // re-joining on every keystroke/body pass.
+        let alphabetical = combined().alphabetical
         guard !trimmed.isEmpty else {
-            return sorted
+            return alphabetical.map(\.entry)
         }
         // Patch 99: token ranking shared with food search
         // (`searchMatchRank`) — every query word must appear
@@ -635,10 +676,8 @@ public enum ExerciseLibrary {
         // best-first, alphabetical within a rank; no cap.
         let tokens = descriptionTokens(trimmed)
         var ranked: [(entry: ExerciseEntry, rank: Int)] = []
-        ranked.reserveCapacity(sorted.count)
-        for entry in sorted {
-            let haystack = ([entry.name, entry.equipment] + entry.primaryMuscles + entry.secondaryMuscles)
-                .joined(separator: " ")
+        ranked.reserveCapacity(alphabetical.count)
+        for (entry, haystack) in alphabetical {
             if let rank = searchMatchRank(name: entry.name, haystack: haystack, query: trimmed, tokens: tokens) {
                 ranked.append((entry: entry, rank: rank))
             }

@@ -1149,7 +1149,9 @@ enum CSVExportService {
     }
 
     private static func isoDate(_ date: Date) -> String {
-        ISO8601DateFormatter().string(from: date)
+        // Patch 377: reuse the shared formatter (was a fresh
+        // ISO8601DateFormatter per exported row).
+        isoFormatter.string(from: date)
     }
 
     private static func number(_ value: Double) -> String { String(value) }

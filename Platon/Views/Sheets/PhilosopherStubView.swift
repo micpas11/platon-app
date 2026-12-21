@@ -314,10 +314,15 @@ enum PhilosopherEngine {
     static func oneDecimal(_ value: Double) -> String {
         String(format: "%.1f", value)
     }
-    static func dateLabel(_ date: Date) -> String {
+    /// Patch 377: shared formatter (was one per answer line).
+    private static let dateFormatter: DateFormatter = {
         let formatter = DateFormatter()
         formatter.dateFormat = "MMM d, yyyy"
-        return formatter.string(from: date)
+        return formatter
+    }()
+
+    static func dateLabel(_ date: Date) -> String {
+        dateFormatter.string(from: date)
     }
     static func weightLabel(_ lbs: Double, _ ctx: Context) -> String {
         if ctx.profile?.unitsWeight == .kilograms {

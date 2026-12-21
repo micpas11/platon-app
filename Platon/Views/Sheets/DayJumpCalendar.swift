@@ -50,10 +50,21 @@ struct DayJumpCalendarPopover: View {
     private var calendar: Calendar { Calendar.current }
     private var today: Date { calendar.startOfDay(for: Date()) }
 
-    private var monthTitle: String {
+    /// Patch 377: shared formatters (was one per body pass
+    /// and one per day cell for the accessibility label).
+    private static let monthFormatter: DateFormatter = {
         let formatter = DateFormatter()
         formatter.dateFormat = "MMMM yyyy"
-        return formatter.string(from: visibleMonth)
+        return formatter
+    }()
+    private static let dayLabelFormatter: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.dateStyle = .full
+        return formatter
+    }()
+
+    private var monthTitle: String {
+        Self.monthFormatter.string(from: visibleMonth)
     }
 
     /// The 42 cells (6 weeks) of the visible month, leading blanks
@@ -177,9 +188,7 @@ struct DayJumpCalendarPopover: View {
     }
 
     private func dayAccessibilityLabel(_ day: Date, isToday: Bool, isSelected: Bool) -> String {
-        let formatter = DateFormatter()
-        formatter.dateStyle = .full
-        var label = formatter.string(from: day)
+        var label = Self.dayLabelFormatter.string(from: day)
         if isToday { label += ", today" }
         if isSelected { label += ", selected" }
         return label
