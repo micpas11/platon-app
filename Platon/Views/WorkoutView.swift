@@ -12876,8 +12876,8 @@ struct ExerciseBrowserView: View {
         .navigationDestination(isPresented: selectedEntryBinding) {
             if let entry = selectedEntry {
                 // Patch 402: back to the library list, one level.
-                ExerciseDetailView(entry: entry, dayOptions: dayOptions, onAddToDays: onAddToDays,
-                                   onBack: { selectedEntry = nil })
+                ExerciseDetailView(entry: entry, onBack: { selectedEntry = nil },
+                                   dayOptions: dayOptions, onAddToDays: onAddToDays)
             }
         }
         // Patch 283 (QA W13): the search text prefills the
@@ -13991,6 +13991,24 @@ struct ExerciseDetailView: View {
                             factRow(label: "Equipment", value: displayEntry.equipment)
                             Rectangle().fill(PlatonColor.line).frame(height: 1)
                             factRow(label: "Muscle group", value: displayEntry.group.capitalized)
+                            // Patch 406: Free Exercise DB facts,
+                            // only where a confident match exists.
+                            if let level = displayEntry.level {
+                                Rectangle().fill(PlatonColor.line).frame(height: 1)
+                                factRow(label: "Level", value: level.capitalized)
+                            }
+                            if let mechanic = displayEntry.mechanic {
+                                Rectangle().fill(PlatonColor.line).frame(height: 1)
+                                factRow(label: "Mechanic", value: mechanic.capitalized)
+                            }
+                            if let force = displayEntry.force {
+                                Rectangle().fill(PlatonColor.line).frame(height: 1)
+                                factRow(label: "Force", value: force.capitalized)
+                            }
+                            if let category = displayEntry.category {
+                                Rectangle().fill(PlatonColor.line).frame(height: 1)
+                                factRow(label: "Category", value: category.capitalized)
+                            }
                             // Patch 283 (QA W13): a custom
                             // exercise names itself and its
                             // logging type in the facts.

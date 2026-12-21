@@ -28,6 +28,16 @@ public struct ExerciseEntry: Codable, Identifiable, Hashable {
     /// value. Nil for bundled entries, whose timed/bodyweight
     /// behaviour keeps coming from the name/equipment rules.
     public var exerciseType: String?
+    /// Patch 406: Free Exercise DB enrichment (public domain,
+    /// Unlicense), present only on confidently name+equipment
+    /// matched bundled entries; nil elsewhere and on customs.
+    public var level: String?
+    public var mechanic: String?
+    public var force: String?
+    public var category: String?
+    /// Patch 406: the Free Exercise DB name when it differs
+    /// from ours, so search finds the exercise by either name.
+    public var aliases: [String]?
 
     public init(
         id: String,
@@ -41,7 +51,12 @@ public struct ExerciseEntry: Codable, Identifiable, Hashable {
         isVerifiedVideo: Bool,
         repRange: String?,
         isCustom: Bool? = nil,
-        exerciseType: String? = nil
+        exerciseType: String? = nil,
+        level: String? = nil,
+        mechanic: String? = nil,
+        force: String? = nil,
+        category: String? = nil,
+        aliases: [String]? = nil
     ) {
         self.id = id
         self.name = name
@@ -55,6 +70,11 @@ public struct ExerciseEntry: Codable, Identifiable, Hashable {
         self.repRange = repRange
         self.isCustom = isCustom
         self.exerciseType = exerciseType
+        self.level = level
+        self.mechanic = mechanic
+        self.force = force
+        self.category = category
+        self.aliases = aliases
     }
 
     /// Patch 283 (QA W13): user-created, not bundled.
@@ -280,7 +300,7 @@ public enum ExerciseLibrary {
             .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
             .map { entry in
                 (entry: entry,
-                 haystack: ([entry.name, entry.equipment] + entry.primaryMuscles + entry.secondaryMuscles).joined(separator: " "))
+                 haystack: ([entry.name, entry.equipment] + entry.primaryMuscles + entry.secondaryMuscles + (entry.aliases ?? []) + [entry.level, entry.mechanic, entry.force, entry.category].compactMap { $0 }).joined(separator: " "))
             }
         combinedCache = (version, entries, byId, alphabetical)
         return (entries, byId, alphabetical)

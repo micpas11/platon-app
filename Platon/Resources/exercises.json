@@ -70,7 +70,11 @@
   ],
   "videoURL": "https://www.youtube.com/watch?v=XP-Gc02eUFI",
   "isVerifiedVideo": true,
-  "repRange": null
+  "repRange": null,
+  "level": "beginner",
+  "mechanic": "compound",
+  "force": "push",
+  "category": "strength"
  },
  {
   "id": "dumbbell-bench-press",
@@ -94,7 +98,11 @@
   ],
   "videoURL": "https://www.youtube.com/watch?v=QsYre__-aro",
   "isVerifiedVideo": false,
-  "repRange": null
+  "repRange": null,
+  "level": "beginner",
+  "mechanic": "compound",
+  "force": "push",
+  "category": "strength"
  },
  {
   "id": "incline-dumbbell-bench-press",
@@ -142,7 +150,14 @@
   ],
   "videoURL": "https://www.youtube.com/watch?v=mLgYNdxj-Vw",
   "isVerifiedVideo": true,
-  "repRange": null
+  "repRange": null,
+  "level": "beginner",
+  "mechanic": "isolation",
+  "force": "push",
+  "category": "strength",
+  "aliases": [
+   "Dumbbell Flyes"
+  ]
  },
  {
   "id": "incline-dumbbell-fly",
@@ -166,7 +181,14 @@
   ],
   "videoURL": "https://www.youtube.com/watch?v=JSDpq14vCZ8",
   "isVerifiedVideo": true,
-  "repRange": null
+  "repRange": null,
+  "level": "beginner",
+  "mechanic": "compound",
+  "force": "push",
+  "category": "strength",
+  "aliases": [
+   "Incline Dumbbell Flyes"
+  ]
  },
  {
   "id": "cable-crossover-high-to-low",
@@ -189,7 +211,14 @@
   ],
   "videoURL": "https://www.youtube.com/watch?v=Opctf0dkpVw",
   "isVerifiedVideo": true,
-  "repRange": null
+  "repRange": null,
+  "level": "beginner",
+  "mechanic": "isolation",
+  "force": "push",
+  "category": "strength",
+  "aliases": [
+   "Cable Crossover"
+  ]
  },
  {
   "id": "standing-cable-chest-fly-mid-height",
@@ -309,7 +338,11 @@
   ],
   "videoURL": "https://www.youtube.com/watch?v=z_r6hDOYtO0",
   "isVerifiedVideo": true,
-  "repRange": null
+  "repRange": null,
+  "level": "beginner",
+  "mechanic": "compound",
+  "force": "push",
+  "category": "strength"
  },
  {
   "id": "pec-deck-fly-machine",
@@ -471,7 +504,14 @@
   ],
   "videoURL": "https://www.youtube.com/watch?v=qV7vOUcUfD4",
   "isVerifiedVideo": false,
-  "repRange": null
+  "repRange": null,
+  "level": "beginner",
+  "mechanic": "compound",
+  "force": "pull",
+  "category": "strength",
+  "aliases": [
+   "Chin-Up"
+  ]
  },
  {
   "id": "wide-grip-lat-pulldown",
@@ -554,7 +594,14 @@
   ],
   "videoURL": null,
   "isVerifiedVideo": false,
-  "repRange": null
+  "repRange": null,
+  "level": "beginner",
+  "mechanic": "compound",
+  "force": "pull",
+  "category": "strength",
+  "aliases": [
+   "Bent Over Barbell Row"
+  ]
  },
  {
   "id": "pendlay-row-barbell",
@@ -694,7 +741,14 @@
   ],
   "videoURL": "https://www.youtube.com/watch?v=bgDVzK454pE",
   "isVerifiedVideo": true,
-  "repRange": null
+  "repRange": null,
+  "level": "beginner",
+  "mechanic": "compound",
+  "force": "pull",
+  "category": "strength",
+  "aliases": [
+   "Inverted Row"
+  ]
  },
  {
   "id": "straight-arm-pulldown-cable",
@@ -720,7 +774,14 @@
   ],
   "videoURL": null,
   "isVerifiedVideo": false,
-  "repRange": null
+  "repRange": null,
+  "level": "beginner",
+  "mechanic": "isolation",
+  "force": "pull",
+  "category": "strength",
+  "aliases": [
+   "Straight-Arm Pulldown"
+  ]
  },
  {
   "id": "barbell-shrug",
@@ -745,7 +806,11 @@
   ],
   "videoURL": null,
   "isVerifiedVideo": false,
-  "repRange": null
+  "repRange": null,
+  "level": "beginner",
+  "mechanic": "isolation",
+  "force": "pull",
+  "category": "strength"
  },
  {
   "id": "dumbbell-shrug",
@@ -770,7 +835,11 @@
   ],
   "videoURL": null,
   "isVerifiedVideo": false,
-  "repRange": null
+  "repRange": null,
+  "level": "beginner",
+  "mechanic": "isolation",
+  "force": "pull",
+  "category": "strength"
  },
  {
   "id": "back-extension-hyperextension",
@@ -929,7 +998,14 @@
   ],
   "videoURL": "https://www.youtube.com/watch?v=Hqxjk5Z35SM",
   "isVerifiedVideo": false,
-  "repRange": null
+  "repRange": null,
+  "level": "expert",
+  "mechanic": "compound",
+  "force": "push",
+  "category": "olympic weightlifting",
+  "aliases": [
+   "Push Press"
+  ]
  },
  {
   "id": "dumbbell-lateral-raise",
@@ -1004,7 +1080,14 @@
   ],
   "videoURL": "https://www.youtube.com/watch?v=xvJnLIycpbk",
   "isVerifiedVideo": false,
-  "repRange": null
+  "repRange": null,
+  "level": "beginner",
+  "mechanic": "isolation",
+  "force": "push",
+  "category": "strength",
+  "aliases": [
+   "Front Dumbbell Raise"
+  ]
  },
  {
   "id": "face-pull-cable-rope",
@@ -1029,7 +1112,14 @@
   ],
   "videoURL": "https://www.youtube.com/watch?v=ljgqer1ZpXg",
   "isVerifiedVideo": false,
-  "repRange": null
+  "repRange": null,
+  "level": "intermediate",
+  "mechanic": "compound",
+  "force": "pull",
+  "category": "strength",
+  "aliases": [
+   "Face Pull"
+  ]
  },
  {
   "id": "reverse-pec-deck-fly-machine",
@@ -1129,7 +1219,14 @@
   ],
   "videoURL": "https://www.youtube.com/watch?v=XLZzifzznyw",
   "isVerifiedVideo": true,
-  "repRange": null
+  "repRange": null,
+  "level": "beginner",
+  "mechanic": "compound",
+  "force": "push",
+  "category": "strength",
+  "aliases": [
+   "Machine Shoulder (Military) Press"
+  ]
  },
  {
   "id": "landmine-press-single-arm",
@@ -1230,7 +1327,11 @@
   ],
   "videoURL": "https://www.youtube.com/watch?v=kwG2ipFRgfo",
   "isVerifiedVideo": false,
-  "repRange": null
+  "repRange": null,
+  "level": "beginner",
+  "mechanic": "isolation",
+  "force": "pull",
+  "category": "strength"
  },
  {
   "id": "ez-bar-curl",
@@ -1255,7 +1356,11 @@
   ],
   "videoURL": "https://www.youtube.com/watch?v=GNO4OtYoCYk",
   "isVerifiedVideo": false,
-  "repRange": null
+  "repRange": null,
+  "level": "beginner",
+  "mechanic": "isolation",
+  "force": "pull",
+  "category": "strength"
  },
  {
   "id": "dumbbell-curl",
@@ -1305,7 +1410,11 @@
   ],
   "videoURL": "https://www.youtube.com/watch?v=DCe8f6vMe9A",
   "isVerifiedVideo": false,
-  "repRange": null
+  "repRange": null,
+  "level": "beginner",
+  "mechanic": "isolation",
+  "force": "pull",
+  "category": "strength"
  },
  {
   "id": "hammer-curl-dumbbell",
@@ -1330,7 +1439,14 @@
   ],
   "videoURL": "https://www.youtube.com/watch?v=20ibpB635Rw",
   "isVerifiedVideo": false,
-  "repRange": null
+  "repRange": null,
+  "level": "beginner",
+  "mechanic": "isolation",
+  "force": "pull",
+  "category": "strength",
+  "aliases": [
+   "Hammer Curls"
+  ]
  },
  {
   "id": "preacher-curl-ez-bar",
@@ -1379,7 +1495,14 @@
   ],
   "videoURL": "https://www.youtube.com/watch?v=20ibpB635Rw",
   "isVerifiedVideo": false,
-  "repRange": null
+  "repRange": null,
+  "level": "beginner",
+  "mechanic": "isolation",
+  "force": "pull",
+  "category": "strength",
+  "aliases": [
+   "Concentration Curls"
+  ]
  },
  {
   "id": "cable-curl-straight-bar",
@@ -1452,7 +1575,14 @@
   ],
   "videoURL": "https://www.youtube.com/watch?v=GNO4OtYoCYk",
   "isVerifiedVideo": false,
-  "repRange": null
+  "repRange": null,
+  "level": "beginner",
+  "mechanic": "isolation",
+  "force": "pull",
+  "category": "strength",
+  "aliases": [
+   "Spider Curl"
+  ]
  },
  {
   "id": "bayesian-curl-cable",
@@ -1525,7 +1655,11 @@
   ],
   "videoURL": "https://www.youtube.com/watch?v=hWEpF7lFR9Q",
   "isVerifiedVideo": true,
-  "repRange": null
+  "repRange": null,
+  "level": "beginner",
+  "mechanic": "compound",
+  "force": "push",
+  "category": "strength"
  },
  {
   "id": "rope-pushdown",
@@ -1595,7 +1729,14 @@
   ],
   "videoURL": "https://www.youtube.com/watch?v=OpRMRhr0Ycc",
   "isVerifiedVideo": false,
-  "repRange": null
+  "repRange": null,
+  "level": "beginner",
+  "mechanic": "isolation",
+  "force": "push",
+  "category": "strength",
+  "aliases": [
+   "Triceps Overhead Extension with Rope"
+  ]
  },
  {
   "id": "single-arm-dumbbell-overhead-extension",
@@ -1691,7 +1832,14 @@
   ],
   "videoURL": "https://www.youtube.com/watch?v=OpRMRhr0Ycc",
   "isVerifiedVideo": false,
-  "repRange": null
+  "repRange": null,
+  "level": "beginner",
+  "mechanic": "compound",
+  "force": "push",
+  "category": "strength",
+  "aliases": [
+   "Bench Dips"
+  ]
  },
  {
   "id": "cable-kickback-single-arm",
@@ -1764,7 +1912,14 @@
   ],
   "videoURL": "https://www.youtube.com/watch?v=OpRMRhr0Ycc",
   "isVerifiedVideo": false,
-  "repRange": null
+  "repRange": null,
+  "level": "beginner",
+  "mechanic": "compound",
+  "force": "push",
+  "category": "strength",
+  "aliases": [
+   "JM Press"
+  ]
  },
  {
   "id": "machine-triceps-extension",
@@ -1787,7 +1942,11 @@
   ],
   "videoURL": "https://www.youtube.com/watch?v=o_WWmC5jtDY",
   "isVerifiedVideo": true,
-  "repRange": null
+  "repRange": null,
+  "level": "beginner",
+  "mechanic": "isolation",
+  "force": "push",
+  "category": "strength"
  },
  {
   "id": "barbell-back-squat",
@@ -1843,7 +2002,14 @@
   ],
   "videoURL": "https://www.youtube.com/watch?v=v-mQm_droHg",
   "isVerifiedVideo": false,
-  "repRange": null
+  "repRange": null,
+  "level": "expert",
+  "mechanic": "compound",
+  "force": "push",
+  "category": "strength",
+  "aliases": [
+   "Front Barbell Squat"
+  ]
  },
  {
   "id": "goblet-squat-dumbbell-kettlebell",
@@ -1869,7 +2035,14 @@
   ],
   "videoURL": "https://www.youtube.com/watch?v=7a0CTUjORN8",
   "isVerifiedVideo": false,
-  "repRange": null
+  "repRange": null,
+  "level": "beginner",
+  "mechanic": "compound",
+  "force": "push",
+  "category": "strength",
+  "aliases": [
+   "Goblet Squat"
+  ]
  },
  {
   "id": "hack-squat-machine",
@@ -1895,7 +2068,14 @@
   ],
   "videoURL": "https://www.youtube.com/watch?v=rYgNArpwE7E",
   "isVerifiedVideo": false,
-  "repRange": null
+  "repRange": null,
+  "level": "beginner",
+  "mechanic": "compound",
+  "force": "push",
+  "category": "strength",
+  "aliases": [
+   "Hack Squat"
+  ]
  },
  {
   "id": "bulgarian-split-squat-dumbbell",
@@ -2108,7 +2288,14 @@
   ],
   "videoURL": "https://www.youtube.com/watch?v=f7-lhsUo31A",
   "isVerifiedVideo": false,
-  "repRange": null
+  "repRange": null,
+  "level": "beginner",
+  "mechanic": "isolation",
+  "force": "pull",
+  "category": "strength",
+  "aliases": [
+   "Lying Leg Curls"
+  ]
  },
  {
   "id": "standing-leg-curl-machine",
@@ -2134,7 +2321,14 @@
   ],
   "videoURL": null,
   "isVerifiedVideo": false,
-  "repRange": null
+  "repRange": null,
+  "level": "beginner",
+  "mechanic": "isolation",
+  "force": "pull",
+  "category": "strength",
+  "aliases": [
+   "Standing Leg Curl"
+  ]
  },
  {
   "id": "nordic-hamstring-curl-bodyweight",
@@ -2186,7 +2380,14 @@
   ],
   "videoURL": "https://www.youtube.com/watch?v=c2pWqsHR7FU",
   "isVerifiedVideo": false,
-  "repRange": null
+  "repRange": null,
+  "level": "intermediate",
+  "mechanic": "compound",
+  "force": "pull",
+  "category": "powerlifting",
+  "aliases": [
+   "Glute Ham Raise"
+  ]
  },
  {
   "id": "stiff-leg-deadlift-barbell",
@@ -2321,7 +2522,11 @@
   ],
   "videoURL": "https://www.youtube.com/watch?v=qFxTNOiQIAU",
   "isVerifiedVideo": false,
-  "repRange": null
+  "repRange": null,
+  "level": "intermediate",
+  "mechanic": "compound",
+  "force": "push",
+  "category": "powerlifting"
  },
  {
   "id": "glute-bridge-barbell-bodyweight",
@@ -2428,7 +2633,14 @@
   ],
   "videoURL": "https://www.youtube.com/watch?v=XsrD5y8EIKU",
   "isVerifiedVideo": false,
-  "repRange": null
+  "repRange": null,
+  "level": "intermediate",
+  "mechanic": "compound",
+  "force": "pull",
+  "category": "powerlifting",
+  "aliases": [
+   "Sumo Deadlift"
+  ]
  },
  {
   "id": "curtsy-lunge-dumbbell",
@@ -2556,7 +2768,14 @@
   ],
   "videoURL": "https://www.youtube.com/watch?v=-qsRtp_PbVM",
   "isVerifiedVideo": true,
-  "repRange": null
+  "repRange": null,
+  "level": "beginner",
+  "mechanic": "isolation",
+  "force": "push",
+  "category": "strength",
+  "aliases": [
+   "Standing Calf Raises"
+  ]
  },
  {
   "id": "seated-calf-raise-machine",
@@ -2579,7 +2798,14 @@
   ],
   "videoURL": "https://www.youtube.com/watch?v=8zWDuWKdBZU",
   "isVerifiedVideo": false,
-  "repRange": null
+  "repRange": null,
+  "level": "beginner",
+  "mechanic": "isolation",
+  "force": "push",
+  "category": "strength",
+  "aliases": [
+   "Seated Calf Raise"
+  ]
  },
  {
   "id": "leg-press-calf-raise-machine",
@@ -2625,7 +2851,14 @@
   ],
   "videoURL": "https://www.youtube.com/watch?v=PWLoplC2vgU",
   "isVerifiedVideo": true,
-  "repRange": null
+  "repRange": null,
+  "level": "intermediate",
+  "mechanic": "isolation",
+  "force": "push",
+  "category": "strength",
+  "aliases": [
+   "Donkey Calf Raises"
+  ]
  },
  {
   "id": "single-leg-dumbbell-calf-raise",
@@ -2672,7 +2905,11 @@
   ],
   "videoURL": "https://www.youtube.com/watch?v=rh8L34lAKC0",
   "isVerifiedVideo": true,
-  "repRange": null
+  "repRange": null,
+  "level": "beginner",
+  "mechanic": "isolation",
+  "force": "push",
+  "category": "strength"
  },
  {
   "id": "cable-crunch-kneeling",
@@ -2696,7 +2933,14 @@
   ],
   "videoURL": "https://www.youtube.com/watch?v=Tn-XvYG9x7w",
   "isVerifiedVideo": false,
-  "repRange": null
+  "repRange": null,
+  "level": "beginner",
+  "mechanic": "isolation",
+  "force": "pull",
+  "category": "strength",
+  "aliases": [
+   "Cable Crunch"
+  ]
  },
  {
   "id": "ab-crunch-machine",
@@ -2720,7 +2964,11 @@
   ],
   "videoURL": "https://www.youtube.com/watch?v=_O1xunCfYEM",
   "isVerifiedVideo": true,
-  "repRange": null
+  "repRange": null,
+  "level": "intermediate",
+  "mechanic": "isolation",
+  "force": "pull",
+  "category": "strength"
  },
  {
   "id": "hanging-leg-raise-hanging-from-a-bar",
@@ -2746,7 +2994,14 @@
   ],
   "videoURL": "https://www.youtube.com/watch?v=Pr1ieGZ5atk",
   "isVerifiedVideo": true,
-  "repRange": null
+  "repRange": null,
+  "level": "expert",
+  "mechanic": "isolation",
+  "force": "pull",
+  "category": "strength",
+  "aliases": [
+   "Hanging Leg Raise"
+  ]
  },
  {
   "id": "plank-bodyweight",
@@ -2774,7 +3029,14 @@
   ],
   "videoURL": "https://www.youtube.com/watch?v=pSHjTRCQxIw",
   "isVerifiedVideo": true,
-  "repRange": null
+  "repRange": null,
+  "level": "beginner",
+  "mechanic": "isolation",
+  "force": "static",
+  "category": "strength",
+  "aliases": [
+   "Plank"
+  ]
  },
  {
   "id": "side-plank-bodyweight",
@@ -2901,7 +3163,14 @@
   ],
   "videoURL": "https://www.youtube.com/watch?v=fhrkw1aaP8k",
   "isVerifiedVideo": true,
-  "repRange": null
+  "repRange": null,
+  "level": "beginner",
+  "mechanic": "isolation",
+  "force": "pull",
+  "category": "strength",
+  "aliases": [
+   "Reverse Crunch"
+  ]
  },
  {
   "id": "dead-bug-bodyweight",
@@ -2926,7 +3195,14 @@
   ],
   "videoURL": "https://www.youtube.com/watch?v=g5XKMzr5gUs",
   "isVerifiedVideo": true,
-  "repRange": null
+  "repRange": null,
+  "level": "beginner",
+  "mechanic": "compound",
+  "force": "pull",
+  "category": "strength",
+  "aliases": [
+   "Dead Bug"
+  ]
  },
  {
   "id": "pallof-press-cable-band",
@@ -3166,7 +3442,11 @@
   ],
   "videoURL": "https://www.youtube.com/watch?v=VpFtpgRTt9I",
   "isVerifiedVideo": false,
-  "repRange": null
+  "repRange": null,
+  "level": "beginner",
+  "mechanic": "isolation",
+  "force": "pull",
+  "category": "strength"
  },
  {
   "id": "plate-pinch-hold",
@@ -3242,7 +3522,14 @@
   ],
   "videoURL": "https://www.youtube.com/shorts/FtEZJLze6Jc",
   "isVerifiedVideo": false,
-  "repRange": null
+  "repRange": null,
+  "level": "beginner",
+  "mechanic": "isolation",
+  "force": "pull",
+  "category": "strength",
+  "aliases": [
+   "Seated Leg Curl"
+  ]
  },
  {
   "id": "quad-focused-leg-press",
@@ -3293,7 +3580,14 @@
   ],
   "videoURL": "https://www.youtube.com/watch?v=y7h823PdWIY",
   "isVerifiedVideo": true,
-  "repRange": null
+  "repRange": null,
+  "level": "beginner",
+  "mechanic": "compound",
+  "force": "pull",
+  "category": "strength",
+  "aliases": [
+   "Seated Cable Rows"
+  ]
  },
  {
   "id": "seated-leg-extensions",
@@ -3450,7 +3744,11 @@
   ],
   "videoURL": "https://www.youtube.com/watch?v=k86abpNuZUc",
   "isVerifiedVideo": false,
-  "repRange": null
+  "repRange": null,
+  "level": "beginner",
+  "mechanic": "isolation",
+  "force": "pull",
+  "category": "strength"
  },
  {
   "id": "machine-preacher-curl",
@@ -3473,7 +3771,14 @@
   ],
   "videoURL": "https://www.youtube.com/watch?v=k86abpNuZUc",
   "isVerifiedVideo": false,
-  "repRange": null
+  "repRange": null,
+  "level": "beginner",
+  "mechanic": "isolation",
+  "force": "pull",
+  "category": "strength",
+  "aliases": [
+   "Machine Preacher Curls"
+  ]
  },
  {
   "id": "seated-dip-triceps-press-machine",
@@ -3713,7 +4018,11 @@
   ],
   "videoURL": "https://www.youtube.com/watch?v=ZhO7ZOgEzuI",
   "isVerifiedVideo": false,
-  "repRange": null
+  "repRange": null,
+  "level": "beginner",
+  "mechanic": "compound",
+  "force": "push",
+  "category": "strength"
  },
  {
   "id": "smith-machine-incline-bench-press",
@@ -3736,7 +4045,11 @@
   ],
   "videoURL": "https://www.youtube.com/watch?v=ZhO7ZOgEzuI",
   "isVerifiedVideo": false,
-  "repRange": null
+  "repRange": null,
+  "level": "beginner",
+  "mechanic": "compound",
+  "force": "push",
+  "category": "strength"
  },
  {
   "id": "smith-machine-shoulder-press",
@@ -3961,7 +4274,11 @@
   ],
   "videoURL": null,
   "isVerifiedVideo": false,
-  "repRange": null
+  "repRange": null,
+  "level": "beginner",
+  "mechanic": "isolation",
+  "force": "pull",
+  "category": "strength"
  },
  {
   "id": "treadmill-walking-flat-incline",
@@ -3986,7 +4303,14 @@
   ],
   "videoURL": null,
   "isVerifiedVideo": false,
-  "repRange": null
+  "repRange": null,
+  "level": "beginner",
+  "mechanic": "compound",
+  "force": "push",
+  "category": "cardio",
+  "aliases": [
+   "Walking, Treadmill"
+  ]
  },
  {
   "id": "treadmill-running-jogging",
@@ -4039,7 +4363,11 @@
   ],
   "videoURL": null,
   "isVerifiedVideo": false,
-  "repRange": null
+  "repRange": null,
+  "level": "intermediate",
+  "mechanic": "compound",
+  "force": "push",
+  "category": "cardio"
  },
  {
   "id": "upright-stationary-bike",
@@ -4268,7 +4596,14 @@
   ],
   "videoURL": null,
   "isVerifiedVideo": false,
-  "repRange": null
+  "repRange": null,
+  "level": "beginner",
+  "mechanic": "compound",
+  "force": "pull",
+  "category": "strength",
+  "aliases": [
+   "Air Bike"
+  ]
  },
  {
   "id": "ski-erg",
@@ -4495,7 +4830,14 @@
   ],
   "videoURL": null,
   "isVerifiedVideo": false,
-  "repRange": null
+  "repRange": null,
+  "level": "beginner",
+  "mechanic": "compound",
+  "force": "push",
+  "category": "plyometrics",
+  "aliases": [
+   "Box Jump (Multiple Response)"
+  ]
  },
  {
   "id": "resistance-band-pull-apart",
@@ -4545,7 +4887,11 @@
   ],
   "videoURL": null,
   "isVerifiedVideo": false,
-  "repRange": null
+  "repRange": null,
+  "level": "beginner",
+  "mechanic": "compound",
+  "force": "push",
+  "category": "strongman"
  },
  {
   "id": "agility-ladder-drills",
@@ -4762,7 +5108,11 @@
   ],
   "videoURL": null,
   "isVerifiedVideo": false,
-  "repRange": null
+  "repRange": null,
+  "level": "intermediate",
+  "mechanic": "compound",
+  "force": "pull",
+  "category": "strength"
  },
  {
   "id": "db-romanian-deadlift",
@@ -4971,7 +5321,14 @@
   ],
   "videoURL": null,
   "isVerifiedVideo": false,
-  "repRange": null
+  "repRange": null,
+  "level": "beginner",
+  "mechanic": "compound",
+  "force": "push",
+  "category": "strength",
+  "aliases": [
+   "Close-Grip Dumbbell Press"
+  ]
  },
  {
   "id": "neutral-grip-dumbbell-press",
@@ -5017,7 +5374,11 @@
   ],
   "videoURL": null,
   "isVerifiedVideo": false,
-  "repRange": null
+  "repRange": null,
+  "level": "intermediate",
+  "mechanic": "compound",
+  "force": "push",
+  "category": "powerlifting"
  },
  {
   "id": "low-to-high-cable-fly",
@@ -5963,7 +6324,14 @@
   ],
   "videoURL": null,
   "isVerifiedVideo": false,
-  "repRange": null
+  "repRange": null,
+  "level": "intermediate",
+  "mechanic": "compound",
+  "force": "pull",
+  "category": "strength",
+  "aliases": [
+   "Muscle Up"
+  ]
  },
  {
   "id": "band-assisted-pull-ups",
@@ -6213,7 +6581,14 @@
   ],
   "videoURL": null,
   "isVerifiedVideo": false,
-  "repRange": null
+  "repRange": null,
+  "level": "beginner",
+  "mechanic": "isolation",
+  "force": "pull",
+  "category": "strength",
+  "aliases": [
+   "Preacher Curl"
+  ]
  },
  {
   "id": "incline-hammer-preacher-curl",
@@ -6442,7 +6817,11 @@
   ],
   "videoURL": null,
   "isVerifiedVideo": false,
-  "repRange": null
+  "repRange": null,
+  "level": "beginner",
+  "mechanic": "isolation",
+  "force": "pull",
+  "category": "strength"
  },
  {
   "id": "barbell-back-squat-progression",
@@ -6829,7 +7208,14 @@
   ],
   "videoURL": null,
   "isVerifiedVideo": false,
-  "repRange": null
+  "repRange": null,
+  "level": "expert",
+  "mechanic": "compound",
+  "force": "push",
+  "category": "strength",
+  "aliases": [
+   "Zercher Squats"
+  ]
  },
  {
   "id": "pendulum-squat",
@@ -7133,7 +7519,14 @@
   ],
   "videoURL": null,
   "isVerifiedVideo": false,
-  "repRange": null
+  "repRange": null,
+  "level": "beginner",
+  "mechanic": "isolation",
+  "force": "pull",
+  "category": "strength",
+  "aliases": [
+   "Hyperextensions (Back Extensions)"
+  ]
  },
  {
   "id": "trap-bar-deadlift",
@@ -7161,7 +7554,11 @@
   ],
   "videoURL": null,
   "isVerifiedVideo": false,
-  "repRange": null
+  "repRange": null,
+  "level": "beginner",
+  "mechanic": "compound",
+  "force": "pull",
+  "category": "strength"
  },
  {
   "id": "banded-deadlift",
@@ -7539,7 +7936,11 @@
   ],
   "videoURL": null,
   "isVerifiedVideo": false,
-  "repRange": null
+  "repRange": null,
+  "level": "intermediate",
+  "mechanic": "compound",
+  "force": "static",
+  "category": "stretching"
  },
  {
   "id": "bodyweight-mountain-climbers",
@@ -8747,7 +9148,14 @@
   ],
   "videoURL": null,
   "isVerifiedVideo": false,
-  "repRange": null
+  "repRange": null,
+  "level": "beginner",
+  "mechanic": "isolation",
+  "force": "pull",
+  "category": "strength",
+  "aliases": [
+   "External Rotation with Cable"
+  ]
  },
  {
   "id": "cable-internal-rotation",
@@ -8770,7 +9178,14 @@
   ],
   "videoURL": null,
   "isVerifiedVideo": false,
-  "repRange": null
+  "repRange": null,
+  "level": "beginner",
+  "mechanic": "compound",
+  "force": "pull",
+  "category": "strength",
+  "aliases": [
+   "Cable Internal Rotation"
+  ]
  },
  {
   "id": "toes-to-bar",
@@ -8961,7 +9376,14 @@
   ],
   "videoURL": null,
   "isVerifiedVideo": false,
-  "repRange": null
+  "repRange": null,
+  "level": "intermediate",
+  "mechanic": "compound",
+  "force": "pull",
+  "category": "strength",
+  "aliases": [
+   "Drag Curl"
+  ]
  },
  {
   "id": "zottman-curl",
@@ -8985,7 +9407,14 @@
   ],
   "videoURL": null,
   "isVerifiedVideo": false,
-  "repRange": null
+  "repRange": null,
+  "level": "intermediate",
+  "mechanic": "isolation",
+  "force": "pull",
+  "category": "strength",
+  "aliases": [
+   "Zottman Curl"
+  ]
  },
  {
   "id": "jump-rope",
@@ -9106,7 +9535,14 @@
   ],
   "videoURL": null,
   "isVerifiedVideo": false,
-  "repRange": null
+  "repRange": null,
+  "level": "intermediate",
+  "mechanic": "compound",
+  "force": "push",
+  "category": "strength",
+  "aliases": [
+   "Cuban Press"
+  ]
  },
  {
   "id": "serratus-punch",
@@ -9204,7 +9640,11 @@
   ],
   "videoURL": null,
   "isVerifiedVideo": false,
-  "repRange": null
+  "repRange": null,
+  "level": "beginner",
+  "mechanic": "compound",
+  "force": "pull",
+  "category": "strength"
  },
  {
   "id": "dumbbell-reverse-wrist-curl",
@@ -9251,7 +9691,14 @@
   ],
   "videoURL": null,
   "isVerifiedVideo": false,
-  "repRange": null
+  "repRange": null,
+  "level": "intermediate",
+  "mechanic": "compound",
+  "force": "pull",
+  "category": "powerlifting",
+  "aliases": [
+   "Deficit Deadlift"
+  ]
  },
  {
   "id": "90-90-hold",
@@ -10178,13 +10625,18 @@
   ],
   "equipment": "Barbell",
   "instructions": [
-   "Set up for the barbell ab rollout as pictured, braced through the trunk.",
-   "Move through the full comfortable range under control, as shown start to peak.",
-   "Return slowly to the start position and repeat; keep the same path every rep."
+   "For this exercise you will need to get into a pushup position, but instead of having your hands of the floor, you will be grabbing on to an Olympic barbell (loaded with 5-10 lbs on each side) instead. This will be your starting position.",
+   "While keeping a slight arch on your back, lift your hips and roll the barbell towards your feet as you exhale. Tip: As you perform the movement, your glutes should be coming up, you should be keeping the abs tight and should maintain your back posture at all times. Also your arms should be staying perpendicular to the floor throughout the movement. If you don't, you will work out your shoulders and back more than the abs.",
+   "After a second contraction at the top, start to roll the barbell back forward to the starting position slowly as you inhale.",
+   "Repeat for the recommended amount of repetitions."
   ],
   "videoURL": null,
   "isVerifiedVideo": false,
-  "repRange": null
+  "repRange": null,
+  "level": "intermediate",
+  "mechanic": "compound",
+  "force": "pull",
+  "category": "strength"
  },
  {
   "id": "barbell-front-raise",
@@ -10242,13 +10694,19 @@
   ],
   "equipment": "Barbell",
   "instructions": [
-   "Set up for the barbell rear delt row as pictured, braced through the trunk.",
-   "Move through the full comfortable range under control, as shown start to peak.",
-   "Return slowly to the start position and repeat; keep the same path every rep."
+   "Stand up straight while holding a barbell using a wide (higher than shoulder width) and overhand (palms facing your body) grip.",
+   "Bend knees slightly and bend over as you keep the natural arch of your back. Let the arms hang in front of you as they hold the bar. Once your torso is parallel to the floor, flare the elbows out and away from your body. Tip: Your torso and your arms should resemble the letter \"T\". Now you are ready to begin the exercise.",
+   "While keeping the upper arms perpendicular to the torso, pull the barbell up towards your upper chest as you squeeze the rear delts and you breathe out. Tip: When performed correctly, this exercise should resemble a bench press in reverse. Also, refrain from using your biceps to do the work. Focus on targeting the rear delts; the arms should only act as hooks.",
+   "Slowly go back to the initial position as you breathe in.",
+   "Repeat for the recommended amount of repetitions."
   ],
   "videoURL": null,
   "isVerifiedVideo": false,
-  "repRange": null
+  "repRange": null,
+  "level": "beginner",
+  "mechanic": "compound",
+  "force": "pull",
+  "category": "strength"
  },
  {
   "id": "barbell-reverse-lunge",
@@ -10353,13 +10811,21 @@
   ],
   "equipment": "Barbell",
   "instructions": [
-   "Set up for the behind the back barbell shrug as pictured, braced through the trunk.",
-   "Move through the full comfortable range under control, as shown start to peak.",
-   "Return slowly to the start position and repeat; keep the same path every rep."
+   "Stand up straight with your feet at shoulder width as you hold a barbell with both hands behind your back using a pronated grip (palms facing back). Tip: Your hands should be a little wider than shoulder width apart. You can use wrist wraps for this exercise for better grip. This will be your starting position.",
+   "Raise your shoulders up as far as you can go as you breathe out and hold the contraction for a second. Tip: Refrain from trying to lift the barbell by using your biceps. The arms should remain stretched out at all times.",
+   "Slowly return to the starting position as you breathe in.",
+   "Repeat for the recommended amount of repetitions."
   ],
   "videoURL": null,
   "isVerifiedVideo": false,
-  "repRange": null
+  "repRange": null,
+  "level": "beginner",
+  "mechanic": "isolation",
+  "force": "pull",
+  "category": "strength",
+  "aliases": [
+   "Barbell Shrug Behind The Back"
+  ]
  },
  {
   "id": "bench-adductor-stretch",
@@ -10696,13 +11162,17 @@
   ],
   "equipment": "Bodyweight",
   "instructions": [
-   "Set up for the bodyweight squat as pictured, braced through the trunk.",
-   "Move through the full comfortable range under control, as shown start to peak.",
-   "Return slowly to the start position and repeat; keep the same path every rep."
+   "Stand with your feet shoulder width apart. You can place your hands behind your head. This will be your starting position.",
+   "Begin the movement by flexing your knees and hips, sitting back with your hips.",
+   "Continue down to full depth if you are able,and quickly reverse the motion until you return to the starting position. As you squat, keep your head and chest up and push your knees out."
   ],
   "videoURL": null,
   "isVerifiedVideo": false,
-  "repRange": null
+  "repRange": null,
+  "level": "beginner",
+  "mechanic": "compound",
+  "force": "push",
+  "category": "strength"
  },
  {
   "id": "bow-pose",
@@ -10845,13 +11315,17 @@
   ],
   "equipment": "Bodyweight, Mat",
   "instructions": [
-   "Set up for the cat stretch as pictured, moving slowly into the position.",
-   "Breathe steadily and settle into a comfortable stretch — never force the range.",
-   "Hold, then ease out slowly. Switch sides if the position is one-sided."
+   "Position yourself on the floor on your hands and knees.",
+   "Pull your belly in and round your spine, lower back, shoulders, and neck, letting your head drop.",
+   "Hold for 15 seconds."
   ],
   "videoURL": null,
   "isVerifiedVideo": false,
-  "repRange": null
+  "repRange": null,
+  "level": "beginner",
+  "mechanic": "compound",
+  "force": "static",
+  "category": "stretching"
  },
  {
   "id": "chair-pose",
@@ -10908,13 +11382,17 @@
   ],
   "equipment": "Bodyweight, Mat",
   "instructions": [
-   "Set up for the child's pose as pictured, moving slowly into the position.",
-   "Breathe steadily and settle into a comfortable stretch — never force the range.",
-   "Hold, then ease out slowly. Switch sides if the position is one-sided."
+   "Get on your hands and knees, walk your hands in front of you.",
+   "Lower your buttocks down to sit on your heels. Let your arms drag along the floor as you sit back to stretch your entire spine.",
+   "Once you settle onto your heels, bring your hands next to your feet and relax. \"breathe\" into your back. Rest your forehead on the floor. Avoid this position if you have knee problems."
   ],
   "videoURL": null,
   "isVerifiedVideo": false,
-  "repRange": null
+  "repRange": null,
+  "level": "beginner",
+  "mechanic": "compound",
+  "force": "static",
+  "category": "stretching"
  },
  {
   "id": "chin-tuck-hold",
@@ -10996,13 +11474,20 @@
   ],
   "equipment": "Barbell",
   "instructions": [
-   "Set up for the clean as pictured, braced through the trunk.",
-   "Move through the full comfortable range under control, as shown start to peak.",
-   "Return slowly to the start position and repeat; keep the same path every rep."
+   "With a barbell on the floor close to the shins, take an overhand (or hook) grip just outside the legs. Lower your hips with the weight focused on the heels, back straight, head facing forward, chest up, with your shoulders just in front of the bar. This will be your starting position.",
+   "",
+   "Begin the first pull by driving through the heels, extending your knees. Your back angle should stay the same, and your arms should remain straight. Move the weight with control as you continue to above the knees.",
+   "Next comes the second pull, the main source of acceleration for the clean. As the bar approaches the mid-thigh position, begin extending through the hips. In a jumping motion, accelerate by extending the hips, knees, and ankles, using speed to move the bar upward. There should be no need to actively pull through the arms to accelerate the weight; at the end of the second pull, the body should be fully extended, leaning slightly back, with the arms still extended.",
+   "As full extension is achieved, transition into the third pull by aggressively shrugging and flexing the arms with the elbows up and out. At peak extension, aggressively pull yourself down, rotating your elbows under the bar as you do so. Receive the bar in a front squat position, the depth of which is dependent upon the height of the bar at the end of the third pull. The bar should be racked onto the protracted shoulders, lightly touching the throat with the hands relaxed. Continue to descend to the bottom squat position, which will help in the recovery.",
+   "Immediately recover by driving through the heels, keeping the torso upright and elbows up. Continue until you have risen to a standing position."
   ],
   "videoURL": null,
   "isVerifiedVideo": false,
-  "repRange": null
+  "repRange": null,
+  "level": "intermediate",
+  "mechanic": "compound",
+  "force": "pull",
+  "category": "olympic weightlifting"
  },
  {
   "id": "clean-and-jerk",
@@ -11020,13 +11505,22 @@
   ],
   "equipment": "Barbell",
   "instructions": [
-   "Set up for the clean and jerk as pictured, braced through the trunk.",
-   "Move through the full comfortable range under control, as shown start to peak.",
-   "Return slowly to the start position and repeat; keep the same path every rep."
+   "With a barbell on the floor close to the shins, take an overhand or hook grip just outside the legs. Lower your hips with the weight focused on the heels, back straight, head facing forward, chest up, with your shoulders just in front of the bar. This will be your starting position.",
+   "Begin the first pull by driving through the heels, extending your knees. Your back angle should stay the same, and your arms should remain straight. Move the weight with control as you continue to above the knees.",
+   "Next comes the second pull, the main source of acceleration for the clean. As the bar approaches the mid-thigh position, begin extending through the hips. In a jumping motion, accelerate by extending the hips, knees, and ankles, using speed to move the bar upward. There should be no need to actively pull through the arms to accelerate the weight; at the end of the second pull, the body should be fully extended, leaning slightly back, with the arms still extended.",
+   "As full extension is achieved, transition into the third pull by aggressively shrugging and flexing the arms with the elbows up and out. At peak extension, aggressively pull yourself down, rotating your elbows under the bar as you do so. Receive the bar in a front squat position, the depth of which is dependent upon the height of the bar at the end of the third pull. The bar should be racked onto the protracted shoulders, lightly touching the throat with the hands relaxed. Continue to descend to the bottom squat position, which will help in the recovery.",
+   "Immediately recover by driving through the heels, keeping the torso upright and elbows up. Continue until you have risen to a standing position.",
+   "The second phase is the jerk, which raises the weight overhead. Standing with the weight racked on the front of the shoulders, begin with the dip. With your feet directly under your hips, flex the knees without moving the hips backward. Go down only slightly, and reverse direction as powerfully as possible.",
+   "Drive through the heels create as much speed and force as possible, and be sure to move your head out of the way as the bar leaves the shoulders.",
+   "At this moment as the feet leave the floor, the feet must be placed into the receiving position as quickly as possible. In the brief moment the feet are not actively driving against the platform, the athletes effort to push the bar up will drive them down. The feet should be split, with one foot forward, and one foot back. Receive the bar with the arms locked out overhead. Return to a standing position."
   ],
   "videoURL": null,
   "isVerifiedVideo": false,
-  "repRange": null
+  "repRange": null,
+  "level": "expert",
+  "mechanic": "compound",
+  "force": "push",
+  "category": "olympic weightlifting"
  },
  {
   "id": "close-grip-barbell-curl",
@@ -11212,13 +11706,19 @@
   ],
   "equipment": "Dumbbell",
   "instructions": [
-   "Set up for the dumbbell squat as pictured, braced through the trunk.",
-   "Move through the full comfortable range under control, as shown start to peak.",
-   "Return slowly to the start position and repeat; keep the same path every rep."
+   "Stand up straight while holding a dumbbell on each hand (palms facing the side of your legs).",
+   "Position your legs using a shoulder width medium stance with the toes slightly pointed out. Keep your head up at all times as looking down will get you off balance and also maintain a straight back. This will be your starting position. Note: For the purposes of this discussion we will use the medium stance described above which targets overall development; however you can choose any of the three stances discussed in the foot stances section.",
+   "Begin to slowly lower your torso by bending the knees as you maintain a straight posture with the head up. Continue down until your thighs are parallel to the floor. Tip: If you performed the exercise correctly, the front of the knees should make an imaginary straight line with the toes that is perpendicular to the front. If your knees are past that imaginary line (if they are past your toes) then you are placing undue stress on the knee and the exercise has been performed incorrectly.",
+   "Begin to raise your torso as you exhale by pushing the floor with the heel of your foot mainly as you straighten the legs again and go back to the starting position.",
+   "Repeat for the recommended amount of repetitions."
   ],
   "videoURL": null,
   "isVerifiedVideo": false,
-  "repRange": null
+  "repRange": null,
+  "level": "beginner",
+  "mechanic": "compound",
+  "force": "push",
+  "category": "strength"
  },
  {
   "id": "db-sumo-squat",
@@ -11341,13 +11841,22 @@
   ],
   "equipment": "Dumbbell, Flat bench",
   "instructions": [
-   "Set up for the decline dumbbell fly as pictured, braced through the trunk.",
-   "Move through the full comfortable range under control, as shown start to peak.",
-   "Return slowly to the start position and repeat; keep the same path every rep."
+   "Secure your legs at the end of the decline bench and lie down with a dumbbell on each hand on top of your thighs. The palms of your hand will be facing each other.",
+   "Once you are laying down, move the dumbbells in front of you at shoulder width. The palms of the hands should be facing each other and the arms should be perpendicular to the floor and fully extended. This will be your starting position.",
+   "With a slight bend on your elbows in order to prevent stress at the biceps tendon, lower your arms out at both sides in a wide arc until you feel a stretch on your chest. Breathe in as you perform this portion of the movement. Tip: Keep in mind that throughout the movement, the arms should remain stationary; the movement should only occur at the shoulder joint.",
+   "Return your arms back to the starting position as you squeeze your chest muscles and breathe out. Tip: Make sure to use the same arc of motion used to lower the weights.",
+   "Hold for a second at the contracted position and repeat the movement for the prescribed amount of repetitions."
   ],
   "videoURL": null,
   "isVerifiedVideo": false,
-  "repRange": null
+  "repRange": null,
+  "level": "beginner",
+  "mechanic": "compound",
+  "force": "push",
+  "category": "strength",
+  "aliases": [
+   "Decline Dumbbell Flyes"
+  ]
  },
  {
   "id": "deep-squat-hold",
@@ -11612,13 +12121,21 @@
   ],
   "equipment": "Kettlebell",
   "instructions": [
-   "Set up for the double kettlebell jerk as pictured, braced through the trunk.",
-   "Move through the full comfortable range under control, as shown start to peak.",
-   "Return slowly to the start position and repeat; keep the same path every rep."
+   "Hold a kettlebell by the handle in each hand.",
+   "Clean the kettlebells to your shoulders by extending through the legs and hips as you pull the kettlebells towards your shoulders. Rotate your wrists as you do so, so that the palms face forward. This will be your starting position.",
+   "Dip your body by bending the knees, keeping your torso upright.",
+   "Immediately reverse direction, driving through the heels, in essence jumping to create momentum.",
+   "As you do so, press the kettlebells overhead to lockout by extending the arms, using your body's momentum to move the weights.",
+   "Return your feet to the ground in a split fashion, with one foot forward and one foot back.",
+   "Keeping the weights overhead, return to a standing position, bringing your feet together. Lower the weights to perform the next repetition."
   ],
   "videoURL": null,
   "isVerifiedVideo": false,
-  "repRange": null
+  "repRange": null,
+  "level": "intermediate",
+  "mechanic": "compound",
+  "force": "push",
+  "category": "strength"
  },
  {
   "id": "double-kettlebell-overhead-carry",
@@ -11678,13 +12195,17 @@
   ],
   "equipment": "Kettlebell",
   "instructions": [
-   "Set up for the double kettlebell push press as pictured, braced through the trunk.",
-   "Move through the full comfortable range under control, as shown start to peak.",
-   "Return slowly to the start position and repeat; keep the same path every rep."
+   "Clean two kettlebells to your shoulders.",
+   "Squat down a few inches and reverse the motion rapidly. Use the momentum from the legs to drive the kettlebells overhead.",
+   "Once the kettlebells are locked out, lower the kettlebells to your shoulders and repeat."
   ],
   "videoURL": null,
   "isVerifiedVideo": false,
-  "repRange": null
+  "repRange": null,
+  "level": "intermediate",
+  "mechanic": "compound",
+  "force": "push",
+  "category": "strength"
  },
  {
   "id": "double-kettlebell-rear-delt-row",
@@ -11957,13 +12478,22 @@
   ],
   "equipment": "Dumbbell",
   "instructions": [
-   "Set up for the dumbbell calf raise as pictured, braced through the trunk.",
-   "Move through the full comfortable range under control, as shown start to peak.",
-   "Return slowly to the start position and repeat; keep the same path every rep."
+   "Hang on to a sturdy object for balance and stand on a dumbbell handle, preferably one with round plates so that it rolls as in this manner you have to work harder to stabilize yourself; thus increasing the effectiveness of the exercise.",
+   "Now roll your foot slightly forward so that you can get a nice stretch of the calf. This will be your starting position.",
+   "Lift the calf as you roll your foot over the top of the handle so that you get a full extension. Exhale during the execution of this movement. Contract the calf hard at the top and hold for a second. Tip: As you come up, roll the dumbbell slightly backward.",
+   "Now inhale as you roll the dumbbell slightly forward as you come down to get a better stretch.",
+   "Repeat for the recommended amount of repetitions."
   ],
   "videoURL": null,
   "isVerifiedVideo": false,
-  "repRange": null
+  "repRange": null,
+  "level": "intermediate",
+  "mechanic": "isolation",
+  "force": "push",
+  "category": "strength",
+  "aliases": [
+   "Calf Raise On A Dumbbell"
+  ]
  },
  {
   "id": "dumbbell-clean-and-press",
@@ -12548,13 +13078,17 @@
   ],
   "equipment": "Barbell, Flat bench",
   "instructions": [
-   "Set up for the floor press as pictured, braced through the trunk.",
-   "Move through the full comfortable range under control, as shown start to peak.",
-   "Return slowly to the start position and repeat; keep the same path every rep."
+   "Adjust the j-hooks so they are at the appropriate height to rack the bar. Begin lying on the floor with your head near the end of a power rack. Keeping your shoulder blades pulled together; pull the bar off of the hooks.",
+   "Lower the bar towards the bottom of your chest or upper stomach, squeezing the bar and attempting to pull it apart as you do so. Ensure that you tuck your elbows throughout the movement. Lower the bar until your upper arm contacts the ground and pause, preventing any slamming or bouncing of the weight.",
+   "Press the bar back up as fast as you can, keeping the bar, your wrists, and elbows in line as you do so."
   ],
   "videoURL": null,
   "isVerifiedVideo": false,
-  "repRange": null
+  "repRange": null,
+  "level": "intermediate",
+  "mechanic": "compound",
+  "force": "push",
+  "category": "powerlifting"
  },
  {
   "id": "frog-stretch",
@@ -12612,13 +13146,18 @@
   ],
   "equipment": "Bodyweight",
   "instructions": [
-   "Set up for the glute kickback as pictured, braced through the trunk.",
-   "Move through the full comfortable range under control, as shown start to peak.",
-   "Return slowly to the start position and repeat; keep the same path every rep."
+   "Kneel on the floor or an exercise mat and bend at the waist with your arms extended in front of you (perpendicular to the torso) in order to get into a kneeling push-up position but with the arms spaced at shoulder width. Your head should be looking forward and the bend of the knees should create a 90-degree angle between the hamstrings and the calves. This will be your starting position.",
+   "As you exhale, lift up your right leg until the hamstrings are in line with the back while maintaining the 90-degree angle bend. Contract the glutes throughout this movement and hold the contraction at the top for a second. Tip: At the end of the movement the upper leg should be parallel to the floor while the calf should be perpendicular to it.",
+   "Go back to the initial position as you inhale and now repeat with the left leg.",
+   "Continue to alternate legs until all of the recommended repetitions have been performed."
   ],
   "videoURL": null,
   "isVerifiedVideo": false,
-  "repRange": null
+  "repRange": null,
+  "level": "beginner",
+  "mechanic": "compound",
+  "force": "push",
+  "category": "strength"
  },
  {
   "id": "glute-kickback-hold",
@@ -12739,13 +13278,22 @@
   ],
   "equipment": "Bodyweight",
   "instructions": [
-   "Set up for the handstand push ups as pictured, braced through the trunk.",
-   "Hold the position with steady breathing, keeping the shape shown.",
-   "Stop the set when the position can no longer be held cleanly."
+   "With your back to the wall bend at the waist and place both hands on the floor at shoulder width.",
+   "Kick yourself up against the wall with your arms straight. Your body should be upside down with the arms and legs fully extended. Keep your whole body as straight as possible. Tip: If doing this for the first time, have a spotter help you. Also, make sure that you keep facing the wall with your head, rather than looking down.",
+   "Slowly lower yourself to the ground as you inhale until your head almost touches the floor. Tip: It is of utmost importance that you come down slow in order to avoid head injury.",
+   "Push yourself back up slowly as you exhale until your elbows are nearly locked.",
+   "Repeat for the recommended amount of repetitions."
   ],
   "videoURL": null,
   "isVerifiedVideo": false,
-  "repRange": null
+  "repRange": null,
+  "level": "expert",
+  "mechanic": "compound",
+  "force": "push",
+  "category": "strength",
+  "aliases": [
+   "Handstand Push-Ups"
+  ]
  },
  {
   "id": "hang-clean",
@@ -12763,13 +13311,17 @@
   ],
   "equipment": "Barbell",
   "instructions": [
-   "Set up for the hang clean as pictured, braced through the trunk.",
-   "Move through the full comfortable range under control, as shown start to peak.",
-   "Return slowly to the start position and repeat; keep the same path every rep."
+   "Begin with a shoulder width, double overhand or hook grip, with the bar hanging at the mid thigh position. Your back should be straight and inclined slightly forward.",
+   "Begin by aggressively extending through the hips, knees and ankles, driving the weight upward. As you do so, shrug your shoulders towards your ears.",
+   "Immediately recover by driving through the heels, keeping the torso upright and elbows up. Continue until you have risen to a standing position."
   ],
   "videoURL": null,
   "isVerifiedVideo": false,
-  "repRange": null
+  "repRange": null,
+  "level": "intermediate",
+  "mechanic": "compound",
+  "force": "pull",
+  "category": "olympic weightlifting"
  },
  {
   "id": "hang-power-clean",
@@ -12811,13 +13363,18 @@
   ],
   "equipment": "Barbell",
   "instructions": [
-   "Set up for the hang snatch as pictured, braced through the trunk.",
-   "Move through the full comfortable range under control, as shown start to peak.",
-   "Return slowly to the start position and repeat; keep the same path every rep."
+   "Begin with a wide grip on the bar, with an overhand or hook grip. The feet should be directly below the hips with the feet turned out. Your knees should be slightly bent, and the torso inclined forward. The spine should be fully extended and the head facing forward. The bar should be at the hips. This will be your starting position.",
+   "Aggressively extend through the legs and hips. At peak extension, shrug the shoulders and allow the elbows to flex to the side.",
+   "As you move your feet into the receiving position, forcefully pull yourself below the bar as you elevate the bar overhead. Receive the bar with your body as low as possible and the arms fully extended overhead.",
+   "Return to a standing position with the weight overhead. Follow by returning the weight to the ground under control."
   ],
   "videoURL": null,
   "isVerifiedVideo": false,
-  "repRange": null
+  "repRange": null,
+  "level": "expert",
+  "mechanic": "compound",
+  "force": "pull",
+  "category": "olympic weightlifting"
  },
  {
   "id": "hanging-l-sit",
@@ -12855,13 +13412,19 @@
   ],
   "equipment": "Pull-up bar",
   "instructions": [
-   "Set up for the hanging pike as pictured, braced through the trunk.",
-   "Move through the full comfortable range under control, as shown start to peak.",
-   "Return slowly to the start position and repeat; keep the same path every rep."
+   "Hang from a chin-up bar with your legs and feet together using an overhand grip (palms facing away from you) that is slightly wider than shoulder width. Tip: You may use wrist wraps in order to facilitate holding on to the bar.",
+   "Now bend your knees at a 90 degree angle and bring the upper legs forward so that the calves are perpendicular to the floor while the thighs remain parallel to it. This will be your starting position.",
+   "Pull your legs up as you exhale until you almost touch your shins with the bar above you. Tip: Try to straighten your legs as much as possible while at the top.",
+   "Lower your legs as slowly as possible until you reach the starting position. Tip: Avoid swinging and using momentum at all times.",
+   "Repeat for the recommended amount of repetitions."
   ],
   "videoURL": null,
   "isVerifiedVideo": false,
-  "repRange": null
+  "repRange": null,
+  "level": "expert",
+  "mechanic": "compound",
+  "force": "pull",
+  "category": "strength"
  },
  {
   "id": "hanging-tuck-hold",
@@ -13051,13 +13614,17 @@
   ],
   "equipment": "Bodyweight",
   "instructions": [
-   "Set up for the high knees as pictured.",
-   "Move at a steady, controlled pace you can sustain for the set.",
-   "Keep posture tall and breathing rhythmic throughout."
+   "Stand upright with your feet hip-width apart. Run in place, driving one knee up toward your chest as high as possible while pumping the opposite arm.",
+   "Quickly alternate legs, landing on the balls of your feet each time and keeping your torso upright and core engaged throughout.",
+   "High knees raise the heart rate quickly and reinforce running mechanics. A 150 lb person will burn around 350 calories doing high knees for 30 minutes."
   ],
   "videoURL": null,
   "isVerifiedVideo": false,
-  "repRange": null
+  "repRange": null,
+  "level": "beginner",
+  "mechanic": "compound",
+  "force": "push",
+  "category": "cardio"
  },
  {
   "id": "high-plank",
@@ -13162,13 +13729,19 @@
   ],
   "equipment": "Bodyweight",
   "instructions": [
-   "Set up for the inchworm as pictured.",
-   "Move at a steady, controlled pace you can sustain for the set.",
-   "Keep posture tall and breathing rhythmic throughout."
+   "Stand with your feet close together. Keeping your legs straight, stretch down and put your hands on the floor directly in front of you. This will be your starting position.",
+   "Begin by walking your hands forward slowly, alternating your left and your right. As you do so, bend only at the hip, keeping your legs straight.",
+   "Keep going until your body is parallel to the ground in a pushup position.",
+   "Now, keep your hands in place and slowly take short steps with your feet, moving only a few inches at a time.",
+   "Continue walking until your feet are by hour hands, keeping your legs straight as you do so."
   ],
   "videoURL": null,
   "isVerifiedVideo": false,
-  "repRange": null
+  "repRange": null,
+  "level": "beginner",
+  "mechanic": "compound",
+  "force": "push",
+  "category": "stretching"
  },
  {
   "id": "incline-bench-ez-bar-press",
@@ -13205,13 +13778,20 @@
   ],
   "equipment": "Flat bench",
   "instructions": [
-   "Set up for the incline hammer curl as pictured, braced through the trunk.",
-   "Move through the full comfortable range under control, as shown start to peak.",
-   "Return slowly to the start position and repeat; keep the same path every rep."
+   "Seat yourself on an incline bench with a dumbbell in each hand. You should pressed firmly against he back with your feet together. Allow the dumbbells to hang straight down at your side, holding them with a neutral grip. This will be your starting position.",
+   "Initiate the movement by flexing at the elbow, attempting to keep the upper arm stationary.",
+   "Continue to the top of the movement and pause, then slowly return to the start position."
   ],
   "videoURL": null,
   "isVerifiedVideo": false,
-  "repRange": null
+  "repRange": null,
+  "level": "beginner",
+  "mechanic": "isolation",
+  "force": "pull",
+  "category": "strength",
+  "aliases": [
+   "Incline Hammer Curls"
+  ]
  },
  {
   "id": "incline-plank-hold",
@@ -13291,13 +13871,21 @@
   ],
   "equipment": "Bodyweight",
   "instructions": [
-   "Set up for the jackknife sit up as pictured, braced through the trunk.",
-   "Move through the full comfortable range under control, as shown start to peak.",
-   "Return slowly to the start position and repeat; keep the same path every rep."
+   "Lie flat on the floor (or exercise mat) on your back with your arms extended straight back behind your head and your legs extended also. This will be your starting position.",
+   "As you exhale, bend at the waist while simultaneously raising your legs and arms to meet in a jackknife position. Tip: The legs should be extended and lifted at approximately a 35-45 degree angle from the floor and the arms should be extended and parallel to your legs. The upper torso should be off the floor.",
+   "While inhaling, lower your arms and legs back to the starting position.",
+   "Repeat for the recommended amount of repetitions."
   ],
   "videoURL": null,
   "isVerifiedVideo": false,
-  "repRange": null
+  "repRange": null,
+  "level": "beginner",
+  "mechanic": "compound",
+  "force": "pull",
+  "category": "strength",
+  "aliases": [
+   "Jackknife Sit-Up"
+  ]
  },
  {
   "id": "jefferson-curl",
@@ -13357,13 +13945,17 @@
   ],
   "equipment": "Bodyweight",
   "instructions": [
-   "Set up for the jumping jacks as pictured.",
-   "Move at a steady, controlled pace you can sustain for the set.",
-   "Keep posture tall and breathing rhythmic throughout."
+   "Stand upright with your feet together and arms at your sides. Jump your feet out to the sides while simultaneously raising your arms overhead.",
+   "Jump again to bring your feet back together and your arms back down to your sides, landing softly on the balls of your feet. Repeat at a steady, rhythmic pace.",
+   "Jumping jacks are a simple, equipment-free way to raise your heart rate. A 150 lb person will burn about 300 calories doing jumping jacks continuously for 30 minutes."
   ],
   "videoURL": null,
   "isVerifiedVideo": false,
-  "repRange": null
+  "repRange": null,
+  "level": "beginner",
+  "mechanic": "compound",
+  "force": "push",
+  "category": "cardio"
  },
  {
   "id": "kettlebell-close-grip-floor-press",
@@ -13619,13 +14211,19 @@
   ],
   "equipment": "Kettlebell",
   "instructions": [
-   "Set up for the kettlebell overhead triceps extension as pictured, braced through the trunk.",
-   "Move through the full comfortable range under control, as shown start to peak.",
-   "Return slowly to the start position and repeat; keep the same path every rep."
+   "Stand with your feet hip-width apart, holding a kettlebell by the horns with both hands. Press it overhead until your arms are extended, with the bell hanging behind your hands.",
+   "Brace your abdominals and keep your upper arms vertical and close to your head. This is your starting position.",
+   "Bend at the elbows to lower the kettlebell behind your head, going as far as your shoulder mobility allows without your elbows flaring outward.",
+   "Extend your elbows to press the kettlebell back to the starting position, keeping your upper arms still throughout.",
+   "Keep your ribcage down and avoid arching your lower back as you extend."
   ],
   "videoURL": null,
   "isVerifiedVideo": false,
-  "repRange": null
+  "repRange": null,
+  "level": "beginner",
+  "mechanic": "isolation",
+  "force": "push",
+  "category": "strength"
  },
  {
   "id": "kettlebell-pistol-squat",
@@ -13641,13 +14239,18 @@
   ],
   "equipment": "Kettlebell",
   "instructions": [
-   "Set up for the kettlebell pistol squat as pictured, braced through the trunk.",
-   "Move through the full comfortable range under control, as shown start to peak.",
-   "Return slowly to the start position and repeat; keep the same path every rep."
+   "Pick up a kettlebell with two hands and hold it by the horns. Hold one leg off of the floor and squat down on the other.",
+   "Squat down by flexing the knee and sitting back with the hips, holding the kettlebell up in front of you.",
+   "Hold the bottom position for a second and then reverse the motion, driving through the heel and keeping your head and chest up.",
+   "Lower yourself again and repeat."
   ],
   "videoURL": null,
   "isVerifiedVideo": false,
-  "repRange": null
+  "repRange": null,
+  "level": "expert",
+  "mechanic": "compound",
+  "force": "push",
+  "category": "strength"
  },
  {
   "id": "kettlebell-pullover",
@@ -13905,13 +14508,16 @@
   ],
   "equipment": "Kettlebell",
   "instructions": [
-   "Set up for the kettlebell sumo high pull as pictured, braced through the trunk.",
-   "Move through the full comfortable range under control, as shown start to peak.",
-   "Return slowly to the start position and repeat; keep the same path every rep."
+   "Place a kettlebell on the ground between your feet. Position your feet in a wide stance, and grasp the kettlebell with two hands. Set your hips back as far as possible, with your knees bent. Keep your chest and head up. This will be your starting position.",
+   "Begin by extending the hips and knees, simultaneously pulling the kettlebell to your shoulders, raising your elbows as you do so. Reverse the motion to return to the starting position."
   ],
   "videoURL": null,
   "isVerifiedVideo": false,
-  "repRange": null
+  "repRange": null,
+  "level": "intermediate",
+  "mechanic": "compound",
+  "force": "pull",
+  "category": "strength"
  },
  {
   "id": "kettlebell-svend-press",
@@ -14529,13 +15135,17 @@
   ],
   "equipment": "Barbell",
   "instructions": [
-   "Set up for the muscle snatch as pictured, braced through the trunk.",
-   "Move through the full comfortable range under control, as shown start to peak.",
-   "Return slowly to the start position and repeat; keep the same path every rep."
+   "Begin with a loaded barbell held at the mid thigh position with a wide grip. The feet should be directly below the hips, with the feet turned out as needed. Lower the hips, with the chest up and the head looking forward. The shoulders should be just in front of the bar. This will be the starting position.",
+   "Begin the pull by driving through the front of the heels, raising the bar. Transition into the second pull by extending through the hips knees and ankles, driving the bar up as quickly as possible. The bar should be close to the body.",
+   "Continue raising the bar to the overhead position, without rebending the knees."
   ],
   "videoURL": null,
   "isVerifiedVideo": false,
-  "repRange": null
+  "repRange": null,
+  "level": "intermediate",
+  "mechanic": "compound",
+  "force": "pull",
+  "category": "olympic weightlifting"
  },
  {
   "id": "neck-side-stretch",
@@ -14550,13 +15160,19 @@
   ],
   "equipment": "Bodyweight, Mat",
   "instructions": [
-   "Set up for the neck side stretch as pictured, moving slowly into the position.",
-   "Breathe steadily and settle into a comfortable stretch — never force the range.",
-   "Hold, then ease out slowly. Switch sides if the position is one-sided."
+   "Start with your shoulders relaxed, gently tilt your head towards your shoulder.",
+   "Assist stretch with a gentle pull on the side of the head."
   ],
   "videoURL": null,
   "isVerifiedVideo": false,
-  "repRange": null
+  "repRange": null,
+  "level": "beginner",
+  "mechanic": "isolation",
+  "force": "static",
+  "category": "stretching",
+  "aliases": [
+   "Side Neck Stretch"
+  ]
  },
  {
   "id": "neutral-grip-pull-ups",
@@ -14638,13 +15254,23 @@
   ],
   "equipment": "Dumbbell",
   "instructions": [
-   "Set up for the one arm dumbbell shoulder press as pictured, braced through the trunk.",
-   "Move through the full comfortable range under control, as shown start to peak.",
-   "Return slowly to the start position and repeat; keep the same path every rep."
+   "Grab a dumbbell and either sit on a military press bench or a utility bench that has a back support on it as you place the dumbbells upright on top of your thighs or stand up straight.",
+   "Clean the dumbbell up to bring it to shoulder height. The other hand can be kept fully extended to the side, by the waist or grabbing a fixed surface.",
+   "Rotate the wrist so that the palm of your hand is facing forward. This is your starting position.",
+   "As you exhale, push the dumbbell up until your arm is fully extended.",
+   "After a second pause, slowly come down back to the starting position as you inhale.",
+   "Repeat for the recommended amount of repetitions and then switch arms."
   ],
   "videoURL": null,
   "isVerifiedVideo": false,
-  "repRange": null
+  "repRange": null,
+  "level": "intermediate",
+  "mechanic": "compound",
+  "force": "push",
+  "category": "strength",
+  "aliases": [
+   "Dumbbell One-Arm Shoulder Press"
+  ]
  },
  {
   "id": "one-arm-dumbbell-swing",
@@ -14748,13 +15374,20 @@
   ],
   "equipment": "Kettlebell, Flat bench",
   "instructions": [
-   "Set up for the one arm kettlebell floor press as pictured, braced through the trunk.",
-   "Move through the full comfortable range under control, as shown start to peak.",
-   "Return slowly to the start position and repeat; keep the same path every rep."
+   "Lie on the floor holding a kettlebell with one hand, with your upper arm supported by the floor. The palm should be facing in.",
+   "Press the kettlebell straight up toward the ceiling, rotating your wrist.",
+   "Lower the kettlebell back to the starting position and repeat."
   ],
   "videoURL": null,
   "isVerifiedVideo": false,
-  "repRange": null
+  "repRange": null,
+  "level": "intermediate",
+  "mechanic": "compound",
+  "force": "push",
+  "category": "strength",
+  "aliases": [
+   "One-Arm Kettlebell Floor Press"
+  ]
  },
  {
   "id": "one-arm-kettlebell-front-squat",
@@ -14792,13 +15425,20 @@
   ],
   "equipment": "Kettlebell",
   "instructions": [
-   "Set up for the one arm kettlebell push press as pictured, braced through the trunk.",
-   "Move through the full comfortable range under control, as shown start to peak.",
-   "Return slowly to the start position and repeat; keep the same path every rep."
+   "Hold a kettlebell by the handle. Clean the kettlebell to your shoulder by extending through the legs and hips as you pull the kettlebell towards your shoulder. Rotate your wrist as you do so, so that the palm faces forward. This will be your starting position.",
+   "Dip your body by bending the knees, keeping your torso upright.",
+   "Immediately reverse direction, driving through the heels, in essence jumping to create momentum. As you do so, press the kettlebell overhead to lockout by extending the arms, using your body's momentum to move the weight. Lower the weight to perform the next repetition."
   ],
   "videoURL": null,
   "isVerifiedVideo": false,
-  "repRange": null
+  "repRange": null,
+  "level": "intermediate",
+  "mechanic": "compound",
+  "force": "push",
+  "category": "strength",
+  "aliases": [
+   "One-Arm Kettlebell Push Press"
+  ]
  },
  {
   "id": "one-arm-kettlebell-row",
@@ -14814,13 +15454,18 @@
   ],
   "equipment": "Kettlebell",
   "instructions": [
-   "Set up for the one arm kettlebell row as pictured, braced through the trunk.",
-   "Move through the full comfortable range under control, as shown start to peak.",
-   "Return slowly to the start position and repeat; keep the same path every rep."
+   "Place a kettlebell in front of your feet. Bend your knees slightly and then push your butt out as much as possible as you bend over to get in the starting position. Grab the kettlebell and pull it to your stomach, retracting your shoulder blade and flexing the elbow. Keep your back straight. Lower and repeat."
   ],
   "videoURL": null,
   "isVerifiedVideo": false,
-  "repRange": null
+  "repRange": null,
+  "level": "intermediate",
+  "mechanic": "compound",
+  "force": "pull",
+  "category": "strength",
+  "aliases": [
+   "One-Arm Kettlebell Row"
+  ]
  },
  {
   "id": "one-arm-kettlebell-shoulder-press",
@@ -14860,13 +15505,20 @@
   ],
   "equipment": "Kettlebell",
   "instructions": [
-   "Set up for the one arm kettlebell swing as pictured, braced through the trunk.",
-   "Move through the full comfortable range under control, as shown start to peak.",
-   "Return slowly to the start position and repeat; keep the same path every rep."
+   "Stand with feet about shoulder-width apart and place a kettlebell on the floor slightly ahead of you. Hinge at the hips, keep your back neutral, and grasp the handle with one hand.",
+   "Hike the kettlebell back between your legs, then drive through your feet and extend your hips to send it forward. Keep the working arm long and let the bell rise to about chest height without lifting it with your shoulder.",
+   "As the bell falls, hinge at the hips and guide it back between your legs. Repeat with control, then switch hands after the set."
   ],
   "videoURL": null,
   "isVerifiedVideo": false,
-  "repRange": null
+  "repRange": null,
+  "level": "intermediate",
+  "mechanic": "compound",
+  "force": "pull",
+  "category": "strength",
+  "aliases": [
+   "One-Arm Kettlebell Swings"
+  ]
  },
  {
   "id": "one-arm-kettlebell-tricep-kickback",
@@ -14995,13 +15647,20 @@
   ],
   "equipment": "Barbell, Squat rack",
   "instructions": [
-   "Set up for the overhead squat as pictured, braced through the trunk.",
-   "Move through the full comfortable range under control, as shown start to peak.",
-   "Return slowly to the start position and repeat; keep the same path every rep."
+   "Start out by having a barbell in front of you on the floor. Your feet should be wider than shoulder width apart from each other.",
+   "Bend the knees and use a pronated grip (palms facing you) to grab the barbell. Your hands should be at a wider than shoulder width apart from each other before lifting. Once you are positioned, lift the barbell up until you can rest it on your chest.",
+   "Move the barbell over and slightly behind your head and make sure your arms are fully extended. Keep your head up at all times and also maintain a straight back. Retract your shoulder blades. This is your starting position.",
+   "Slowly lower the weight by bending your knees until your thighs are parallel to the ground while inhaling. Tip: Keep your back straight while performing this exercise to avoid any injuries and your arms should remain extended and over your head at all times.",
+   "Now use your feet and legs to help bring the weight back up to the starting position while exhaling.",
+   "Repeat for the recommended amount of repetitions."
   ],
   "videoURL": null,
   "isVerifiedVideo": false,
-  "repRange": null
+  "repRange": null,
+  "level": "expert",
+  "mechanic": "compound",
+  "force": "push",
+  "category": "olympic weightlifting"
  },
  {
   "id": "pilates-side-bend",
