@@ -985,9 +985,75 @@ struct FoodSearchView: View {
         navPath = foodSearchPathReplacingTop(navPath, destination)
     }
 
+    /// Patch 452 (user, Dec 22, 2026): the last measurement +
+    /// portion this food was logged at, from log history —
+    /// for EVERY row, not only Recents (Patch 349). Search,
+    /// paired, and live rows used to show and queue the listed
+    /// serving, so re-logging meant re-typing the amount and
+    /// re-picking the unit every time. Newest entry wins;
+    /// identity is the canonical foodKey, with a name+brand
+    /// fallback for entries logged without a key (Quick Log).
+    /// Memoized on the browse signature so rows never rescan
+    /// history per render. No history = nil = listed serving,
+    /// never a guessed portion.
+    private func lastLoggedPortion(for item: FoodItem) -> RecentLoggedPortion? {
+        let signature = browseSignature
+        if browseCache.lastPortionSignature != signature {
+            var byKey: [String: RecentLoggedPortion] = [:]
+            var byNameBrand: [String: RecentLoggedPortion] = [:]
+            for entry in recentEntries {
+                guard entry.servingAmount.isFinite, entry.servingAmount > 0,
+                      !entry.servingUnit.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                else { continue }
+                let portion = RecentLoggedPortion(
+                    calories: entry.calories, protein: entry.protein,
+                    amount: entry.servingAmount, unit: entry.servingUnit
+                )
+                if let key = entry.foodKey, !key.isEmpty {
+                    let canonical = canonicalFoodKey(key)
+                    if byKey[canonical] == nil { byKey[canonical] = portion }
+                    if let legacy = legacyCustomName(of: canonical), byKey[legacy] == nil {
+                        byKey[legacy] = portion
+                    }
+                }
+                // Name+brand only for keyless entries: a keyed
+                // entry must never lend its portion to a
+                // same-name different-variant row.
+                if entry.foodKey?.isEmpty ?? true {
+                    let nameBrand = "\(entry.foodName.lowercased())|\((entry.brand ?? "").lowercased())"
+                    if byNameBrand[nameBrand] == nil { byNameBrand[nameBrand] = portion }
+                }
+            }
+            browseCache.lastPortionsByKey = byKey
+            browseCache.lastPortionsByNameBrand = byNameBrand
+            browseCache.lastPortionSignature = signature
+        }
+        if let portion = browseCache.lastPortionsByKey[canonicalFoodKey(item.foodKey)] {
+            return portion
+        }
+        if let legacy = legacyCustomName(of: canonicalFoodKey(item.foodKey)),
+           let portion = browseCache.lastPortionsByKey[legacy] {
+            return portion
+        }
+        let nameBrand = "\(item.name.lowercased())|\((item.brand ?? "").lowercased())"
+        return browseCache.lastPortionsByNameBrand[nameBrand]
+    }
+
     /// Opens the Add Food detail page from a search row. Popping
     /// Add Food returns here with the query intact.
     private func openFoodDetail(_ item: FoodItem) {
+        // Patch 452: seed the detail page's last-used store
+        // from history, so it prefills the last measurement +
+        // portion even when that log came through repeat,
+        // saved meals, Describe, or import — paths that never
+        // wrote the last-used map Add Food reads.
+        if let portion = lastLoggedPortion(for: item) {
+            storeLastUsedServing(
+                foodKey: item.foodKey,
+                serving: LastUsedServing(amount: portion.amount, unit: portion.unit),
+                in: .standard
+            )
+        }
         pushDestination(.addFood(item))
     }
 
@@ -999,7 +1065,8 @@ struct FoodSearchView: View {
         pendingScannerHandoff = nil
         switch handoff {
         case .select(let item):
-            pushDestination(.addFood(item))
+            // Patch 452: same last-portion seeding as a row tap.
+            openFoodDetail(item)
         case .addCustom(let prefill):
             pushDestination(.customFood(initialName: prefill.name, openAddFoodAfterSave: false, prefill: prefill))
         case .mealEstimate(let queries):
@@ -1010,10 +1077,10 @@ struct FoodSearchView: View {
     // MARK: - Patch 92 (C): multi-log selection queue
 
     /// Toggles one food in the selection queue (Patch 92, C):
-    /// tapping a row's circle adds the food at its listed
-    /// serving (the serving shown in the row meta — the
-    /// last-used serving is NOT applied here; the detail path
-    /// still prefills it), and tapping the circle of a queued
+    /// tapping a row's circle adds the food at the portion
+    /// shown in the row meta — Patch 452: the last logged
+    /// measurement + portion when there is one, else the
+    /// listed serving — and tapping the circle of a queued
     /// food removes it again. Identity is the food's `id`
     /// (barcode, else "name|brand") — the pre-existing id
     /// collision for same-name barcode-less variants applies
@@ -2045,9 +2112,15 @@ struct FoodSearchView: View {
     /// `SearchResultRow` helper (UM-32), also used by Describe
     /// rows, so the two lists cannot drift.
     private func foodRow(_ item: FoodItem, favoriteKeys: Set<String>, lastPortion: RecentLoggedPortion? = nil) -> some View {
-        SearchResultRow(
+        // Patch 452: every row resolves the last logged
+        // measurement + portion (Recents passes its own,
+        // identical by construction), so the row reads it and
+        // the circle queues it — search and paired rows no
+        // longer fall back to the listed serving.
+        let resolvedPortion = lastPortion ?? lastLoggedPortion(for: item)
+        return SearchResultRow(
             item: item,
-            lastPortion: lastPortion,
+            lastPortion: resolvedPortion,
             // Patch 295: equivalent keys (padded barcode,
             // legacy custom) count — the exact-match check
             // left the star looking unchanged after a tap.
@@ -2055,7 +2128,7 @@ struct FoodSearchView: View {
             onTap: { openFoodDetail(item) },
             onToggleFavorite: { toggleFavorite(for: item) },
             isQueued: queuedItems.contains { $0.item.id == item.id },
-            onToggleQueued: { toggleQueued(item, lastPortion: lastPortion) }
+            onToggleQueued: { toggleQueued(item, lastPortion: resolvedPortion) }
         )
     }
 
@@ -4533,6 +4606,11 @@ final class BrowseListCache {
     var recent: [FoodItem]?
     /// Patch 349: last logged portion per Recents row id.
     var recentPortions: [String: RecentLoggedPortion] = [:]
+    /// Patch 452: last logged portion per canonical foodKey
+    /// (and legacy custom key), plus name+brand fallback.
+    var lastPortionSignature: String?
+    var lastPortionsByKey: [String: RecentLoggedPortion] = [:]
+    var lastPortionsByNameBrand: [String: RecentLoggedPortion] = [:]
     var paired: [FoodItem]?
 }
 
