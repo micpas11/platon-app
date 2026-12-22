@@ -138,7 +138,23 @@ struct MainTabView: View {
         // covers part of it, so 36pt leaves the last row
         // clear above the bar. The field background below
         // paints the reserved strip, so nothing shows blank.
-        .padding(.bottom, returnBarInfo == nil ? 0 : (tabBarHidden ? 36 : 53.5))
+        // Patch 435: NO reserved strip. Pixel-sampling the
+        // Dec 21 11:55 PM dark screenshot showed the field
+        // gradient is continuous at the seam (left edge
+        // (6,20,36) above, (8,23,42) below) — the "card"
+        // is the EMPTY reserved zone: this padding plus
+        // the safe-area inset below shrank the scroll
+        // viewport to ~77% of the screen, clipping the
+        // Check-ins card mid-row over a tall blank dark
+        // strip holding only pill + tab bar. Patches
+        // 413/427/428/432/433/434 resized the pill and
+        // repainted gradients; none removed the reserve.
+        // Now pill + tab bar FLOAT over full-height
+        // content (overlay below), content scrolls under
+        // them, and scroll views get extra bottom content
+        // inset only while the pill exists so the last
+        // row can still scroll clear of it.
+        .safeAreaPadding(.bottom, returnBarInfo == nil ? 0 : 57.5)
         // Patch 272 (ghost round 3): opaque field behind the
         // whole TabView, so no tab page area is ever
         // transparent to the window or another tab during a
@@ -311,7 +327,8 @@ struct MainTabView: View {
         } message: {
             Text("Any progress you've made will be permanently erased.")
         }
-        .safeAreaInset(edge: .bottom) {
+        .overlay(alignment: .bottom) {
+            GeometryReader { geo in
             // Patch 93.3: the floating bar shows only at a tab
             // root. On any pushed page the selected tab reports
             // `tabBarHidden`, the bar is removed, and the inset
@@ -349,6 +366,13 @@ struct MainTabView: View {
             // The tab bar's own selection spring is value-scoped
             // inside the bar and unaffected.
             .transaction { $0.animation = nil }
+            // Patch 435: float at the safe-area bottom
+            // (above the home indicator), where the inset
+            // used to place the bar, without reserving
+            // any content height for it.
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+            .padding(.bottom, geo.safeAreaInsets.bottom)
+            }
         }
         // Patch 428: field behind the WHOLE inset region too.
         // The return pill + tab bar live in the safe-area
