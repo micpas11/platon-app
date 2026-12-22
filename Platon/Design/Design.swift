@@ -90,7 +90,24 @@ enum PlatonLayout {
     /// what Dashboard already used. Scale (+5%, Patch 296),
     /// radii, margin 12, and hitTarget 44 are untouched.
     static let tabHeaderHeight: CGFloat = 46
-    static let bottomClearance: CGFloat = 82
+    /// Patch 439: 82 → 106. Patch 435 floated the tab bar
+    /// over full-height content (no reserved strip, no
+    /// card), but this token was sized for the old layout
+    /// where the bar's safe-area inset shrank the scroll
+    /// viewport. The bar's top edge now sits 108.5pt
+    /// above the safe-area bottom (34 home-indicator
+    /// padding in the overlay + `gap` 9.5 + bar 65), and
+    /// tab roots carry margin 12 + this token, so 82
+    /// left every root's last row 24pt short — Dec 22
+    /// 12:10 AM Workout (Exercise Library clipped) and
+    /// 12:11 AM Progress (Check-ins clipped), no return
+    /// pill involved. 12 + 106 = 118 = bar top + one
+    /// `gap` of clear space. With the return pill the
+    /// root scroll margin adds 57.5 (Patch 436) for
+    /// 175.5, again one gap above the pill. Sheets and
+    /// pushed pages using this token gain the same 24pt
+    /// of scroll room; fixed footers are unaffected.
+    static let bottomClearance: CGFloat = 106
     /// `--row-pad-v: 9px` (row-card vertical padding).
     static let rowPadV: CGFloat = 6.5
     /// `--gap-row: 8px` (row-card stack gap).
@@ -1266,7 +1283,33 @@ struct PlatonField: View {
 
     var body: some View {
         if expandsIntoSafeArea {
-            field.ignoresSafeArea()
+            // Patch 434: window-anchored. Every page paints
+            // its own field, and each copy used to stretch
+            // the gradient across its HOST's frame — a tab
+            // page ends above the floating tab bar / return
+            // pill inset, so its gradient reached the
+            // lightest bottom stop at the page edge and met
+            // the root field's mid-gradient below it: the
+            // hard seam / "card" strip behind the pill
+            // (Dec 21 11:51 PM screenshot, still there after
+            // Patches 413/427/428/432/433 resized the pill
+            // and painted the strip). Now the field is
+            // always drawn at WINDOW size, offset back to
+            // the window origin, so every copy is the same
+            // slice of one full-window gradient and copies
+            // meet seamlessly wherever a host frame ends.
+            // The drawing overflows the host frame (nothing
+            // clips a background), staying opaque across
+            // the whole window for push/pop/tab cuts.
+            GeometryReader { geo in
+                let window = UIScreen.main.bounds.size
+                let origin = geo.frame(in: .global).origin
+                field
+                    .frame(width: window.width, height: window.height)
+                    .offset(x: -origin.x, y: -origin.y)
+            }
+            .ignoresSafeArea()
+            .allowsHitTesting(false)
         } else {
             field
         }

@@ -167,10 +167,16 @@ struct MainTabView: View {
         // `contentMargins` rides the environment into
         // every descendant scroll view, so the extra
         // 57.5 (pill + gap) lands in the scroll content
-        // itself: 94 + 57.5 = 151.5, last row scrolls
-        // ~19pt clear above the pill. No pill, no margin;
-        // pushed pages (tab bar hidden) just gain scroll
-        // room. A scroll view with its own bottom
+        // itself. Patch 439: the 94 base was itself
+        // 24pt short once Patch 435 floated the bar —
+        // Dec 22 12:10/12:11 AM screenshots, last row
+        // clipped on Workout and Progress with NO pill
+        // up. `bottomClearance` is now 106, so roots
+        // carry 118 (bar top 108.5 + one gap) and the
+        // pill case totals 118 + 57.5 = 175.5, one gap
+        // above the pill. No pill, no margin; pushed
+        // pages (tab bar hidden) just gain scroll room.
+        // A scroll view with its own bottom
         // `contentMargins` keeps its own.
         // Patch 437: pushed pages are the exception.
         // Their bottom is often a fixed footer, not
