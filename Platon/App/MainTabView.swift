@@ -154,7 +154,43 @@ struct MainTabView: View {
         // them, and scroll views get extra bottom content
         // inset only while the pill exists so the last
         // row can still scroll clear of it.
-        .safeAreaPadding(.bottom, returnBarInfo == nil ? 0 : 57.5)
+        // Patch 436: that inset was `.safeAreaPadding` on
+        // the TabView and never reached the scroll views
+        // inside each tab's NavigationStack — Dec 21
+        // 11:59 PM screenshot: card gone, pill size good,
+        // but the Check-ins subline sat under the pill
+        // with nowhere left to scroll. The floating stack
+        // is 132pt above the safe-area bottom (tab bar
+        // 74.5 + gap 9.5 + pill 48); scroll content only
+        // carried margin 12 + `bottomClearance` 82 = 94,
+        // short by the ~38pt the pill covered.
+        // `contentMargins` rides the environment into
+        // every descendant scroll view, so the extra
+        // 57.5 (pill + gap) lands in the scroll content
+        // itself: 94 + 57.5 = 151.5, last row scrolls
+        // ~19pt clear above the pill. No pill, no margin;
+        // pushed pages (tab bar hidden) just gain scroll
+        // room. A scroll view with its own bottom
+        // `contentMargins` keeps its own.
+        // Patch 437: pushed pages are the exception.
+        // Their bottom is often a fixed footer, not
+        // scroll content — Dec 22 12:01 AM screenshot:
+        // workout preview, pill floating over the
+        // "See warmup" button, its label hidden behind
+        // the pill, "Start workout" below. Scroll room
+        // cannot lift a footer. So on a pushed page
+        // (tab bar hidden) the pill's height is
+        // reserved under the page instead: 67pt =
+        // gap 9.5 + pill 48 + gap 9.5, footer sits one
+        // gap above the pill, field gradient paints
+        // the strip (Patch 434 window-anchored, no
+        // card). The scroll margin above is then
+        // root-only, so pushed scroll pages don't get
+        // the room twice. Tab roots keep Patch 435's
+        // float-over-content, no reserve, card stays
+        // gone. No pill, no reserve anywhere.
+        .contentMargins(.bottom, (returnBarInfo == nil || tabBarHidden) ? 0 : 57.5, for: .scrollContent)
+        .padding(.bottom, (tabBarHidden && returnBarInfo != nil) ? 67 : 0)
         // Patch 272 (ghost round 3): opaque field behind the
         // whole TabView, so no tab page area is ever
         // transparent to the window or another tab during a
