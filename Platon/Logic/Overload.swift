@@ -49,6 +49,20 @@ public func estimated1RM(weight: Double, reps: Int) -> Double {
 /// every kind. For bodyweight and other kinds the increment is 0, so
 /// an above/below-range suggestion keeps the weight unchanged and
 /// only moves reps to the top of the range.
+/// Patch 420: load increment ~5% machine/barbell, ~5%
+/// dumbbell (per hand), rounded to the equipment step
+/// (5 / 2.5 lb) and never below one step when loaded.
+public func overloadIncrement(kind: EquipmentKind, weight: Double) -> Double {
+    let step: Double
+    switch kind {
+    case .machine, .barbell: step = 5
+    case .dumbbell: step = 2.5
+    case .bodyweight, .other: return 0
+    }
+    guard weight.isFinite, weight > 0 else { return step }
+    return max(step, (weight * 0.05 / step).rounded() * step)
+}
+
 public func overloadSuggestion(
     previousReps: Int,
     repRange: ClosedRange<Int>,
@@ -56,19 +70,18 @@ public func overloadSuggestion(
     weight: Double
 ) -> (weight: Double, reps: Int)? {
     guard !repRange.contains(previousReps) else { return nil }
-    let increment: Double
-    switch kind {
-    case .machine, .barbell:
-        increment = 5
-    case .dumbbell:
-        increment = 2.5
-    case .bodyweight, .other:
-        increment = 0
-    }
+    // Patch 420: percentage-based increment (2.5-5% of
+    // load, equipment-rounded), not a fixed 5/2.5 lb —
+    // fixed was a 25% jump on a 20 lb lateral raise and
+    // 1% on a 500 lb deadlift.
+    let increment = overloadIncrement(kind: kind, weight: weight)
     if previousReps > repRange.upperBound {
         return (weight: max(0, weight + increment), reps: repRange.upperBound)
     } else {
-        return (weight: max(0, weight - increment), reps: repRange.upperBound)
+        // Patch 420: below range steps down to range BOTTOM
+        // reps; resetting to the top at reduced weight
+        // overshot the next target.
+        return (weight: max(0, weight - increment), reps: repRange.lowerBound)
     }
 }
 
@@ -103,12 +116,7 @@ func progressionSuggestion(
     isDeloadWeek: Bool,
     isRampWeek: Bool = false
 ) -> (weight: Double, reps: Int)? {
-    let increment: Double
-    switch kind {
-    case .machine, .barbell: increment = 5
-    case .dumbbell: increment = 2.5
-    case .bodyweight, .other: increment = 0
-    }
+    let increment = overloadIncrement(kind: kind, weight: weight)
     switch feedback {
     case .tooEasy where !isDeloadWeek && !isRampWeek:
         if increment > 0 {

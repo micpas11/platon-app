@@ -42,7 +42,8 @@ public func checkInVerdict(
     lastWeekMedian: Double?,
     priorWeekMedian: Double?,
     targetRateLbsPerWeek: Double,
-    separationDays: Double = 7
+    separationDays: Double = 7,
+    keepBandLbsPerWeek: Double = 0.2
 ) -> CheckInVerdict {
     guard let lastWeekMedian = lastWeekMedian, let priorWeekMedian = priorWeekMedian else { return .notEnoughData }
     let rate = checkInWeeklyRate(
@@ -50,10 +51,15 @@ public func checkInVerdict(
         priorWeekMedian: priorWeekMedian,
         separationDays: separationDays
     )
-    if abs(rate - targetRateLbsPerWeek) <= 0.2 {
+    // Patch 420: keep band is noise-scaled by the caller
+    // (daily weight SD ~0.53% BW; two-median rate SE
+    // 0.38-0.75 lb/week even at 7-vs-7 days, so a fixed
+    // +/-0.2 band false-triggered 59-86% on target).
+    let band = keepBandLbsPerWeek.isFinite ? max(0.2, keepBandLbsPerWeek) : 0.2
+    if abs(rate - targetRateLbsPerWeek) <= band {
         return .keep
     }
-    if rate < targetRateLbsPerWeek - 0.2 {
+    if rate < targetRateLbsPerWeek - band {
         return .increaseCalories
     }
     return .decreaseCalories
@@ -68,7 +74,12 @@ public func checkInWeeklyRate(
     priorWeekMedian: Double,
     separationDays: Double
 ) -> Double {
-    (lastWeekMedian - priorWeekMedian) * 7 / max(separationDays, 1)
+    // Patch 420: minimum 5-day centre separation. Clustered
+    // weigh-ins (prior window late, current early) put centres
+    // 1-3 days apart and a 0.5 lb median difference read as
+    // up to 3.5 lb/week; clamping shrinks that geometry
+    // artefact instead of pricing it at full strength.
+    (lastWeekMedian - priorWeekMedian) * 7 / max(separationDays, 5)
 }
 
 // MARK: - Shared guard evaluation (Patch 206, F155)
@@ -197,16 +208,82 @@ public func areAdjacentWeeks(_ earlierWeekStart: Date, _ laterWeekStart: Date) -
 
 /// Signed kcal/day step for an adjustment verdict, or 0 inside
 /// the keep band. Pure function of the two rates.
-public func checkInComputedStepKcal(ratePerWeek: Double, targetRateLbsPerWeek: Double) -> Int {
+public func checkInComputedStepKcal(
+    ratePerWeek: Double, targetRateLbsPerWeek: Double,
+    keepBandLbsPerWeek: Double = 0.2, weighInDaysPerWindow: Int = 7
+) -> Int {
     guard ratePerWeek.isFinite, targetRateLbsPerWeek.isFinite else { return 0 }
+    let band = keepBandLbsPerWeek.isFinite ? max(0.2, keepBandLbsPerWeek) : 0.2
     let error = targetRateLbsPerWeek - ratePerWeek
-    guard abs(error) > 0.2 else { return 0 }
+    guard abs(error) > band else { return 0 }
     // Patch 343: only the error OUTSIDE the keep band is priced.
-    // Before, error 0.20 stepped 0 and 0.21 stepped ~110, and
-    // the documented 50-90 steps could never occur.
-    let raw = (abs(error) - 0.2) * 500
-    let clamped = min(max(raw, 50), 300) * (error < 0 ? -1 : 1)
+    // Patch 420: no 50-Cal floor (it reintroduced a cliff at
+    // the band edge), the step is shrunk by data density
+    // (sparse weigh-ins = noisier rate = smaller move), and
+    // the cap scales with confidence: 300 only at 6-7
+    // weigh-in days/window, 200 at 5, 150 at the 3-4 minimum.
+    let shrink: Double = weighInDaysPerWindow >= 6 ? 1.0
+        : weighInDaysPerWindow == 5 ? 0.75 : 0.5
+    let cap: Double = weighInDaysPerWindow >= 6 ? 300
+        : weighInDaysPerWindow == 5 ? 200 : 150
+    let raw = (abs(error) - band) * 500 * shrink
+    let clamped = min(raw, cap) * (error < 0 ? -1 : 1)
     return Int((clamped / 10).rounded()) * 10
+}
+
+/// Patch 420: noise-scaled keep band (lb/week) from the
+/// sparser window's weigh-in days. Evidence-scaled band is
+/// ~0.35-0.55 at full data, wider when sparse.
+public func checkInKeepBand(weighInDaysPerWindow: Int) -> Double {
+    switch weighInDaysPerWindow {
+    case 7...: return 0.35
+    case 6: return 0.4
+    case 5: return 0.45
+    case 4: return 0.55
+    default: return 0.65
+    }
+}
+
+/// Patch 420: robust regression rate over daily weights.
+/// Theil-Sen slope (median of pairwise slopes) over the
+/// trailing `windowDays` ending on `endingOn` uses every
+/// weigh-in day, handles clustered days, and is ~2.7x as
+/// precise as two 7-day medians at 21 days. Nil below 10
+/// weigh-in days or a 14-day span, so sparse data keeps
+/// the median verdict. One value per day (mean).
+public func checkInRegressionRate(
+    weighIns: [(date: Date, weightLbs: Double)],
+    endingOn: Date, windowDays: Int = 21
+) -> Double? {
+    let calendar = Calendar(identifier: .gregorian)
+    let end = calendar.startOfDay(for: endingOn)
+    guard let start = calendar.date(byAdding: .day, value: -(windowDays - 1), to: end)
+    else { return nil }
+    var byDay: [Date: [Double]] = [:]
+    for weighIn in weighIns where weighIn.weightLbs.isFinite {
+        let day = calendar.startOfDay(for: weighIn.date)
+        guard day >= start, day <= end else { continue }
+        byDay[day, default: []].append(weighIn.weightLbs)
+    }
+    let points: [(day: Double, lbs: Double)] = byDay.map { day, readings in
+        (day: Double(calendar.dateComponents([.day], from: start, to: day).day ?? 0),
+         lbs: readings.reduce(0, +) / Double(readings.count))
+    }.sorted { $0.day < $1.day }
+    guard points.count >= 10,
+          let first = points.first, let last = points.last,
+          last.day - first.day >= 14 else { return nil }
+    var slopes: [Double] = []
+    for i in points.indices {
+        for j in (i + 1)..<points.count where points[j].day > points[i].day {
+            slopes.append((points[j].lbs - points[i].lbs) / (points[j].day - points[i].day))
+        }
+    }
+    guard !slopes.isEmpty else { return nil }
+    let sorted = slopes.sorted()
+    let median = sorted.count % 2 == 1
+        ? sorted[sorted.count / 2]
+        : (sorted[sorted.count / 2 - 1] + sorted[sorted.count / 2]) / 2
+    return median * 7
 }
 
 /// Patch 343: what the check-in may recommend once intake data
@@ -256,10 +333,13 @@ public func checkInGuidance(
 public func checkInWeightedIntake(dailyKcal: [Double], calorieCenter: Double?) -> Double? {
     let logged = dailyKcal.filter { $0 > 0 }
     guard !logged.isEmpty else { return nil }
-    guard let calorieCenter, calorieCenter > 50 else {
-        return logged.reduce(0, +) / Double(logged.count)
-    }
-    let threshold = 0.8 * (calorieCenter - 50)
+    _ = calorieCenter
+    // Patch 420: threshold from the user's own typical day
+    // (75th percentile), not 80% of centre — a centre far
+    // above actual intake down-weighted every honest day.
+    let sortedLogged = logged.sorted()
+    let typical = sortedLogged[min(sortedLogged.count - 1, sortedLogged.count * 3 / 4)]
+    let threshold = max(600, 0.8 * typical)
     var weightedSum = 0.0
     var weightTotal = 0.0
     for kcal in logged {
@@ -520,12 +600,30 @@ public func checkInCalibration(
     guard currentCentre.isFinite, currentCentre > 0,
           priorTDEE.isFinite, priorTDEE > 0,
           let ratePerWeek, ratePerWeek.isFinite else { return nil }
-    // Eligible days: inside the 28-day window, finite, and at
-    // least 80% of the current centre (complete-enough logs).
-    let eligible = dailyIntake.filter {
-        (0..<28).contains($0.daysAgo) && $0.kcal.isFinite && $0.kcal >= 0.8 * currentCentre
+    // Patch 420 (trap #1): eligibility detects PARTIAL
+    // logging against the user's own typical logged day,
+    // never distance from centre. The old >=80%-of-centre
+    // gate made calibration impossible exactly when the
+    // centre was too high (centre 2,840, eating 1,800
+    // stable = zero eligible days) and selected high days,
+    // biasing intake up. Typical = 75th percentile of
+    // logged days in the window; eligible >= 60% of it
+    // (and >= 600 Cal, below any complete day). Eating
+    // 1,800 under a 2,840 centre now calibrates; a 400-Cal
+    // partial log still does not count.
+    let logged = dailyIntake.filter {
+        (0..<28).contains($0.daysAgo) && $0.kcal.isFinite && $0.kcal > 0
     }
+    guard logged.count >= 10 else { return nil }
+    let sortedKcal = logged.map(\.kcal).sorted()
+    let typical = sortedKcal[min(sortedKcal.count - 1, sortedKcal.count * 3 / 4)]
+    let eligible = logged.filter { $0.kcal >= max(600, 0.6 * typical) }
     guard eligible.count >= 10 else { return nil }
+    // Span guard: 10 days clustered in one week is not a
+    // 28-day measurement (weekend coverage matters too;
+    // span is the enforceable half).
+    let span = (eligible.map(\.daysAgo).max() ?? 0) - (eligible.map(\.daysAgo).min() ?? 0)
+    guard span >= 13 else { return nil }
     // Recency weight falls linearly 1.0 -> 0.25 across 28 days,
     // the same shape as measured activity.
     var weightedSum = 0.0
@@ -539,10 +637,14 @@ public func checkInCalibration(
     let averageIntake = weightedSum / weightTotal
     let observed = averageIntake - 500 * ratePerWeek
     guard observed.isFinite, observed > 0 else { return nil }
-    // Confidence: 10 eligible days trusts the observation 40%,
-    // a full 28 days 75%; the prior keeps the rest, so the
-    // estimate moves gradually, never in one jump.
-    let observedWeight = min(0.75, 0.4 + 0.35 * Double(eligible.count - 10) / 18)
+    // Patch 420: inverse-variance-scale confidence. At
+    // minimum data the observed TDEE carries ~250-400 Cal
+    // SE, so it earns 15%, rising to 60% only near-complete
+    // logging; the old 40-75% over-trusted sparse data and,
+    // re-anchored weekly, ratcheted 300/week. The caller
+    // now persists the calibrated value as the prior, so
+    // this weight is a proper update gain.
+    let observedWeight = min(0.6, 0.15 + 0.45 * Double(eligible.count - 10) / 18)
     let calibrated = observedWeight * observed + (1 - observedWeight) * priorTDEE
     let pace = paceLbsPerWeek.isFinite
         ? min(max(paceLbsPerWeek, 0), paceCeilingLbsPerWeek(for: goal))

@@ -3979,6 +3979,15 @@ struct NutritionTargetsDetailView: View {
     /// recommendation engine is not involved.
     private var splitComputedMacros: (protein: Int, carbs: Int, fat: Int)? {
         guard let calories = parsed(calorieText), !calorieOutOfRange else { return nil }
+        // Patch 420: override macros derive from body weight
+        // (g/lb engine), not % splits — protein need does
+        // not scale with calories (40% was 120 g at 1,200
+        // Cal and 300 g at 3,000). % split is only the
+        // no-weight fallback.
+        if let weight = calculationWeight, weight > 0 {
+            return recommendedMacroTargets(
+                calorieCenter: cappedInt(calories), weightLbs: weight, goal: profile.goal)
+        }
         return GoalMacroSplit.split(for: profile.goal).macros(calories: cappedInt(calories))
     }
 
@@ -4100,7 +4109,7 @@ struct NutritionTargetsDetailView: View {
             // build (dormant HealthKit, P1-18).
             // Patch 59 (N-04): `.set-note` — faint 14/500,
             // line-height 1.45.
-            setNoteText("Your starting estimate comes from your profile and activity level. Logged cardio and steps can only raise it, never drag it down — unlogged activity is unmeasured, not zero. The weekly check-in does the real calibrating, from what you actually ate and how your weight trend moved over 28 days. Apple Health is not connected in this build, so log steps by hand for them to count. Override targets here only if you have a specific target in mind.")
+            setNoteText("Your starting estimate (±~10% for any formula) comes from your profile and activity level. Logged cardio and steps can only raise it, never drag it down — unlogged activity is unmeasured, not zero. The weekly check-in does the real calibrating, from what you actually ate and how your weight trend moved over 28 days. Apple Health is not connected in this build, so log steps by hand for them to count. Override targets here only if you have a specific target in mind.")
 
             // Patch 67 (V-73): JS `renderNutOverridePanel`
             // (L42258–42273) — four `.prow` rows (Calories /

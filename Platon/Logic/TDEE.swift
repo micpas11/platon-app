@@ -302,15 +302,41 @@ public func paceCeilingLbsPerWeek(for goal: Goal) -> Double {
     }
 }
 
+/// Patch 420: pace ceiling as % body weight (Helms 2014
+/// loss 0.5-1%/week, leaner slower; Iraki 2019 gain
+/// 0.25-0.5%/week). Absolute ceilings were 1.36%/week at
+/// 110 lb and 0.5% at 300 lb. Nil/invalid weight keeps
+/// the absolute ceiling.
+public func paceCeilingLbsPerWeek(for goal: Goal, weightLbs: Double?) -> Double {
+    let absolute = paceCeilingLbsPerWeek(for: goal)
+    guard let weightLbs, weightLbs.isFinite, weightLbs > 0 else { return absolute }
+    switch goal {
+    case .loseFat: return min(absolute, 0.01 * weightLbs)
+    case .maintain: return 0
+    case .leanBulk: return min(absolute, 0.005 * weightLbs)
+    }
+}
+
+/// Patch 420: sex-aware recommendation floor (AHA/ACC/TOS
+/// prescription ranges 1,200-1,500 F / 1,500-1,800 M
+/// supervised). The unisex 1,200 was guideline-
+/// inconsistent and no protection for a large man.
+public func recommendedCalorieFloor(sex: Sex?) -> Int {
+    sex == .male ? 1500 : recommendedCalorieFloor
+}
+
 /// Patch 343: no recommendation centre below this, whatever the
 /// pace/TDEE arithmetic says. A manual override can still go
 /// lower (800 floor there) — this binds only the app's own advice.
 public let recommendedCalorieFloor = 1200
 
-public func calorieTargetCenter(tdee: Double, goal: Goal, paceLbsPerWeek: Double) -> Int {
+public func calorieTargetCenter(
+    tdee: Double, goal: Goal, paceLbsPerWeek: Double,
+    weightLbs: Double? = nil, sex: Sex? = nil
+) -> Int {
     guard tdee.isFinite, tdee > 0 else { return 0 }
     let pace = paceLbsPerWeek.isFinite
-        ? min(max(paceLbsPerWeek, 0), paceCeilingLbsPerWeek(for: goal))
+        ? min(max(paceLbsPerWeek, 0), paceCeilingLbsPerWeek(for: goal, weightLbs: weightLbs))
         : 0
     let adjusted: Double
     switch goal {
@@ -321,7 +347,7 @@ public func calorieTargetCenter(tdee: Double, goal: Goal, paceLbsPerWeek: Double
     case .leanBulk:
         adjusted = tdee + 500 * pace
     }
-    return max(recommendedCalorieFloor, Int((adjusted / 10).rounded()) * 10)
+    return max(recommendedCalorieFloor(sex: sex), Int((adjusted / 10).rounded()) * 10)
 }
 
 /// Daily macro target ranges for a calorie centre and a body weight.
@@ -392,7 +418,8 @@ public func macroTargets(
 public func recommendedMacroTargets(
     calorieCenter: Int,
     weightLbs: Double,
-    goal: Goal = .maintain
+    goal: Goal = .maintain,
+    leanMassLbs: Double? = nil
 ) -> (protein: Int, carbs: Int, fat: Int) {
     let centre = max(0, calorieCenter)
     let weight = weightLbs.isFinite ? max(0, weightLbs) : 0
@@ -403,13 +430,37 @@ public func recommendedMacroTargets(
     case .maintain: proteinPerLb = 0.85
     }
     var protein = Int((proteinPerLb * weight).rounded())
+    // Patch 420: protein by lean mass when DEXA lean mass
+    // is known (Helms 2.3-3.1 g/kg FFM on a cut = ~1.2
+    // g/lb FFM midpoint; Morton plateau otherwise).
+    // Total-weight scaling prescribed 315 g at 300 lb /
+    // 40% BF (3.86 g/kg FFM); lean scaling caps at the
+    // total-weight value, so lean users are unchanged.
+    if let leanMassLbs, leanMassLbs.isFinite, leanMassLbs > 0, leanMassLbs < weight {
+        let perLbLean: Double
+        switch goal {
+        case .loseFat: perLbLean = 1.2
+        case .leanBulk: perLbLean = 0.95
+        case .maintain: perLbLean = 0.9
+        }
+        protein = min(protein, Int((perLbLean * leanMassLbs).rounded()))
+    }
     var fat = Int((0.375 * weight).rounded())
-    let proteinFatKcal = protein * 4 + fat * 9
+    // Patch 420 feasibility: fat is cut first to its
+    // ~0.5 g/kg floor, protein protected (it matters most
+    // exactly when calories are low); only then does
+    // protein scale, and never below 0.7 g/lb lean/total.
     let budget = Int((Double(centre) * 0.9).rounded())
-    if proteinFatKcal > budget, proteinFatKcal > 0 {
-        let scale = Double(budget) / Double(proteinFatKcal)
-        protein = Int((Double(protein) * scale).rounded(.down))
-        fat = Int((Double(fat) * scale).rounded(.down))
+    let fatFloor = Int((0.227 * weight).rounded())
+    if protein * 4 + fat * 9 > budget {
+        fat = max(fatFloor, (budget - protein * 4) / 9)
+    }
+    if protein * 4 + fat * 9 > budget, protein > 0 {
+        let proteinFloor = Int((0.7 * min(weight, leanMassLbs ?? weight)).rounded())
+        protein = max(proteinFloor, (budget - fat * 9) / 4)
+    }
+    if protein * 4 + fat * 9 > budget, fat > 0 {
+        fat = max(0, (budget - protein * 4) / 9)
     }
     let carbs = max(0, Int((Double(centre - protein * 4 - fat * 9) / 4).rounded()))
     return (protein: protein, carbs: carbs, fat: fat)

@@ -5220,7 +5220,7 @@ enum PlatonTargets {
             return custom
         }
         guard let tdee = tdee(profile: profile, weightLbs: weightLbs, cardioCaloriesByDay: cardioCaloriesByDay, stepsByDay: stepsByDay) else { return nil }
-        return Double(calorieTargetCenter(tdee: tdee, goal: profile.goal, paceLbsPerWeek: profile.paceLbsPerWeek))
+        return Double(calorieTargetCenter(tdee: tdee, goal: profile.goal, paceLbsPerWeek: profile.paceLbsPerWeek, weightLbs: weightLbs, sex: profile.sex))
     }
 
     /// Macro targets = ONE coherent point summing to the centre
@@ -5301,7 +5301,7 @@ enum PlatonTargets {
     /// that need the true recommendation use these helpers.
     static func recommendationCalorieCenter(profile: Profile, weightLbs: Double?) -> Double? {
         guard let tdee = tdee(profile: profile, weightLbs: weightLbs) else { return nil }
-        return Double(calorieTargetCenter(tdee: tdee, goal: profile.goal, paceLbsPerWeek: profile.paceLbsPerWeek))
+        return Double(calorieTargetCenter(tdee: tdee, goal: profile.goal, paceLbsPerWeek: profile.paceLbsPerWeek, weightLbs: weightLbs, sex: profile.sex))
     }
 
     static func recommendationMacroTargets(profile: Profile, weightLbs: Double?) -> (protein: Double, carbs: Double, fat: Double)? {

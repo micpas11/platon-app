@@ -972,7 +972,7 @@ extension PhilosopherEngine {
             case .peak:
                 lines.append("Mesocycle: peak week (week \(profile.mesocycleHardWeeks) of \(profile.mesocycleHardWeeks)), \(cycleLabel). Deload follows.")
             case .deload:
-                lines.append("Mesocycle: deload week, \(cycleLabel). \(deloadWeekSummary(weightPct: profile.mesocycleDeloadWeightPct, setsPct: profile.mesocycleDeloadSetsPct, repsPct: profile.mesocycleDeloadRepsPct)) The next cycle starts when the deload ends.")
+                lines.append("Mesocycle: deload week, \(cycleLabel). \(deloadWeekSummary(weightPct: profile.mesocycleDeloadWeightPct, setsPct: profile.mesocycleDeloadSetsPct, repsPct: profile.mesocycleDeloadRepsPct)) Deload is fatigue management, not extra growth. The next cycle starts when the deload ends.")
             case .off:
                 lines.append("Mesocycle is on but has not started yet (starts \(dateLabel(start))).")
             }
@@ -1022,7 +1022,7 @@ extension PhilosopherEngine {
         // Patch 374: TDEE and target are different numbers —
         // a custom override must never be reported as TDEE.
         if let tdee = PlatonTargets.tdee(profile: profile, weightLbs: weight) {
-            lines.append("Estimated TDEE (daily burn): about \(whole(tdee)) Cal.")
+            lines.append("Estimated TDEE (daily burn, starting estimate ±~10%): about \(whole(tdee)) Cal. The weekly check-in calibrates logged TDEE from intake + trend.")
         }
         if let custom = profile.customCalorieCenter, custom.isFinite,
            (800...8000).contains(custom),

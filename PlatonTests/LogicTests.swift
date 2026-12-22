@@ -638,14 +638,14 @@ final class OverloadTests: XCTestCase {
         XCTAssertEqual(suggestion.reps, 12)
     }
 
-    // Below range with a dumbbell: 6 reps vs 8...12 -> -2.5, reps to 12.
+    // Below range with a dumbbell: 6 reps vs 8...12 -> -2.5, reps to 8 (Patch 420).
     func testOverloadBelowRangeDumbbell() {
         guard let suggestion = overloadSuggestion(previousReps: 6, repRange: 8...12, kind: .dumbbell, weight: 50) else {
             XCTFail("Expected a suggestion")
             return
         }
         XCTAssertEqual(suggestion.weight, 47.5, accuracy: 0.001)
-        XCTAssertEqual(suggestion.reps, 12)
+        XCTAssertEqual(suggestion.reps, 8)
     }
 
     // Below-range decrease floors at 0: 2.0 - 2.5 -> 0.
@@ -655,7 +655,7 @@ final class OverloadTests: XCTestCase {
             return
         }
         XCTAssertEqual(suggestion.weight, 0, accuracy: 0.001)
-        XCTAssertEqual(suggestion.reps, 12)
+        XCTAssertEqual(suggestion.reps, 8)
     }
 
     // In range (inclusive bounds) returns nil, for barbell and at
@@ -674,7 +674,7 @@ final class OverloadTests: XCTestCase {
             return
         }
         XCTAssertEqual(suggestion.weight, 0, accuracy: 0.001)
-        XCTAssertEqual(suggestion.reps, 12)
+        XCTAssertEqual(suggestion.reps, 8)
         XCTAssertNil(overloadSuggestion(previousReps: 10, repRange: 8...12, kind: .bodyweight, weight: 0))
     }
 
@@ -2249,5 +2249,76 @@ final class CombinedEndToEndTests: XCTestCase {
             question: "My shoulder pain hurts when I lift, what did I eat yesterday?",
             data: PhilosopherData(), now: Date())
         XCTAssertTrue(answer.contains("clinician"), answer)
+    }
+}
+
+
+// Patch 420 science fixes.
+final class Patch420ScienceTests: XCTestCase {
+    func testCalibrationFiresWhenCentreTooHigh() {
+        // Centre 2,840, eating 1,800 stable: old 80% gate
+        // gave zero eligible days.
+        let intake = (0..<28).map { (daysAgo: $0, kcal: 1800.0) }
+        let cal = checkInCalibration(
+            dailyIntake: intake, currentCentre: 2840, priorTDEE: 2840,
+            goal: .maintain, paceLbsPerWeek: 0, ratePerWeek: 0)
+        XCTAssertNotNil(cal)
+        XCTAssertEqual(cal?.eligibleDays, 28)
+        XCTAssertEqual(cal?.averageIntake ?? 0, 1800, accuracy: 1)
+    }
+    func testCalibrationExcludesPartialLogs() {
+        var intake = (0..<28).map { (daysAgo: $0, kcal: 2000.0) }
+        intake[0] = (daysAgo: 0, kcal: 300)
+        intake[1] = (daysAgo: 1, kcal: 350)
+        let cal = checkInCalibration(
+            dailyIntake: intake, currentCentre: 2000, priorTDEE: 2000,
+            goal: .maintain, paceLbsPerWeek: 0, ratePerWeek: 0)
+        XCTAssertEqual(cal?.eligibleDays, 26)
+    }
+    func testKeepBandAndStepShrinkage() {
+        XCTAssertEqual(checkInKeepBand(weighInDaysPerWindow: 7), 0.35)
+        XCTAssertEqual(checkInKeepBand(weighInDaysPerWindow: 3), 0.65)
+        // Inside noise band: no step.
+        XCTAssertEqual(checkInComputedStepKcal(
+            ratePerWeek: -0.5, targetRateLbsPerWeek: 0,
+            keepBandLbsPerWeek: 0.65, weighInDaysPerWindow: 3), 0)
+        // Sparse data caps at 150.
+        XCTAssertLessThanOrEqual(abs(checkInComputedStepKcal(
+            ratePerWeek: -3, targetRateLbsPerWeek: 0,
+            keepBandLbsPerWeek: 0.65, weighInDaysPerWindow: 3)), 150)
+    }
+    func testMinSeparationClamp() {
+        // 0.5 lb over 1-day centres must not read 3.5/week.
+        XCTAssertEqual(checkInWeeklyRate(
+            lastWeekMedian: 150.5, priorWeekMedian: 150, separationDays: 1),
+            0.7, accuracy: 0.001)
+    }
+    func testRampOverloadTerm() {
+        XCTAssertEqual(singleRepTarget(
+            baselineBestReps: 12, repRange: 8...12, repsPct: 1, overloadReps: 1), 13)
+    }
+    func testPacePercentBodyWeight() {
+        XCTAssertEqual(paceCeilingLbsPerWeek(for: .loseFat, weightLbs: 110), 1.1, accuracy: 0.001)
+        XCTAssertEqual(paceCeilingLbsPerWeek(for: .leanBulk, weightLbs: 110), 0.55, accuracy: 0.001)
+        XCTAssertEqual(recommendedCalorieFloor(sex: .male), 1500)
+        XCTAssertEqual(recommendedCalorieFloor(sex: .female), 1200)
+    }
+    func testLeanProteinScaling() {
+        // 300 lb, 180 lb lean, cut: lean-scaled below 315 g.
+        let point = recommendedMacroTargets(
+            calorieCenter: 2500, weightLbs: 300, goal: .loseFat, leanMassLbs: 180)
+        XCTAssertEqual(point.protein, 216)
+    }
+    func testVolumeAudit() {
+        let outside = weeklyVolumeAudit(exercises: [
+            (primaryMuscles: ["Chest"], secondaryMuscles: ["Triceps"], sets: 24),
+            (primaryMuscles: ["Back"], secondaryMuscles: [], sets: 12),
+        ])
+        XCTAssertEqual(outside.map(\.muscle), ["Chest", "Triceps"])
+    }
+    func testPercentageIncrement() {
+        XCTAssertEqual(overloadIncrement(kind: .machine, weight: 20), 5)
+        XCTAssertEqual(overloadIncrement(kind: .barbell, weight: 500), 25)
+        XCTAssertEqual(overloadIncrement(kind: .dumbbell, weight: 50), 2.5)
     }
 }

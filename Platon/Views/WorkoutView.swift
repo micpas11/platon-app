@@ -3348,6 +3348,29 @@ struct WorkoutView: View {
     /// dots reset, instead of sitting on "Off" forever. There
     /// are still no bonus/early-cycle adjustments. Prestart
     /// dates use the abbreviated date.
+    /// Patch 420 weekly volume audit line: muscles outside
+    /// 10-20 fractional sets/week in the active program.
+    private func volumeAuditLine() -> String? {
+        guard let program = activeProgram else { return nil }
+        let rows: [(primaryMuscles: [String], secondaryMuscles: [String], sets: Int)] =
+            program.days.filter { !$0.isRest }.flatMap { day in
+                day.exercises.compactMap { exercise in
+                    guard let entry = LiveExerciseLookup.byId[exercise.exerciseId]
+                    else { return nil }
+                    return (primaryMuscles: entry.primaryMuscles,
+                            secondaryMuscles: entry.secondaryMuscles,
+                            sets: exercise.sets)
+                }
+            }
+        guard !rows.isEmpty else { return nil }
+        let outside = weeklyVolumeAudit(exercises: rows)
+        guard !outside.isEmpty else { return nil }
+        let named = outside.prefix(4).map {
+            "\($0.muscle) \($0.setsPerWeek.cleanNumber)/wk"
+        }.joined(separator: ", ")
+        return "Volume check (10–20 sets/muscle/week): \(named)\(outside.count > 4 ? "…" : "")."
+    }
+
     private func mesoCardState(profile: Profile) -> MesoCardState {
         let hardWeeks = profile.mesocycleHardWeeks
         // Patch 106 (F14): the user-set base deload length, clamped
@@ -3430,13 +3453,14 @@ struct WorkoutView: View {
                 title: "Mesocycle · Week \(week) of \(hardWeeks)", pillText: "BUILD", pillKind: .open,
                 subline: "Cycle \(cycleNumber) · Build phase · Deload in \(weeksLeft) \(weeksLeft == 1 ? "week" : "weeks") (week \(hardWeeks + 1))",
                 dots: dots(hardDone: weekIndex, hardNow: weekIndex, deloadDone: 0, deloadNow: nil),
-                guidance: mesocycleRampPct(profile: profile, phase: phaseNow).map {
+                guidance: (mesocycleRampPct(profile: profile, phase: phaseNow).map {
                     "Ramp week \(week) of \(hardWeeks): reps \(Int(($0 * 100).rounded()))%"
                 } ?? (week == 1
                     ? "Week 1 of \(hardWeeks): leave 2–3 reps in reserve on every set."
                     : week == 2
                     ? "Week 2 of \(hardWeeks): leave 1–2 reps in reserve."
-                    : "Week \(week) of \(hardWeeks): leave 0–1 reps in reserve — nearly to failure.")
+                    : "Week \(week) of \(hardWeeks): leave 0–1 reps in reserve — nearly to failure."))
+                    + (volumeAuditLine().map { " " + $0 } ?? "")
             )
         case .peak:
             return MesoCardState(
@@ -3444,8 +3468,8 @@ struct WorkoutView: View {
                 subline: "Cycle \(cycleNumber) · Peak phase · Deload next week",
                 dots: dots(hardDone: weekIndex, hardNow: weekIndex, deloadDone: 0, deloadNow: nil),
                 guidance: mesocycleRampPct(profile: profile, phase: phaseNow).map {
-                    "Ramp week \(hardWeeks) of \(hardWeeks): reps \(Int(($0 * 100).rounded()))% — to failure."
-                } ?? "Peak week: push every set to failure — max effort on every set, and an AMRAP on each exercise's last set."
+                    "Ramp week \(hardWeeks) of \(hardWeeks): reps \(Int(($0 * 100).rounded()))% + 1 rep — 0–2 in reserve."
+                } ?? "Peak week: 0–2 reps in reserve. Failure only on the last set of stable machine/isolation work — compounds stop at 1–2 RIR."
             )
         case .deload:
             let totalDeloadWeeks = deloadWeeks + extraDeloadWeeks
@@ -7034,7 +7058,7 @@ struct LiveWorkoutView: View {
                 if case .build(let buildWeek) = currentPhase { week = buildWeek }
                 let pct = Int((rampPct * 100).rounded())
                 return currentPhase == .peak
-                    ? "Ramp week \(week) of \(profile.mesocycleHardWeeks): reps \(pct)% — to failure."
+                    ? "Ramp week \(week) of \(profile.mesocycleHardWeeks): reps \(pct)% + 1 rep — 0–2 in reserve."
                     : "Ramp week \(week) of \(profile.mesocycleHardWeeks): reps \(pct)%"
             }
             switch currentPhase {
@@ -7050,7 +7074,7 @@ struct LiveWorkoutView: View {
                     setsPct: profile.mesocycleDeloadSetsPct,
                     repsPct: profile.mesocycleDeloadRepsPct)
             case .peak:
-                return "Peak week: push every set to failure — max effort on every set, and an AMRAP on each exercise's last set."
+                return "Peak week: 0–2 reps in reserve. Failure only on the last set of stable machine/isolation work — compounds stop at 1–2 RIR."
             case .build(let week) where week == 1:
                 return "Week 1 of \(profile.mesocycleHardWeeks): leave 2–3 reps in reserve on every set."
             case .build(let week) where week == 2:
@@ -8337,7 +8361,7 @@ struct LiveWorkoutView: View {
         // rationale `isTimedHold` states in Overload.swift).
         if currentMesoPhase() == .peak, !exercises[index].sets.isEmpty,
            !isTimedHoldExercise(exercises[index]) {
-            Text("AMRAP — push for max reps on this last set.")
+            Text("Last set: 0–1 reps in reserve (failure only if stable machine/isolation).")
                 .font(.system(size: PlatonType.sub, weight: .bold))
                 .foregroundStyle(PlatonColor.text)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -8749,8 +8773,12 @@ struct LiveWorkoutView: View {
                 repsPct: profile.mesocycleDeloadRepsPct))
         }
         if let rampPct = mesocycleRampPct(profile: profile, phase: phase) {
+            // Patch 420: ramp-end/peak target = baseline + 1
+            // rep overload term, so following targets
+            // progresses cycle to cycle.
             return ("Ramp", singleRepTarget(
-                baselineBestReps: scaledBaselineBestReps, repRange: range, repsPct: rampPct))
+                baselineBestReps: scaledBaselineBestReps, repRange: range, repsPct: rampPct,
+                overloadReps: rampPct >= 0.999 ? 1 : 0))
         }
         return nil
     }
@@ -8788,7 +8816,7 @@ struct LiveWorkoutView: View {
     private func liveBadgeSpecs(for exercise: LoggedExercise, entry: ExerciseEntry?, previous: [LoggedSet]) -> [LiveBadgeSpec] {
         var specs: [LiveBadgeSpec] = []
         if currentMesoPhase() == .peak {
-            specs.append(LiveBadgeSpec(text: "PEAK WEEK — TO FAILURE", style: .peak))
+            specs.append(LiveBadgeSpec(text: "PEAK WEEK — 0–2 RIR", style: .peak))
         }
         let isDone = isExerciseDone(exercise)
         // Patch 185: no PR badge for timed holds — a hold's
@@ -8887,7 +8915,16 @@ struct LiveWorkoutView: View {
                 holdTimeCell(exerciseIndex: exerciseIndex, setIndex: setIndex, runStart: isTimingThisRow ? holdTimerRun?.start : nil, previousSet: previousSet)
             } else {
                 Spacer(minLength: 0)
-                setFieldCell(kind: .weight, exerciseIndex: exerciseIndex, setIndex: setIndex, ghost: previousSet.flatMap { $0.weight > 0 ? displayWeight($0.weight, isMetric: usesKilograms).cleanNumber : nil })
+                // Patch 420 (trap #4): deload weight % now
+                // scales the ghost load — it was displayed in
+                // Settings/summary but never applied.
+                setFieldCell(kind: .weight, exerciseIndex: exerciseIndex, setIndex: setIndex, ghost: previousSet.flatMap { prev in
+                    guard prev.weight > 0 else { return nil }
+                    let scaled = currentMesoPhase() == .deload
+                        ? prev.weight * (profile?.mesocycleDeloadWeightPct ?? 1)
+                        : prev.weight
+                    return displayWeight(scaled, isMetric: usesKilograms).cleanNumber
+                })
                 suggestionArrow(direction: weightArrow, highlighted: showSuggestion)
                 Spacer(minLength: 0)
                 // Patch 386: in a ramp/deload week the reps
@@ -9319,7 +9356,12 @@ struct LiveWorkoutView: View {
             closeLiveOverlays()
             effortExerciseIndex = exerciseIndex
             effortSetIndex = setIndex
-            effortGhostWeight = previousSet.flatMap { $0.weight > 0 ? $0.weight : nil }
+            effortGhostWeight = previousSet.flatMap { prev in
+                guard prev.weight > 0 else { return nil }
+                return currentMesoPhase() == .deload
+                    ? prev.weight * (profile?.mesocycleDeloadWeightPct ?? 1)
+                    : prev.weight
+            }
             // Patch 386: ticking accepts the weekly scaled
             // target in ramp/deload weeks, not last
             // session's reps (see `setRow`).

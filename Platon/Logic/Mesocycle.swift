@@ -272,7 +272,10 @@ public func mesocycleRampRepsPct(week: Int, hardWeeks: Int, startPct: Double, en
 /// that session sits in the same scaled week); without a
 /// baseline, the midpoint of the normal rep range scales
 /// the same way. Always at least 1.
-public func singleRepTarget(baselineBestReps: Int?, repRange: ClosedRange<Int>, repsPct: Double) -> Int {
+public func singleRepTarget(
+    baselineBestReps: Int?, repRange: ClosedRange<Int>, repsPct: Double,
+    overloadReps: Int = 0
+) -> Int {
     let pct = min(1, max(0.1, repsPct))
     let base: Double
     if let baselineBestReps, baselineBestReps > 0 {
@@ -280,7 +283,35 @@ public func singleRepTarget(baselineBestReps: Int?, repRange: ClosedRange<Int>, 
     } else {
         base = Double(repRange.lowerBound + repRange.upperBound) / 2
     }
-    return max(1, Int((base * pct).rounded()))
+    // Patch 420 (trap #3): the peak/ramp-end target carries
+    // a +1 rep overload term. Without it, peak = 100% of
+    // last cycle's best and following targets exactly
+    // never exceeded the first baseline, cycle after cycle.
+    return max(1, Int((base * pct).rounded()) + max(0, overloadReps))
+}
+
+/// Patch 420: weekly volume audit — direct sets count 1,
+/// indirect (secondary muscle) sets count 1/2 (Pelland
+/// 2025 fractional counting). Returns muscles outside the
+/// evidence-consistent 10-20 sets/week band, sorted.
+/// Advisory only; the program is never auto-changed.
+public func weeklyVolumeAudit(
+    exercises: [(primaryMuscles: [String], secondaryMuscles: [String], sets: Int)]
+) -> [(muscle: String, setsPerWeek: Double)] {
+    var totals: [String: Double] = [:]
+    for exercise in exercises where exercise.sets > 0 {
+        for muscle in exercise.primaryMuscles {
+            totals[muscle, default: 0] += Double(exercise.sets)
+        }
+        for muscle in exercise.secondaryMuscles
+        where !exercise.primaryMuscles.contains(muscle) {
+            totals[muscle, default: 0] += 0.5 * Double(exercise.sets)
+        }
+    }
+    return totals
+        .filter { $0.value < 10 || $0.value > 20 }
+        .map { (muscle: $0.key, setsPerWeek: $0.value) }
+        .sorted { $0.muscle < $1.muscle }
 }
 
 /// Patch 383, generalised in Patch 386: one completed
