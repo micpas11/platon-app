@@ -188,7 +188,7 @@ struct SettingsView: View {
                         icon: "arrow.clockwise",
                         title: "Mesocycle",
                         subtitle: profile.mesocycleEnabled
-                            ? "\(profile.mesocycleHardWeeks) hard weeks · Deload \(Int(profile.mesocycleDeloadWeightPct * 100))% / \(Int(profile.mesocycleDeloadRepsPct * 100))% / \(Int(profile.mesocycleDeloadSetsPct * 100))%"
+                            ? "\(profile.mesocycleHardWeeks) hard weeks · Deload \(Int((profile.mesocycleDeloadWeightPct * 100).rounded()))% / \(Int((profile.mesocycleDeloadRepsPct * 100).rounded()))% / \(Int((profile.mesocycleDeloadSetsPct * 100).rounded()))%"
                             : "Off — advanced training blocks",
                         showChevron: true,
                     detail: .mesocycle)
@@ -1653,6 +1653,7 @@ private struct DexaDetailContent: View {
         .padding(.top, PlatonLayout.dialogPad)
         .padding(.bottom, PlatonLayout.margin)
         .presentationDetents([.fraction(0.85)])
+        .presentationBackground(PlatonColor.sheetBg)
         .presentationDragIndicator(.visible)
         // Patch 206 (W5-22): a picked-but-uncommitted date is
         // not silently discarded by swipe; Done/Clear commit.
@@ -2538,6 +2539,8 @@ private struct DexaResultEntryView: View {
         // shrinks to the keyboard's top edge, so the overlap
         // alone reads zero once the keyboard settles.
         .background(KeyboardOverlapReader(overlap: $dexaKeyboardHeight, isKeyboardUp: $isDexaKeyboardUp))
+        .background(PlatonColor.sheetBg)
+        .presentationBackground(PlatonColor.sheetBg)
         // Patch 105: the floating copy of the Save button plus
         // the Done pill, offset to sit directly above the
         // keyboard — the reported overlap plus a 12pt gap —

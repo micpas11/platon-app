@@ -188,6 +188,9 @@ func signedWeightText(_ value: Double?, isMetric: Bool = false) -> String {
     // Patch 206 (F157): kg preference honoured; imperial keeps
     // the long-standing "lbs" spelling on this surface.
     let display = isMetric ? lbsToKg(value) : value
+    // Patch 443: -0.04 rendered "-0.0 lbs" — near-zero is
+    // unsigned zero, not a loss.
+    if abs(display) < 0.05 { return "0.0 \(isMetric ? "kg" : "lbs")" }
     return String(format: "%+.1f %@", display, isMetric ? "kg" : "lbs")
 }
 

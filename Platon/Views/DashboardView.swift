@@ -2160,6 +2160,7 @@ private struct DailyWeighInSheet: View {
         // that can appear adds its own height so nothing
         // clips when it shows.
         .presentationDetents([.height(sheetHeight)])
+        .presentationBackground(PlatonColor.sheetBg)
         .animation(PlatonMotion.spring, value: notificationsDenied)
         // Patch 100 (M38): the denied state is checked when
         // the sheet opens and on every foreground return, so
@@ -2429,6 +2430,7 @@ private struct DailyWeighInSheet: View {
         }
         .padding(PlatonLayout.margin)
         .presentationDetents([.fraction(0.4)])
+        .presentationBackground(PlatonColor.sheetBg)
         .presentationDragIndicator(.visible)
     }
 }
@@ -2478,7 +2480,9 @@ private struct DayCircle: View {
                 // 46.5pt link circle (reference L1502).
                 if isSelected {
                     Circle()
-                        .stroke(PlatonColor.bg, lineWidth: 2)
+                        // Patch 443: gap ring in the card's surface
+                        // colour, not page bg (mismatched halo).
+                        .stroke(PlatonColor.surface, lineWidth: 2)
                         .frame(width: 38, height: 38)
                     Circle()
                         .stroke(PlatonColor.accent, lineWidth: 2.5)

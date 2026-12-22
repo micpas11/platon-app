@@ -625,7 +625,17 @@ struct OmniScannerPage: View {
                         .map { FoodDatabase.normalizedBarcode($0) })
                 return !variants.isDisjoint(with: wantedVariants)
             }
-            let override = overrideMatches.first(where: { $0.nutritionEdited })
+            // Patch 443: among duplicate barcode copies, a
+            // plausible edited copy wins; an implausible edited
+            // copy must not block a plausible one behind it.
+            func overrideIsPlausible(_ custom: CustomFood) -> Bool {
+                OpenFoodFactsService.barcodeNutritionIsPlausible(
+                    calories: custom.calories, protein: custom.protein,
+                    carbs: custom.carbs, fat: custom.fat)
+            }
+            let override = overrideMatches.first(where: { $0.nutritionEdited && overrideIsPlausible($0) })
+                ?? overrideMatches.first(where: { overrideIsPlausible($0) })
+                ?? overrideMatches.first(where: { $0.nutritionEdited })
                 ?? overrideMatches.first
             func overrideItem(_ override: CustomFood) -> FoodItem {
                 FoodItem(
@@ -682,6 +692,16 @@ struct OmniScannerPage: View {
                     || differs(override.fiber, bundled.fiber)
                     || differs(override.sugar, bundled.sugar)
                     || differs(override.sodium, bundled.sodium)
+                    // Patch 443: micro-only corrections count too.
+                    || differs(override.cholesterol, bundled.cholesterol)
+                    || differs(override.vitaminC, bundled.vitaminC)
+                    || differs(override.vitaminD, bundled.vitaminD)
+                    || differs(override.vitaminB12, bundled.vitaminB12)
+                    || differs(override.calcium, bundled.calcium)
+                    || differs(override.iron, bundled.iron)
+                    || differs(override.magnesium, bundled.magnesium)
+                    || differs(override.potassium, bundled.potassium)
+                    || differs(override.zinc, bundled.zinc)
             }
             // Patch 240: hard deadline race — checking ALWAYS
             // resolves within ~9s, even if the session wedges
@@ -810,7 +830,9 @@ struct OmniScannerPage: View {
             switch result {
             case .success(let item):
                 LiveFoodCache.store(item)
-                selectFound(item, generation: generation)
+                // Patch 443: identity overlay here too — a saved
+                // name/brand correction was dropped on this path.
+                selectFound(identityOverlay(item), generation: generation)
                 return
             case .failure(.noNutrition(let name, let brand, let foundCode)):
                 // Patch 295: found, but nothing to log — say

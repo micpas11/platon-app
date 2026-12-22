@@ -2605,8 +2605,8 @@ struct WorkoutView: View {
                                             .lineLimit(1)
                                         Spacer(minLength: 0)
                                         Text(row.repRangeLower > 0
-                                            ? "\(row.sets) sets · \(row.repRangeLower)–\(row.repRangeUpper) reps"
-                                            : "\(row.sets) sets")
+                                            ? "\(row.sets) \(row.sets == 1 ? "set" : "sets") · \(row.repRangeLower)–\(row.repRangeUpper) reps"
+                                            : "\(row.sets) \(row.sets == 1 ? "set" : "sets")")
                                             .font(.system(size: PlatonType.sub, weight: .medium))
                                             .foregroundStyle(PlatonColor.muted)
                                             .monospacedDigit()
@@ -3445,9 +3445,11 @@ struct WorkoutView: View {
         }
         let extraDeloadWeeks = position?.extraDeloadWeeks ?? storedExtraDeloadWeeks
         let cycleNumber = position?.cycleNumber ?? 1
-        let repsPct = Int(profile.mesocycleDeloadRepsPct * 100)
-        let setsPct = Int(profile.mesocycleDeloadSetsPct * 100)
-        let weightPct = Int(profile.mesocycleDeloadWeightPct * 100)
+        // Patch 443: rounded, matching the deload summary —
+        // truncation read 28% here and 29% there for 0.29.
+        let repsPct = Int((profile.mesocycleDeloadRepsPct * 100).rounded())
+        let setsPct = Int((profile.mesocycleDeloadSetsPct * 100).rounded())
+        let weightPct = Int((profile.mesocycleDeloadWeightPct * 100).rounded())
         let noStartSubline = "No mesocycle has started. Set a start date in Settings to see the current phase here."
         func dots(hardDone: Int, hardNow: Int?, deloadDone: Int, deloadNow: Int?) -> [MesoDot] {
             var result: [MesoDot] = []
@@ -5877,7 +5879,34 @@ struct LiveWorkoutView: View {
               let oldRows = programRowsForSaveScope else { return false }
         var claimed: Set<Int> = []
         let library = ExerciseLibrary.loadAll()
-        let newRows: [ProgramExercise] = exercises.enumerated().map { position, live in
+        // Patch 443: day-only rows that were already in the
+        // baseline (one-date additions) never become weekly
+        // just because a different edit was answered "Future
+        // sessions too". Baseline ids beyond the program's
+        // own multiset are the day-only ones; skip that many
+        // live occurrences. Exercises added during THIS
+        // workout are not in the baseline and do go future.
+        var dayOnlySkip: [String: Int] = [:]
+        if let baseline = structureBaselineSignature {
+            for token in baseline.split(separator: "|") {
+                let id = token.hasSuffix("+") ? String(token.dropLast()) : String(token)
+                dayOnlySkip[id, default: 0] += 1
+            }
+            for row in oldRows {
+                if let count = dayOnlySkip[row.exerciseId], count > 0 {
+                    dayOnlySkip[row.exerciseId] = count - 1
+                }
+            }
+        }
+        var futureExercises: [LoggedExercise] = []
+        for live in exercises {
+            if let skip = dayOnlySkip[live.exerciseId], skip > 0 {
+                dayOnlySkip[live.exerciseId] = skip - 1
+                continue
+            }
+            futureExercises.append(live)
+        }
+        let newRows: [ProgramExercise] = futureExercises.enumerated().map { position, live in
             let claim = oldRows.indices.first {
                 !claimed.contains($0) && oldRows[$0].exerciseId == live.exerciseId
             }
@@ -5892,7 +5921,8 @@ struct LiveWorkoutView: View {
                 sets: donor?.sets ?? max(1, live.sets.count),
                 repRangeLower: range.lowerBound,
                 repRangeUpper: range.upperBound,
-                note: donor?.note ?? live.note,
+                // Patch 443: a note edited live wins over the donor's.
+                note: live.note ?? donor?.note,
                 isSupersetWithNext: live.isSupersetWithNext)
         }
         if isAccessory {
@@ -5973,7 +6003,12 @@ struct LiveWorkoutView: View {
             structureBaselineSignature: structureBaselineSignature,
             saveScopeAnsweredSignature: saveScopeAnsweredSignature
         )
-        inProgressWorkoutJSON = encodeInProgressSnapshot(snapshot)
+        // Patch 443: an encode failure (non-finite value)
+        // must not blank the previous snapshot.
+        let encodedSnapshot = encodeInProgressSnapshot(snapshot)
+        if !encodedSnapshot.isEmpty {
+            inProgressWorkoutJSON = encodedSnapshot
+        }
     }
 
     /// Patch 238: coalesced persist. Every keystroke that
@@ -10368,10 +10403,17 @@ struct LiveWorkoutView: View {
         // its exercise, and so does an exercise with a note or an
         // effort-rated set, even at 0x0 (SM-6). (An exercise with
         // no sets at all is blank by the same rule.)
+        // Patch 443: filter into a local copy — mutating live
+        // state before the save meant a failed finish lost the
+        // blank template rows on retry/resume.
+        let exercisesBeforeFinish = exercises
         exercises = exercises.filter { !exerciseIsBlankOnFinish($0) }
         // A review keeps its recorded duration; a new session gets
         // the minutes since this view opened.
-        let duration = existingSession?.durationMinutes ?? Int(Date().timeIntervalSince(startTime) / 60)
+        // Patch 443: clamp — a restored start days old or
+        // future-dated gave huge/negative durations.
+        let duration = existingSession?.durationMinutes
+            ?? min(max(Int(Date().timeIntervalSince(startTime) / 60), 0), 10_080)
         let priorSameName = dedupedPriorSessions()
 
         // Patch 84 (W-55): reference-faithful wrap-up rows,
@@ -10485,6 +10527,7 @@ struct LiveWorkoutView: View {
             modelContext.rollback()
             justFinishedSession = nil
             didFinish = false
+            exercises = exercisesBeforeFinish
             persistInProgressState()
             showFinishSaveFailedAlert = true
             return
@@ -14324,13 +14367,21 @@ struct ExerciseDetailView: View {
         // instead. Detail-scoped; the shared chrome bar is
         // untouched (no grey box, Patch 100.6).
         .overlay(alignment: .top) {
-            LinearGradient(
-                colors: [PlatonColor.bg, PlatonColor.bg.opacity(0)],
-                startPoint: .top,
-                endPoint: .bottom
-            )
-            .frame(height: 28)
-            .allowsHitTesting(false)
+            // Patch 443: fade from the window-anchored field
+            // itself, not solid `bg` (the gradient's mid stop),
+            // which banded against the field top (Patch 414
+            // class). Mask dissolves the same slice content
+            // scrolls under.
+            PlatonField()
+                .frame(height: 28)
+                .mask(
+                    LinearGradient(
+                        colors: [.black, .black.opacity(0)],
+                        startPoint: .top,
+                        endPoint: .bottom
+                    )
+                )
+                .allowsHitTesting(false)
         }
         .platonSheetTopChrome(title: displayEntry.name, onBack: onBack) { EmptyView() } // Patch 402
         .navigationDestination(isPresented: notesHistoryBinding) {

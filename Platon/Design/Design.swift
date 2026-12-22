@@ -505,10 +505,14 @@ enum PlatonColor {
         light: UIColor(red: 0.843, green: 0.914, blue: 0.980, alpha: 1),
         dark: UIColor(red: 0.051, green: 0.122, blue: 0.212, alpha: 1)
     )
-    /// Secondary button fill.
+    /// Secondary button fill. Patch 443: opaque composite,
+    /// same values as `surface2` — this token kept the old
+    /// translucent white 0.58 / blue 0.13 that Patch 364
+    /// removed everywhere else, so scrolling content ghosted
+    /// through back circles, pills and flat-card fills.
     static let surfaceSecondary = dynamic(
-        light: UIColor(white: 1.0, alpha: 0.58),
-        dark: UIColor(red: 0.549, green: 0.706, blue: 0.922, alpha: 0.13)
+        light: UIColor(red: 0.918, green: 0.955, blue: 0.990, alpha: 1),
+        dark: UIColor(red: 0.111, green: 0.189, blue: 0.292, alpha: 1)
     )
     /// Primary-button ink on the blue gradient (white in Light,
     /// dark ink in Dark, per the spec). Also `--link-ink`.
@@ -4984,7 +4988,10 @@ extension Double {
         // this guard is defence against the trap, not a data path.
         guard isFinite else { return "—" }
         if let whole = Int(exactly: self) { return String(whole) }
-        return String(format: "%.1f", self)
+        // Patch 443: -0.04 formatted to "-0.0" — signed zero
+        // reads as a real negative. Normalise to "0.0".
+        let text = String(format: "%.1f", self)
+        return text == "-0.0" ? "0.0" : text
     }
 
     /// Patch 263 (Dec 16, 2026, superseding Patch 106/F22):

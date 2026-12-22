@@ -1426,8 +1426,29 @@ struct NutritionView: View {
         let sourceEnd = sourceInterval?.end
             ?? Calendar.current.date(byAdding: .day, value: 1, to: sourceStart)
             ?? sourceStart
-        for entry in allEntries where entry.date >= sourceStart && entry.date < sourceEnd && meals.contains(entry.meal) {
-            modelContext.insert(FoodEntry(
+        // Patch 443: copy in the source meal's displayed order
+        // and carry sequential sortOrder (after any existing
+        // destination order), so a manually reordered meal does
+        // not come back shuffled; zero copied is a failure, not
+        // a success haptic over nothing.
+        let sourceEntries = Self.ordered(allEntries.filter {
+            $0.date >= sourceStart && $0.date < sourceEnd && meals.contains($0.meal)
+        })
+        guard !sourceEntries.isEmpty else { return false }
+        var nextOrder: [Meal: Double] = [:]
+        for entry in sourceEntries {
+            if nextOrder[entry.meal] == nil {
+                let destInterval = Calendar.current.dateInterval(of: .day, for: destination)
+                let destStart = destInterval?.start ?? Calendar.current.startOfDay(for: destination)
+                let destEnd = destInterval?.end
+                    ?? Calendar.current.date(byAdding: .day, value: 1, to: destStart)
+                    ?? destStart
+                nextOrder[entry.meal] = (allEntries
+                    .filter { $0.meal == entry.meal && $0.date >= destStart && $0.date < destEnd }
+                    .map(\.sortOrder).max() ?? 0)
+            }
+            nextOrder[entry.meal, default: 0] += 1
+            let copy = FoodEntry(
                 date: destination, meal: entry.meal, foodName: entry.foodName, brand: entry.brand,
                 calories: entry.calories, protein: entry.protein, carbs: entry.carbs,
                 fat: entry.fat, fiber: entry.fiber, sugar: entry.sugar, sodium: entry.sodium,
@@ -1439,7 +1460,9 @@ struct NutritionView: View {
                 calcium: entry.calcium, iron: entry.iron,
                 magnesium: entry.magnesium, potassium: entry.potassium,
                 zinc: entry.zinc
-            ))
+            )
+            copy.sortOrder = nextOrder[entry.meal, default: 1]
+            modelContext.insert(copy)
         }
         // Patch 150 (F102): the result reaches the Copy Meals
         // page, which dismisses only when it is true.

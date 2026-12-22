@@ -1615,10 +1615,12 @@ func workoutVolumeTrend(
 /// metric users read the change in kg·reps, converted via the
 /// existing `lbsToKg` helper; stored volumes stay lbs.
 func volumeChangeText(_ change: Double, isMetric: Bool = false) -> String {
-    if change == 0 { return "No change vs. previous" }
     let displayChange = isMetric ? lbsToKg(change) : change
+    // Patch 443: near-zero reads "No change", never "-0.0";
+    // unit is "lbs" per standing rule.
+    if abs(displayChange) < 0.05 { return "No change vs. previous" }
     let signed = displayChange > 0 ? "+\(displayChange.cleanNumber)" : displayChange.cleanNumber
-    return "\(signed) \(isMetric ? "kg" : "lb")·reps vs. previous"
+    return "\(signed) \(isMetric ? "kg" : "lbs")·reps vs. previous"
 }
 
 private struct GoalPickerPage: View {

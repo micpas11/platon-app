@@ -214,8 +214,9 @@ struct CheckInFlowView: View {
                 currentCentre: centre,
                 priorTDEE: storedPrior > 0 ? storedPrior : centre - goalDelta,
                 goal: profile.goal,
-                paceLbsPerWeek: profile.paceLbsPerWeek,
-                ratePerWeek: rate28
+                paceLbsPerWeek: pace,
+                ratePerWeek: rate28,
+                sex: profile.sex
             )
         }
         snapshot = Snapshot(
@@ -229,7 +230,11 @@ struct CheckInFlowView: View {
                 // two medians), noise-scaled keep band;
                 // median windows remain the sparse fallback.
                 let band = checkInKeepBand(weighInDaysPerWindow: min(windows.current.loggedDays, windows.prior.loggedDays))
-                if let regression = checkInRegressionRate(weighIns: weighIns, endingOn: dueDay),
+                // Patch 443: a regression verdict needs recent
+                // data too — 10 weigh-in days ending two weeks
+                // ago must not verdict this week.
+                if windows.current.loggedDays >= 3,
+                   let regression = checkInRegressionRate(weighIns: weighIns, endingOn: dueDay),
                    let target = rate {
                     let verdict: CheckInVerdict = abs(regression - target) <= band ? .keep
                         : regression < target - band ? .increaseCalories : .decreaseCalories
@@ -483,13 +488,13 @@ struct CheckInFlowView: View {
         case .keep:
             // Floor applies even to Keep: a sub-floor centre is
             // raised to the recommendation floor, never pinned.
-            return min(max(roundToTen(current), recommendedCalorieFloor), 8000)
+            return min(max(roundToTen(current), recommendedCalorieFloor(sex: profile?.sex)), 8000)
         case .increaseCalories, .decreaseCalories:
             // Patch 259 floor: never recommend a centre below
             // actual weighted intake when intake is already
             // below target (avg 1487 -> was recommending
             // 1420-1520, -300 cap).
-            return checkInRecommendedCentre(currentCentre: current, step: computedStep, weightedAvgIntake: averageIntake)
+            return checkInRecommendedCentre(currentCentre: current, step: computedStep, weightedAvgIntake: averageIntake, sex: profile?.sex)
         case .notEnoughData: return nil
         }
     }
@@ -1186,8 +1191,10 @@ struct CheckInFlowView: View {
             return
         }
         guard let profile, let macros = recommendedMacros(centre: centre) else {
-            // No trend weight to price macros: record only.
-            recordAndDismiss(appliedChange: appliedChange)
+            // Patch 443: no trend weight to price macros means
+            // the centre was NOT applied — never record a delta
+            // that never happened.
+            recordAndDismiss(appliedChange: nil)
             return
         }
         let prior = (profile.customCalorieCenter, profile.customProteinTop,
@@ -1225,7 +1232,10 @@ struct CheckInFlowView: View {
             recordAndDismiss(appliedChange: nil)
             return
         }
-        applyCentreAndRecord(centre: current, appliedChange: nil)
+        // Patch 443: Keep never pins a sub-floor centre — the
+        // floored centre is what gets pinned (Patch 420 floor).
+        let floored = min(max(current, recommendedCalorieFloor(sex: profile?.sex)), 8000)
+        applyCentreAndRecord(centre: floored, appliedChange: floored == current ? nil : floored - current)
     }
 
     /// Patch 255 (rec 6): opening the manual editor records

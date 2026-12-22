@@ -537,19 +537,22 @@ public func checkInDueDate(today: Date, checkInWeekday: Int) -> Date {
 // so the new centre floors at weighted average intake
 // (rounded UP to the nearest 10, so centre >= intake).
 // Increases and at/above-target intake are untouched.
-public func checkInRecommendedCentre(currentCentre: Double, step: Int, weightedAvgIntake: Double?) -> Int {
+public func checkInRecommendedCentre(currentCentre: Double, step: Int, weightedAvgIntake: Double?, sex: Sex? = nil) -> Int {
+    // Patch 443: Patch 420's sex-aware floor (1500 M / 1200 F)
+    // binds check-in advice too, not only the main centre path.
+    let floor = recommendedCalorieFloor(sex: sex)
     let proposed = Int(((currentCentre + Double(step)) / 10).rounded()) * 10
     // Patch 374: the recommendation floor binds EVERY proposed
     // centre, not only decreases below intake — centre 1,300,
     // intake 1,400, gaining fast used to recommend 1,000. The
     // 8,000 cap matches `PlatonTargets` override validity, so an
     // accepted centre is never written then silently ignored.
-    var result = min(max(proposed, recommendedCalorieFloor), 8000)
+    var result = min(max(proposed, floor), 8000)
     if step < 0, let intake = weightedAvgIntake, intake < currentCentre {
         let floorCentre = Int((intake / 10).rounded(.up)) * 10
         // Patch 280 (D2): intake floor never raises above the
         // current centre; Patch 374: nor below the floor above.
-        result = min(max(result, floorCentre), max(Int(currentCentre.rounded()), recommendedCalorieFloor))
+        result = min(max(result, floorCentre), max(Int(currentCentre.rounded()), floor))
     }
     return result
 }
@@ -595,7 +598,8 @@ public func checkInCalibration(
     priorTDEE: Double,
     goal: Goal,
     paceLbsPerWeek: Double,
-    ratePerWeek: Double?
+    ratePerWeek: Double?,
+    sex: Sex? = nil
 ) -> CheckInCalibration? {
     guard currentCentre.isFinite, currentCentre > 0,
           priorTDEE.isFinite, priorTDEE > 0,
@@ -660,10 +664,10 @@ public func checkInCalibration(
     // recommendation floor, override-validity cap, and the
     // Patch 259 intake floor on decreases.
     desired = min(max(desired, Int(currentCentre.rounded()) - 300), Int(currentCentre.rounded()) + 300)
-    desired = min(max(desired, recommendedCalorieFloor), 8000)
+    desired = min(max(desired, recommendedCalorieFloor(sex: sex)), 8000)
     if desired < Int(currentCentre.rounded()), averageIntake < currentCentre {
         let intakeFloor = Int((averageIntake / 10).rounded(.up)) * 10
-        desired = min(max(desired, intakeFloor), max(Int(currentCentre.rounded()), recommendedCalorieFloor))
+        desired = min(max(desired, intakeFloor), max(Int(currentCentre.rounded()), recommendedCalorieFloor(sex: sex)))
     }
     return CheckInCalibration(
         averageIntake: averageIntake,

@@ -584,15 +584,17 @@ struct FoodSearchView: View {
             // logged portion, so an in-place portion edit must
             // bust the cache even when count/newest are unchanged.
             recentEntries.prefix(40).map {
-                "\($0.servingAmount)|\($0.servingUnit)|\($0.calories)|\($0.protein)"
+                "\($0.foodName)|\($0.brand ?? "")|\($0.foodKey ?? "")|\($0.meal.rawValue)|\($0.servingAmount)|\($0.servingUnit)|\($0.calories)|\($0.protein)|\($0.carbs)|\($0.fat)|\($0.fiber)|\($0.sugar)|\($0.sodium)"
             }.joined(separator: ";"),
             queuedItems.map(\.item.id).joined(separator: ","),
             // Patch 331: custom-food CONTENT, not just count —
             // an in-sheet value edit served stale Recents.
             customFoods.map {
-                "\($0.name)|\($0.brand ?? "")|\($0.servingAmount)|\($0.servingUnit)|\($0.calories)|\($0.protein)"
+                "\($0.name)|\($0.brand ?? "")|\($0.barcode ?? "")|\($0.servingAmount)|\($0.servingUnit)|\($0.calories)|\($0.protein)|\($0.carbs)|\($0.fat)|\($0.fiber ?? -1)|\($0.sugar ?? -1)|\($0.sodium ?? -1)"
             }.joined(separator: ";"),
-            String(favorites.count),
+            // Patch 443: favorite KEYS, not count — swapping one
+            // favorite for another kept the count and served stale.
+            favoriteKeys.sorted().joined(separator: ","),
             meal.rawValue,
         ].joined(separator: "|")
     }
@@ -4555,6 +4557,38 @@ final class FoodSearchHistoryCache {
 /// need a stored id on `CustomFood` (a Models.swift change,
 /// out of scope here); two records identical in every field
 /// are indistinguishable rows in any case.
+/// Patch 443: restored — four tests called this and no
+/// definition survived, so the test target did not compile
+/// (CI's test step is non-blocking and masked it). Drops a
+/// live row whose trimmed/canonical barcode matches an
+/// existing row or an earlier kept live row; barcode-less
+/// rows dedupe on name+brand+macros identity, so a protein
+/// variant of the same name/brand is a different food.
+func dedupeLiveResults(_ live: [FoodItem], against existing: [FoodItem]) -> [FoodItem] {
+    func barcodeKey(_ item: FoodItem) -> String? {
+        guard let barcode = item.barcode?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !barcode.isEmpty else { return nil }
+        return canonicalFoodKey(barcode)
+    }
+    func identityKey(_ item: FoodItem) -> String {
+        [foldedSearchText(item.name), foldedSearchText(item.brand ?? ""),
+         String(item.calories), String(item.protein),
+         String(item.carbs), String(item.fat)].joined(separator: "|")
+    }
+    var seenBarcodes = Set(existing.compactMap(barcodeKey))
+    var seenIdentities = Set(existing.filter { barcodeKey($0) == nil }.map(identityKey))
+    var kept: [FoodItem] = []
+    for item in live {
+        if let key = barcodeKey(item) {
+            guard seenBarcodes.insert(key).inserted else { continue }
+        } else {
+            guard seenIdentities.insert(identityKey(item)).inserted else { continue }
+        }
+        kept.append(item)
+    }
+    return kept
+}
+
 func mergeCustomFoods(_ customs: [FoodItem], into existing: [FoodItem]) -> [FoodItem] {
     let existingIDs = Set(existing.map(\.id))
     var seen: Set<FoodItem> = []

@@ -678,6 +678,17 @@ public func encodedDailyCheckInHistory(_ entries: [DailyCheckInEntry]) -> String
 /// History with `entry` recorded: same day replaces, other
 /// days untouched (the no-overwrite rule).
 public func upsertingDailyCheckIn(raw: String, entry: DailyCheckInEntry) -> String {
+    // Patch 443: corrupt history is quarantined before any
+    // overwrite (the Patch 265 rule this comment always
+    // claimed); if the copy cannot be preserved, the original
+    // bytes stay untouched and nothing is written.
+    let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+    if !trimmed.isEmpty, trimmed != "[]",
+       (try? JSONDecoder().decode([DailyCheckInEntry].self, from: Data(raw.utf8))) == nil {
+        guard BlobQuarantine.preserve(Data(raw.utf8), field: "DailyCheckIn.history") else {
+            return raw
+        }
+    }
     var entries = dailyCheckInHistory(from: raw)
     entries.removeAll { $0.dayKey == entry.dayKey }
     entries.append(entry)
