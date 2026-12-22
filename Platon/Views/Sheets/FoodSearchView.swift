@@ -918,8 +918,17 @@ struct FoodSearchView: View {
             if seenIdentities.count > 20 { break }
             var resolved: FoodItem?
             if let key = entry.foodKey, !key.isEmpty {
-                resolved = liveCache[canonicalFoodKey(key)]
-                    ?? customItems.first { foodKeysAreEquivalent($0.foodKey, key) }
+                // Patch 425: the edited copy wins over the
+                // live cache and bundled row. Dec 21 video:
+                // Turtle Shells edited to add brand ShopRite
+                // showed ShopRite/My foods right after Save,
+                // then reopening from Recents showed the
+                // brandless Open Food Facts row — the live
+                // cache resolved first and the saved edit
+                // looked lost. A user correction outranks
+                // every catalogue copy of the same food.
+                resolved = customItems.first { foodKeysAreEquivalent($0.foodKey, key) }
+                    ?? liveCache[canonicalFoodKey(key)]
                     ?? bundledByKey[key]
                 if let candidate = resolved, !brandMatches(candidate, entry) {
                     resolved = nil
@@ -4303,7 +4312,7 @@ func pairedFoodItems(
         if !key.contains(":") {
             let wanted = FoodDatabase.normalizedBarcode(key)
             if !wanted.isEmpty,
-               let byBarcode = bundled.first(where: { item in
+               let byBarcode = (customs + bundled).first(where: { item in
                    guard let barcode = item.barcode else { return false }
                    return FoodDatabase.normalizedBarcode(barcode) == wanted
                }) {
@@ -4318,8 +4327,11 @@ func pairedFoodItems(
         }
         let foldedName = foldedSearchText(name)
         guard !foldedName.isEmpty else { return nil }
-        if let item = bundled.first(where: { foldedSearchText($0.name) == foldedName }) { return item }
-        return customs.first(where: { foldedSearchText($0.name) == foldedName })
+        // Patch 425: edited copy first, as in Recents —
+        // a brand/name correction must not lose to the
+        // catalogue row in paired suggestions either.
+        if let item = customs.first(where: { foldedSearchText($0.name) == foldedName }) { return item }
+        return bundled.first(where: { foldedSearchText($0.name) == foldedName })
     }
     /// Whether a history key IS one of the queued foods: by
     /// stored key, or by the resolved food's name.

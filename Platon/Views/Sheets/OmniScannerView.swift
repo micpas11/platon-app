@@ -662,7 +662,17 @@ struct OmniScannerPage: View {
             }
             func savedNutritionDiffers(from bundled: FoodItem) -> Bool {
                 guard let override else { return false }
-                return differs(override.servingAmount, bundled.serving)
+                // Patch 425: an identity-only edit counts.
+                // Adding the missing brand (Turtle Shells ->
+                // ShopRite, Dec 21 video) changed no
+                // nutrition, so the bundled brandless row
+                // won the scan and the edit looked lost.
+                // Name/brand differing from the catalogue
+                // is a user correction and wins the same
+                // way a nutrition correction does.
+                return foldedSearchText(override.name) != foldedSearchText(bundled.name)
+                    || foldedSearchText(override.brand ?? "") != foldedSearchText(bundled.brand ?? "")
+                    || differs(override.servingAmount, bundled.serving)
                     || override.servingUnit.lowercased() != bundled.servingUnit.lowercased()
                     || differs(override.servingWeightGrams, bundled.servingWeightGrams)
                     || differs(override.calories, bundled.calories)
