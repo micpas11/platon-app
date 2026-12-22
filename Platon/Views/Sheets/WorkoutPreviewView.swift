@@ -499,7 +499,9 @@ struct WorkoutPreviewView: View {
             // and did not stop growth to .large.
             .presentationDetents([.fraction(0.8)])
             .presentationDragIndicator(.visible)
-            .presentationBackgroundInteraction(.enabled)
+            // Patch 449: no background interaction — it
+            // kept the search keyboard from rising and
+            // let the page ghost around the sheet.
         }
         .platonInstantTransition(value: showDayPicker) // Patch 324
         // Patch 99.6: kebab-menu destinations. The swap sheet
@@ -518,7 +520,10 @@ struct WorkoutPreviewView: View {
                 // Patch 100: taller partial sheet.
                 .presentationDetents([.fraction(0.8)])
                 .presentationDragIndicator(.visible)
-                .presentationBackgroundInteraction(.enabled)
+                // Patch 449: no background interaction —
+                // it kept the search keyboard from rising
+                // and let the page ghost around the sheet
+                // (see live swap sheet).
             } else {
                 unresolvedSheet("That exercise is no longer in this workout or your library, so there is nothing to swap.") { swapPlanIndex = nil }
                     .presentationDetents([.fraction(0.8)])
@@ -548,7 +553,10 @@ struct WorkoutPreviewView: View {
                 // Patch 100: taller partial sheet.
                 .presentationDetents([.fraction(0.8)])
                 .presentationDragIndicator(.visible)
-                .presentationBackgroundInteraction(.enabled)
+                // Patch 449: no background interaction —
+                // it kept the search keyboard from rising
+                // and let the page ghost around the sheet
+                // (see live swap sheet).
             } else {
                 unresolvedSheet("That recorded exercise is no longer in this workout or your library, so there is nothing to swap.") { swapSessionIndex = nil }
                     .presentationDetents([.fraction(0.8)])

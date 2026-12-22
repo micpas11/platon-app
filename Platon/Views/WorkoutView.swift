@@ -6275,7 +6275,12 @@ struct LiveWorkoutView: View {
                     // Patch 100 (N15): the browser opens ~80% tall.
                     .presentationDetents([.fraction(0.8)])
                     .presentationDragIndicator(.visible)
-                    .presentationBackgroundInteraction(.enabled)
+                    // Patch 449: no background interaction.
+                    // With it enabled the sheet is non-modal
+                    // and the search keyboard never rises
+                    // (Dec 22 video: caret in the swap
+                    // search field, no keyboard, workout
+                    // ghosting around the sheet edges).
                 } else {
                     // Patch 295: never a blank sheet.
                     PlatonSheetScaffold(title: "Not available", onDismiss: { swapExerciseIndex = nil }, cancelLabel: "Close") {

@@ -2587,7 +2587,10 @@ struct ProgramDayEditorView: View {
                 }
                 .presentationDetents([.fraction(0.8)])
                 .presentationDragIndicator(.visible)
-                .presentationBackgroundInteraction(.enabled)
+                // Patch 449: no background interaction —
+                // it kept the search keyboard from rising
+                // and let the page ghost around the sheet
+                // (see live swap sheet).
             } else {
                 // Patch 295: unresolved swap target is
                 // never a blank sheet.
@@ -4191,7 +4194,9 @@ struct ProgramExercisePickerView: View {
         // 174) — the same height as the Edit Sets & Reps card.
         .presentationDetents([.fraction(0.8)])
         .presentationDragIndicator(.visible)
-        .presentationBackgroundInteraction(.enabled)
+        // Patch 449: no background interaction — it kept
+        // the search keyboard from rising and let the
+        // page ghost around the sheet (see live swap).
     }
 }
 
