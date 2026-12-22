@@ -11548,7 +11548,7 @@ func region(for muscle: String) -> MuscleRegion? {
     return nil
 }
 
-/// Blueprint tile artwork for a muscle name (Patch 100.10.5):
+/// Muscle-card artwork for a muscle name (Patch 421):
 /// the `.imageset` name in `Assets.xcassets`, or nil when no
 /// tile art exists for the muscle — the caller falls back to
 /// the code-drawn zoomed figure. The predicate ORDER mirrors
@@ -11570,100 +11570,120 @@ func region(for muscle: String) -> MuscleRegion? {
 /// "tibialis posterior" — return nil; no placeholder art, the
 /// drawn figure shows.
 func muscleTileAssetName(for muscle: String) -> String? {
+    // Patch 421: Michael's redrawn muscle cards (29 granular
+    // `muscle-card-*` imagesets) replace the 15 blueprint tiles.
+    // Predicate order keeps the old traps (biceps femoris,
+    // brachioradialis "ab", quadratus lumborum, traps before
+    // lat/back). Neck has no card yet: nil, drawn figure shows.
     let name = muscle.lowercased()
     if name.contains("circulation") || name.contains("coordination") || name.contains("flexibility") || name.contains("recovery/mobility") {
         return nil
     }
     if name.contains("serratus") {
-        return "muscle-tile-serratus"
+        return "muscle-card-serratus-anterior"
     }
     if name.contains("posterior delt") || name.contains("posterior deltoid") || name.contains("rear delt") || name.contains("rear deltoid") {
-        return "muscle-tile-shoulders"
+        return "muscle-card-posterior-deltoid"
     }
-    if name.contains("neck extensor") || name.contains("cervical") || name.contains("splenius") || name.contains("semispinalis") {
-        return "muscle-tile-neck"
+    if name.contains("anterior delt") || name.contains("front delt") {
+        return "muscle-card-anterior-deltoid"
     }
-    if name.contains("neck flexor") || name.contains("sternocleidomastoid") || name.contains("scalenes") {
-        return "muscle-tile-neck"
+    if name.contains("neck") || name.contains("cervical") || name.contains("splenius") || name.contains("semispinalis")
+        || name.contains("sternocleidomastoid") || name.contains("scalenes") || name.contains("levator") {
+        return nil
     }
-    if name.contains("levator") {
-        return "muscle-tile-neck"
-    }
-    if name.contains("neck") {
-        return "muscle-tile-neck"
-    }
-    if name.contains("hip flexor") || name.contains("tensor fasciae") {
-        return "muscle-tile-hips"
+    if name.contains("hip flexor") || name.contains("tensor fasciae") || name.contains("psoas") || name.contains("iliacus") {
+        return "muscle-card-hip-flexors"
     }
     if name.contains("hamstring") || name.contains("semimembranosus") || name.contains("semitendinosus")
         || name.contains("biceps femoris") {
-        return "muscle-tile-hamstrings"
+        return "muscle-card-hamstrings"
     }
-    if name.contains("glute") || name.contains("hip abductor") {
-        return "muscle-tile-glutes"
+    if name.contains("gluteus medius") || name.contains("gluteus minimus") || name.contains("hip stabilisers") {
+        return "muscle-card-gluteus-medius"
     }
-    if name.contains("calf") || name.contains("calves") || name.contains("gastrocnemius")
-        || name.contains("soleus") || name.contains("peroneal") || name.contains("ankle") {
-        return "muscle-tile-calves"
+    if name.contains("hip abductor") || name.contains("abductor") {
+        return "muscle-card-abductors"
+    }
+    if name.contains("glute") {
+        return "muscle-card-gluteus-maximus"
+    }
+    if name.contains("tibialis anterior") {
+        return "muscle-card-tibialis-anterior"
+    }
+    if name.contains("soleus") || name.contains("peroneal") || name.contains("ankle") {
+        return "muscle-card-soleus"
+    }
+    if name.contains("calf") || name.contains("calves") || name.contains("gastrocnemius") {
+        return "muscle-card-gastrocnemius"
     }
     if name.contains("chest") || name.contains("pector") || name.contains("pecs") || name.contains("pec major") || name.contains("clavicular") || name.contains("sternal") {
-        return "muscle-tile-chest"
-    }
-    // Patch 143 (F80) guards — same strings, same order as
-    // `region(for:)` above. "hip stabilisers" takes the glutes
-    // tile (not abs, which "ab" in "stabilisers" would hit);
-    // adductor "longus"/"brevis" takes the hips tile (not
-    // forearms, which the "longus" check below would hit);
-    // "quadratus lumborum" returns nil: no quadratus tile
-    // exists, the lats tile would be wrong, and the caller
-    // falls back to the drawn figure at the lumbar rect.
-    if name.contains("hip stabilisers") {
-        return "muscle-tile-glutes"
+        return "muscle-card-pectoralis-major"
     }
     if name.contains("longus") && (name.contains("brevis") || name.contains("adductor")) {
-        return "muscle-tile-hips"
+        return "muscle-card-adductors"
     }
     if name.contains("quadratus lumborum") {
         return nil
     }
     if name.contains("lateral") && (name.contains("delt") || name.contains("deltoid") || name.contains("shoulder")) {
-        return "muscle-tile-shoulders"
+        return "muscle-card-lateral-deltoid"
     }
     if name.contains("lateral") && name.contains("tricep") {
-        return "muscle-tile-triceps"
+        return "muscle-card-triceps-brachii"
     }
-    // Patch 123.1: the traps check must precede the lat/back branch below,
-    // which also matches "trap" and would otherwise return the lats tile.
     if name.contains("trap") {
-        return "muscle-tile-traps"
+        return "muscle-card-trapezius"
     }
-    if name.contains("lat") || name.contains("back") || name.contains("trap") || name.contains("rhomb")
-        || name.contains("erector") || name.contains("teres") || name.contains("infraspinatus")
-        || name.contains("supraspinatus") || name.contains("rotator") || name.contains("quadratus") {
-        return "muscle-tile-lats"
+    if name.contains("rhomb") {
+        return "muscle-card-rhomboids"
+    }
+    if name.contains("erector") {
+        return "muscle-card-erector-spinae"
+    }
+    if name.contains("infraspinatus") || name.contains("supraspinatus") || name.contains("rotator") || name.contains("teres") {
+        return "muscle-card-infraspinatus-teres-minor"
+    }
+    if name.contains("lat") || name.contains("back") || name.contains("quadratus") {
+        return "muscle-card-latissimus-dorsi"
     }
     if name.contains("shoulder") || name.contains("delt") {
-        return "muscle-tile-shoulders"
+        return "muscle-card-lateral-deltoid"
     }
-    if name.contains("bicep") || name.contains("brachialis") {
-        return "muscle-tile-biceps"
+    if name.contains("brachialis") {
+        return "muscle-card-brachialis"
+    }
+    if name.contains("bicep") {
+        return "muscle-card-biceps-brachii"
     }
     if name.contains("tricep") || name.contains("anconeus") {
-        return "muscle-tile-triceps"
+        return "muscle-card-triceps-brachii"
     }
-    if name.contains("forearm") || name.contains("brachioradialis") || name.contains("grip")
+    if name.contains("brachioradialis") {
+        return "muscle-card-brachioradialis"
+    }
+    if name.contains("forearm extensor") || name.contains("wrist extensor") {
+        return "muscle-card-forearm-extensors"
+    }
+    if name.contains("forearm") || name.contains("grip")
         || name.contains("finger") || name.contains("wrist") || name.contains("hand intrinsic")
         || name.contains("longus") {
-        return "muscle-tile-forearms"
+        return "muscle-card-forearm-flexors"
     }
-    if name.contains("ab") || name.contains("core") || name.contains("obliq") {
-        return "muscle-tile-abs"
+    if name.contains("obliq") {
+        return "muscle-card-obliques"
+    }
+    if name.contains("transverse") || name.contains("transversus") {
+        return "muscle-card-transverse-abdominis"
+    }
+    if name.contains("ab") || name.contains("core") {
+        return "muscle-card-rectus-abdominis"
     }
     if name.contains("hip adductor") || name.contains("adductor") || name.contains("pectineus") || name.contains("gracilis") {
-        return "muscle-tile-hips"
+        return "muscle-card-adductors"
     }
     if name.contains("quad") {
-        return "muscle-tile-quads"
+        return "muscle-card-quadriceps"
     }
     return nil
 }
