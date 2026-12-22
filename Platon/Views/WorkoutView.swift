@@ -2588,6 +2588,35 @@ struct WorkoutView: View {
                         // (Patch 68: the `.tm-row` block was
                         // removed here — it lives only on the
                         // workout preview now.)
+                        // Patch 442: the expanded card lists the
+                        // planned exercises — "8 exercises" with
+                        // none shown read as a ghost (Wednesday
+                        // Lower A). Compact rows: name left,
+                        // sets · rep range right, same type
+                        // roles as the activity rows below.
+                        // Completed days keep Review instead.
+                        if !isCompleted, !plan.exercises.isEmpty {
+                            VStack(alignment: .leading, spacing: 0) {
+                                ForEach(plan.exercises) { row in
+                                    HStack(spacing: PlatonLayout.gap) {
+                                        Text(ExerciseLibrary.entry(forId: row.exerciseId)?.name ?? row.exerciseId)
+                                            .font(.system(size: PlatonType.body, weight: .semibold))
+                                            .foregroundStyle(PlatonColor.text)
+                                            .lineLimit(1)
+                                        Spacer(minLength: 0)
+                                        Text(row.repRangeLower > 0
+                                            ? "\(row.sets) sets · \(row.repRangeLower)–\(row.repRangeUpper) reps"
+                                            : "\(row.sets) sets")
+                                            .font(.system(size: PlatonType.sub, weight: .medium))
+                                            .foregroundStyle(PlatonColor.muted)
+                                            .monospacedDigit()
+                                            .lineLimit(1)
+                                    }
+                                    .padding(.vertical, 7)
+                                }
+                            }
+                            .padding(.top, 9)
+                        }
                         VStack(alignment: .leading, spacing: 0) {
                             if !dayActivities.isEmpty {
                                 Text("Activity")
@@ -2690,7 +2719,18 @@ struct WorkoutView: View {
                                         addActivityDay = plan.date
                                         showAddActivity = true
                                     }
-                                } else if plan.isRest || session != nil {
+                                } else if plan.isRest || (session != nil && plan.exercises.isEmpty) {
+                                    // Patch 442: an EMPTY session (left
+                                    // behind by previewing/starting the
+                                    // day — the 0/8 return pill) must
+                                    // not mask a planned day: Wednesday
+                                    // Lower A read "8 exercises" but
+                                    // offered Add workout instead of
+                                    // Preview, and the add dialog then
+                                    // claimed the day already had it
+                                    // with 0 day-only exercises. The
+                                    // rest-day pair is only for a day
+                                    // with nothing planned.
                                     WkActionButton(label: "Add activity", systemImage: "plus") {
                                         addActivityDay = plan.date
                                         showAddActivity = true
