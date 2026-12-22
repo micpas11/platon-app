@@ -133,15 +133,32 @@ struct MainTabView: View {
         // tab root slid its title under the clock/battery —
         // Dec 21 video launch frame: "Nutrition" doubled
         // over 7:32, "Today" over the battery. This strip
-        // paints the field colour over the status-bar area
-        // only; content clips under it instead of showing
-        // through. Sheets/covers present above this view
-        // and are untouched.
+        // covers the status-bar area only; content clips
+        // under it instead of showing through. Sheets/covers
+        // present above this view and are untouched.
+        // Patch 414: the strip was solid `PlatonColor.bg`
+        // (the gradient's MID stop), so it read as a dark
+        // block over the lighter field top + glows (Dec 21
+        // 7:58 PM screenshot). It now paints the top slice
+        // of the SAME full-height `PlatonField` every tab
+        // sits on — field sized to the whole window, top
+        // safe-area slice clipped — so gradient and glows
+        // continue seamlessly across the seam, light/dark.
         .overlay(alignment: .top) {
             GeometryReader { geo in
-                PlatonColor.bg
-                    .frame(height: geo.safeAreaInsets.top)
-                    .frame(maxWidth: .infinity, alignment: .top)
+                PlatonField(expandsIntoSafeArea: false)
+                    .frame(
+                        width: geo.size.width,
+                        height: geo.size.height
+                            + geo.safeAreaInsets.top
+                            + geo.safeAreaInsets.bottom
+                    )
+                    .frame(
+                        width: geo.size.width,
+                        height: geo.safeAreaInsets.top,
+                        alignment: .top
+                    )
+                    .clipped()
                     .ignoresSafeArea(edges: .top)
             }
             .allowsHitTesting(false)

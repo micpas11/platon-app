@@ -1258,8 +1258,21 @@ final class PlatonSolarLocationProvider: NSObject, ObservableObject, CLLocationM
 /// branched, and no surface reuses them as a fill color.
 struct PlatonField: View {
     @Environment(\.colorScheme) private var colorScheme
+    /// Patch 414: the status-bar strip in MainTabView paints
+    /// a clipped top slice of a full-height field and needs
+    /// exact sizing, so it opts out of the safe-area
+    /// expansion every page background wants.
+    var expandsIntoSafeArea = true
 
     var body: some View {
+        if expandsIntoSafeArea {
+            field.ignoresSafeArea()
+        } else {
+            field
+        }
+    }
+
+    private var field: some View {
         ZStack {
             // Patch 272 (ghost round 3): opaque base under the
             // gradient, full-frame. A page background must be
@@ -1296,7 +1309,6 @@ struct PlatonField: View {
             )
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .ignoresSafeArea()
     }
 
     private var fieldStops: [Gradient.Stop] {
