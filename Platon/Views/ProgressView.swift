@@ -3382,6 +3382,13 @@ private struct ProgressEntryFormView: View {
     /// each source keeps its own presentation.
     @State private var showPhotoSourceDialog = false
     @State private var showCamera = false
+    /// Patch 412: the camera pick waits here and lands in
+    /// its slot only after the camera sheet has dismissed.
+    /// Dec 21 video: "Use Photo" twice left every slot
+    /// empty with no error — the slot write raced the
+    /// sheet dismissal and was dropped. Applying on
+    /// dismiss removes the race entirely.
+    @State private var pendingCameraPick: (slot: Int, image: UIImage, data: Data)?
     @State private var showDeleteConfirm = false
 
     /// Patch 105: keyboard lift state, mirroring Patch 104.3's
@@ -3642,7 +3649,15 @@ private struct ProgressEntryFormView: View {
             Button("Choose from library") { showPicker = true }
             Button("Cancel", role: .cancel) { }
         }
-        .sheet(isPresented: $showCamera) {
+        .sheet(isPresented: $showCamera, onDismiss: {
+            // Patch 412: land the pick now that dismissal is
+            // finished (see pendingCameraPick).
+            if let pick = pendingCameraPick {
+                pendingCameraPick = nil
+                slotImages[pick.slot] = pick.image
+                slotNewData[pick.slot] = pick.data
+            }
+        }) {
             ProgressCameraPicker { image in
                 // Patch 295 (P1): a nil jpegData used to place
                 // the image in the slot with no data behind
@@ -3652,8 +3667,7 @@ private struct ProgressEntryFormView: View {
                     saveError = "That photo couldn't be prepared, so it wasn't added. Try taking it again."
                     return
                 }
-                slotImages[pickerSlot] = image
-                slotNewData[pickerSlot] = data
+                pendingCameraPick = (slot: pickerSlot, image: image, data: data)
             }
         }
         .platonInstantTransition(value: showCamera) // Patch 324

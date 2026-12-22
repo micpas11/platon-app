@@ -2397,18 +2397,39 @@ extension PlatonNavigationDelegateProxy {
 }
 
 extension UIViewController {
+    /// Patch 412: system pickers are exempt from the cut.
+    /// Dec 21 video: the progress-photo camera opened
+    /// squeezed into the left half of the screen and
+    /// "Use Photo" delivered nothing to the slot (twice),
+    /// and the photo-library picker opened half-black.
+    /// UIImagePickerController / PHPickerViewController
+    /// lay themselves out during their presentation
+    /// animation; forcing animated=false left them at a
+    /// stale frame and dropped the pick. They present and
+    /// dismiss the system way; every app page still cuts.
+    private var platonIsSystemPicker: Bool {
+        let name = String(describing: type(of: self))
+        return name == "UIImagePickerController"
+            || name == "PHPickerViewController"
+            || name.hasSuffix("PhotosPickerViewController")
+    }
+
     @objc func platon_present(_ viewControllerToPresent: UIViewController,
                               animated flag: Bool,
                               completion: (() -> Void)? = nil) {
         // After the exchange this selector is the original
         // present, so this call presents for real — cut,
-        // never slide (Patch 350).
-        platon_present(viewControllerToPresent, animated: false, completion: completion)
+        // never slide (Patch 350). System pickers keep
+        // their animation (Patch 412, above).
+        let cut = !viewControllerToPresent.platonIsSystemPicker
+        platon_present(viewControllerToPresent, animated: cut ? false : flag, completion: completion)
     }
 
     @objc func platon_dismiss(animated flag: Bool,
                               completion: (() -> Void)? = nil) {
-        platon_dismiss(animated: false, completion: completion)
+        let picker = platonIsSystemPicker
+            || (presentedViewController?.platonIsSystemPicker ?? false)
+        platon_dismiss(animated: picker ? flag : false, completion: completion)
     }
 }
 

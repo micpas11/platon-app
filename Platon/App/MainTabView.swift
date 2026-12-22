@@ -125,6 +125,25 @@ struct MainTabView: View {
         // switch/push. Pages paint their own field over it;
         // this is the floor.
         .background(PlatonField())
+        // Patch 412: opaque status-bar backdrop. Tab-root
+        // headers live inside their scroll views (Patch 402
+        // pinned only the workout preview), so scrolling a
+        // tab root slid its title under the clock/battery —
+        // Dec 21 video launch frame: "Nutrition" doubled
+        // over 7:32, "Today" over the battery. This strip
+        // paints the field colour over the status-bar area
+        // only; content clips under it instead of showing
+        // through. Sheets/covers present above this view
+        // and are untouched.
+        .overlay(alignment: .top) {
+            GeometryReader { geo in
+                PlatonColor.bg
+                    .frame(height: geo.safeAreaInsets.top)
+                    .frame(maxWidth: .infinity, alignment: .top)
+                    .ignoresSafeArea(edges: .top)
+            }
+            .allowsHitTesting(false)
+        }
         .tint(PlatonColor.volt)
         // Patch 206 (F164): the ONE global text ink — every
         // Text without an explicit color renders in the navy
