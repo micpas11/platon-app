@@ -376,10 +376,16 @@ enum OpenFoodFactsService {
     /// earn a live cross-check before they are trusted. The
     /// bundled row remains the offline fallback.
     static func barcodeNutritionNeedsCrossCheck(
-        calories: Double, protein: Double, carbs: Double?, fat: Double?
+        calories: Double, protein: Double, carbs: Double?, fat: Double?,
+        fiber: Double? = nil
     ) -> Bool {
         guard let carbs, let fat else { return calories == 0 && protein >= 1 }
+        // Patch 417: fiber carries ~2 Cal/g, not 4 — a high-
+        // fiber row whose listed calories already account for
+        // that is not suspicious and must not pay the live
+        // cross-check wait on every scan.
         let macroKcal = 4 * protein + 4 * carbs + 9 * fat
+            - 2 * min(fiber ?? 0, carbs)
         if calories == 0 { return macroKcal >= 4 }
         return abs(macroKcal - calories) > max(30, 0.35 * calories)
     }

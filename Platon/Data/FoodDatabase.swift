@@ -389,8 +389,51 @@ public enum FoodDatabase {
     /// old lenient decode; calories/protein/serving are never NULL
     /// in the shipped database (verified at build time), and a NULL
     /// there would read as 0.0, the live-lookup convention.
+    /// Patch 417: barcode reconciliation overlay. The shipped
+    /// catalogue carried 9,400 rows whose calories and macros
+    /// disagreed beyond the cross-check tolerance (Snack Pack:
+    /// catalogue 0 Cal, box 5) and 17,180 more whose macro mass
+    /// exceeded the serving weight — per-100 g values stored on
+    /// a gram serving, so a scan logged multiples of the box.
+    /// Every such row was re-derived from the original Open
+    /// Food Facts dump: serving vs per-100 g basis, kcal vs kJ
+    /// energy (the kcal field truncates small values to 0; kJ
+    /// keeps them), fiber/polyol/alcohol-adjusted macro energy.
+    /// 22,827 rows carry a correction here; rows whose source
+    /// values are garbage on every basis were left alone, so
+    /// the live cross-check still protects those scans. The
+    /// overlay is a compact JSON resource (barcode -> changed
+    /// fields only, null = unchanged, field order below)
+    /// instead of a 221 MB database re-ship; the next harvest
+    /// folds it into foods.sqlite and this file goes away.
+    /// Field order: calories, protein, carbs, fat, fiber,
+    /// sugar, sodium, cholesterol, vitaminC, vitaminD,
+    /// vitaminB12, calcium, iron, magnesium, potassium, zinc,
+    /// trusted (1 = polyol/alcohol energy explains the listed
+    /// calories; never live-cross-check this row).
+    private static let reconciliationOverlay: [String: [Double?]] = {
+        guard let url = Bundle.main.url(
+                forResource: "barcode-reconciliation", withExtension: "json"),
+              let data = try? Data(contentsOf: url),
+              let decoded = try? JSONDecoder().decode(
+                [String: [Double?]].self, from: data) else {
+            return [:]
+        }
+        return decoded
+    }()
+
+    /// Patch 417: true when the reconciliation overlay marks
+    /// this barcode's listed calories as explained by polyol
+    /// or alcohol energy the macro columns cannot show.
+    public static func barcodeNutritionTrusted(_ barcode: String?) -> Bool {
+        guard let barcode,
+              let entry = reconciliationOverlay[barcode],
+              entry.count > 16 else { return false }
+        return entry[16] == 1
+    }
+
     private static func foodItem(from statement: OpaquePointer) -> FoodItem {
-        FoodItem(
+        var item = FoodItem(
             name: sqliteColumnText(statement, 0) ?? "",
             brand: sqliteColumnText(statement, 1),
             serving: sqlite3_column_double(statement, 2),
@@ -416,6 +459,29 @@ public enum FoodDatabase {
             potassium: sqliteColumnDouble(statement, 18),
             zinc: sqliteColumnDouble(statement, 19)
         )
+        if let barcode = item.barcode,
+           let entry = reconciliationOverlay[barcode] {
+            func field(_ index: Int) -> Double? {
+                index < entry.count ? entry[index] : nil
+            }
+            if let value = field(0) { item.calories = value }
+            if let value = field(1) { item.protein = value }
+            if let value = field(2) { item.carbs = value }
+            if let value = field(3) { item.fat = value }
+            if let value = field(4) { item.fiber = value }
+            if let value = field(5) { item.sugar = value }
+            if let value = field(6) { item.sodium = value }
+            if let value = field(7) { item.cholesterol = value }
+            if let value = field(8) { item.vitaminC = value }
+            if let value = field(9) { item.vitaminD = value }
+            if let value = field(10) { item.vitaminB12 = value }
+            if let value = field(11) { item.calcium = value }
+            if let value = field(12) { item.iron = value }
+            if let value = field(13) { item.magnesium = value }
+            if let value = field(14) { item.potassium = value }
+            if let value = field(15) { item.zinc = value }
+        }
+        return item
     }
 
     /// Parses the stored `unitWeightsGrams` JSON text. A malformed

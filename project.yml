@@ -67,6 +67,10 @@ targets:
         buildPhase: resources
       - path: Platon/Resources/foods.sqlite
         buildPhase: resources
+      # Patch 417: barcode reconciliation overlay (22,827
+      # corrected catalogue rows). REGEN REQUIRED.
+      - path: Platon/Resources/barcode-reconciliation.json
+        buildPhase: resources
       - path: Platon/Resources/Legal
         type: folder
         buildPhase: resources

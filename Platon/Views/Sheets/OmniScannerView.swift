@@ -737,9 +737,16 @@ struct OmniScannerPage: View {
                 // can recover the box value (5 Cal) from
                 // per-100 g energy. Offline or failed live
                 // lookup falls back to the bundled row.
-                if OpenFoodFactsService.barcodeNutritionNeedsCrossCheck(
+                // Patch 417: reconciled rows (22,827) no longer
+                // reach this gate; fiber-adjusted agreement and
+                // overlay-trusted polyol/alcohol rows skip it
+                // too. Only source-garbage rows still pay the
+                // live cross-check.
+                if !FoodDatabase.barcodeNutritionTrusted(bundled.barcode),
+                   OpenFoodFactsService.barcodeNutritionNeedsCrossCheck(
                     calories: bundled.calories, protein: bundled.protein,
-                    carbs: bundled.carbs, fat: bundled.fat) {
+                    carbs: bundled.carbs, fat: bundled.fat,
+                    fiber: bundled.fiber) {
                     // Only replace the bundled row when the
                     // live result is on the same serving basis;
                     // a per-100 g fallback must not silently
