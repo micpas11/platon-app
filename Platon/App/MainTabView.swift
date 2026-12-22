@@ -348,6 +348,17 @@ struct MainTabView: View {
             // inside the bar and unaffected.
             .transaction { $0.animation = nil }
         }
+        // Patch 428: field behind the WHOLE inset region too.
+        // The return pill + tab bar live in the safe-area
+        // inset, outside the TabView frame the Patch 272
+        // field paints, so that strip showed the bare window
+        // colour — a solid dark block with a hard seam where
+        // content clipped (Dec 21 11:38 PM screenshot: "the
+        // card is still too big… only the size of the pill").
+        // Painting the same field here, outside the inset,
+        // makes the strip gradient-continuous with the page:
+        // no card, just the pill floating over the field.
+        .background(PlatonField())
         // Patch 91.6: the floating bar stays at the screen bottom
         // UNDER the keyboard while it is open, instead of rising
         // with it. The rise covered the create-drink button: the
@@ -547,8 +558,10 @@ private struct ReturnToWorkoutBar: View {
                 .padding(.bottom, 2)
             }
         }
-        .shadow(color: .black.opacity(0.25), radius: 10, x: 0, y: 5)
-        .padding(.horizontal, PlatonLayout.margin)
+        // Patch 428: no horizontal margin padding and a
+        // tighter shadow — the capsule is exactly the pill,
+        // nothing around it reads as a card.
+        .shadow(color: .black.opacity(0.2), radius: 6, x: 0, y: 3)
     }
 
     private func elapsedText(now: Date) -> String {
