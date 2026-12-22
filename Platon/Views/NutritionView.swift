@@ -110,6 +110,10 @@ struct NutritionView: View {
     /// the row hovered for an insertion point.
     @State private var dragTargetMeal: Meal?
     @State private var dragTargetRowKey: String?
+    /// Patch 415: last one-tap repeat per meal/day, so a fast
+    /// double tap cannot log yesterday's meal twice before
+    /// @Query refreshes and the pill disappears.
+    @State private var lastRepeatAt: [String: Date] = [:]
 
     private var profile: Profile? { profiles.first }
 
@@ -129,6 +133,10 @@ struct NutritionView: View {
     private struct DaySnapshot {
         var entries: [FoodEntry] = []
         var byMeal: [Meal: [FoodEntry]] = [:]
+        /// Patch 415: the previous day's entries by meal, for
+        /// the one-tap repeat pill on an empty meal. Gathered
+        /// in the same single pass — no extra history scan.
+        var previousByMeal: [Meal: [FoodEntry]] = [:]
         var calories: Double = 0
         var protein: Double = 0
         var carbs: Double = 0
@@ -154,13 +162,20 @@ struct NutritionView: View {
         let dayEnd = interval?.end
             ?? Calendar.current.date(byAdding: .day, value: 1, to: dayStart)
             ?? dayStart
-        for entry in allEntries where entry.date >= dayStart && entry.date < dayEnd {
-            snap.entries.append(entry)
-            snap.byMeal[entry.meal, default: []].append(entry)
-            snap.calories += entry.calories
-            snap.protein += entry.protein
-            snap.carbs += entry.carbs
-            snap.fat += entry.fat
+        // Patch 415: previous day's interval, for repeat.
+        let previousStart = Calendar.current.date(byAdding: .day, value: -1, to: dayStart)
+            ?? dayStart
+        for entry in allEntries {
+            if entry.date >= dayStart && entry.date < dayEnd {
+                snap.entries.append(entry)
+                snap.byMeal[entry.meal, default: []].append(entry)
+                snap.calories += entry.calories
+                snap.protein += entry.protein
+                snap.carbs += entry.carbs
+                snap.fat += entry.fat
+            } else if entry.date >= previousStart && entry.date < dayStart {
+                snap.previousByMeal[entry.meal, default: []].append(entry)
+            }
         }
         // Patch 267: manual drag order within each meal
         // (ordered entries first by sortOrder, never-ordered
@@ -832,7 +847,10 @@ struct NutritionView: View {
     /// margin (L452) itself, since it is a custom HStack rather
     /// than the shared section header.
     private func mealsCard(_ snap: DaySnapshot) -> some View {
-        PlatonCard {
+        // Patch 415: repeat-pill day name, computed once for
+        // all four meals instead of per pill per render.
+        let repeatLabel = previousDayLabel
+        return PlatonCard {
             VStack(alignment: .leading, spacing: 0) {
                 // Patch 340.2: gear-to-copy spacing tightened
                 // further (340.1's 5.5pt was still too wide) so
@@ -887,7 +905,12 @@ struct NutritionView: View {
                     if index > 0 {
                         Rectangle().fill(PlatonColor.line).frame(height: 1)
                     }
-                    mealCard(Meal.allCases[index], entries: snap.byMeal[Meal.allCases[index]] ?? [])
+                    mealCard(
+                        Meal.allCases[index],
+                        entries: snap.byMeal[Meal.allCases[index]] ?? [],
+                        previousEntries: snap.previousByMeal[Meal.allCases[index]] ?? [],
+                        previousDayLabel: repeatLabel
+                    )
                 }
             }
         }
@@ -1051,7 +1074,7 @@ struct NutritionView: View {
         }
     }
 
-    private func mealCard(_ meal: Meal, entries mealEntries: [FoodEntry]) -> some View {
+    private func mealCard(_ meal: Meal, entries mealEntries: [FoodEntry], previousEntries: [FoodEntry], previousDayLabel: String) -> some View {
         let isExpanded = expandedMeals.contains(meal)
         // V-19 / Patch 67: outer spacing 0 — the head→items gap is
         // exactly the expanded block's 2pt top padding (`.meal-items`
@@ -1147,7 +1170,17 @@ struct NutritionView: View {
                 .buttonStyle(NutMealAddButtonStyle())
                 .accessibilityLabel("Add food to \(meal.label)")
             }
-            if isExpanded {
+            // Patch 415: one-tap repeat — an empty meal whose
+            // previous day had entries offers them back in one
+            // tap, no search sheet, no confirm. The pill
+            // disappears the moment the meal has anything in
+            // it, so it can never stack duplicates.
+            if mealEntries.isEmpty, !previousEntries.isEmpty {
+                repeatMealRow(meal, previousEntries: previousEntries, dayLabel: previousDayLabel)
+            }
+            // Patch 415: expanded-but-empty with a repeat pill
+            // shows the pill alone — no empty block under it.
+            if isExpanded, !(mealEntries.isEmpty && !previousEntries.isEmpty) {
                 // D25: expanded items padding 2 top, uniform
                 // `gap` bottom, row gap `gapRow` (Patch 370);
                 // the extra "N cal total" line is removed.
@@ -1256,6 +1289,84 @@ struct NutritionView: View {
                     }
                 }
         )
+    }
+
+    /// Patch 415: the day before the viewed day, start of day.
+    private var previousDay: Date {
+        let start = Calendar.current.startOfDay(for: selectedDate)
+        return Calendar.current.date(byAdding: .day, value: -1, to: start) ?? start
+    }
+
+    /// Patch 415: plain name for the previous day in the
+    /// repeat pill — "yesterday's" in the normal case, the
+    /// weekday when browsing another day.
+    private var previousDayLabel: String {
+        let today = Calendar.current.startOfDay(for: Date())
+        if previousDay == today { return "today's" }
+        if let yesterday = Calendar.current.date(byAdding: .day, value: -1, to: today),
+           previousDay == yesterday {
+            return "yesterday's"
+        }
+        return previousDay.formatted(.dateTime.weekday(.wide)) + "'s"
+    }
+
+    /// Patch 415: the one-tap repeat pill under an empty
+    /// meal's header. One tap logs the whole previous meal
+    /// at the same portions; the meal lands expanded (Patch
+    /// 323 via `copyMealsFromDate`) so what arrived is
+    /// visible and swipe-deletable like any logged food.
+    private func repeatMealRow(_ meal: Meal, previousEntries: [FoodEntry], dayLabel: String) -> some View {
+        let calories = previousEntries.reduce(0) { $0 + $1.calories }
+        let itemWord = previousEntries.count == 1 ? "item" : "items"
+        return Button {
+            repeatMeal(meal)
+        } label: {
+            HStack(spacing: PlatonLayout.gapRow) {
+                Image(systemName: "arrow.counterclockwise")
+                    .font(.system(size: PlatonType.sub, weight: .semibold))
+                    .foregroundStyle(PlatonColor.volt)
+                Text("Repeat \(dayLabel) \(meal.label)")
+                    .font(.system(size: PlatonType.body, weight: .semibold))
+                    .tracking(PlatonType.trackingRow)
+                    .lineLimit(1)
+                    .layoutPriority(1)
+                Spacer()
+                Text("\(previousEntries.count) \(itemWord) · \(calories.macroWholeNumber) Cal")
+                    .font(.system(size: PlatonType.sub))
+                    .foregroundStyle(PlatonColor.muted)
+                    .lineLimit(1)
+            }
+            .padding(.horizontal, PlatonLayout.pillPadH)
+            .frame(minHeight: 44)
+            .background(
+                PlatonColor.voltSoft,
+                in: RoundedRectangle(cornerRadius: PlatonLayout.radiusS, style: .continuous)
+            )
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .padding(.top, 2)
+        .padding(.bottom, PlatonLayout.gap)
+        .accessibilityLabel(
+            "Repeat \(dayLabel) \(meal.label), \(previousEntries.count) \(itemWord), \(calories.macroWholeNumber) Cal"
+        )
+    }
+
+    /// Patch 415: log the previous day's meal into the viewed
+    /// day, same portions, through the existing checked-save
+    /// copy path — a failed save says so instead of silently
+    /// logging nothing. Guarded against a fast double tap.
+    private func repeatMeal(_ meal: Meal) {
+        let key = "\(Calendar.current.startOfDay(for: selectedDate).timeIntervalSince1970)-\(meal.rawValue)"
+        if let last = lastRepeatAt[key], Date().timeIntervalSince(last) < 1 {
+            return
+        }
+        lastRepeatAt[key] = Date()
+        if copyMealsFromDate(source: previousDay, meals: [meal], to: selectedDate) {
+            UINotificationFeedbackGenerator().notificationOccurred(.success)
+        } else {
+            showSaveFailedAlert = true
+        }
     }
 
     /// Meals a copied entry may go to: every meal except the one
