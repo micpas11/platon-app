@@ -109,16 +109,18 @@ struct MainTabView: View {
         // pages' scroll viewports (Dec 20 video: Mesocycle's
         // last row sat under the bar with nowhere left to
         // scroll), and tab roots only carry `bottomClearance`
-        // for the tab bar itself. Bar is 64pt tall (44pt
-        // trash target + 10pt vertical padding x2). At a tab
+        // for the tab bar itself. Patch 413: bar is 48pt
+        // tall (44pt trash target + 2pt vertical padding x2;
+        // was 64pt, which read as a big card in the Dec 21
+        // video). At a tab
         // root the extra is bar + `PlatonLayout.gap` (9.5pt)
         // stack spacing, Patch 370 (the tab bar keeps its
         // own clearance); on a pushed page the
         // tab bar is gone and the page's own bottom margin
-        // covers part of it, so 56pt leaves the last row
+        // covers part of it, so 40pt leaves the last row
         // clear above the bar. The field background below
         // paints the reserved strip, so nothing shows blank.
-        .padding(.bottom, returnBarInfo == nil ? 0 : (tabBarHidden ? 56 : 73.5))
+        .padding(.bottom, returnBarInfo == nil ? 0 : (tabBarHidden ? 40 : 57.5))
         // Patch 272 (ghost round 3): opaque field behind the
         // whole TabView, so no tab page area is ever
         // transparent to the window or another tab during a
@@ -454,12 +456,17 @@ private struct ReturnToWorkoutBar: View {
     var onDiscard: () -> Void
 
     var body: some View {
-        HStack(spacing: 10) {
+        // Patch 413: compact pill, not a full-width card
+        // (Dec 21 video: "how big the card is"). Content-
+        // sized width (text column capped), 48pt tall; the 44pt
+        // trash target is the height floor, so nothing
+        // tappable shrinks below the hit-target rule.
+        HStack(spacing: 2) {
             Button(action: onReturn) {
-                HStack(spacing: 10) {
+                HStack(spacing: 8) {
                     Image(systemName: "play.fill")
-                        .font(.system(size: PlatonType.body, weight: .semibold))
-                    VStack(alignment: .leading, spacing: 1) {
+                        .font(.system(size: PlatonType.sub, weight: .semibold))
+                    VStack(alignment: .leading, spacing: 0) {
                         Text("Return to workout")
                             .font(.system(size: PlatonType.sub, weight: .bold))
                             .lineLimit(1)
@@ -480,16 +487,18 @@ private struct ReturnToWorkoutBar: View {
                         .opacity(0.85)
                         .lineLimit(1)
                     }
-                    Spacer(minLength: 0)
+                    // Cap the text column so a long workout
+                    // name truncates instead of stretching
+                    // the pill back to a full-width card.
+                    .frame(maxWidth: 230, alignment: .leading)
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Return to \(info.workoutName), \(info.doneExercises) of \(info.totalExercises) exercise\(info.totalExercises == 1 ? "" : "s") done")
             Button(action: onDiscard) {
                 Image(systemName: "trash")
-                    .font(.system(size: PlatonType.body, weight: .semibold))
+                    .font(.system(size: PlatonType.sub, weight: .semibold))
                     .frame(width: PlatonLayout.hitTarget, height: PlatonLayout.hitTarget)
                     .contentShape(Rectangle())
             }
@@ -497,9 +506,9 @@ private struct ReturnToWorkoutBar: View {
             .accessibilityLabel("Discard in-progress workout")
         }
         .foregroundStyle(PlatonColor.buttonInk)
-        .padding(.vertical, 10)
-        .padding(.leading, PlatonLayout.cardPadH)
-        .padding(.trailing, 8)
+        .padding(.vertical, 2)
+        .padding(.leading, 14)
+        .padding(.trailing, 2)
         .background(PlatonColor.volt, in: Capsule())
         .overlay(alignment: .bottom) {
             // Exercise-progress fill (reference progressWidth).
@@ -510,11 +519,11 @@ private struct ReturnToWorkoutBar: View {
                         .frame(width: geo.size.width * CGFloat(info.doneExercises) / CGFloat(info.totalExercises), height: 3)
                 }
                 .frame(height: 3)
-                .padding(.horizontal, PlatonLayout.cardPadH)
-                .padding(.bottom, 4)
+                .padding(.horizontal, 14)
+                .padding(.bottom, 2)
             }
         }
-        .shadow(color: .black.opacity(0.25), radius: 16, x: 0, y: 8)
+        .shadow(color: .black.opacity(0.25), radius: 10, x: 0, y: 5)
         .padding(.horizontal, PlatonLayout.margin)
     }
 
