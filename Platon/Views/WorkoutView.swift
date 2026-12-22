@@ -2588,35 +2588,11 @@ struct WorkoutView: View {
                         // (Patch 68: the `.tm-row` block was
                         // removed here — it lives only on the
                         // workout preview now.)
-                        // Patch 442: the expanded card lists the
-                        // planned exercises — "8 exercises" with
-                        // none shown read as a ghost (Wednesday
-                        // Lower A). Compact rows: name left,
-                        // sets · rep range right, same type
-                        // roles as the activity rows below.
-                        // Completed days keep Review instead.
-                        if !isCompleted, !plan.exercises.isEmpty {
-                            VStack(alignment: .leading, spacing: 0) {
-                                ForEach(plan.exercises) { row in
-                                    HStack(spacing: PlatonLayout.gap) {
-                                        Text(ExerciseLibrary.entry(forId: row.exerciseId)?.name ?? row.exerciseId)
-                                            .font(.system(size: PlatonType.body, weight: .semibold))
-                                            .foregroundStyle(PlatonColor.text)
-                                            .lineLimit(1)
-                                        Spacer(minLength: 0)
-                                        Text(row.repRangeLower > 0
-                                            ? "\(row.sets) \(row.sets == 1 ? "set" : "sets") · \(row.repRangeLower)–\(row.repRangeUpper) reps"
-                                            : "\(row.sets) \(row.sets == 1 ? "set" : "sets")")
-                                            .font(.system(size: PlatonType.sub, weight: .medium))
-                                            .foregroundStyle(PlatonColor.muted)
-                                            .monospacedDigit()
-                                            .lineLimit(1)
-                                    }
-                                    .padding(.vertical, 7)
-                                }
-                            }
-                            .padding(.top, 9)
-                        }
+                        // Patch 445: no exercise list here —
+                        // that is what the Preview workout
+                        // menu is for (Michael, Dec 22). The
+                        // expanded card is status + actions;
+                        // Patch 442's Preview gate below stays.
                         VStack(alignment: .leading, spacing: 0) {
                             if !dayActivities.isEmpty {
                                 Text("Activity")
@@ -3122,10 +3098,17 @@ struct WorkoutView: View {
                         PlatonChip(text: state.pillText, color: state.pillForeground, uppercase: true, background: state.pillBackground)
                     }
                     .padding(.bottom, 12)
-                    // Subline: muted, 500, 14.
-                    Text(state.subline)
-                        .font(.system(size: PlatonType.sub, weight: .medium))
-                        .foregroundStyle(PlatonColor.muted)
+                    // Subline: muted, 500, 14. Patch 445:
+                    // active-cycle states carry none — the
+                    // "Cycle 1 · Build phase · Deload in…"
+                    // line is gone; ramp + volume guidance
+                    // below stays. Off / not-started states
+                    // keep their explanatory subline.
+                    if let subline = state.subline {
+                        Text(subline)
+                            .font(.system(size: PlatonType.sub, weight: .medium))
+                            .foregroundStyle(PlatonColor.muted)
+                    }
                     // `.meso-dots` (L1952): 13px dots, gap 7,
                     // margin-top 12, wrapping.
                     BadgeFlow(spacing: 7) {
@@ -3133,7 +3116,7 @@ struct WorkoutView: View {
                             mesoDotView(dot: state.dots[index])
                         }
                     }
-                    .padding(.top, 12)
+                    .padding(.top, state.subline == nil ? 0 : 12)
                     // Guidance foot: faint, 500, 14, line-height
                     // 1.5, margin-top 12 (the inline style in
                     // `renderMesoBlock` overrides `.card .foot`).
@@ -3444,7 +3427,6 @@ struct WorkoutView: View {
                 deloadWeeks: deloadWeeks, extraDeloadWeeks: storedExtraDeloadWeeks)
         }
         let extraDeloadWeeks = position?.extraDeloadWeeks ?? storedExtraDeloadWeeks
-        let cycleNumber = position?.cycleNumber ?? 1
         // Patch 443: rounded, matching the deload summary —
         // truncation read 28% here and 29% there for 0.29.
         let repsPct = Int((profile.mesocycleDeloadRepsPct * 100).rounded())
@@ -3500,15 +3482,9 @@ struct WorkoutView: View {
         )
         switch phaseNow {
         case .build(let week):
-            // Patch 93.4: the deload starts at week hardWeeks+1,
-            // so from week `week` it is (hardWeeks + 1 - week)
-            // weeks away — the old `hardWeeks - week` was one
-            // short (week 1 of 5 said 4; the deload is 5 weeks
-            // out, with the Peak week still in between).
-            let weeksLeft = hardWeeks + 1 - week
             return MesoCardState(
                 title: "Mesocycle · Week \(week) of \(hardWeeks)", pillText: "BUILD", pillKind: .open,
-                subline: "Cycle \(cycleNumber) · Build phase · Deload in \(weeksLeft) \(weeksLeft == 1 ? "week" : "weeks") (week \(hardWeeks + 1))",
+                subline: nil, // Patch 445: cycle/phase line removed; ramp + volume guidance stays.
                 dots: dots(hardDone: weekIndex, hardNow: weekIndex, deloadDone: 0, deloadNow: nil),
                 guidance: (mesocycleRampPct(profile: profile, phase: phaseNow).map {
                     "Ramp week \(week) of \(hardWeeks): reps \(Int(($0 * 100).rounded()))%."
@@ -3522,22 +3498,17 @@ struct WorkoutView: View {
         case .peak:
             return MesoCardState(
                 title: "Mesocycle · Week \(hardWeeks) of \(hardWeeks)", pillText: "PEAK", pillKind: .warn,
-                subline: "Cycle \(cycleNumber) · Peak phase · Deload next week",
+                subline: nil, // Patch 445: same removal as Build.
                 dots: dots(hardDone: weekIndex, hardNow: weekIndex, deloadDone: 0, deloadNow: nil),
                 guidance: mesocycleRampPct(profile: profile, phase: phaseNow).map {
                     "Ramp week \(hardWeeks) of \(hardWeeks): reps \(Int(($0 * 100).rounded()))% + 1 rep — 0–2 in reserve."
                 } ?? "Peak week: 0–2 reps in reserve. Failure only on the last set of stable machine/isolation work — compounds stop at 1–2 RIR."
             )
         case .deload:
-            let totalDeloadWeeks = deloadWeeks + extraDeloadWeeks
             let deloadIndex = weekIndex - hardWeeks
-            let totalWeeks = hardWeeks + totalDeloadWeeks
-            let continues = deloadIndex < totalDeloadWeeks - 1
-            // Patch 357: the final deload week names the reset.
-            let resetClause = continues ? " · Deload continues next week" : " · Next cycle starts next week"
             return MesoCardState(
                 title: "Mesocycle · Deload week", pillText: "DELOAD", pillKind: .good,
-                subline: "Cycle \(cycleNumber) · Week \(weekIndex + 1) of \(totalWeeks)" + resetClause,
+                subline: nil, // Patch 445: same removal as Build; deload percentages guidance stays.
                 dots: dots(hardDone: hardWeeks, hardNow: nil, deloadDone: deloadIndex, deloadNow: deloadIndex),
                 // Patch 268: the user's exact one line, from
                 // their settings; the paragraph is gone.
@@ -3578,7 +3549,7 @@ struct WorkoutView: View {
         var title: String
         var pillText: String
         var pillKind: MesoPillKind
-        var subline: String
+        var subline: String?
         var dots: [MesoDot]
         var guidance: String?
         /// Patch 268.1: the deload percentages line never
