@@ -1240,8 +1240,13 @@ struct NutritionView: View {
                                     after: location.y > 30)
                             } isTargeted: { targeted in
                                 let key = Self.dragKey(for: entry)
+                                // Patch 419: guard same-value
+                                // writes — isTargeted refires
+                                // during a hover and each write
+                                // re-rendered the whole tab
+                                // (day snapshot included).
                                 if targeted {
-                                    dragTargetRowKey = key
+                                    if dragTargetRowKey != key { dragTargetRowKey = key }
                                 } else if dragTargetRowKey == key {
                                     dragTargetRowKey = nil
                                 }
@@ -1283,7 +1288,7 @@ struct NutritionView: View {
                     return moveDraggedEntry(key: key, to: meal, beforeKey: nil, after: false)
                 } isTargeted: { targeted in
                     if targeted {
-                        dragTargetMeal = meal
+                        if dragTargetMeal != meal { dragTargetMeal = meal }
                     } else if dragTargetMeal == meal {
                         dragTargetMeal = nil
                     }

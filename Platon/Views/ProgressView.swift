@@ -214,9 +214,6 @@ struct ProgressView: View {
     /// evidence). Stored values stay lbs; display converts.
     private var isMetricWeight: Bool { profile?.unitsWeight == .kilograms }
     private var weightUnit: String { isMetricWeight ? "kg" : "lbs" }
-    private func displayWeight(_ lbs: Double) -> Double {
-        isMetricWeight ? lbsToKg(lbs) : lbs
-    }
 
     /// Patch 206 (F156/W4-22): all-time average per LOGGED day —
     /// future-dated entries excluded, and a day whose entries
@@ -261,7 +258,7 @@ struct ProgressView: View {
         // default range (was a median delta that read
         // +0.2 lbs beside a −0.3 lb chart header).
         let latest = weighIns.last(where: { $0.date.dayStart <= Date().dayStart })
-        summary.weightValue = latest.map { String(format: "%.1f", displayWeight($0.weightLbs)) } ?? "—"
+        summary.weightValue = latest.map { String(format: "%.1f", displayWeight($0.weightLbs, isMetric: isMetricWeight)) } ?? "—"
         summary.weightUnit = latest == nil ? nil : (isMetricWeight ? "kg" : "lbs")
         summary.weightSubline = latest.map { entry in
             let days = Calendar.current.dateComponents(
@@ -424,7 +421,7 @@ struct ProgressView: View {
                                     .lineSpacing(26 * 0.12)
                                 if profile.goal != .maintain {
                                     // Patch 100: tabular numbers (beauty item 8).
-                                    Text("\(displayWeight(profile.paceLbsPerWeek).cleanNumber) \(weightUnit) per week")
+                                    Text("\(displayWeight(profile.paceLbsPerWeek, isMetric: isMetricWeight).cleanNumber) \(weightUnit) per week")
                                         .font(.system(size: PlatonType.body, weight: .medium))
                                         .monospacedDigit()
                                         .lineSpacing(16 * 0.35)
@@ -2687,9 +2684,6 @@ private struct CheckInPage: View {
     /// Patch 206 (F157): evidence in the profile's weight unit.
     private var isMetricWeight: Bool { profile?.unitsWeight == .kilograms }
     private var weightUnit: String { isMetricWeight ? "kg" : "lbs" }
-    private func displayWeight(_ lbs: Double) -> Double {
-        isMetricWeight ? lbsToKg(lbs) : lbs
-    }
 
     /// The evidence behind the verdict, shown so the user can audit
     /// it: both compared week ranges with their medians, the
@@ -2702,9 +2696,9 @@ private struct CheckInPage: View {
         func range(_ window: CheckInWindow) -> String {
             "\(window.start.formatted(.dateTime.month(.abbreviated).day()))–\(window.end.formatted(.dateTime.month(.abbreviated).day()))"
         }
-        let displayRate = displayWeight(rate)
-        let displayTarget = displayWeight(target)
-        return "Compared: prior 7 days \(range(windows.prior)) (trend \(displayWeight(priorMedian).cleanNumber) \(weightUnit)) → last 7 days \(range(windows.current)) (trend \(displayWeight(currentMedian).cleanNumber) \(weightUnit)). Rate \(displayRate >= 0 ? "+" : "")\(displayRate.cleanNumber) \(weightUnit)/week; target \(displayTarget >= 0 ? "+" : "")\(displayTarget.cleanNumber) \(weightUnit)/week."
+        let displayRate = displayWeight(rate, isMetric: isMetricWeight)
+        let displayTarget = displayWeight(target, isMetric: isMetricWeight)
+        return "Compared: prior 7 days \(range(windows.prior)) (trend \(displayWeight(priorMedian, isMetric: isMetricWeight).cleanNumber) \(weightUnit)) → last 7 days \(range(windows.current)) (trend \(displayWeight(currentMedian, isMetric: isMetricWeight).cleanNumber) \(weightUnit)). Rate \(displayRate >= 0 ? "+" : "")\(displayRate.cleanNumber) \(weightUnit)/week; target \(displayTarget >= 0 ? "+" : "")\(displayTarget.cleanNumber) \(weightUnit)/week."
     }
 
     /// The typed suggestion is valid when blank (deliberately no
@@ -2842,11 +2836,11 @@ private struct CheckInPage: View {
                         if editingRecord == nil {
                             VStack(spacing: 0) {
                                 if let priorMedian = windows.prior.medianLbs, let currentMedian = windows.current.medianLbs, let target = targetRate {
-                                    wkcRow(label: "Prior 7 days", value: "\(displayWeight(priorMedian).cleanNumber) \(weightUnit)", isFirst: true)
-                                    wkcRow(label: "Last 7 days", value: "\(displayWeight(currentMedian).cleanNumber) \(weightUnit)")
-                                    let rate = displayWeight(evaluation.ratePerWeek ?? (currentMedian - priorMedian))
+                                    wkcRow(label: "Prior 7 days", value: "\(displayWeight(priorMedian, isMetric: isMetricWeight).cleanNumber) \(weightUnit)", isFirst: true)
+                                    wkcRow(label: "Last 7 days", value: "\(displayWeight(currentMedian, isMetric: isMetricWeight).cleanNumber) \(weightUnit)")
+                                    let rate = displayWeight(evaluation.ratePerWeek ?? (currentMedian - priorMedian), isMetric: isMetricWeight)
                                     wkcRow(label: "Rate", value: "\(rate >= 0 ? "+" : "")\(rate.cleanNumber) \(weightUnit)/week")
-                                    wkcRow(label: "Target rate", value: "\(displayWeight(target) >= 0 ? "+" : "")\(displayWeight(target).cleanNumber) \(weightUnit)/week")
+                                    wkcRow(label: "Target rate", value: "\(displayWeight(target, isMetric: isMetricWeight) >= 0 ? "+" : "")\(displayWeight(target, isMetric: isMetricWeight).cleanNumber) \(weightUnit)/week")
                                 }
                             }
                             .padding(.top, 15)
@@ -2876,7 +2870,7 @@ private struct CheckInPage: View {
                             .padding(.top, 12)
                         }
                         // Confidence note (D28, `.wkc-conf`).
-                        Text("Rates within ±\(displayWeight(0.2).cleanNumber) \(weightUnit)/week of your target count as on track. Advisory only — nothing changes automatically.")
+                        Text("Rates within ±\(displayWeight(0.2, isMetric: isMetricWeight).cleanNumber) \(weightUnit)/week of your target count as on track. Advisory only — nothing changes automatically.")
                             .font(.system(size: PlatonType.sub, weight: .medium))
                             .lineSpacing(14 * 0.5)
                             .foregroundStyle(PlatonColor.muted)

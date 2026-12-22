@@ -71,6 +71,10 @@ targets:
       # corrected catalogue rows). REGEN REQUIRED.
       - path: Platon/Resources/barcode-reconciliation.json
         buildPhase: resources
+      # Patch 419: exact-name index sidecar (hash -> rowid),
+      # retires 500k-row exact scans. REGEN REQUIRED.
+      - path: Platon/Resources/food-exact-index.bin
+        buildPhase: resources
       - path: Platon/Resources/Legal
         type: folder
         buildPhase: resources

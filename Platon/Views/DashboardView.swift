@@ -260,9 +260,9 @@ struct DashboardView: View {
     ///   program day's name, else empty. Computed but NOT
     ///   rendered: the v.126 JS week strip renders no label
     ///   (clean week rule) — removed per user decision Nov 30.
-    private func weekDayState(for day: Date, taskDays: Set<Date>, program: TrainingProgram?) -> (isDone: Bool, isRest: Bool, isMissed: Bool, whatLabel: String) {
+    private func weekDayState(for day: Date, taskDayStarts: Set<Date>, sessionByDay: [Date: WorkoutSession], program: TrainingProgram?) -> (isDone: Bool, isRest: Bool, isMissed: Bool, whatLabel: String) {
         let weekday = Calendar.current.component(.weekday, from: day)
-        let session = sessions.first { $0.date.isSameDay(as: day) }
+        let session = sessionByDay[day.dayStart]
         let programDay = program?.day(forWeekday: weekday)
         let isRest = programDay?.isRest ?? (program == nil ? true : (session == nil && weekday == 1))
         // Patch 100 (M33 hardening): same-day comparison,
@@ -272,7 +272,7 @@ struct DashboardView: View {
         // days keeps the strip from missing a completed day if
         // the two calendars ever produce different midnight
         // instants. Identical when they agree.
-        let isDone = day.dayStart <= Date().dayStart && taskDays.contains { $0.isSameDay(as: day) }
+        let isDone = day.dayStart <= Date().dayStart && taskDayStarts.contains(day.dayStart)
         let isMissed = !isDone && day.dayStart < Date().dayStart
         let whatLabel: String
         if isRest {
@@ -1383,8 +1383,19 @@ struct DashboardView: View {
         let program = activeProgram
         snap.streak = currentStreak(loggedDays: taskDays, today: Date())
         snap.weekDays = weekDays
+        // Patch 419 (speed list #6): bucket once — the week
+        // strip used to scan all sessions + task days for
+        // each of 7 days (plus the selected day again).
+        // First session per day wins, as `sessions.first`
+        // did; task days normalize through `dayStart`, the
+        // same-day comparison Patch 100 M33 required.
+        var sessionByDay: [Date: WorkoutSession] = [:]
+        for session in sessions where sessionByDay[session.date.dayStart] == nil {
+            sessionByDay[session.date.dayStart] = session
+        }
+        let taskDayStarts = Set(taskDays.map { $0.dayStart })
         snap.weekStates = snap.weekDays.map {
-            weekDayState(for: $0, taskDays: taskDays, program: program)
+            weekDayState(for: $0, taskDayStarts: taskDayStarts, sessionByDay: sessionByDay, program: program)
         }
         snap.weekTitle = weekTitle
         snap.weekRangeLabel = weekRangeLabel
@@ -1401,7 +1412,7 @@ struct DashboardView: View {
         snap.checklistRowCount = 3 + ((snap.mesocycleDue || snap.mesocycleDone) ? 1 : 0) + (snap.checkInDue ? 1 : 0)
         snap.weightRowTitle = weightRowTitle
         snap.weightRowSubline = weightRowSubline
-        let selectedState = weekDayState(for: selectedDay, taskDays: taskDays, program: program)
+        let selectedState = weekDayState(for: selectedDay, taskDayStarts: taskDayStarts, sessionByDay: sessionByDay, program: program)
         snap.workoutRowSubline = workoutRowSubline(state: selectedState, workoutDone: snap.workoutDone)
         let target = calorieTarget
         snap.nutritionRowSubline = nutritionRowSubline(calories: calories, target: target)

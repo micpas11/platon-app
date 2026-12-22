@@ -361,7 +361,6 @@ struct FoodSearchView: View {
     /// How much of this page the on-screen keyboard covers, in
     /// points, as reported by `KeyboardOverlapReader` (0 with
     /// the keyboard down or a hardware keyboard attached).
-    @State private var searchKeyboardHeight: CGFloat = 0
 
     /// Whether the on-screen keyboard is up at all, as reported
     /// by `KeyboardOverlapReader` from the keyboard guide's own
@@ -379,9 +378,6 @@ struct FoodSearchView: View {
     /// it. In steady state the overlap is 0 (the container ends
     /// at the keyboard's top edge), so the pill sits 12pt above
     /// that edge.
-    private var searchKeyboardLift: CGFloat {
-        searchKeyboardHeight > 0.5 ? searchKeyboardHeight : 0
-    }
 
     /// Whether the "Log items (N)" footer is showing (same
     /// condition as the safeAreaInset footer below): the Done
@@ -1555,7 +1551,6 @@ struct FoodSearchView: View {
                 // driven by keyboard-up: the container shrinks
                 // to the keyboard's top edge, so the overlap
                 // alone reads zero once the keyboard settles.
-                .background(KeyboardOverlapReader(overlap: $searchKeyboardHeight, isKeyboardUp: $isSearchKeyboardUp))
                 // Patch 104.1: no notification observer and no
                 // toolbar of any kind — the Patch 91.7 ban
                 // stands. The lift animates with a fixed
@@ -1576,11 +1571,14 @@ struct FoodSearchView: View {
                 // keyed on the lift cross-faded branch swaps
                 // and row swaps while the keyboard settled,
                 // ghosting old text over new.
-                .overlay(alignment: .bottomTrailing) {
+                .keyboardFloating(isKeyboardUp: $isSearchKeyboardUp) { lift in
                     if isSearchKeyboardUp {
                         searchDonePill
                             .padding(.trailing, PlatonLayout.margin)
-                            .offset(y: -(searchKeyboardLift + 12 + (isQueueFooterVisible ? 56 : 0)))
+                            // Patch 419: layer overlays bottom;
+                            // pill stays trailing as before.
+                            .frame(maxWidth: .infinity, alignment: .trailing)
+                            .offset(y: -(lift + 12 + (isQueueFooterVisible ? 56 : 0)))
                             .transition(.identity) // Patch 364: no cross-fade ghost
                             // Patch 129: the lift animates with
                             // a fixed 0.25s ease-out, scoped to
@@ -1590,7 +1588,7 @@ struct FoodSearchView: View {
                             // with the keyboard, so the pill
                             // glides rather than jumps, and
                             // nothing else on the page animates.
-                            .animation(PlatonMotion.keyboard, value: searchKeyboardLift)
+                            .animation(PlatonMotion.keyboard, value: lift)
                     }
                 }
                 .platonSheetTopChrome(title: "Add to \(meal.label)", paintsField: false)
@@ -3355,14 +3353,10 @@ private struct QuickLogPage: View {
     /// never by the lift (the container shrinks to the
     /// keyboard's top edge in sheet flows, so the steady-state
     /// overlap reads zero).
-    @State private var quickLogKeyboardHeight: CGFloat = 0
     @State private var isQuickLogKeyboardUp = false
 
     /// The Done pill's lift: the reported overlap, with the
     /// same 0.5pt threshold Patch 104.3 uses.
-    private var quickLogKeyboardLift: CGFloat {
-        quickLogKeyboardHeight > 0.5 ? quickLogKeyboardHeight : 0
-    }
 
     /// Validation message, or nil when the form is valid: the name
     /// defaults to "Quick log" when blank (Patch 120, N-10 — the
@@ -3452,7 +3446,6 @@ private struct QuickLogPage: View {
         // by keyboard-up (see `isQuickLogKeyboardUp`): the
         // container shrinks to the keyboard's top edge, so the
         // overlap alone reads zero once the keyboard settles.
-        .background(KeyboardOverlapReader(overlap: $quickLogKeyboardHeight, isKeyboardUp: $isQuickLogKeyboardUp))
         // Patch 150 (F103): the floating Done pill ONLY — no
         // floating copy of the Log button. Quick Log is a save
         // surface, and the standing pill rule gives a save
@@ -3471,13 +3464,13 @@ private struct QuickLogPage: View {
         // Add Food / Add Beverage rule (Patches 212/213)
         // applied to Quick Log. The in-flow button remains
         // for the keyboard-down state.
-        .overlay(alignment: .bottom) {
+        .keyboardFloating(isKeyboardUp: $isQuickLogKeyboardUp) { lift in
             if isQuickLogKeyboardUp && fieldFocused {
                 quickLogButton
                     .padding(.horizontal, PlatonLayout.margin)
-                    .offset(y: -(quickLogKeyboardLift + 12))
+                    .offset(y: -(lift + 12))
                     .transition(.identity) // Patch 364: no cross-fade ghost
-                    .animation(PlatonMotion.keyboard, value: quickLogKeyboardLift)
+                    .animation(PlatonMotion.keyboard, value: lift)
             }
         }
         // No keyboard Done toolbar (Patch 91.7, user-directed):
@@ -3641,14 +3634,10 @@ struct CustomFoodPage: View {
     /// never by the lift (the container shrinks to the
     /// keyboard's top edge in sheet flows, so the steady-state
     /// overlap reads zero).
-    @State private var customFoodKeyboardHeight: CGFloat = 0
     @State private var isCustomFoodKeyboardUp = false
 
     /// The floating pills' lift: the reported overlap, with
     /// the same 0.5pt threshold Patch 104.3 uses.
-    private var customFoodKeyboardLift: CGFloat {
-        customFoodKeyboardHeight > 0.5 ? customFoodKeyboardHeight : 0
-    }
 
     /// The unit picker uses the same unit set Add Food offers
     /// (the serving unit first, then the mass/volume units), so
@@ -3868,7 +3857,6 @@ struct CustomFoodPage: View {
         // by keyboard-up (see `isCustomFoodKeyboardUp`): the
         // container shrinks to the keyboard's top edge, so the
         // overlap alone reads zero once the keyboard settles.
-        .background(KeyboardOverlapReader(overlap: $customFoodKeyboardHeight, isKeyboardUp: $isCustomFoodKeyboardUp))
         // Patch 105: the floating copy of the primary save
         // action plus the Done pill, offset to sit directly
         // above the keyboard — the reported overlap plus a 12pt
@@ -3878,21 +3866,21 @@ struct CustomFoodPage: View {
         // padding) carries the lift, so only the buttons' own
         // rects are tappable. No toolbar of any kind — the
         // Patch 91.7 ban stands.
-        .overlay(alignment: .bottom) {
+        .keyboardFloating(isKeyboardUp: $isCustomFoodKeyboardUp) { lift in
             if isCustomFoodKeyboardUp {
                 HStack(alignment: .bottom, spacing: 10) {
                     floatingCustomFoodButton
                     customFoodDonePill
                 }
                 .padding(.horizontal, PlatonLayout.margin)
-                .offset(y: -(customFoodKeyboardLift + 12))
+                .offset(y: -(lift + 12))
                 .transition(.identity) // Patch 364: no cross-fade ghost
                 // Patch 252: lift animation scoped to the floating
                 // button(s) — container-level animation (Patch 104.3/105)
                 // cross-faded scroll content while the keyboard settled,
                 // ghosting/duplicating rows and the in-flow button
                 // (user videos Dec 15, 2026; same root as Patch 129).
-                .animation(PlatonMotion.keyboard, value: customFoodKeyboardLift)
+                .animation(PlatonMotion.keyboard, value: lift)
             }
         }
         // No Cancel item (UM-22): pushed page, the chrome bar's

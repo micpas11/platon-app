@@ -332,6 +332,93 @@ public struct FoodItem: Codable, Identifiable, Hashable, Sendable {
 /// Note: the XcodeGen project must include `Platon/Resources` as a
 /// resource bundle so `Bundle.main` can find `foods.sqlite` at runtime
 /// (explicit `project.yml` entry; regeneration required).
+/// Patch 419 (speed list #2): exact-name index sidecar.
+/// `foods` has no (name) or (source, name) index, so every
+/// exact resolution was a 500,000-row scan (Patch 399
+/// memoized repeats, but first resolutions still scanned).
+/// Rebuilding foods.sqlite with both indexes adds ~48 MB
+/// to a 221 MB LFS file. Instead this 12 MB sidecar ships
+/// two sorted (FNV-1a-64 hash, rowid) arrays — by name and
+/// by source+name — generated from the shipped catalogue.
+/// Lookup binary-searches the hash, then verifies the
+/// fetched row's name/source exactly, so a hash collision
+/// can only cost an extra row fetch, never a wrong food.
+/// Missing/corrupt sidecar falls back to the old scans.
+enum ExactFoodIndex {
+    private static let data: Data? = {
+        guard let url = Bundle.main.url(
+            forResource: "food-exact-index", withExtension: "bin"),
+              let data = try? Data(contentsOf: url, options: .mappedIfSafe),
+              data.count >= 8 else { return nil }
+        let nameCount = data.withUnsafeBytes {
+            $0.loadUnaligned(fromByteOffset: 0, as: UInt32.self)
+        }
+        let keyCount = data.withUnsafeBytes {
+            $0.loadUnaligned(fromByteOffset: 4, as: UInt32.self)
+        }
+        guard data.count == 8 + (Int(nameCount) + Int(keyCount)) * 12
+        else { return nil }
+        return data
+    }()
+
+    static var isAvailable: Bool { data != nil }
+
+    private static func fnv1a(_ text: String) -> UInt64 {
+        var hash: UInt64 = 14695981039346656037
+        for byte in text.utf8 {
+            hash ^= UInt64(byte)
+            hash &*= 1099511628211
+        }
+        return hash
+    }
+
+    /// Candidate rowids for a hash, ascending (entries sort
+    /// by hash then rowid), or nil when the sidecar is
+    /// unavailable. Empty means: definitely no such row.
+    private static func candidates(
+        hash: UInt64, section: Int
+    ) -> [Int64]? {
+        guard let data else { return nil }
+        return data.withUnsafeBytes { raw in
+            let nameCount = Int(raw.loadUnaligned(
+                fromByteOffset: 0, as: UInt32.self))
+            let keyCount = Int(raw.loadUnaligned(
+                fromByteOffset: 4, as: UInt32.self))
+            let count = section == 0 ? nameCount : keyCount
+            let base = 8 + (section == 0 ? 0 : nameCount * 12)
+            func entryHash(_ index: Int) -> UInt64 {
+                raw.loadUnaligned(
+                    fromByteOffset: base + index * 12, as: UInt64.self)
+            }
+            var low = 0
+            var high = count
+            while low < high {
+                let mid = (low + high) / 2
+                if entryHash(mid) < hash { low = mid + 1 } else { high = mid }
+            }
+            var rowids: [Int64] = []
+            var index = low
+            while index < count, entryHash(index) == hash {
+                rowids.append(Int64(raw.loadUnaligned(
+                    fromByteOffset: base + index * 12 + 8,
+                    as: UInt32.self)))
+                index += 1
+            }
+            return rowids
+        }
+    }
+
+    static func nameCandidates(_ name: String) -> [Int64]? {
+        candidates(hash: fnv1a(name), section: 0)
+    }
+
+    static func sourceNameCandidates(
+        source: String, name: String
+    ) -> [Int64]? {
+        candidates(hash: fnv1a(source + "\u{01}" + name), section: 1)
+    }
+}
+
 public enum FoodDatabase {
 
     /// The bundled database is usable: resource present, opened
@@ -578,7 +665,24 @@ public enum FoodDatabase {
                     guard parts.count == 2 else { return nil }
                     return (source: parts[0], name: parts[1])
                 }
-                if !pairs.isEmpty {
+                if !pairs.isEmpty, ExactFoodIndex.isAvailable {
+                    // Patch 419: every matching row per pair
+                    // via the sidecar (favorites list all
+                    // duplicates, as the scan did).
+                    for pair in pairs {
+                        guard let candidates =
+                            ExactFoodIndex.sourceNameCandidates(
+                                source: pair.source, name: pair.name)
+                        else { continue }
+                        for rowid in candidates {
+                            if let row = foodRowLocked(db: db, rowid: rowid),
+                               row.item.source == pair.source,
+                               row.item.name == pair.name {
+                                favoriteRows.append(row)
+                            }
+                        }
+                    }
+                } else if !pairs.isEmpty {
                     let conditions = pairs.map { _ in "(source = ? AND name = ?)" }.joined(separator: " OR ")
                     let rows = sqliteQuery(db, sql: "SELECT \(foodColumns) FROM foods WHERE \(conditions) ORDER BY rowid", bind: { statement in
                         var index: Int32 = 1
@@ -716,6 +820,57 @@ public enum FoodDatabase {
         return stripped
     }
 
+    /// Patch 419: one row by rowid (primary-key fetch).
+    private static func foodRowLocked(
+        db: OpaquePointer, rowid: Int64
+    ) -> (rowid: Int64, item: FoodItem)? {
+        sqliteQuery(
+            db,
+            sql: "SELECT \(foodColumns) FROM foods WHERE rowid = ?",
+            bind: { sqlite3_bind_int64($0, 1, rowid) },
+            map: { statement in
+                (rowid: sqlite3_column_int64(statement, 26),
+                 item: foodItem(from: statement))
+            }
+        ).first
+    }
+
+    /// Patch 419: first exact-name row via the sidecar
+    /// index. Outer nil = index unavailable (caller falls
+    /// back to the scan); inner nil = definitely no match.
+    /// Candidates ascend by rowid, so the first verified
+    /// match is the bundle-order first the scan returned.
+    private static func firstIndexedNameLocked(
+        db: OpaquePointer, name: String
+    ) -> (rowid: Int64, item: FoodItem)?? {
+        guard let candidates = ExactFoodIndex.nameCandidates(name)
+        else { return nil }
+        for rowid in candidates {
+            if let row = foodRowLocked(db: db, rowid: rowid),
+               row.item.name == name {
+                return .some(row)
+            }
+        }
+        return .some(nil)
+    }
+
+    /// Patch 419: first exact source+name row via the
+    /// sidecar index; same nil convention as above.
+    private static func firstIndexedSourceNameLocked(
+        db: OpaquePointer, source: String, name: String
+    ) -> (rowid: Int64, item: FoodItem)?? {
+        guard let candidates = ExactFoodIndex.sourceNameCandidates(
+            source: source, name: name)
+        else { return nil }
+        for rowid in candidates {
+            if let row = foodRowLocked(db: db, rowid: rowid),
+               row.item.source == source, row.item.name == name {
+                return .some(row)
+            }
+        }
+        return .some(nil)
+    }
+
     /// The bundled entry a stored `foodKey` points at, or nil.
     /// A foodKey is a barcode when the food had one, else
     /// `"source:name"` (see `FoodItem.foodKey`). Used on the
@@ -758,6 +913,11 @@ public enum FoodDatabase {
         // carries the Custom food source, so this stays nil
         // there; the strip keeps the shape honest).
         let name = parts[1].split(separator: "|", maxSplits: 1).map(String.init).first ?? parts[1]
+        // Patch 419: sidecar index first; scan is fallback.
+        if let indexed = firstIndexedSourceNameLocked(
+            db: db, source: parts[0], name: name) {
+            return indexed?.item
+        }
         let rows = sqliteQuery(db, sql: "SELECT \(foodColumns) FROM foods WHERE source = ? AND name = ? ORDER BY rowid LIMIT 1", bind: { statement in
             sqliteBindText(statement, 1, parts[0])
             sqliteBindText(statement, 2, name)
@@ -827,6 +987,21 @@ public enum FoodDatabase {
             }
         }
         guard !unresolved.isEmpty else { return byName }
+        // Patch 419: sidecar index per name; the IN scan
+        // below is only the missing-sidecar fallback.
+        if ExactFoodIndex.isAvailable {
+            for name in unresolved {
+                if let indexed = firstIndexedNameLocked(db: db, name: name),
+                   let row = indexed {
+                    byName[name] = row
+                    exactNameCache[name] = row
+                } else {
+                    exactNameMisses.insert(name)
+                }
+            }
+            trimExactCachesIfNeeded()
+            return byName
+        }
         let placeholders = unresolved.map { _ in "?" }.joined(separator: ",")
         let rows = sqliteQuery(db, sql: "SELECT \(foodColumns) FROM foods WHERE rowid IN (SELECT MIN(rowid) FROM foods WHERE name IN (\(placeholders)) GROUP BY name) ORDER BY rowid", bind: { statement in
             for (offset, name) in unresolved.enumerated() {
@@ -876,7 +1051,21 @@ public enum FoodDatabase {
                 let name = parts[1].split(separator: "|", maxSplits: 1).map(String.init).first ?? parts[1]
                 pairs.append((key: key, source: parts[0], name: name))
             }
-            if !pairs.isEmpty {
+            if !pairs.isEmpty, ExactFoodIndex.isAvailable {
+                // Patch 419: sidecar index per pair.
+                for pair in pairs {
+                    let trimmedKey = pair.key.trimmingCharacters(
+                        in: .whitespacesAndNewlines)
+                    if let indexed = firstIndexedSourceNameLocked(
+                        db: db, source: pair.source, name: pair.name),
+                       let row = indexed {
+                        foodKeyCache[trimmedKey] = row.item
+                        resolved[pair.key] = row.item
+                    } else {
+                        foodKeyMisses.insert(trimmedKey)
+                    }
+                }
+            } else if !pairs.isEmpty {
                 let conditions = pairs.map { _ in "(source = ? AND name = ?)" }.joined(separator: " OR ")
                 let rows = sqliteQuery(db, sql: "SELECT \(foodColumns) FROM foods WHERE rowid IN (SELECT MIN(rowid) FROM foods WHERE \(conditions) GROUP BY source, name) ORDER BY rowid", bind: { statement in
                     var index: Int32 = 1
@@ -2369,7 +2558,7 @@ enum DrinkCatalog {
     /// is the stable row identity (Patch 130.1): name + brand is
     /// NOT unique — 8,420 shipped rows share a (name, brand)
     /// pair — so row identity can never key on name + brand.
-    typealias Row = (rowid: Int64, name: String, amountOz: Double, category: String?, brand: String?)
+    typealias Row = (rowid: Int64, name: String, amountOz: Double, category: String?, brand: String?, foldedName: String)
 
     /// All bundled drinks, in bundle (rowid) order. Returns `[]`
     /// if the database is unavailable; the caller falls back to
@@ -2378,9 +2567,9 @@ enum DrinkCatalog {
         BundledSQLiteStore.withDatabase { db in
             sqliteQuery(
                 db,
-                sql: "SELECT name, brand, category, defaultAmountOz, unit, rowid FROM drinks ORDER BY rowid",
+                sql: "SELECT name, brand, category, defaultAmountOz, unit, search_name, rowid FROM drinks ORDER BY rowid",
                 bind: { _ in },
-                map: { drinkRow(from: $0, rowidColumn: 5) }
+                map: { drinkRow(from: $0, rowidColumn: 6, foldedColumn: 5) }
             )
         } ?? []
     }
@@ -2395,7 +2584,7 @@ enum DrinkCatalog {
     /// SELECT: 5 for `loadAllDrinks`, 8 for the tiered fetches
     /// (`drinkColumns`). The rowid rides the row so the picker
     /// can key rows on it (Patch 130.1).
-    private static func drinkRow(from statement: OpaquePointer, rowidColumn: Int32) -> Row? {
+    private static func drinkRow(from statement: OpaquePointer, rowidColumn: Int32, foldedColumn: Int32) -> Row? {
         let name = sqliteColumnText(statement, 0) ?? ""
         let brandRaw = sqliteColumnText(statement, 1)?.trimmingCharacters(in: .whitespacesAndNewlines)
         let brand = (brandRaw?.isEmpty == true) ? nil : brandRaw
@@ -2403,7 +2592,18 @@ enum DrinkCatalog {
         let amount = sqlite3_column_double(statement, 3)
         let unit = sqliteColumnText(statement, 4) ?? ""
         guard unit.lowercased() == "oz", !name.isEmpty, amount > 0 else { return nil }
-        return (rowid: sqlite3_column_int64(statement, rowidColumn), name: name, amountOz: amount, category: category, brand: brand)
+        // Patch 419 (speed list #4): the stored search_name
+        // IS the Swift fold for ASCII names (verified on all
+        // 128,934 ASCII rows of the shipped catalogue), so
+        // loading the snapshot no longer folds 130k names.
+        // Non-ASCII names (1,224 rows) keep the Swift fold:
+        // the harvest fold and `foldedSearchText` differ
+        // there (Thai/Cyrillic), and favorite matching must
+        // not change for those rows.
+        let foldedName = name.utf8.allSatisfy { $0 < 128 }
+            ? (sqliteColumnText(statement, foldedColumn) ?? foldedSearchText(name))
+            : foldedSearchText(name)
+        return (rowid: sqlite3_column_int64(statement, rowidColumn), name: name, amountOz: amount, category: category, brand: brand, foldedName: foldedName)
     }
 
     /// Ranked drink search, in the same shape as `FoodDatabase.search`:
@@ -2443,7 +2643,7 @@ enum DrinkCatalog {
     }
 
     private static func lightDrinkRow(from statement: OpaquePointer) -> LightDrinkRow? {
-        guard let row = drinkRow(from: statement, rowidColumn: 8) else { return nil }
+        guard let row = drinkRow(from: statement, rowidColumn: 8, foldedColumn: 5) else { return nil }
         // Column order: 0 name, 1 brand, 2 category,
         // 3 defaultAmountOz, 4 unit, 5 search_name,
         // 6 search_brand, 7 search_category, 8 rowid.

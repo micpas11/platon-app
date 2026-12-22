@@ -954,9 +954,6 @@ struct WeightChartView: View {
     @Query private var profiles: [Profile]
     private var isMetric: Bool { profiles.first?.unitsWeight == .kilograms }
     private var weightUnit: String { isMetric ? "kg" : "lbs" }
-    private func displayWeight(_ lbs: Double) -> Double {
-        isMetric ? lbsToKg(lbs) : lbs
-    }
 
     /// Patch 262 (charts rec 3): long ranges bucket to weekly
     /// medians instead of plotting hundreds of weigh-in dots.
@@ -996,8 +993,8 @@ struct WeightChartView: View {
             return allBuckets.enumerated().compactMap { index, bucket -> ChartPoint? in
                 guard rangeStart == nil || bucket.centreDate >= rangeStart! else { return nil }
                 return (date: bucket.centreDate,
-                        weight: displayWeight(bucket.medianLbs),
-                        trend: displayWeight(trendValues[index]),
+                        weight: displayWeight(bucket.medianLbs, isMetric: isMetric),
+                        trend: displayWeight(trendValues[index], isMetric: isMetric),
                         weekStart: bucket.weekStart,
                         loggedDays: bucket.loggedDays)
             }
@@ -1009,8 +1006,8 @@ struct WeightChartView: View {
         return past.enumerated().compactMap { index, entry -> ChartPoint? in
             guard rangeStart == nil || entry.date >= rangeStart! else { return nil }
             return (date: entry.date,
-                    weight: displayWeight(entry.weightLbs),
-                    trend: displayWeight(trendValues[index]),
+                    weight: displayWeight(entry.weightLbs, isMetric: isMetric),
+                    trend: displayWeight(trendValues[index], isMetric: isMetric),
                     weekStart: nil,
                     loggedDays: nil)
         }
@@ -1432,9 +1429,6 @@ struct WeightChangeTableView: View {
     @Query private var profiles: [Profile]
     private var isMetric: Bool { profiles.first?.unitsWeight == .kilograms }
     private var weightUnit: String { isMetric ? "kg" : "lbs" }
-    private func displayWeight(_ lbs: Double) -> Double {
-        isMetric ? lbsToKg(lbs) : lbs
-    }
 
     // Patch 261: static formatters (were rebuilt per row).
     private static let rangeLabelFormatter: DateFormatter = {
@@ -1551,7 +1545,7 @@ struct WeightChangeTableView: View {
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            Text("\(row.medianLbs.isFinite ? String(format: "%.1f", displayWeight(row.medianLbs)) : "—") \(weightUnit)")
+            Text("\(row.medianLbs.isFinite ? String(format: "%.1f", displayWeight(row.medianLbs, isMetric: isMetric)) : "—") \(weightUnit)")
                 .font(.system(size: PlatonType.body, weight: .bold))
                 .monospacedDigit()
                 .lineLimit(1)
@@ -1572,7 +1566,7 @@ struct WeightChangeTableView: View {
             HStack(spacing: 3) {
                 Image(systemName: change == 0 ? "minus" : change > 0 ? "arrow.up.right" : "arrow.down.right")
                     .font(.system(size: PlatonType.caption, weight: .bold))
-                Text(abs(displayWeight(change)).cleanNumber)
+                Text(abs(displayWeight(change, isMetric: isMetric)).cleanNumber)
                     .font(.system(size: PlatonType.footnote, weight: .bold))
                     .monospacedDigit()
                     .lineLimit(1)

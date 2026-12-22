@@ -76,24 +76,10 @@ struct WrapUpView: View {
     var workoutName: String
     var durationMinutes: Int?
     var workingVolume: Double
-    var personalRecords: [String]
-    var perExerciseComparison: [(exerciseName: String, summary: String)]
-    /// Per-exercise volumes (V-54), parallel to
-    /// `perExerciseComparison` (same order, same count),
-    /// supplied by the caller — this view never recomputes
-    /// volumes. Each entry: the current session's counting
-    /// volume, the previous session's counting volume (nil
-    /// when there is none to compare), and whether the
-    /// exercise is new to this workout. The % in each row is
-    /// rendered from these values only; an estimated-1RM %
-    /// or best-set product would be the wrong quantity.
-    var perExerciseVolume: [(vol: Double, prevVol: Double?, isNew: Bool)] = []
     /// Whether any prior completion of this workout exists
     /// (the reference `wrapData.hasPrev`), supplied by the
     /// caller alongside the volumes.
     var hasPreviousCompletion: Bool = true
-    var completionCount: Int
-    var trendPoints: [(date: Date, volume: Double)]
     /// The workout's date, for the date label
     /// (reference `dateLabelFor`, L36457: "Mon D, YYYY").
     /// Nil omits the label — FLAGGED: the reference always
@@ -111,16 +97,10 @@ struct WrapUpView: View {
     /// only). Selects the empty-exercises note variant. Nil
     /// (unwired caller) reads as the no-sets variant.
     var anyLoggedSets: Bool? = nil
-    /// The reference `wrapData.prCount` (L37909–L37910):
-    /// exercises whose best set beat the previous best-ever
-    /// set. Nil falls back to counting `personalRecords`
-    /// entries that are not "first logged best" records (the
-    /// reference PR test needs a previous best to beat, so
-    /// first-logged-best records are not PRs).
-    var prCount: Int? = nil
-    /// Reference-faithful row source (see
-    /// `WrapUpExerciseRow`). Nil renders from the legacy pair.
-    var rows: [WrapUpExerciseRow]? = nil
+    /// Row source (see `WrapUpExerciseRow`). Patch 419:
+    /// non-optional — the legacy comparison/volume pair it
+    /// replaced was built in finish() and never rendered.
+    var rows: [WrapUpExerciseRow]
     /// Whether every set in the finished session was ticked
     /// complete, supplied by the caller. Gates the "all sets
     /// done" claim in the hero subline — a partial finish
@@ -546,15 +526,12 @@ struct WrapUpView: View {
     /// ("—" when no time was recorded), weight × reps otherwise.
     /// Patch 280 (W6): stored weights are pounds; kg display
     /// converts instead of relabelling the same number.
-    private func displayWeight(_ pounds: Double) -> Double {
-        weightUnit == "kg" ? pounds * 0.45359237 : pounds
-    }
 
     private func setValueText(_ detail: WrapUpSetDetail) -> String {
         if detail.isHold {
-            return detail.seconds.map { fmtMMSS(cappedInt($0)) } ?? "—"
+            return detail.seconds.map { mmssPadded(cappedInt($0)) } ?? "—"
         }
-        return "\(displayWeight(detail.weight).cleanNumber) \(weightUnit) × \(detail.reps)"
+        return "\(displayWeight(detail.weight, isMetric: weightUnit == "kg").cleanNumber) \(weightUnit) × \(detail.reps)"
     }
 
     /// The position-paired previous value for one set card:
@@ -563,10 +540,10 @@ struct WrapUpView: View {
     private func setPreviousText(_ detail: WrapUpSetDetail) -> String {
         if detail.isHold {
             guard let previousSeconds = detail.previousSeconds else { return "—" }
-            return fmtMMSS(cappedInt(previousSeconds))
+            return mmssPadded(cappedInt(previousSeconds))
         }
         guard let previousWeight = detail.previousWeight, let previousReps = detail.previousReps else { return "—" }
-        return "\(displayWeight(previousWeight).cleanNumber) \(weightUnit) × \(previousReps)"
+        return "\(displayWeight(previousWeight, isMetric: weightUnit == "kg").cleanNumber) \(weightUnit) × \(previousReps)"
     }
 
     /// Zero-padded mm:ss ("01:00"), mirroring the live
@@ -581,9 +558,6 @@ struct WrapUpView: View {
         cappedInt(floor((volume / previous - 1) * 100 + 0.5))
     }
 
-    private func fmtMMSS(_ seconds: Int) -> String {
-        "\(String(format: "%02d", seconds / 60)):\(String(format: "%02d", seconds % 60))"
-    }
 
     /// Plain-text share summary (Patch 186, veto-able payload):
     /// workout name + date, hero totals, then one line per
@@ -619,7 +593,7 @@ struct WrapUpView: View {
         let reps = sets.reduce(0) { $0 + $1.reps }
         if reps > 0 { return "\(reps) rep\(reps == 1 ? "" : "s")" }
         let seconds = cappedInt(sets.reduce(0.0) { $0 + ($1.seconds ?? 0) })
-        if seconds > 0 { return "\(seconds / 60):\(String(format: "%02d", seconds % 60)) total" }
+        if seconds > 0 { return "\(mmssShort(seconds)) total" }
         return "Bodyweight"
     }
 
@@ -690,8 +664,7 @@ struct WrapUpView: View {
     /// `rows` when supplied; from the legacy pair otherwise
     /// (see the file-header flagged ambiguity).
     private var hasCountingExercises: Bool {
-        if let rows { return !rows.isEmpty }
-        return !perExerciseComparison.isEmpty
+        !rows.isEmpty
     }
 
     /// Unified row models: the reference-faithful `rows` when
@@ -700,32 +673,9 @@ struct WrapUpView: View {
     /// entry carries no change slot. Legacy rows carry no set
     /// detail and do not expand.
     private var rowModels: [(name: String, volume: Double?, previousVolume: Double?, isNew: Bool, hasPR: Bool, sets: [WrapUpSetDetail], exerciseId: String, feedback: ExerciseFeedback?)] {
-        if let rows {
-            return rows.map {
-                (name: $0.exerciseName, volume: $0.volume, previousVolume: $0.previousVolume, isNew: $0.isNew, hasPR: $0.hasPR, sets: $0.sets, exerciseId: $0.exerciseId, feedback: $0.feedback)
-            }
+        rows.map {
+            (name: $0.exerciseName, volume: $0.volume, previousVolume: $0.previousVolume, isNew: $0.isNew, hasPR: $0.hasPR, sets: $0.sets, exerciseId: $0.exerciseId, feedback: $0.feedback)
         }
-        return perExerciseComparison.indices.map { index in
-            let row = perExerciseComparison[index]
-            if index < perExerciseVolume.count {
-                let entry = perExerciseVolume[index]
-                return (name: row.exerciseName, volume: entry.vol, previousVolume: entry.prevVol, isNew: entry.isNew, hasPR: prExerciseNames.contains(row.exerciseName), sets: [], exerciseId: "", feedback: nil)
-            }
-            return (name: row.exerciseName, volume: nil, previousVolume: nil, isNew: false, hasPR: prExerciseNames.contains(row.exerciseName), sets: [], exerciseId: "", feedback: nil)
-        }
-    }
-
-    /// Exercise names carrying a PR badge in the
-    /// "Exercise by exercise" rows, derived from the caller's
-    /// PR strings ("Name: detail" — the split is on the first
-    /// ": "). "First logged best" records are NOT PRs in the
-    /// reference (JS `pr` needs a previous best to beat), so
-    /// they carry no badge. The caller's PR test is
-    /// estimated-1RM-based while the JS test beats the previous
-    /// best-ever set by weight then reps — a caller-side
-    /// difference this view cannot see.
-    private var prExerciseNames: Set<String> {
-        Set(personalRecords.filter { !$0.contains("first logged best") }.map { splitPR($0).name })
     }
 
     /// `wrapVolText` (JS L37942–37944): rounded,
@@ -735,7 +685,7 @@ struct WrapUpView: View {
     /// values are the entered values, as the history rows
     /// label the same values.
     private func wrapVolumeText(_ volume: Double) -> String {
-        let shown = displayWeight(volume)
+        let shown = displayWeight(volume, isMetric: weightUnit == "kg")
         return (Self.volumeFormatter.string(from: NSNumber(value: shown)) ?? "\(cappedInt(shown))") + " \(weightUnit)"
     }
 
@@ -800,13 +750,6 @@ struct WrapUpView: View {
                 .foregroundStyle(PlatonColor.muted)
                 .lineLimit(1)
         }
-    }
-
-    /// Splits a builder PR string ("Name: detail") on the
-    /// first ": ". See the `prExerciseNames` note above.
-    private func splitPR(_ record: String) -> (name: String, detail: String) {
-        guard let range = record.range(of: ": ") else { return (record, "") }
-        return (String(record[..<range.lowerBound]), String(record[range.upperBound...]))
     }
 
     /// `.wrap-pr` badge (L2889–2891): 3/9 padding,

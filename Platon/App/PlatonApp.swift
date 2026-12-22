@@ -77,6 +77,13 @@ struct PlatonApp: App {
     private static let storeLogger = Logger(
         subsystem: "com.platon.app", category: "ModelStore")
 
+    /// Patch 419 (speed list #9): launch signposts, so the
+    /// next speed decision is measured, not guessed. Visible
+    /// in Instruments (os_signpost / Points of Interest);
+    /// no user data in any message.
+    static let launchSignposter = OSSignposter(
+        subsystem: "com.platon.app", category: "Launch")
+
     /// Opens the on-disk store, retrying once (a transient
     /// failure — e.g. a locked file during an update — must
     /// not strand the whole launch in memory), and only then
@@ -86,6 +93,8 @@ struct PlatonApp: App {
     /// destructive option is offered in the UI. The failure
     /// is logged with its detail and carried to the banner.
     private static func makeModelStore() -> ModelStore {
+        let signpostState = launchSignposter.beginInterval("ModelStoreOpen")
+        defer { launchSignposter.endInterval("ModelStoreOpen", signpostState) }
         let schema = Schema([
             Profile.self,
             WeighIn.self,
@@ -289,6 +298,9 @@ struct PlatonApp: App {
                 }
             }
             .onAppear {
+                // Patch 419: first-frame event (the 1.2s launch
+                // screen after this is artificial, not measured).
+                PlatonApp.launchSignposter.emitEvent("FirstFrame")
                 // Patch 100: refresh the clock on appear so a
                 // boundary crossed while backgrounded is picked
                 // up without waiting for the next tick.

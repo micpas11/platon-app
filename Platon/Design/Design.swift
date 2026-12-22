@@ -5025,6 +5025,23 @@ enum PlatonTargets {
     private static let measuredInputsLock = NSLock()
     private static var measuredInputsMemo: MeasuredInputsMemo?
 
+    /// Patch 419 (speed list #3): signature memo for the
+    /// whole TDEE chain. One Nutrition snapshot asked for
+    /// centre + macros + ranges, and each re-ran tdee()
+    /// (measured-inputs fetch + blend) — 3x per snapshot on
+    /// the most-opened tab. The signature covers every input
+    /// tdee() reads (profile fields, weight, caller cardio/
+    /// steps, calendar day, context identity); expiry matches
+    /// the measured-inputs memo's existing 5s staleness, so
+    /// no number can be staler than it already could be.
+    private struct TDEEMemo {
+        let signature: Int
+        let context: ModelContext?
+        let fetchedAt: Date
+        let tdee: Double
+    }
+    private static var tdeeMemo: TDEEMemo?
+
     /// Logged steps + cardio split for the trailing 28 days,
     /// or nil when there is no context to read from / the fetch
     /// fails. Step entries are whole-day totals: duplicates for
@@ -5111,13 +5128,53 @@ enum PlatonTargets {
               let age = profile.effectiveAgeYears, (1...120).contains(age),
               let height = profile.heightInches, height.isFinite, (24...96).contains(height),
               let weight = weightLbs, weight.isFinite, (50...600).contains(weight) else { return nil }
+        // Patch 419: only the trailing 28-day window is ever
+        // read, but callers pass all-history dicts — trim
+        // first so hashing/normalizing stays bounded as
+        // history grows. One spare day keeps the window
+        // identical to `measuredActivityCalories`.
+        let windowFloor = Calendar.current.date(
+            byAdding: .day, value: -28,
+            to: Calendar.current.startOfDay(for: Date())) ?? .distantPast
+        let cardioCaloriesByDay = cardioCaloriesByDay.filter { $0.key >= windowFloor }
+        let callerSuppliedSteps = !stepsByDay.isEmpty
+        let stepsByDay = stepsByDay.filter { $0.key >= windowFloor }
+        // Patch 419: serve the signature memo when every
+        // input matches and it is inside the same 5s window
+        // the measured-inputs memo already allows.
+        var hasher = Hasher()
+        hasher.combine(sex)
+        hasher.combine(age)
+        hasher.combine(height)
+        hasher.combine(weight)
+        hasher.combine(profile.activityLevel)
+        hasher.combine(Calendar.current.startOfDay(for: Date()))
+        for day in cardioCaloriesByDay.keys.sorted() {
+            hasher.combine(day)
+            hasher.combine(cardioCaloriesByDay[day])
+        }
+        for day in stepsByDay.keys.sorted() {
+            hasher.combine(day)
+            hasher.combine(stepsByDay[day])
+        }
+        let signature = hasher.finalize()
+        measuredInputsLock.lock()
+        if let memo = tdeeMemo,
+           memo.signature == signature,
+           memo.context === profile.modelContext,
+           Date().timeIntervalSince(memo.fetchedAt) < 5 {
+            measuredInputsLock.unlock()
+            return memo.tdee
+        }
+        measuredInputsLock.unlock()
+
         let bmr = bmrMifflin(sex: sex, ageYears: age, heightInches: height, weightLbs: weight)
         let factor = activityFactor(profile.activityLevel)
 
         var cardio = cardioCaloriesByDay
         var steps = stepsByDay
         var overlap: [Date: Double]? = nil
-        if steps.isEmpty, let fetched = fetchedMeasuredInputs(profile: profile) {
+        if !callerSuppliedSteps, steps.isEmpty, let fetched = fetchedMeasuredInputs(profile: profile) {
             steps = fetched.steps
             overlap = fetched.overlap
             if cardio.isEmpty {
@@ -5132,7 +5189,16 @@ enum PlatonTargets {
             windowDays: 28,
             stepOverlapCaloriesByDay: overlap
         )
-        return blendedTDEE(bmr: bmr, pickerFactor: factor, measured: measured).tdee
+        let result = blendedTDEE(bmr: bmr, pickerFactor: factor, measured: measured).tdee
+        measuredInputsLock.lock()
+        tdeeMemo = TDEEMemo(
+            signature: signature,
+            context: profile.modelContext,
+            fetchedAt: Date(),
+            tdee: result
+        )
+        measuredInputsLock.unlock()
+        return result
     }
 
     /// User-picked targets win when all four are set (the "Pick my

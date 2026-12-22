@@ -51,7 +51,7 @@ private enum BeverageCatalog {
     /// Patch 295: the fallback is REPORTED (`isFallback`) —
     /// a catalogue/DB failure used to present the ten basic
     /// drinks as if they were the whole list, silently.
-    static func load() -> (rows: [(rowid: Int64, name: String, amountOz: Double, category: String?, brand: String?)], isFallback: Bool) {
+    static func load() -> (rows: [(rowid: Int64, name: String, amountOz: Double, category: String?, brand: String?, foldedName: String)], isFallback: Bool) {
         let loaded = DrinkCatalog.loadAllDrinks()
         if !loaded.isEmpty { return (loaded, false) }
         return (fallbackBundledDrinks, true)
@@ -66,17 +66,17 @@ private enum BeverageCatalog {
 /// ≥ 1 as this comment previously claimed — one row sits at
 /// rowid 0, so the −1…−10 synthetics still cannot collide),
 /// so the ten rows keep unique picker identities.
-private let fallbackBundledDrinks: [(rowid: Int64, name: String, amountOz: Double, category: String?, brand: String?)] = [
-    (-1, "Water bottle", 10, "Water", nil),
-    (-2, "Water", 12, "Water", nil),
-    (-3, "Sparkling water", 12, "Water", nil),
-    (-4, "Coffee", 8, "Coffee", nil),
-    (-5, "Tea", 8, "Tea", nil),
-    (-6, "Soda", 12, "Soda", nil),
-    (-7, "Juice", 8, "Juice", nil),
-    (-8, "Milk", 8, "Milk", nil),
-    (-9, "Sports drink", 20, "Sports drink", nil),
-    (-10, "Protein shake", 12, "Shake", nil),
+private let fallbackBundledDrinks: [(rowid: Int64, name: String, amountOz: Double, category: String?, brand: String?, foldedName: String)] = [
+    (-1, "Water bottle", 10, "Water", nil, "water bottle"),
+    (-2, "Water", 12, "Water", nil, "water"),
+    (-3, "Sparkling water", 12, "Water", nil, "sparkling water"),
+    (-4, "Coffee", 8, "Coffee", nil, "coffee"),
+    (-5, "Tea", 8, "Tea", nil, "tea"),
+    (-6, "Soda", 12, "Soda", nil, "soda"),
+    (-7, "Juice", 8, "Juice", nil, "juice"),
+    (-8, "Milk", 8, "Milk", nil, "milk"),
+    (-9, "Sports drink", 20, "Sports drink", nil, "sports drink"),
+    (-10, "Protein shake", 12, "Shake", nil, "protein shake"),
 ]
 
 /// Millilitres-per-fluid-ounce lives in the single shared token
@@ -128,7 +128,7 @@ private struct DrinkCatalogueSnapshot: Sendable {
                 defaultOz: drink.amountOz,
                 category: drink.category,
                 brand: drink.brand,
-                foldedName: foldedDrinkName(drink.name)
+                foldedName: drink.foldedName
             )
         }, isFallback: loaded.isFallback)
     }
@@ -1464,14 +1464,10 @@ private struct BeverageDetailPage: View {
     /// never by the lift (the container shrinks to the
     /// keyboard's top edge in sheet flows, so the steady-state
     /// overlap reads zero).
-    @State private var beverageKeyboardHeight: CGFloat = 0
     @State private var isBeverageKeyboardUp = false
 
     /// The floating pills' lift: the reported overlap, with
     /// the same 0.5pt threshold Patch 104.3 uses.
-    private var beverageKeyboardLift: CGFloat {
-        beverageKeyboardHeight > 0.5 ? beverageKeyboardHeight : 0
-    }
     /// Prefill guard (Patch 93.4): the `onAppear` prefill below
     /// runs once per page lifetime. Without it, returning from
     /// the pencil flow in edit-entry mode — where the covered
@@ -1834,7 +1830,6 @@ private struct BeverageDetailPage: View {
         // by keyboard-up (see `isBeverageKeyboardUp`): the
         // container shrinks to the keyboard's top edge, so the
         // overlap alone reads zero once the keyboard settles.
-        .background(KeyboardOverlapReader(overlap: $beverageKeyboardHeight, isKeyboardUp: $isBeverageKeyboardUp))
         // The shared chrome above hides the system navigation
         // bar (Patch 158, W6-08). No keyboard
         // Done toolbar (Patch 91.7, user-directed): the decimal
@@ -1885,7 +1880,7 @@ private struct BeverageDetailPage: View {
         // is short, so on taller viewports the in-flow button
         // may already sit above the keyboard; the floating copy
         // still appears while typing, for one consistent rule.
-        .overlay(alignment: .bottom) {
+        .keyboardFloating(isKeyboardUp: $isBeverageKeyboardUp) { lift in
             if isBeverageKeyboardUp {
                 // Patch 212 (user, Dec 13, 2026): no Done pill
                 // beside Log Beverage — "logging the drinks is
@@ -1894,14 +1889,14 @@ private struct BeverageDetailPage: View {
                 beverageSaveButton
                     .disabled(!isAmountValid)
                     .padding(.horizontal, PlatonLayout.margin)
-                    .offset(y: -(beverageKeyboardLift + 12))
+                    .offset(y: -(lift + 12))
                     .transition(.identity) // Patch 364: no cross-fade ghost
                     // Patch 252: lift animation scoped to the floating
                     // button(s) — container-level animation (Patch 104.3/105)
                     // cross-faded scroll content while the keyboard settled,
                     // ghosting/duplicating rows and the in-flow button
                     // (user videos Dec 15, 2026; same root as Patch 129).
-                    .animation(PlatonMotion.keyboard, value: beverageKeyboardLift)
+                    .animation(PlatonMotion.keyboard, value: lift)
             }
         }
     }
@@ -2659,7 +2654,7 @@ private struct BeverageSearchView: View {
                 defaultOz: drink.amountOz,
                 category: drink.category,
                 brand: drink.brand,
-                foldedName: foldedDrinkName(drink.name),
+                foldedName: drink.foldedName,
                 foldedFavoriteSet: foldedFavoriteSet
             )
         }
@@ -3490,8 +3485,7 @@ private struct HydrationGoalDialog: View {
 
     /// Patch 142 (F104): the floating Done pill's lift — the
     /// FULL reported keyboard height, the Patch 105 pattern
-    /// the beverage and new-drink pages use (their
-    /// `beverageKeyboardLift` / `newDrinkKeyboardLift`), not
+    /// the beverage and new-drink pages use, not
     /// the dialog card's half-height lift above. The pill is
     /// an overlay on the full-tab frame, so the full height
     /// puts it directly above the keyboard, with the same
@@ -3755,14 +3749,10 @@ private struct NewDrinkPage: View {
     /// never by the lift (the container shrinks to the
     /// keyboard's top edge in sheet flows, so the steady-state
     /// overlap reads zero).
-    @State private var newDrinkKeyboardHeight: CGFloat = 0
     @State private var isNewDrinkKeyboardUp = false
 
     /// The floating pills' lift: the reported overlap, with
     /// the same 0.5pt threshold Patch 104.3 uses.
-    private var newDrinkKeyboardLift: CGFloat {
-        newDrinkKeyboardHeight > 0.5 ? newDrinkKeyboardHeight : 0
-    }
 
     /// Post-create navigation (Patch 76, H-32): the parent
     /// replaces this page in the path with the new drink's
@@ -3935,7 +3925,6 @@ private struct NewDrinkPage: View {
         // by keyboard-up (see `isNewDrinkKeyboardUp`): the
         // container shrinks to the keyboard's top edge, so the
         // overlap alone reads zero once the keyboard settles.
-        .background(KeyboardOverlapReader(overlap: $newDrinkKeyboardHeight, isKeyboardUp: $isNewDrinkKeyboardUp))
         // The shared chrome above hides the system navigation
         // bar (Patch 158, W6-08). No keyboard
         // Done toolbar (Patch 91.7, user-directed): the keyboard
@@ -3953,21 +3942,21 @@ private struct NewDrinkPage: View {
         // is short, so on taller viewports the in-flow button
         // may already sit above the keyboard; the floating copy
         // still appears while typing, for one consistent rule.
-        .overlay(alignment: .bottom) {
+        .keyboardFloating(isKeyboardUp: $isNewDrinkKeyboardUp) { lift in
             if isNewDrinkKeyboardUp {
                 HStack(alignment: .bottom, spacing: 10) {
                     newDrinkSaveButton
                     newDrinkDonePill
                 }
                 .padding(.horizontal, PlatonLayout.margin)
-                .offset(y: -(newDrinkKeyboardLift + 12))
+                .offset(y: -(lift + 12))
                 .transition(.identity) // Patch 364: no cross-fade ghost
                 // Patch 252: lift animation scoped to the floating
                 // button(s) — container-level animation (Patch 104.3/105)
                 // cross-faded scroll content while the keyboard settled,
                 // ghosting/duplicating rows and the in-flow button
                 // (user videos Dec 15, 2026; same root as Patch 129).
-                .animation(PlatonMotion.keyboard, value: newDrinkKeyboardLift)
+                .animation(PlatonMotion.keyboard, value: lift)
             }
         }
     }

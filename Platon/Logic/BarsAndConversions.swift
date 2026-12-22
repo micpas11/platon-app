@@ -111,6 +111,26 @@ public func lbsToKg(_ pounds: Double) -> Double {
     pounds * 0.45359237
 }
 
+/// Patch 419: the one display-weight conversion (was six
+/// identical private copies). Stored weights are pounds;
+/// metric display converts, never relabels.
+public func displayWeight(_ lbs: Double, isMetric: Bool) -> Double {
+    isMetric ? lbsToKg(lbs) : lbs
+}
+
+/// Patch 419: zero-padded mm:ss ("01:30") — rest countdown,
+/// rest wheel, wrap-up holds. One copy (was three).
+public func mmssPadded(_ seconds: Int) -> String {
+    "\(String(format: "%02d", seconds / 60)):\(String(format: "%02d", seconds % 60))"
+}
+
+/// Patch 419: non-padded m:ss ("1:30") — foot label, timed
+/// Previous/hold cells. Deliberately distinct from
+/// `mmssPadded`; both formats are settled display rules.
+public func mmssShort(_ seconds: Int) -> String {
+    "\(seconds / 60):\(String(format: "%02d", seconds % 60))"
+}
+
 /// Kilograms to pounds.
 public func kgToLbs(_ kilograms: Double) -> Double {
     kilograms / 0.45359237

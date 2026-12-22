@@ -15,7 +15,7 @@ import UIKit
 /// would hide the host back chevron and double the nav bar.
 /// Patch 371: profile page only — locked in edit mode behind
 /// the top-right pencil (Patch 371.1); goal + pace +
-/// activity live in their own Settings section (`goalOnly`), and the macros step is
+/// activity live on Progress (Patch 393), and the macros step is
 /// gone (Nutrition targets owns macros). First run saves the
 /// profile alone; goal/activity defaults stand until changed
 /// in Settings.
@@ -39,25 +39,12 @@ struct ProfileSetupView: View {
     /// from DashboardView. Never true together with `isFirstRun`:
     /// the pushed path is always edit mode.
     var isPushed: Bool = false
-    /// Patch 371: Settings → Your goal pushes this view in
-    /// goal-only mode — it opens on the goal/pace/activity page
-    /// and never shows the profile fields or the pencil.
-    var goalOnly: Bool = false
-
-    init(profile: Profile, isFirstRun: Bool = false, isPushed: Bool = false, goalOnly: Bool = false) {
-        self.profile = profile
-        self.isFirstRun = isFirstRun
-        self.isPushed = isPushed
-        self.goalOnly = goalOnly
-        _step = State(initialValue: goalOnly ? 2 : 1)
-    }
-
     /// Patch 371: edit-mode profile fields are locked until the
     /// top-right pencil is tapped; tapping it again validates,
     /// saves, and re-locks. First-run setup is never locked.
     @State private var isEditingProfile = false
     private var profileFieldsLocked: Bool {
-        !isFirstRun && !goalOnly && !isEditingProfile
+        !isFirstRun && !isEditingProfile
     }
     /// Edit-mode prefill runs once, on first appear: a second
     /// onAppear (e.g. returning to a pushed page) must not reload
@@ -125,7 +112,6 @@ struct ProfileSetupView: View {
     /// never touch it.
     static let firstRunNeedsProgramKey = "platon.firstRunNeedsProgram"
 
-    @State private var step = 1
     @State private var firstName: String = ""
     @State private var sex: Sex?
     @State private var ageText: String = ""
@@ -137,21 +123,10 @@ struct ProfileSetupView: View {
     @State private var heightText: String = ""
     @State private var heightCmText: String = ""
     @State private var weightText: String = ""
-    @State private var goal: Goal = .maintain
-    @State private var paceText: String = "0.5"
-    // Optional on purpose: first-run drafts start with NO activity
-    // level selected (nothing is prefilled), and step 2 requires a
-    // choice. Edit mode prefills it from the stored profile.
-    @State private var activityLevel: ActivityLevel? = nil
-    @State private var activityError: String?
     @State private var showSexRequired = false
     @State private var ageError: String?
     @State private var heightError: String?
     @State private var weightError: String?
-    @State private var paceError: String?
-    @State private var paceClampMessage: String?
-    /// Custom pace as typed, in display units; `paceText` stays lb/week.
-    @State private var customPaceText: String = ""
     /// Patch 105: keyboard lift state, mirroring Patch 104.3's
     /// `AddFoodView` wiring — the shared
     /// `KeyboardOverlapReader` reports the overlap and whether
@@ -184,8 +159,7 @@ struct ProfileSetupView: View {
                 }
             }
         }
-        .platonInstantTransition(value: step) // Patch 332: page swap cuts
-        .onAppear {
+                .onAppear {
             // Patch 359: stored current weight follows the trend
             // on every edit-mode appear, not only the first.
             syncStoredWeightToTrend()
@@ -208,7 +182,7 @@ struct ProfileSetupView: View {
     /// step 1 in edit mode keeps Cancel.
     /// The step title, shared by sheet and pushed chrome.
     private var stepTitle: String {
-        step == 2 ? "Your goal" : (isFirstRun ? "Set up your profile" : "Your profile")
+        isFirstRun ? "Set up your profile" : "Your profile"
     }
 
     /// Edit-mode fields auto-save as made once unlocked (Patch
@@ -252,7 +226,7 @@ struct ProfileSetupView: View {
     /// is unlocked already and the goal page has no lock.
     @ViewBuilder
     private var profilePencilButton: some View {
-        if !isFirstRun, !goalOnly {
+        if !isFirstRun {
             Button(action: profilePencilTapped) {
                 Image(systemName: "pencil")
                     .font(.system(size: PlatonLayout.glyphIconButton, weight: .semibold))
@@ -287,7 +261,7 @@ struct ProfileSetupView: View {
                 autoSaveProfileEdits()
                 return
             }
-            saveProfileFields(includeGoal: goalOnly)
+            saveProfileFields()
             modelContext.platonSaveChecked()
         }
     }
@@ -296,7 +270,7 @@ struct ProfileSetupView: View {
         autoSaveTask?.cancel()
         autoSaveTask = nil
         guard !isFirstRun, didLoadFromProfile, !profileFieldsLocked else { return }
-        saveProfileFields(includeGoal: goalOnly)
+        saveProfileFields()
         modelContext.platonSaveChecked()
     }
 
@@ -306,11 +280,7 @@ struct ProfileSetupView: View {
         // large title and hiding Continue behind the keyboard.
         ScrollView {
             VStack(spacing: PlatonLayout.gap) {
-                if step == 1 {
-                    stepOne
-                } else {
-                    stepTwo
-                }
+                stepOne
             }
             .padding(PlatonLayout.margin)
             // Bottom clearance for the floating tab bar when pushed
@@ -350,7 +320,7 @@ struct ProfileSetupView: View {
         // the setup gate/flow logic is untouched.
         .setupChrome(
             title: stepTitle,
-            showsBack: !(isFirstRun && step == 1),
+            showsBack: !isFirstRun,
             paintsField: isPushed,
             onBack: setupBackTapped
         ) {
@@ -393,9 +363,6 @@ struct ProfileSetupView: View {
         .onChange(of: inchesText) { _, _ in autoSaveProfileEdits() }
         .onChange(of: heightText) { old, new in syncHeightDraft(old: old, new: new) }
         .onChange(of: heightCmText) { _, _ in autoSaveProfileEdits() }
-        .onChange(of: goal) { _, _ in autoSaveProfileEdits() }
-        .onChange(of: paceText) { _, _ in autoSaveProfileEdits() }
-        .onChange(of: activityLevel) { _, _ in autoSaveProfileEdits() }
         .onDisappear { flushAutoSaveProfileEdits() }
     }
 
@@ -408,22 +375,15 @@ struct ProfileSetupView: View {
     /// tapping the pencil again. Locked, there is no button.
     private var stepPrimaryButton: some View {
         Group {
-            if step == 1, isEditingProfile {
+            if isEditingProfile {
                 Button("Save changes") {
                     saveProfileChanges()
-                }
-                .platonPrimary()
-            } else if step == 2 {
-                Button("Save") {
-                    guard validateStepTwo() else { return }
-                    flushAutoSaveProfileEdits()
-                    dismiss()
                 }
                 .platonPrimary()
             } else if isFirstRun {
                 Button("Save profile") {
                     guard validateStepOne() else { return }
-                    saveProfileFields(includeGoal: false)
+                    saveProfileFields()
                     guard modelContext.platonSaveChecked() else { return }
                     Self.recordFirstRunCompletion(isFirstRun: isFirstRun)
                     dismiss()
@@ -805,271 +765,6 @@ struct ProfileSetupView: View {
         }
     }
 
-    /// Pace presets per goal, mirroring the Goal picker in
-    /// ProgressView: Lose Fat 0.5/1/1.5, Lean Bulk 0.25/0.5/0.75,
-    /// Maintain has no pace at all. The free-text field stays
-    /// alongside the presets, as in that picker.
-    private var setupPresetPaces: [Double] {
-        switch goal {
-        case .loseFat: return [0.5, 1.0, 1.5]
-        case .leanBulk: return [0.25, 0.5, 0.75]
-        case .maintain: return []
-        }
-    }
-
-    /// `.td` sublines for the step-2 option rows (Patch 67,
-    /// F-07), verbatim from the reference: goal descriptions
-    /// (static HTML L6023–6034), activity descriptions with
-    /// ×-factors (L5988–6005), pace labels/descriptions
-    /// (`GOAL_DEFS`, L6186–6194; pace `.td` format JS L42561).
-    /// Activity subtitles are matched by FACTOR, not by the
-    /// native level name: the native `active` level (×1.725)
-    /// is the reference's "Very active", and `veryActive`
-    /// (×1.90) is the reference's "Athlete" — and the row
-    /// titles now use those same reference labels (Patch 73,
-    /// SH-12), so title and subtitle agree.
-    private func goalOptionSubtitle(for option: Goal) -> String {
-        switch option {
-        case .loseFat: return "Lose weight at a steady pace"
-        case .maintain: return "Hold steady at your current weight"
-        case .leanBulk: return "Gain slowly, mostly muscle"
-        }
-    }
-
-    private func activityOptionSubtitle(for option: ActivityLevel) -> String {
-        switch option {
-        case .sedentary: return "Desk job, little or no exercise · ×1.20"
-        case .light: return "Light exercise 1–3 days a week · ×1.375"
-        case .moderate: return "Exercise 3–5 days a week · ×1.55"
-        case .active: return "Hard exercise 6–7 days a week · ×1.725"
-        case .veryActive: return "Twice-daily training or a physical job · ×1.90"
-        }
-    }
-
-    private func paceOptionTitle(for preset: Double) -> String {
-        var title = "\(preset.cleanNumber) lbs/week"
-        if profile.unitsWeight == .kilograms {
-            title += " · \(String(format: "%.2f", lbsToKg(preset))) kg/week"
-        }
-        return title
-    }
-
-    private func paceOptionSubtitle(for preset: Double) -> String? {
-        let option: (label: String, desc: String)?
-        switch goal {
-        case .loseFat:
-            switch preset {
-            case 0.5: option = ("Gentle pace", "Easier to stick to, week after week")
-            case 1.0: option = ("Moderate pace", "The standard rate for a cut")
-            case 1.5: option = ("Fast pace", "Demanding — best for shorter pushes")
-            default: option = nil
-            }
-        case .leanBulk:
-            switch preset {
-            case 0.25: option = ("Slow gain", "The leanest surplus — minimal fat gain")
-            case 0.5: option = ("Steady gain", "The standard lean-bulk rate")
-            case 0.75: option = ("Faster gain", "A bigger surplus, with more spillover")
-            default: option = nil
-            }
-        case .maintain:
-            option = nil
-        }
-        guard let option else { return nil }
-        return "\(option.label) — \(option.desc)"
-    }
-
-    /// Patch 206 (W5-21b): display-unit pace text.
-    private func paceDisplay(_ lbsPerWeek: Double) -> String {
-        let value = profile.unitsWeight == .kilograms ? lbsToKg(lbsPerWeek) : lbsPerWeek
-        let unit = profile.unitsWeight == .kilograms ? "kg" : "lbs"
-        return "\(value.cleanNumber) \(unit)"
-    }
-
-    private func syncCustomPaceText() {
-        guard let pace = Double(paceText), pace > 0 else {
-            customPaceText = ""
-            return
-        }
-        let display = profile.unitsWeight == .kilograms ? lbsToKg(pace) : pace
-        customPaceText = display.cleanNumber
-    }
-
-    /// Patch 206 (F147/W5-21b): hoisted typed pace binding.
-    private var customPaceBinding: Binding<String> {
-        Binding(
-            get: { customPaceText },
-            set: { newValue in
-                customPaceText = newValue
-                let trimmed = newValue.trimmingCharacters(in: .whitespaces)
-                if trimmed.isEmpty {
-                    paceText = ""
-                } else if let value = Double(trimmed), value > 0 {
-                    let lbs = profile.unitsWeight == .kilograms ? kgToLbs(value) : value
-                    paceText = String(lbs)
-                } else {
-                    // Patch 331: "0"/unparseable must not silently
-                    // keep (and save) the previous pace.
-                    paceText = ""
-                }
-            }
-        )
-    }
-
-    private var stepTwo: some View {
-        Group {
-            PlatonCard {
-                VStack(alignment: .leading, spacing: PlatonLayout.gapRow) {
-                    Text("Goal")
-                        .font(.system(size: PlatonType.sub, weight: .semibold))
-                    ForEach([Goal.loseFat, Goal.maintain, Goal.leanBulk], id: \.self) { option in
-                        // Patch 67 (F-07): the shared
-                        // `PlatonOptionRow` with its `.td`
-                        // subtitle slot + `.theme-check` volt
-                        // circle (Design V-06/V-67), on the
-                        // proven Button + `PlatonOptionRowStyle`
-                        // construction. Device tap check still
-                        // owed for the shared component here.
-                        PlatonOptionRow(
-                            label: option.label,
-                            subtitle: goalOptionSubtitle(for: option),
-                            isSelected: goal == option,
-                            action: {
-                                goal = option
-                                if option == .maintain {
-                                    // Clear the in-sheet pace too, so a
-                                    // stored 0 sentinel never resurrects
-                                    // as "0.0" when switching back.
-                                    paceText = ""
-                                    customPaceText = ""
-                                    paceError = nil
-                                    paceClampMessage = nil
-                                } else {
-                                    // Patch 206 (W5-21c) VETO-FLAG:
-                                    // a pace above the new goal's
-                                    // fastest preset clamps to it,
-                                    // announced — 1.5 lb/week loss
-                                    // pace no longer rides into a
-                                    // lean bulk.
-                                    let maxPreset = option == .loseFat ? 1.5 : 0.75
-                                    if let pace = Double(paceText), pace > maxPreset {
-                                        paceText = String(maxPreset)
-                                        syncCustomPaceText()
-                                        paceClampMessage = "Pace limited to \(paceDisplay(maxPreset)) per week for this goal."
-                                    }
-                                }
-                            }
-                        )
-                    }
-                    if goal == .maintain {
-                        Text("Maintenance has no weekly pace — your calorie target is your estimated daily burn.")
-                            .font(.system(size: PlatonType.sub, weight: .medium))
-                            .foregroundStyle(PlatonColor.muted)
-                    }
-                    // Patch 374: a hand-set/check-in target is
-                    // disclosed here and survives goal changes —
-                    // an exploratory tap used to silently delete
-                    // it (auto-save cleared the override before
-                    // pace validation even ran).
-                    if let custom = profile.customCalorieCenter, custom.isFinite,
-                       (800...8000).contains(custom) {
-                        Text("Custom target active: \(cappedInt(custom)) Cal. Changing your goal updates the recommendation and check-in pace, but your custom target stays until you change it in Nutrition targets or accept a check-in adjustment.")
-                            .font(.system(size: PlatonType.sub, weight: .semibold))
-                            .foregroundStyle(PlatonColor.amber)
-                    }
-                }
-            }
-            if goal != .maintain {
-                PlatonCard {
-                    VStack(alignment: .leading, spacing: PlatonLayout.gapRow) {
-                        Text(profile.unitsWeight == .kilograms ? "Pace (kg per week)" : "Pace (lbs per week)")
-                            .font(.system(size: PlatonType.sub, weight: .semibold))
-                        // Patch 67 (F-07): pace presets are
-                        // `.pg-goal-opt` rows, not side-by-side
-                        // chips — `.tn` "N lb/week" (+ the kg
-                        // equivalent in kg mode) + `.td`
-                        // "Label — desc" + `.theme-check` circle,
-                        // as in JS L42557–42562. Selecting one
-                        // sets the pace text, as before.
-                        ForEach(setupPresetPaces, id: \.self) { preset in
-                            PlatonOptionRow(
-                                label: paceOptionTitle(for: preset),
-                                subtitle: paceOptionSubtitle(for: preset),
-                                isSelected: Double(paceText) == preset,
-                                action: {
-                                    paceText = String(preset)
-                                    syncCustomPaceText()
-                                }
-                            )
-                        }
-                        HStack {
-                            Text("Custom pace")
-                                .font(.system(size: PlatonType.body))
-                            Spacer()
-                            // Patch 206 (W5-21b): typed in the
-                            // display unit; paceText stays lb.
-                            PlatonPInput(placeholder: "0.5", text: customPaceBinding)
-                            PlatonUnitPill(text: profile.unitsWeight == .kilograms ? "kg" : "lbs")
-                        }
-                        .onAppear { syncCustomPaceText() }
-                        if let paceError {
-                            Text(paceError)
-                                .font(.system(size: PlatonType.sub, weight: .medium))
-                                .foregroundStyle(PlatonColor.danger)
-                        }
-                        if let paceClampMessage {
-                            Text(paceClampMessage)
-                                .font(.system(size: PlatonType.sub, weight: .medium))
-                                .foregroundStyle(PlatonColor.amber)
-                        }
-                    }
-                }
-            }
-            PlatonCard {
-                VStack(alignment: .leading, spacing: PlatonLayout.gapRow) {
-                    Text("Activity level")
-                        .font(.system(size: PlatonType.sub, weight: .semibold))
-                    Text("Your typical week, workouts included. This sets your starting calorie burn estimate — logged steps and cardio refine it once a week of data exists, and the weekly check-in corrects it from your weight trend.")
-                        .font(.system(size: PlatonType.sub, weight: .medium))
-                        .foregroundStyle(PlatonColor.muted)
-                    ForEach(ActivityLevel.allCases, id: \.self) { option in
-                        // Patch 67 (F-07): shared `PlatonOptionRow`
-                        // as for the goal rows — `.tn` + `.td`
-                        // subline (description + ×-factor) +
-                        // `.theme-check` volt circle, 15pt glyph
-                        // for activity rows (L5989, Patch 73,
-                        // SH-06).
-                        PlatonOptionRow(
-                            label: option.label,
-                            subtitle: activityOptionSubtitle(for: option),
-                            isSelected: activityLevel == option,
-                            action: {
-                                activityLevel = option
-                                activityError = nil
-                            },
-                            checkmarkSize: 15
-                        )
-                    }
-                    if let activityError {
-                        Text(activityError)
-                            .font(.system(size: PlatonType.sub, weight: .medium))
-                            .foregroundStyle(PlatonColor.danger)
-                    }
-                }
-            }
-            stepPrimaryButton
-                // Patch 105: one combined disabled call (a second
-                // `.disabled` would be shadowed) — the button
-                // stays in the layout, invisible and untappable,
-                // while the keyboard is up; the floating copy
-                // above the keyboard is the live one.
-                .disabled(isSetupKeyboardUp)
-                .opacity(isSetupKeyboardUp ? 0 : 1)
-                .accessibilityHidden(isSetupKeyboardUp)
-            // Back is the toolbar chevron (steps 2–3); no second
-            // Back control here.
-        }
-    }
-
     /// Records a confirmed first-run profile save for the program wizard.
     /// Edit-mode calls are no-ops: the flag is neither set nor
     /// cleared by editing (the wizard owns consuming/clearing it).
@@ -1100,13 +795,6 @@ struct ProfileSetupView: View {
         }
         // Weight is NEVER prefilled in edit mode: there is no weight
         // field to fill (the rolling trend shows read-only).
-        goal = profile.goal
-        // Maintain has no pace and the Goal picker clears the
-        // stored pace to a 0 sentinel: never prefill "0.0" from
-        // it. A blank pace is the honest Maintain state, and
-        // calorieTargetCenter ignores pace for Maintain.
-        paceText = (profile.goal == .maintain || profile.paceLbsPerWeek == 0) ? "" : String(profile.paceLbsPerWeek)
-        activityLevel = profile.activityLevel
     }
 
     // MARK: - Validation (assistant-chosen bounds)
@@ -1219,46 +907,10 @@ struct ProfileSetupView: View {
         return nil
     }
 
-    private func validateStepTwo() -> Bool {
-        paceError = nil
-        activityError = nil
-        var valid = true
-        // Activity level is required: first-run drafts start with
-        // none selected, and a missing choice must block Continue
-        // rather than fall back to a stored or default level.
-        if activityLevel == nil {
-            activityError = "Choose an activity level."
-            valid = false
-        }
-        // Maintain needs no pace: requiring one here forced a
-        // Maintain user to invent a pace to advance, while the
-        // Goal picker correctly hides the field for Maintain.
-        if goal == .maintain {
-            paceClampMessage = nil
-            return valid
-        }
-        let trimmed = paceText.trimmingCharacters(in: .whitespaces)
-        guard let pace = Double(trimmed), pace > 0 else {
-            paceError = "Enter a pace greater than 0 \(profile.unitsWeight == .kilograms ? "kg" : "lbs") per week."
-            return false
-        }
-        let paceCeiling = paceCeilingLbsPerWeek(for: goal)
-        if pace > paceCeiling {
-            paceClampMessage = "A pace over \(paceDisplay(paceCeiling)) per week was limited to \(paceDisplay(paceCeiling)) for this goal."
-            paceText = String(paceCeiling)
-            syncCustomPaceText()
-        } else {
-            paceClampMessage = nil
-        }
-        return valid
-    }
-
     /// Applies draft fields to the profile WITHOUT saving.
-    /// Patch 371: `includeGoal` separates the two Settings
-    /// sections — saving the profile must never overwrite the
-    /// goal/pace/activity (its drafts are stale copies), and
-    /// saving the goal page writes them.
-    private func saveProfileFields(includeGoal: Bool) {
+    /// Patch 419: profile fields only — goal/pace/activity
+    /// live on Progress (Patch 393) and are never written here.
+    private func saveProfileFields() {
         // Trimmed: a spaces-only first name is blank, not a name.
         profile.firstName = firstName.trimmingCharacters(in: .whitespaces)
         profile.sex = sex
@@ -1310,46 +962,6 @@ struct ProfileSetupView: View {
             // factor (1 lb = 0.45359237 kg), not a rounded literal.
             let weightLbs = profile.unitsWeight == .kilograms ? kgToLbs(weight) : weight
             if (50...600).contains(weightLbs) { profile.weightLbs = weightLbs }
-        }
-        guard includeGoal else { return }
-        // Patch 374 (reversing Patch 343's clear): changing goal,
-        // pace, or activity no longer deletes a stored custom /
-        // check-in target. Auto-save fired the clear 900 ms
-        // after an exploratory tap — before pace validation, with
-        // no warning or undo — so looking at another goal could
-        // jump the target by 1,000+ Cal. The override is now
-        // disclosed on this page and stays until Nutrition
-        // targets or an accepted check-in changes it; the
-        // recommendation and check-in pace follow the new goal
-        // immediately either way.
-        // Patch 343: never strand goal=Lose/Bulk with pace 0
-        // (auto-save on goal tap, back out before pace entry
-        // left maintenance calories under a Lose label). An
-        // invalid pace keeps the prior goal+pace pair.
-        if goal != .maintain,
-           (Double(paceText.trimmingCharacters(in: .whitespaces)) ?? 0) <= 0 {
-            if let activityLevel { profile.activityLevel = activityLevel }
-            return
-        }
-        profile.goal = goal
-        if goal == .maintain {
-            // Mirror the Goal picker: Maintain clears the stored
-            // pace to the 0 sentinel, so no stale pace resurrects
-            // when switching back. calorieTargetCenter ignores
-            // pace for Maintain, so this changes no target.
-            profile.paceLbsPerWeek = 0
-        } else if let pace = Double(paceText.trimmingCharacters(in: .whitespaces)), pace > 0 {
-            // Cap at 2 lb/week: beyond that the calorie math can
-            // drive the target non-positive, and no healthy plan
-            // paces faster. The fixed pace pickers elsewhere are
-            // already bounded; this free-text field is the open end.
-            // Clamping is announced by validateStepTwo, never silent.
-            profile.paceLbsPerWeek = min(pace, paceCeilingLbsPerWeek(for: goal))
-        }
-        // Validation guarantees a level was chosen; a nil here
-        // leaves the stored level untouched rather than inventing one.
-        if let activityLevel {
-            profile.activityLevel = activityLevel
         }
         // No save here: callers save checked.
     }

@@ -107,7 +107,6 @@ struct AddFoodView: View {
     /// points, as reported by `KeyboardOverlapReader` (0 until
     /// the first layout pass, 0 with the keyboard down or a
     /// hardware keyboard attached).
-    @State private var keyboardOverlapHeight: CGFloat = 0
 
     /// Whether the on-screen keyboard is up at all, as reported
     /// by `KeyboardOverlapReader` from the keyboard guide's own
@@ -128,9 +127,6 @@ struct AddFoodView: View {
     /// the pills sit 12pt above that edge; where the container
     /// still extends under the keyboard, the lift is the real
     /// overlap.
-    private var keyboardLift: CGFloat {
-        keyboardOverlapHeight > 0.5 ? keyboardOverlapHeight : 0
-    }
 
     /// The effective per-unit map for this sheet (Patch 197): the
     /// food's database map merged with the user's stored custom
@@ -847,7 +843,6 @@ struct AddFoodView: View {
         // keyboard-up (see `isKeyboardUp`): the container
         // shrinks to the keyboard's top edge, so the overlap
         // alone reads zero once the keyboard settles.
-        .background(KeyboardOverlapReader(overlap: $keyboardOverlapHeight, isKeyboardUp: $isKeyboardUp))
         // Patch 104.1: no notification observer and no toolbar
         // of any kind — the Patch 91.7 ban stands. The lift
         // animates with a fixed ease-out (see the animation
@@ -866,11 +861,11 @@ struct AddFoodView: View {
         // the back circle, or the Add/Save button itself.
         // `.offset` (not padding) carries the lift, so only the
         // button's own rect is tappable.
-        .overlay(alignment: .bottom) {
+        .keyboardFloating(isKeyboardUp: $isKeyboardUp) { lift in
             if isKeyboardUp {
                 saveButton
                     .padding(.horizontal, PlatonLayout.margin)
-                    .offset(y: -(keyboardLift + 12))
+                    .offset(y: -(lift + 12))
                     // Patch 257: no opacity transition and no
                     // SwiftUI lift animation. The guide-driven lift
                     // already moves with the keyboard's own layout
@@ -1584,6 +1579,42 @@ struct KeyboardOverlapReader: UIViewRepresentable {
     }
 
     func updateUIView(_ uiView: KeyboardOverlapView, context: Context) {}
+}
+
+/// Patch 419 (speed list #1): keyboard-height isolation.
+/// The overlap height changes on every keyboard animation
+/// frame; when the page itself owned it as `@State`, the
+/// whole sheet (search rows, meal rows, ~100 views)
+/// re-rendered per frame — the likeliest remaining
+/// "logging feels slow". This modifier owns the height;
+/// only the floating pill layer re-renders as it ramps.
+/// The page keeps the `isKeyboardUp` bool (one change per
+/// show/hide, and page layout legitimately reads it).
+/// Same pattern as the live workout's Done pill layer.
+struct KeyboardFloatingModifier<Floating: View>: ViewModifier {
+    @Binding var isKeyboardUp: Bool
+    @ViewBuilder var floating: (CGFloat) -> Floating
+    @State private var overlap: CGFloat = 0
+
+    func body(content: Content) -> some View {
+        content
+            .background(KeyboardOverlapReader(overlap: $overlap, isKeyboardUp: $isKeyboardUp))
+            .overlay(alignment: .bottom) {
+                floating(overlap > 0.5 ? overlap : 0)
+            }
+    }
+}
+
+extension View {
+    /// Floating pill(s) above the keyboard, lift-isolated
+    /// (see `KeyboardFloatingModifier`). The closure gets
+    /// the lift in points (0.5pt threshold applied).
+    func keyboardFloating<Floating: View>(
+        isKeyboardUp: Binding<Bool>,
+        @ViewBuilder floating: @escaping (CGFloat) -> Floating
+    ) -> some View {
+        modifier(KeyboardFloatingModifier(isKeyboardUp: isKeyboardUp, floating: floating))
+    }
 }
 
 /// The UIKit half of `KeyboardOverlapReader`: a clear,

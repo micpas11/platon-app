@@ -5,6 +5,7 @@ import AVFoundation
 @preconcurrency import Vision
 import PhotosUI
 import ImageIO
+import os
 
 // MARK: - Patch 225: omni-scanner
 //
@@ -1008,6 +1009,14 @@ private struct OmniCameraView: UIViewRepresentable {
     }
 
     final class Coordinator: NSObject, AVCaptureMetadataOutputObjectsDelegate, AVCapturePhotoCaptureDelegate {
+        /// Patch 419 (speed list #9): scanner signposts —
+        /// configure, startRunning, and first-code delivery,
+        /// so preset/focus changes are measured before/after.
+        /// Code values are never logged, only the type.
+        private static let signposter = OSSignposter(
+            subsystem: "com.platon.app", category: "Scanner")
+        private var firstCodeState: OSSignpostIntervalState?
+        private var firstCodeDelivered = false
         private static let cameraOffMessage = "Camera access is off. Allow camera access in Settings to scan, or use the options below."
         private static let cameraUnavailableMessage = "The camera couldn't start on this device. You can still use the options below."
 
@@ -1079,7 +1088,9 @@ private struct OmniCameraView: UIViewRepresentable {
             if isActive, !session.isRunning {
                 sessionQueue.async { [weak self] in
                     guard let self, session === self.session, wantsActive else { return }
+                    let startState = Self.signposter.beginInterval("ScannerStartRunning")
                     session.startRunning()
+                    Self.signposter.endInterval("ScannerStartRunning", startState)
                 }
             } else if !isActive, session.isRunning {
                 sessionQueue.async { [weak self] in
@@ -1149,6 +1160,8 @@ private struct OmniCameraView: UIViewRepresentable {
         }
 
         private func configure(in view: OmniPreviewView) {
+            let configureState = Self.signposter.beginInterval("ScannerConfigure")
+            defer { Self.signposter.endInterval("ScannerConfigure", configureState) }
             guard !cancelled,
                   let device = AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: .back),
                   let input = try? AVCaptureDeviceInput(device: device) else {
@@ -1180,9 +1193,13 @@ private struct OmniCameraView: UIViewRepresentable {
             self.session = session
             self.photoOutput = photoOutput
             self.device = device
+            firstCodeDelivered = false
+            firstCodeState = Self.signposter.beginInterval("ScannerFirstCode")
             sessionQueue.async { [weak self] in
                 guard let self, session === self.session, wantsActive else { return }
+                let startState = Self.signposter.beginInterval("ScannerStartRunning")
                 session.startRunning()
+                Self.signposter.endInterval("ScannerStartRunning", startState)
                 DispatchQueue.main.async { [weak self] in
                     guard let self, session === self.session, !cancelled else { return }
                     let types: [AVMetadataObject.ObjectType] = [.ean8, .ean13, .upce, .code39, .code128]
@@ -1215,6 +1232,13 @@ private struct OmniCameraView: UIViewRepresentable {
             // the delegate queue is main, so acceptance is
             // known synchronously.
             guard value != lastDeliveredCode else { return }
+            if !firstCodeDelivered, let firstCodeState {
+                firstCodeDelivered = true
+                Self.signposter.endInterval(
+                    "ScannerFirstCode", firstCodeState,
+                    "type: \(preferred?.type.rawValue ?? "unknown", privacy: .public)")
+                self.firstCodeState = nil
+            }
             if onCode(value) {
                 lastDeliveredCode = value
             }

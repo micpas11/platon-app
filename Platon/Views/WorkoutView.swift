@@ -486,8 +486,13 @@ struct WorkoutView: View {
                         // case — no destination invented here.
                         PlatonEmptyState(icon: "philosopher", title: "No workouts this week", message: "No workouts scheduled this week.")
                     } else {
+                        // Patch 419 (speed 6): bucket the week's
+                        // sessions/activities once per render —
+                        // each day row used to rescan the full
+                        // history three times (21 scans).
+                        let scheduleData = scheduleDayData
                         ForEach(weekPlans) { plan in
-                            dayRow(plan)
+                            dayRow(plan, data: scheduleData[plan.date.dayStart])
                         }
                     }
 
@@ -2302,23 +2307,47 @@ struct WorkoutView: View {
         )
     }
 
-    private func dayRow(_ plan: WeekDayPlan) -> some View {
+    // Patch 419 (speed 6): one pass over sessions and
+    // activities, bucketed by day start for the visible week
+    // only. Session preference matches `session(for:)`:
+    // non-accessory, non-empty first.
+    private var scheduleDayData: [Date: (session: WorkoutSession?, activities: [ActivityLog])] {
+        let wanted = Set(weekPlans.map { $0.date.dayStart })
+        var sessionsByDay: [Date: [WorkoutSession]] = [:]
+        for session in sessions where session.isAccessoryWorkout != true {
+            let day = session.date.dayStart
+            if wanted.contains(day) { sessionsByDay[day, default: []].append(session) }
+        }
+        var activitiesByDay: [Date: [ActivityLog]] = [:]
+        for activity in activities {
+            let day = activity.date.dayStart
+            if wanted.contains(day) { activitiesByDay[day, default: []].append(activity) }
+        }
+        var result: [Date: (session: WorkoutSession?, activities: [ActivityLog])] = [:]
+        for day in wanted {
+            let sameDay = sessionsByDay[day] ?? []
+            result[day] = (sameDay.first(where: { !$0.exercises.isEmpty }) ?? sameDay.first,
+                           activitiesByDay[day] ?? [])
+        }
+        return result
+    }
+
+    private func dayRow(_ plan: WeekDayPlan, data: (session: WorkoutSession?, activities: [ActivityLog])?) -> some View {
         let isExpanded = expandedDay?.isSameDay(as: plan.date) ?? false
         // Patch 100 (M28): two sessions can share a day; the
         // preferred session is the one holding exercises
         // (`session(for:)`), not merely the newest (the old
         // M-30 newest-first rule is superseded for this
         // lookup by the non-empty preference).
-        let session = session(for: plan.date)
+        let session = data?.session
         // W-06: reference `wkDayDone` returns true for `_outsideDone`
         // (a Full workout logged as an outside activity) as well as
         // `_finished`. A Full outside activity is an `ActivityLog`
         // with `kind == .fullWorkout` (no session is created by
         // AddActivityView; `isOutsideWorkout` lives on
         // `WorkoutSession`, not on `ActivityLog`).
-        let outsideFullActivity = activities.first {
-            $0.date.isSameDay(as: plan.date) && $0.kind == .fullWorkout
-        }
+        let dayActivities = data?.activities ?? []
+        let outsideFullActivity = dayActivities.first { $0.kind == .fullWorkout }
         // Patch 99.11: an empty session — a finished record
         // with nothing in it — is not a completed workout.
         // Patch 205 (Dec 13, 2026 correction): only a finished
@@ -2333,7 +2362,6 @@ struct WorkoutView: View {
         // Soccer-only day showed COMPLETE + Review with no
         // session. Any other activity still lists under the
         // expanded card; it just does not complete the card.
-        let dayActivities = activities.filter { $0.date.isSameDay(as: plan.date) }
         let isCompleted = (session.map { !$0.exercises.isEmpty } ?? false) || outsideFullActivity != nil
         let exerciseCount = session?.exercises.count ?? 0
         let isToday = Calendar.current.isDateInToday(plan.date)
@@ -5069,7 +5097,7 @@ private struct RestCountdownText: View {
     var body: some View {
         TimelineView(.periodic(from: Date(), by: 1.0)) { context in
             let remaining = max(0, Int(ceil(deadline.timeIntervalSince(context.date))))
-            Text("\(String(format: "%02d", remaining / 60)):\(String(format: "%02d", remaining % 60))")
+            Text(mmssPadded(remaining))
         }
     }
 }
@@ -5584,21 +5612,9 @@ struct LiveWorkoutView: View {
     private struct WrapUpData {
         var duration: Int?
         var volume: Double
-        var prs: [String]
-        var comparisons: [(exerciseName: String, summary: String)]
-        /// Per-exercise volumes, parallel to `comparisons`
-        /// (same order, same count): the current session's
-        /// counting volume, the previous session's counting
-        /// volume (nil when the exercise has no previous
-        /// volume to compare), and whether the exercise is
-        /// new to this workout. See `finish()` for the exact
-        /// volume definition.
-        var volumes: [(vol: Double, prevVol: Double?, isNew: Bool)]
         /// Whether any prior completion of this workout
         /// exists (the reference `wrapData.hasPrev`).
         var hasPreviousCompletion: Bool
-        var count: Int
-        var trend: [(date: Date, volume: Double)]
         /// Reference-faithful row source (Patch 84, W-55):
         /// one row per exercise with counting sets, built in
         /// `finish()` per `buildWrapData`.
@@ -5609,9 +5625,6 @@ struct LiveWorkoutView: View {
         var excludedDeloadSets: Int
         /// Any done set at all (`anyLogged`).
         var anyLoggedSets: Bool
-        /// Exercises whose best set beat the previous
-        /// best-ever set (`prCount`, weight-then-reps test).
-        var prCount: Int
         /// Whether every set in the finished session was
         /// ticked complete (Patch 186): gates the wrap-up
         /// hero's "all sets done" claim.
@@ -6687,17 +6700,11 @@ struct LiveWorkoutView: View {
                 workoutName: workoutName,
                 durationMinutes: data.duration,
                 workingVolume: data.volume,
-                personalRecords: data.prs,
-                perExerciseComparison: data.comparisons,
-                perExerciseVolume: data.volumes,
                 hasPreviousCompletion: data.hasPreviousCompletion,
-                completionCount: data.count,
-                trendPoints: data.trend,
                 workoutDate: date,
                 excludedWarmupSets: data.excludedWarmupSets,
                 excludedDeloadSets: data.excludedDeloadSets,
                 anyLoggedSets: data.anyLoggedSets,
-                prCount: data.prCount,
                 rows: data.rows,
                 allSetsComplete: data.allSetsComplete,
                 // Patch 147 (F93): the wrap-up labels the same
@@ -6997,7 +7004,7 @@ struct LiveWorkoutView: View {
     /// Patch 206 (W1-15): the dead finished state is gone;
     /// the button reads running or normal only.
     private var restFootLabel: String {
-        "Rest: \(fmtRestShort(restSeconds))"
+        "Rest: \(mmssShort(restSeconds))"
     }
 
     private func mesocycleGuidance(profile: Profile) -> some View {
@@ -7192,7 +7199,7 @@ struct LiveWorkoutView: View {
         }
         var nextSetText = "Next: Set \(targetSetIndex + 1) of \(exercise.sets.count)"
         if let seconds = set.seconds, seconds > 0 {
-            nextSetText += " (\(fmtRestShort(Int(seconds))))"
+            nextSetText += " (\(mmssShort(Int(seconds))))"
         } else if weight > 0, reps > 0 {
             nextSetText += " (\(weight.cleanNumber) lbs × \(reps) rep\(reps == 1 ? "" : "s"))"
         } else if reps > 0 {
@@ -7393,9 +7400,6 @@ struct LiveWorkoutView: View {
     /// never "1:28". Used by the bottom rest card and the
     /// rest wheel; the running rest shows ONLY in the
     /// bottom card (see `restFootLabel`).
-    private func fmtRest(_ seconds: Int) -> String {
-        "\(String(format: "%02d", seconds / 60)):\(String(format: "%02d", seconds % 60))"
-    }
 
     /// Patch 178.2 (H9c/T2): the NON-padded sibling of
     /// `fmtRest` — "1:30", never "01:30". Used ONLY by the
@@ -7405,9 +7409,6 @@ struct LiveWorkoutView: View {
     /// (`restBarOverlay`) and the rest wheel keep zero-padded
     /// `fmtRest` — the countdown in the shots reads "00:44" /
     /// "01:19" — so `fmtRest` itself is untouched.
-    private func fmtRestShort(_ seconds: Int) -> String {
-        "\(seconds / 60):\(String(format: "%02d", seconds % 60))"
-    }
 
     private func closeLiveOverlays() {
         // Patch 175: opening or closing an overlay ends typing
@@ -7485,7 +7486,7 @@ struct LiveWorkoutView: View {
                     ZStack {
                         Picker("Rest duration", selection: $restSeconds) {
                             ForEach(restSteps, id: \.self) { seconds in
-                                Text(fmtRest(seconds)).tag(seconds)
+                                Text(mmssPadded(seconds)).tag(seconds)
                             }
                         }
                         .pickerStyle(.wheel)
@@ -7586,7 +7587,7 @@ struct LiveWorkoutView: View {
                                 if let restDeadline {
                                     RestCountdownText(deadline: restDeadline)
                                 } else {
-                                    Text(fmtRest(restRemaining ?? 0))
+                                    Text(mmssPadded(restRemaining ?? 0))
                                 }
                             }
                             .font(.system(size: PlatonType.hero, weight: .bold))
@@ -8886,7 +8887,7 @@ struct LiveWorkoutView: View {
                 holdTimeCell(exerciseIndex: exerciseIndex, setIndex: setIndex, runStart: isTimingThisRow ? holdTimerRun?.start : nil, previousSet: previousSet)
             } else {
                 Spacer(minLength: 0)
-                setFieldCell(kind: .weight, exerciseIndex: exerciseIndex, setIndex: setIndex, ghost: previousSet.flatMap { $0.weight > 0 ? displayWeight($0.weight).cleanNumber : nil })
+                setFieldCell(kind: .weight, exerciseIndex: exerciseIndex, setIndex: setIndex, ghost: previousSet.flatMap { $0.weight > 0 ? displayWeight($0.weight, isMetric: usesKilograms).cleanNumber : nil })
                 suggestionArrow(direction: weightArrow, highlighted: showSuggestion)
                 Spacer(minLength: 0)
                 // Patch 386: in a ramp/deload week the reps
@@ -8974,9 +8975,6 @@ struct LiveWorkoutView: View {
     // header (Patch 320) never converted values, so kg users
     // saw lb numbers and typed kg stored as lb (2.2x off).
     private var usesKilograms: Bool { profile?.unitsWeight == .kilograms }
-    private func displayWeight(_ pounds: Double) -> Double {
-        usesKilograms ? lbsToKg(pounds) : pounds
-    }
     private func storedWeight(_ displayed: Double) -> Double {
         usesKilograms ? kgToLbs(displayed) : displayed
     }
@@ -8998,7 +8996,7 @@ struct LiveWorkoutView: View {
         let binding = Binding<String>(
             get: {
                 if isWeight {
-                    return self.setFieldText(for: key, modelValue: self.displayWeight(self.exercises[exerciseIndex].sets[setIndex].weight))
+                    return self.setFieldText(for: key, modelValue: displayWeight(self.exercises[exerciseIndex].sets[setIndex].weight, isMetric: self.usesKilograms))
                 }
                 return self.setFieldText(for: key, modelValue: self.exercises[exerciseIndex].sets[setIndex].reps)
             },
@@ -9077,7 +9075,7 @@ struct LiveWorkoutView: View {
     /// time shows "—", never "0 × 0".
     private func previousSetCell(_ previousSet: LoggedSet?, timed: Bool = false) -> some View {
         HStack(spacing: 6) {
-            Text(previousSet.map { timed ? ($0.seconds.map { fmtRestShort(Int($0)) } ?? "—") : "\(displayWeight($0.weight).cleanNumber) × \($0.reps)" } ?? "—")
+            Text(previousSet.map { timed ? ($0.seconds.map { mmssShort(Int($0)) } ?? "—") : "\(displayWeight($0.weight, isMetric: usesKilograms).cleanNumber) × \($0.reps)" } ?? "—")
                 .font(.system(size: PlatonType.footnote, weight: .medium))
                 .monospacedDigit()
                 .foregroundStyle(PlatonColor.muted)
@@ -9140,18 +9138,18 @@ struct LiveWorkoutView: View {
             Group {
                 if let runStart {
                     TimelineView(.periodic(from: Date(), by: 1.0)) { context in
-                        Text(fmtRestShort(Int(max(0, context.date.timeIntervalSince(runStart)))))
+                        Text(mmssShort(Int(max(0, context.date.timeIntervalSince(runStart)))))
                             .font(.system(size: PlatonType.body, weight: .semibold))
                             .monospacedDigit()
                     }
                 } else if let seconds = set.seconds {
-                    Text(fmtRestShort(Int(seconds)))
+                    Text(mmssShort(Int(seconds)))
                         .font(.system(size: PlatonType.body, weight: .semibold))
                         .monospacedDigit()
                 } else if let ghost = previousSet?.seconds, ghost > 0 {
                     // Patch 277: previous hold grayed until
                     // timed/edited; never stored as logged.
-                    Text(fmtRestShort(Int(ghost)))
+                    Text(mmssShort(Int(ghost)))
                         .font(.system(size: PlatonType.body, weight: .semibold))
                         .monospacedDigit()
                         .foregroundStyle(PlatonColor.muted)
@@ -10001,19 +9999,7 @@ struct LiveWorkoutView: View {
         // the minutes since this view opened.
         let duration = existingSession?.durationMinutes ?? Int(Date().timeIntervalSince(startTime) / 60)
         let priorSameName = dedupedPriorSessions()
-        // Patch 100 (M28): set when finish() reuses a
-        // pre-existing same-day record (see below), so the
-        // count/trend below do not double-count it as both
-        // a prior session and the just-finished one.
-        var reusedSession: WorkoutSession?
 
-        // PRs and comparisons pair BEST working sets (best 1RM),
-        // never last sets: a back-off last set must not read as a
-        // regression. Working + drop + completed only (warmup,
-        // deload, and unticked sets never set records).
-        var prs: [String] = []
-        var comparisons: [(exerciseName: String, summary: String)] = []
-        var volumes: [(vol: Double, prevVol: Double?, isNew: Bool)] = []
         // Patch 84 (W-55): reference-faithful wrap-up rows,
         // exclusion counts, and anyLogged, per `buildWrapData`
         // (index.html L37888–L37933). Done sets = completed
@@ -10022,7 +10008,6 @@ struct LiveWorkoutView: View {
         var excludedWarmupSets = 0
         var excludedDeloadSets = 0
         var anyLoggedSets = false
-        var prCount = 0
         // Patch 261: fingerprint once for the whole finish
         // pass, not once per exercise.
         let fingerprint = historyFingerprint
@@ -10034,58 +10019,11 @@ struct LiveWorkoutView: View {
             if !doneSets.isEmpty { anyLoggedSets = true }
             excludedWarmupSets += doneSets.filter { $0.type == .warmup }.count
             excludedDeloadSets += doneSets.filter { $0.type == .deload }.count
-            let previousBest = previousWorking.map { estimated1RM(weight: $0.weight, reps: $0.reps) }.max() ?? 0
-            let currentBest = currentWorking.map { estimated1RM(weight: $0.weight, reps: $0.reps) }.max() ?? 0
-            if currentBest > 0, previousBest > 0, currentBest > previousBest {
-                prs.append("\(exercise.exerciseName): estimated 1RM \(currentBest.cleanNumber) lbs")
-            } else if currentBest > 0, previousBest == 0 {
-                // First-ever session for this exercise (no prior
-                // completed weighted set in this workout): the
-                // best set IS a record, labelled "first logged
-                // best" so it is never mistaken for beating a
-                // previous best.
-                prs.append("\(exercise.exerciseName): first logged best — estimated 1RM \(currentBest.cleanNumber) lbs")
-            }
-            if previousBest > 0, currentBest > 0,
-               let previousBestSet = previousWorking.max(by: { estimated1RM(weight: $0.weight, reps: $0.reps) < estimated1RM(weight: $1.weight, reps: $1.reps) }),
-               let currentBestSet = currentWorking.max(by: { estimated1RM(weight: $0.weight, reps: $0.reps) < estimated1RM(weight: $1.weight, reps: $1.reps) }) {
-                comparisons.append((exercise.exerciseName, "Best last time \(previousBestSet.weight.cleanNumber) lbs × \(previousBestSet.reps). Best this time \(currentBestSet.weight.cleanNumber) lbs × \(currentBestSet.reps)."))
-                // V-54 volume change, parallel to the comparison
-                // row above. VOLUME DEFINITION (reference
-                // buildWrapData, v.124 counting rule): sum of
-                // weight × reps over COUNTING sets only —
-                // completed sets whose type is working or drop.
-                // Warmup and deload sets never count, and an
-                // unticked set counts for nothing even with
-                // weight/reps entered. This is the same filter
-                // as `WorkoutSession.workingVolume` / the
-                // session `workingVolume` above, applied per
-                // exercise — never an estimated-1RM or
-                // best-set product. `previous` is already
-                // completed-only (see `previousSets`), so the
-                // type filter is all that remains for prevVol.
-                // `prevVol` is nil when the previous session
-                // has no counting volume for this exercise
-                // (the reference `prevVol === null`); `isNew`
-                // is a prior completion existing without any
-                // previous volume for this exercise. For
-                // comparison rows a previous best exists, so
-                // prevVol is virtually always positive — the
-                // NEW / plain-volume states live in WrapUpView
-                // for rows supplied without a previous volume.
-                let vol = currentWorking.reduce(0) { $0 + $1.weight * Double($1.reps) }
-                let prevCounting = previousWorking
-                let prevVol: Double? = prevCounting.isEmpty
-                    ? nil
-                    : prevCounting.reduce(0) { $0 + $1.weight * Double($1.reps) }
-                volumes.append((vol: vol, prevVol: prevVol, isNew: !priorSameName.isEmpty && prevVol == nil))
-            }
             // Reference-faithful row (see above): every
             // exercise with counting sets gets one, including
             // new exercises and ones with no previous volume.
             // PR test is the reference's weight-then-reps
-            // best-set comparison (NOT the Epley comparison
-            // used for the `prs` strings above).
+            // best-set comparison.
             if !currentWorking.isEmpty {
                 let vol = currentWorking.reduce(0) { $0 + $1.weight * Double($1.reps) }
                 let prevVol: Double? = previousWorking.isEmpty
@@ -10097,7 +10035,6 @@ struct LiveWorkoutView: View {
                 let hasPR = previousBestSet.map { pb in
                     currentWorking.contains { $0.weight > pb.weight || ($0.weight == pb.weight && $0.reps > pb.reps) }
                 } ?? false
-                if hasPR { prCount += 1 }
                 // Patch 186: set detail for the expandable
                 // wrap-up rows — completed counting sets
                 // paired BY POSITION with the previous
@@ -10151,7 +10088,6 @@ struct LiveWorkoutView: View {
                 existing.exercises = exercises
                 existing.durationMinutes = duration
                 justFinishedSession = existing
-                reusedSession = existing
             } else {
                 let session = WorkoutSession(
                     date: date, workoutName: workoutName,
@@ -10201,40 +10137,18 @@ struct LiveWorkoutView: View {
             }
         }
 
-        // Patch 100 (M28): a reused record was already in
-        // `priorSameName` (same workout name, same day) —
-        // exclude it, or the finish counts twice.
-        let priorExcludingReused = priorSameName.filter { prior in
-            guard let reusedSession else { return true }
-            return prior !== reusedSession
-        }
-        let count = priorExcludingReused.count + 1
-        // The trend includes the session just finished. The
-        // @Query snapshot used for `priorSameName` was captured
-        // before this save and is deduped by identity, so the
-        // current point is appended exactly once (for a review,
-        // the stored session still holds the old sets, hence the
-        // fresh volume here). Prior volumes come from
-        // WorkoutSession.workingVolume, which filters to completed
-        // working/drop sets.
-        let trend = (priorExcludingReused.map { (date: $0.date, volume: $0.workingVolume) }
-            + [(date: date, volume: workingVolume)])
-            .sorted { $0.date < $1.date }
         // Patch 186: computed after blank filtering, over
         // the session as saved — every kept exercise has at
         // least one set, so an unticked set anywhere (even a
         // note-only exercise's blank set) reads as partial.
         let allSetsComplete = exercises.allSatisfy { !$0.sets.isEmpty && $0.sets.allSatisfy(\.isComplete) }
         wrapUpData = WrapUpData(
-            duration: duration, volume: workingVolume, prs: prs,
-            comparisons: comparisons, volumes: volumes,
+            duration: duration, volume: workingVolume,
             hasPreviousCompletion: !priorSameName.isEmpty,
-            count: count, trend: trend,
             rows: wrapRows,
             excludedWarmupSets: excludedWarmupSets,
             excludedDeloadSets: excludedDeloadSets,
             anyLoggedSets: anyLoggedSets,
-            prCount: prCount,
             allSetsComplete: allSetsComplete
         )
         showWrapUp = true
@@ -13775,10 +13689,6 @@ struct ExerciseDetailView: View {
         profiles.first?.unitsWeight == .kilograms ? "kg" : "lbs"
     }
 
-    /// Patch 280 (W6): stored pounds convert for kg display.
-    private func historyDisplayWeight(_ pounds: Double) -> Double {
-        historyWeightUnit == "kg" ? pounds * 0.45359237 : pounds
-    }
     @State private var showHistory = false
     @State private var notesHistoryExercise: LoggedExercise?
     @Environment(\.dismiss) private var dismiss
@@ -13834,10 +13744,6 @@ struct ExerciseDetailView: View {
     /// "0 lb × 0".
     private var isHold: Bool { isTimedHold(entry: entry) }
 
-    private func formatHold(_ seconds: Double) -> String {
-        let total = Int(seconds)
-        return "\(total / 60):\(String(format: "%02d", total % 60))"
-    }
 
     // Pushed page (Patch 28): no own NavigationStack — the
     // library pushes this onto the tab's single NavigationStack.
@@ -13882,15 +13788,15 @@ struct ExerciseDetailView: View {
                             if isHold {
                                 // Patch 206 (F177): duration records.
                                 if let best = history.bestHold {
-                                    prCard(kind: "TIME", value: formatHold(best.seconds), small: "", label: "Longest hold", date: best.date)
-                                    prCard(kind: "TOTAL TIME", value: formatHold(history.totalHoldSeconds), small: "", label: "Total hold time", date: best.date)
+                                    prCard(kind: "TIME", value: mmssShort(Int(best.seconds)), small: "", label: "Longest hold", date: best.date)
+                                    prCard(kind: "TOTAL TIME", value: mmssShort(Int(history.totalHoldSeconds)), small: "", label: "Total hold time", date: best.date)
                                 }
                             } else {
                                 if let best = history.bestWeight {
-                                    prCard(kind: "WEIGHT", value: "\(historyDisplayWeight(best.weight).cleanNumber) \(historyWeightUnit)", small: "× \(best.reps) reps", label: "Heaviest lift", date: best.date)
+                                    prCard(kind: "WEIGHT", value: "\(displayWeight(best.weight, isMetric: historyWeightUnit == "kg").cleanNumber) \(historyWeightUnit)", small: "× \(best.reps) reps", label: "Heaviest lift", date: best.date)
                                 }
                                 if let best = history.bestVolume {
-                                    prCard(kind: "VOLUME", value: "\(historyDisplayWeight(best.volume).cleanNumber) \(historyWeightUnit)", small: "(\(historyDisplayWeight(best.weight).cleanNumber) \(historyWeightUnit) × \(best.reps) reps)", label: "Total lifted", date: best.date)
+                                    prCard(kind: "VOLUME", value: "\(displayWeight(best.volume, isMetric: historyWeightUnit == "kg").cleanNumber) \(historyWeightUnit)", small: "(\(displayWeight(best.weight, isMetric: historyWeightUnit == "kg").cleanNumber) \(historyWeightUnit) × \(best.reps) reps)", label: "Total lifted", date: best.date)
                                 }
                             }
                             if history.countingEmpty {
@@ -14384,7 +14290,7 @@ struct ExerciseDetailView: View {
                                 }
                             }
                             .frame(maxWidth: .infinity, alignment: .leading)
-                            Text(isHold ? (row.set.seconds.map { formatHold($0) } ?? "—") : "\(historyDisplayWeight(row.set.weight).cleanNumber) \(historyWeightUnit) × \(row.set.reps)")
+                            Text(isHold ? (row.set.seconds.map { mmssShort(Int($0)) } ?? "—") : "\(displayWeight(row.set.weight, isMetric: historyWeightUnit == "kg").cleanNumber) \(historyWeightUnit) × \(row.set.reps)")
                                 .font(.system(size: PlatonType.body, weight: .medium))
                                 .monospacedDigit()
                                 .frame(maxWidth: .infinity, alignment: .center)
