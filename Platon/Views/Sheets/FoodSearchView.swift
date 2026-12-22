@@ -2846,22 +2846,38 @@ private struct SearchResultRow: View {
             .frame(minHeight: PlatonLayout.hitTarget)
             .contentShape(Rectangle())
             .overlay(alignment: .topLeading) {
+                // Patch 455: corner badge, top-left (mockup A,
+                // user pick Dec 22, 2026: "I like A but on the
+                // top left"). The 44pt tap frame used to centre
+                // the 24pt badge inside itself, and that frame
+                // overlays a 38pt tile — so the badge landed
+                // dead-centre on the food icon and hid it
+                // (user screenshot, Dec 22, 2026). Now the
+                // badge is 20pt, aligned to the tap frame's
+                // top-leading corner and offset (-3, 0): the
+                // container is 44 tall with the 38pt tile
+                // centred in it, so the badge sits 3pt outside
+                // the tile's top and left edges, on the corner,
+                // and the icon shows whole. The invisible 44pt
+                // tap target, sibling tap precedence, and
+                // always-shown filled star (muted off, accent
+                // on) are unchanged; overlay, so row layout
+                // does not move. Content draws unclipped
+                // (Patch 99.9), so the corner overhang renders
+                // whole inside the row's leading/top padding.
                 Button(action: onToggleFavorite) {
                     Image(systemName: "star.fill")
                         .font(.system(size: PlatonType.sub, weight: .medium))
                         .foregroundStyle(isFavorite ? PlatonColor.accent : PlatonColor.muted)
-                        .frame(width: 24, height: 24)
+                        .frame(width: 20, height: 20)
                         .background(Circle().fill(PlatonColor.surface))
                         .shadow(color: Color.black.opacity(0.18), radius: 4, x: 0, y: 1)
-                        .frame(width: PlatonLayout.hitTarget, height: PlatonLayout.hitTarget)
+                        .frame(width: PlatonLayout.hitTarget, height: PlatonLayout.hitTarget, alignment: .topLeading)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(isFavorite ? "Unstar \(item.name)" : "Star \(item.name)")
-                // Patch 100 (M24): the badge sits inside the
-                // tile bounds (offset 0, 0), so the whole
-                // circle renders without clipping.
-                .offset(x: 0, y: 0)
+                .offset(x: -3, y: 0)
             }
             Button(action: onTap) {
                 // `.foodmain`: text-to-meta gap 10 (source
