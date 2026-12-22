@@ -730,6 +730,80 @@ struct DashboardView: View {
         return selectedDay.dayStart < Date().dayStart ? "Not logged" : ""
     }
 
+    /// Patch 418: coach "today" verdict line (BWS report
+    /// item 4, Michael Dec 21, 2026: implement their logic,
+    /// seamless and intuitive). One factual line joining
+    /// what the checklist rows already know — today's
+    /// workout, calories left against the centre, protein
+    /// short/hit — so Dashboard answers "am I on track"
+    /// without opening three tabs. No new logic and no
+    /// nagging: it only states today's numbers, renders
+    /// only in today's view, and stays empty when nothing
+    /// honest can be said (no program, no target, nothing
+    /// logged — the empty state already covers that).
+    /// A due weekly check-in leads, since it can move the
+    /// very target the rest of the line quotes.
+    private func todayVerdictLine(
+        state: (isDone: Bool, isRest: Bool, isMissed: Bool, whatLabel: String),
+        hasProgram: Bool,
+        workoutDone: Bool,
+        calories: Double,
+        calorieTarget: Double?,
+        checkInDue: Bool
+    ) -> String {
+        guard selectedDay.isSameDay(as: Date()) else { return "" }
+        var parts: [String] = []
+        if checkInDue {
+            parts.append("Weekly check-in due")
+        }
+        if workoutDone {
+            parts.append(state.isRest || state.whatLabel.isEmpty
+                ? "Workout done"
+                : "\(state.whatLabel) done")
+        } else if hasProgram {
+            parts.append(state.isRest
+                ? "Rest day"
+                : (state.whatLabel.isEmpty ? "Workout today" : "\(state.whatLabel) today"))
+        }
+        if let calorieTarget {
+            let remaining = calorieTarget - calories
+            if calories <= 0 {
+                parts.append("\(calorieTarget.macroWholeNumber) Cal to eat")
+            } else if remaining > 50 {
+                parts.append("\(remaining.macroWholeNumber) Cal left")
+            } else if remaining < -50 {
+                parts.append("\((-remaining).macroWholeNumber) Cal over")
+            } else {
+                parts.append("Calories on target")
+            }
+            // Protein only once food is logged — before that
+            // "short the whole target" is noise, not guidance.
+            if calories > 0, let profile,
+               let macros = PlatonTargets.macroTargets(
+                   profile: profile,
+                   weightLbs: calculationWeight,
+                   cardioCaloriesByDay: cardioCaloriesByDay,
+                   stepsByDay: [:]) {
+                let interval = selectedDayInterval
+                var protein: Double = 0
+                for entry in foodEntries where entry.date >= interval.start && entry.date < interval.end {
+                    protein += entry.protein
+                }
+                let short = macros.protein - protein
+                if short > 5 {
+                    parts.append("protein short \(short.macroWholeNumber)g")
+                } else {
+                    parts.append("protein hit")
+                }
+            }
+        } else if calories > 0 {
+            parts.append("\(calories.macroWholeNumber) Cal logged")
+        }
+        // One part alone just repeats a checklist row.
+        guard parts.count >= 2 else { return "" }
+        return parts.joined(separator: " · ")
+    }
+
     /// First-run program wizard gate (Patch 24, wizard-wiring
     /// only): present the wizard while the flag is set and no
     /// program exists; clear the flag without presenting if a
@@ -1146,6 +1220,17 @@ struct DashboardView: View {
                 // "2 of 4 done" centre identically instead of
                 // hugging the card's top corners.
                 PlatonSectionHeader(title: snap.checklistTitle, trailing: "\(snap.checklistDoneCount) of \(snap.checklistRowCount) done")
+                // Patch 418: coach "today" verdict line —
+                // one muted line under the header, today
+                // only (mutually exclusive with the daybar
+                // below, which renders on other days).
+                if !snap.todayLine.isEmpty {
+                    Text(snap.todayLine)
+                        .font(.system(size: PlatonType.sub, weight: .medium))
+                        .foregroundStyle(PlatonColor.muted)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.bottom, 10)
+                }
                 // Patch 78 (D-07): the `.dash-daybar` sits INSIDE
                 // the checklist card, between the head and the
                 // rows — link-soft fill, 1px line border, radius
@@ -1283,6 +1368,12 @@ struct DashboardView: View {
         var weightRowSubline: String = ""
         var workoutRowSubline: String = ""
         var nutritionRowSubline: String = ""
+        /// Patch 418: the coach "today" verdict line (BWS
+        /// report item 4) — workout + calories left + protein,
+        /// joined from data the snapshot already computes.
+        /// Empty when browsing another day or nothing honest
+        /// can be said yet.
+        var todayLine: String = ""
         var isEmpty: Bool = false
     }
 
@@ -1312,7 +1403,15 @@ struct DashboardView: View {
         snap.weightRowSubline = weightRowSubline
         let selectedState = weekDayState(for: selectedDay, taskDays: taskDays, program: program)
         snap.workoutRowSubline = workoutRowSubline(state: selectedState, workoutDone: snap.workoutDone)
-        snap.nutritionRowSubline = nutritionRowSubline(calories: calories, target: calorieTarget)
+        let target = calorieTarget
+        snap.nutritionRowSubline = nutritionRowSubline(calories: calories, target: target)
+        snap.todayLine = todayVerdictLine(
+            state: selectedState,
+            hasProgram: program != nil,
+            workoutDone: snap.workoutDone,
+            calories: calories,
+            calorieTarget: target,
+            checkInDue: snap.checkInDue)
         snap.isEmpty = weighIns.isEmpty && foodEntries.isEmpty && sessions.isEmpty
             && activities.isEmpty && hydrationEntries.isEmpty
         return snap
