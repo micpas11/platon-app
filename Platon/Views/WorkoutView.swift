@@ -8908,7 +8908,24 @@ struct LiveWorkoutView: View {
             if !isHold {
                 Spacer(minLength: 0)
             }
-            previousSetCell(previousSet, timed: isHold)
+            // Patch 426: tap Previous to fill the blank
+            // fields (BWS report item 3 — seamless flow:
+            // repeating last time is one tap, no typing,
+            // no keyboard). Fillable only while the set
+            // is incomplete and a field is still blank;
+            // typed values are never overwritten.
+            previousSetCell(
+                previousSet, timed: isHold,
+                canFill: canFillFromPrevious(
+                    exerciseIndex: exerciseIndex, setIndex: setIndex,
+                    previousSet: previousSet, ghostReps: ghostReps,
+                    timed: isHold, isTiming: isTimingThisRow),
+                onFill: {
+                    fillFromPrevious(
+                        exerciseIndex: exerciseIndex, setIndex: setIndex,
+                        previousSet: previousSet, ghostReps: ghostReps,
+                        timed: isHold)
+                })
                 .padding(.leading, isHold ? 10 : 0)
             if isHold {
                 holdPlayButton(exerciseIndex: exerciseIndex, setIndex: setIndex, isRunning: isTimingThisRow)
@@ -9110,12 +9127,19 @@ struct LiveWorkoutView: View {
     /// reference default). Timed holds (Patch 185) show the
     /// previous hold as mm:ss; a previous hold with no stored
     /// time shows "—", never "0 × 0".
-    private func previousSetCell(_ previousSet: LoggedSet?, timed: Bool = false) -> some View {
-        HStack(spacing: 6) {
+    /// Patch 426: while the set can still take the previous
+    /// values (incomplete, a field blank) the cell is a
+    /// button in accent — one tap fills the blanks, the
+    /// seamless repeat-last-time path. Once filled or done
+    /// it returns to plain muted text, so accent always
+    /// means "tap to fill" and never decorates a dead cell.
+    @ViewBuilder
+    private func previousSetCell(_ previousSet: LoggedSet?, timed: Bool = false, canFill: Bool = false, onFill: @escaping () -> Void = {}) -> some View {
+        let label = HStack(spacing: 6) {
             Text(previousSet.map { timed ? ($0.seconds.map { mmssShort(Int($0)) } ?? "—") : "\(displayWeight($0.weight, isMetric: usesKilograms).cleanNumber) × \($0.reps)" } ?? "—")
-                .font(.system(size: PlatonType.footnote, weight: .medium))
+                .font(.system(size: PlatonType.footnote, weight: canFill ? .semibold : .medium))
                 .monospacedDigit()
-                .foregroundStyle(PlatonColor.muted)
+                .foregroundStyle(canFill ? PlatonColor.accent : PlatonColor.muted)
                 .lineLimit(1)
             if previousSet != nil {
                 // `.eff-dot` renders UNCONDITIONALLY in the
@@ -9131,7 +9155,92 @@ struct LiveWorkoutView: View {
         // (315 × 12 + dot) never truncate — the width
         // Patch 295's comment promised but the frame
         // never took. Matches the header's PREVIOUS.
-        .frame(width: 80, alignment: .leading)
+        // Patch 426: 44pt tall so the fill tap meets the
+        // hit-target rule; the row already stands 44pt
+        // on its other controls, so nothing grows.
+        .frame(width: 80, height: 44, alignment: .leading)
+        .contentShape(Rectangle())
+        if canFill {
+            Button(action: onFill) { label }
+                .buttonStyle(.plain)
+                .accessibilityLabel(previousFillLabel(previousSet, timed: timed))
+        } else {
+            label
+        }
+    }
+
+    /// Patch 426: the VoiceOver name for the fill tap,
+    /// naming exactly what lands in the blank fields.
+    private func previousFillLabel(_ previousSet: LoggedSet?, timed: Bool) -> String {
+        guard let previousSet else { return "Previous" }
+        if timed {
+            let seconds = Int(previousSet.seconds ?? 0)
+            return "Fill from previous: \(mmssShort(seconds))"
+        }
+        let weight = displayWeight(previousSet.weight, isMetric: usesKilograms).cleanNumber
+        let unit = usesKilograms ? "kilograms" : "pounds"
+        return "Fill from previous: \(weight) \(unit), \(previousSet.reps) reps"
+    }
+
+    /// Patch 426: whether tapping Previous would change
+    /// anything — the set is incomplete and at least one
+    /// field it can fill is still blank. A running hold
+    /// timer owns its row, so Previous never fills under it.
+    private func canFillFromPrevious(exerciseIndex: Int, setIndex: Int, previousSet: LoggedSet?, ghostReps: Int?, timed: Bool, isTiming: Bool) -> Bool {
+        guard let previousSet, !isTiming,
+              exerciseIndex < exercises.count,
+              setIndex < exercises[exerciseIndex].sets.count
+        else { return false }
+        let set = exercises[exerciseIndex].sets[setIndex]
+        guard !set.isComplete else { return false }
+        if timed {
+            return (set.seconds ?? 0) == 0 && (previousSet.seconds ?? 0) > 0
+        }
+        let weightFillable = set.weight == 0 && previousSet.weight > 0
+        let repsFillable = set.reps == 0 && (ghostReps ?? previousSet.reps) > 0
+        return weightFillable || repsFillable
+    }
+
+    /// Patch 426: one tap on Previous fills only the blank
+    /// fields, with the exact values ticking the effort
+    /// circle would accept (Patch 277/386/420): deload
+    /// weight % on the load, the weekly ramp/deload reps
+    /// target over last session's reps. Typed values are
+    /// never overwritten, completion and effort are
+    /// untouched (rating effort still completes the set),
+    /// and the keyboard closes — the tap's whole point is
+    /// not typing. A timed hold takes the previous time
+    /// without completing, matching the edit-time sheet's
+    /// prefill. Light haptic confirms the fill landed.
+    private func fillFromPrevious(exerciseIndex: Int, setIndex: Int, previousSet: LoggedSet?, ghostReps: Int?, timed: Bool) {
+        guard let previousSet,
+              exerciseIndex < exercises.count,
+              setIndex < exercises[exerciseIndex].sets.count,
+              !exercises[exerciseIndex].sets[setIndex].isComplete
+        else { return }
+        var filled = false
+        if timed {
+            if (exercises[exerciseIndex].sets[setIndex].seconds ?? 0) == 0,
+               let seconds = previousSet.seconds, seconds > 0 {
+                exercises[exerciseIndex].sets[setIndex].seconds = seconds
+                filled = true
+            }
+        } else {
+            if exercises[exerciseIndex].sets[setIndex].weight == 0, previousSet.weight > 0 {
+                exercises[exerciseIndex].sets[setIndex].weight = currentMesoPhase() == .deload
+                    ? previousSet.weight * (profile?.mesocycleDeloadWeightPct ?? 1)
+                    : previousSet.weight
+                filled = true
+            }
+            let targetReps = ghostReps ?? previousSet.reps
+            if exercises[exerciseIndex].sets[setIndex].reps == 0, targetReps > 0 {
+                exercises[exerciseIndex].sets[setIndex].reps = targetReps
+                filled = true
+            }
+        }
+        guard filled else { return }
+        focusedSetField = nil
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
     }
 
     // MARK: - Timed holds (Patch 185)
