@@ -14122,9 +14122,9 @@ struct ExerciseDetailView: View {
     // Pushed page (Patch 28): no own NavigationStack — the
     // library pushes this onto the tab's single NavigationStack.
     // Back chevron is the exit (UM-22: no Done on pushed pages).
-    // Form tab order follows `renderExForm` (W-42): photo,
-    // video facade, "Muscle groups" + tiles, "Exercise
-    // Instructions" + steps, facts list. The 64pt-thumbnail
+    // Form tab order (Patch 448, videos removed): photo,
+    // "Muscle groups" + tiles, "Exercise Instructions" +
+    // steps, facts list. The 64pt-thumbnail
     // header block and the invented "Suggested rep range" row
     // are removed. The segment control sits at the top of both
     // tabs (the reference sheet title carries the exercise
@@ -14140,7 +14140,7 @@ struct ExerciseDetailView: View {
                     PlatonSegmentControl(
                         options: [false, true],
                         selection: $showHistory,
-                        icon: { $0 ? "clock.arrow.circlepath" : "play.circle" }
+                        icon: { $0 ? "clock.arrow.circlepath" : "book" }
                     ) { $0 ? "History" : "Form guide" }
                         .frame(maxWidth: .infinity)
                         .padding(.top, 8)
@@ -14186,50 +14186,14 @@ struct ExerciseDetailView: View {
                             }
                         }
                     } else {
-                        // Form Guide (`renderExForm` order): the
-                        // `.exphoto` block (omitted entirely when
-                        // the exercise has no photo — the
-                        // reference omits it when `ex.img` is
-                        // absent), then the `.vidfacade`, then
-                        // the Muscle Groups tiles, then the
-                        // Instructions steps, then the facts list.
-                        // The `.tipcard` and `.photo-cap` blocks
-                        // are OMITTED: the native entry has no
-                        // `tip` or `ph` field — never invent tip
-                        // text or captions (W-42 data gap,
-                        // flagged in the report).
-                        // Form Guide: video link only when verified.
-                        if displayEntry.isVerifiedVideo, let videoURL = displayEntry.videoURL, let url = URL(string: videoURL) {
-                            // `.vidfacade` (W-22): 16/9 r20
-                            // gradient facade + play button +
-                            // meta overlay + open pill, opening
-                            // the video. No channel field exists
-                            // natively, so the meta line reads
-                            // "YouTube" (the reference fallback).
-                            VideoFacadeView(entry: entry, url: url)
-                        } else if let videoURL = displayEntry.videoURL, !videoURL.isEmpty {
-                            // A URL exists but is unverified: say so
-                            // honestly instead of "No video tutorial
-                            // yet". No link is shown for an
-                            // unverified video, and no URL is ever
-                            // constructed or invented.
-                            PlatonCard {
-                                VStack(alignment: .leading, spacing: 4) {
-                                    Text("No verified video yet")
-                                        .font(.system(size: PlatonType.body, weight: .semibold))
-                                    Text("Platón only links videos it has verified, and this exercise does not have one yet. The instructions below are the guide.")
-                                        .font(.system(size: PlatonType.sub, weight: .medium))
-                                        .foregroundStyle(PlatonColor.muted)
-                                }
-                            }
-                        } else {
-                            // No-video facade (W-22): the quoted
-                            // copy, centred, no play button. The
-                            // unverified-video card above is kept
-                            // as-is: the reference has no state
-                            // for it.
-                            VideoFacadeView(entry: entry, url: nil)
-                        }
+                        // Patch 448: videos removed entirely
+                        // (user Dec 22: "lets remove all videos
+                        // actually. because they are all over
+                        // the place"). Form guide is now the
+                        // start/peak photo, Muscle groups,
+                        // Instructions, facts — no video card,
+                        // no "No verified video yet" card, no
+                        // YouTube link on any exercise.
                         // `h3.wo-sec` "Muscle groups" + the native
                         // muscle tiles (decided override — the
                         // `.mg-tile` vs `TargetMusclesView` layout
@@ -14237,10 +14201,6 @@ struct ExerciseDetailView: View {
                         // tiles' own "Target muscles" heading is
                         // suppressed so the heading does not
                         // duplicate.
-                        // Patch 290: start/peak photo block
-                        // below the video, above Muscle
-                        // Groups (user Dec 17: detail showed
-                        // only the YouTube card).
                         ExercisePhotoView(exerciseId: displayEntry.id)
                         sectionHeading("Muscle groups")
                         TargetMusclesView(entry: displayEntry, showsHeading: false)
@@ -15147,111 +15107,6 @@ private struct ExRowView: View {
         .frame(maxWidth: .infinity, minHeight: minHeight, alignment: .leading)
         .background(isSelected ? PlatonColor.linkSoft : PlatonColor.surface)
         .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusRow, style: .continuous))
-    }
-}
-
-/// The reference external-link glyph (`.vopen` icon, 13px,
-/// 24-unit viewBox, stroke-width 2.2, round caps/joins):
-/// M7 17 → L17 7, M9 7 → H17 → V15.
-private struct ExternalLinkShape: Shape {
-    func path(in rect: CGRect) -> Path {
-        let s = rect.width / 24
-        var path = Path()
-        path.move(to: CGPoint(x: 7 * s, y: 17 * s))
-        path.addLine(to: CGPoint(x: 17 * s, y: 7 * s))
-        path.move(to: CGPoint(x: 9 * s, y: 7 * s))
-        path.addLine(to: CGPoint(x: 17 * s, y: 7 * s))
-        path.addLine(to: CGPoint(x: 17 * s, y: 15 * s))
-        return path
-    }
-}
-
-/// `.vidfacade` (W-22): 16/9, r20, 1px line border, radial
-/// gradient (surface-2 → surface-solid → bg, centred 20%/0%);
-/// `.vmeta` top 13 / sides 15 (`.vt` 700/16 −0.01em,
-/// `.vc` muted 14/500 — always "YouTube": the entry/JSON
-/// carry no channel field, which is also the reference
-/// fallback when no channel exists); `.vplay` 66×46 r13
-/// #ff0033 + shadow; `.vopen` pill (black 72% / white
-/// 14/600, 9/13, r99) with the 13px external-link icon +
-/// gap 6. No-video variant: the quoted centred copy, no play
-/// button. The gradient radii, play glyph size (24), and pill
-/// offset (12) are unquoted — assumed, flagged. The
-/// unverified-video state has no reference counterpart and
-/// keeps its existing card (see the detail view).
-private struct VideoFacadeView: View {
-    var entry: ExerciseEntry
-    var url: URL?
-    @Environment(\.openURL) private var openURL
-
-    var body: some View {
-        Button {
-            if let url { openURL(url) }
-        } label: {
-            ZStack {
-                RadialGradient(
-                    colors: [PlatonColor.surfaceSecondary, PlatonColor.surfaceSolid, PlatonColor.bg],
-                    center: UnitPoint(x: 0.2, y: 0),
-                    startRadius: 10,
-                    endRadius: 280
-                )
-                if url != nil {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("\(entry.name) — Form Tutorial")
-                            .font(.system(size: PlatonType.body, weight: .bold))
-                            .tracking(PlatonType.trackingRow)
-                        Text("YouTube")
-                            .font(.system(size: PlatonType.sub, weight: .medium))
-                            .foregroundStyle(PlatonColor.muted)
-                    }
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                    .padding(.top, 13)
-                    .padding(.horizontal, PlatonLayout.cardPadH)
-                    ZStack {
-                        RoundedRectangle(cornerRadius: PlatonLayout.radiusM, style: .continuous)
-                            .fill(Color(red: 1, green: 0, blue: 0.2))
-                            .frame(width: 66, height: 46)
-                            .shadow(color: .black.opacity(0.45), radius: 26, x: 0, y: 10)
-                        Image(systemName: "play.fill")
-                            .font(.system(size: PlatonType.display))
-                            .foregroundStyle(.white)
-                    }
-                    HStack(spacing: 6) {
-                        Text("Open in YouTube")
-                            .font(.system(size: PlatonType.sub, weight: .semibold))
-                            .foregroundStyle(.white)
-                        // 13px external-link icon, stroke 2.2
-                        // units at the 13/24 render scale.
-                        ExternalLinkShape()
-                            .stroke(.white, style: StrokeStyle(lineWidth: 2.2 * 13 / 24, lineCap: .round, lineJoin: .round))
-                            .frame(width: 13, height: 13)
-                    }
-                    .padding(.vertical, 9)
-                    .padding(.horizontal, PlatonLayout.margin)
-                    .background(Color.black.opacity(0.72))
-                    .clipShape(Capsule())
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
-                    .padding(12)
-                } else {
-                    VStack(spacing: 4) {
-                        Text("\(entry.name) — Form Guide")
-                            .font(.system(size: PlatonType.body, weight: .bold))
-                            .tracking(PlatonType.trackingRow)
-                        Text("No video tutorial for this one yet — the written guide below covers the setup and form.")
-                            .font(.system(size: PlatonType.sub, weight: .medium))
-                            .foregroundStyle(PlatonColor.muted)
-                            .multilineTextAlignment(.center)
-                    }
-                    .padding(15)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                }
-            }
-            .aspectRatio(16 / 9, contentMode: .fit)
-            .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: PlatonLayout.radiusS, style: .continuous).stroke(PlatonColor.line, lineWidth: 1))
-        }
-        .buttonStyle(.plain)
-        .disabled(url == nil)
     }
 }
 

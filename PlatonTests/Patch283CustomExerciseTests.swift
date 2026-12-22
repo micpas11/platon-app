@@ -39,7 +39,6 @@ final class Patch283CustomExerciseTests: XCTestCase {
         XCTAssertEqual(entry.primaryMuscles, ["lateral deltoid"])
         XCTAssertEqual(entry.equipment, "Cable machine")
         XCTAssertTrue(entry.id.hasPrefix("custom-cable-y-raise-"))
-        XCTAssertNil(entry.videoURL)
         XCTAssertTrue(entry.instructions.isEmpty)
 
         // Persisted: a fresh decode of the store carries it,
@@ -209,7 +208,7 @@ final class Patch283CustomExerciseTests: XCTestCase {
         let json = """
         {"id":"x","name":"X","group":"CHEST","primaryMuscles":["pec major"],
          "secondaryMuscles":[],"equipment":"Barbell","instructions":["a"],
-         "videoURL":null,"isVerifiedVideo":false,"repRange":null}
+         "repRange":null}
         """
         let entry = try JSONDecoder().decode(
             ExerciseEntry.self, from: Data(json.utf8))

@@ -2,11 +2,10 @@ import Foundation
 
 /// A single exercise-library entry, decoded from `exercises.json`.
 ///
-/// `videoURL` is `nil` whenever the research sources had no confident
-/// video (UNVERIFIED / blank URL) — a URL is never invented.
-/// `isVerifiedVideo` is `true` only when the source marked the video
-/// Verified; embed-sourced, search-verified, overview/ranking, and
-/// fallback videos are included with `isVerifiedVideo == false`.
+/// Patch 448: videos removed entirely (user Dec 22) — no
+/// `videoURL` / `isVerifiedVideo` fields, no video card or
+/// link anywhere. Old custom-exercise JSON still carrying
+/// those keys decodes fine (unknown keys are ignored).
 /// `repRange` is `nil` unless the source stated a rep range.
 public struct ExerciseEntry: Codable, Identifiable, Hashable {
     public var id: String
@@ -16,8 +15,6 @@ public struct ExerciseEntry: Codable, Identifiable, Hashable {
     public var secondaryMuscles: [String]
     public var equipment: String
     public var instructions: [String]
-    public var videoURL: String?
-    public var isVerifiedVideo: Bool
     public var repRange: String?
     /// Patch 283 (QA W13): true only for user-created custom
     /// exercises. Optional so the bundled `exercises.json`
@@ -47,8 +44,6 @@ public struct ExerciseEntry: Codable, Identifiable, Hashable {
         secondaryMuscles: [String],
         equipment: String,
         instructions: [String],
-        videoURL: String?,
-        isVerifiedVideo: Bool,
         repRange: String?,
         isCustom: Bool? = nil,
         exerciseType: String? = nil,
@@ -65,8 +60,6 @@ public struct ExerciseEntry: Codable, Identifiable, Hashable {
         self.secondaryMuscles = secondaryMuscles
         self.equipment = equipment
         self.instructions = instructions
-        self.videoURL = videoURL
-        self.isVerifiedVideo = isVerifiedVideo
         self.repRange = repRange
         self.isCustom = isCustom
         self.exerciseType = exerciseType
@@ -495,8 +488,8 @@ public enum ExerciseLibrary {
     /// id is `custom-<slug>-<8 hex>` so it can never collide
     /// with a bundled id or a punctuation-variant custom, and
     /// the thumbnail lookup simply finds no artwork and falls
-    /// back to the equipment glyph. No instructions or video
-    /// are invented: both stay empty and the detail says so.
+    /// back to the equipment glyph. No instructions are
+    /// invented: they stay empty and the detail says so.
     @discardableResult
     public static func createCustomExercise(
         name: String,
@@ -540,8 +533,6 @@ public enum ExerciseLibrary {
             secondaryMuscles: [],
             equipment: equipment,
             instructions: [],
-            videoURL: nil,
-            isVerifiedVideo: false,
             repRange: storedRange,
             isCustom: true,
             exerciseType: type.rawValue
@@ -674,7 +665,7 @@ public enum ExerciseLibrary {
         }
         let requiredKeys = ["id", "name", "group", "primaryMuscles",
                             "secondaryMuscles", "equipment",
-                            "instructions", "isVerifiedVideo"]
+                            "instructions"]
         return objects.filter { object in
             requiredKeys.allSatisfy { object[$0] != nil }
         }.count

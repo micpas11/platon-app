@@ -14,7 +14,7 @@ private func patch24TestEntry(id: String, name: String, equipment: String, muscl
     ExerciseEntry(
         id: id, name: name, group: "STRENGTH", primaryMuscles: muscles,
         secondaryMuscles: [], equipment: equipment, instructions: [],
-        videoURL: nil, isVerifiedVideo: false, repRange: nil
+        repRange: nil
     )
 }
 

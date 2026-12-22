@@ -1670,7 +1670,7 @@ final class RepRangeTests: XCTestCase {
         ExerciseEntry(
             id: id, name: name, group: group, primaryMuscles: muscles,
             secondaryMuscles: [], equipment: equipment, instructions: [],
-            videoURL: nil, isVerifiedVideo: false, repRange: nil
+            repRange: nil
         )
     }
 
@@ -1971,7 +1971,7 @@ final class CombinedEndToEndTests: XCTestCase {
             ExerciseEntry(id: id, name: name, group: "CHEST",
                           primaryMuscles: ["pec major"], secondaryMuscles: [],
                           equipment: equipment, instructions: ["x"],
-                          videoURL: nil, isVerifiedVideo: false, repRange: nil)
+                          repRange: nil)
         }
         let current = entry("cur", "Current Press", equipment: "Dumbbell, Flat bench")
         let progressing = entry("prog", "Progressing Press", equipment: "Dumbbell, Flat bench")
@@ -2023,7 +2023,7 @@ final class CombinedEndToEndTests: XCTestCase {
             ExerciseEntry(id: id, name: name, group: "CHEST",
                           primaryMuscles: ["pec major"], secondaryMuscles: [],
                           equipment: equipment, instructions: ["x"],
-                          videoURL: nil, isVerifiedVideo: false, repRange: nil)
+                          repRange: nil)
         }
         let current = entry("cur", "Current Press", equipment: "Dumbbell, Flat bench")
         let dumbbell = entry("db", "Dumbbell Press", equipment: "Dumbbell, Flat bench")
