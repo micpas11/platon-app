@@ -3458,8 +3458,9 @@ struct ExerciseProgressSectionView: View {
 
 /// The muscle figure block, moved verbatim from the expanded
 /// card (Patch 59): weeknav, coverage pill, per-muscle set rows
-/// + pips, the reused `HumanSilhouette` figure (no per-muscle
-/// highlights, no reference SVG), the metric selector, and the
+/// + pips, the character figure (Patch 430: shirtless, shorts
+/// kept, from Michael's character sheet; coverage glow masked
+/// to the artwork), the metric selector, and the
 /// per-workout metric rows. Own week/metric state, passed in as
 /// bindings from the destination page.
 struct MuscleFigureBlockView: View {
@@ -3505,12 +3506,12 @@ struct MuscleFigureBlockView: View {
         }
     }
 
-    private var coverage: (rows: [(name: String, count: Double)], pct: Int) {
+    private var coverage: (rows: [(name: String, count: Double)], counts: [String: Double], pct: Int) {
         let muscles = ["Chest", "Back", "Shoulders", "Biceps", "Triceps", "Quadriceps", "Hamstrings", "Glutes", "Calves", "Abs"]
         var counts: [String: Double] = Dictionary(uniqueKeysWithValues: muscles.map { ($0, 0.0) })
         let weekStartDate = Calendar.current.startOfWeek(for: Date(), weekStart: weekStart)
         guard let start = Calendar.current.date(byAdding: .day, value: -weekOffset * 7, to: weekStartDate),
-              let end = Calendar.current.date(byAdding: .day, value: 7, to: start) else { return ([], 0) }
+              let end = Calendar.current.date(byAdding: .day, value: 7, to: start) else { return ([], [:], 0) }
         for session in sessions where session.date >= start && session.date < end
             && session.date.dayStart <= Date().dayStart {
             for exercise in session.exercises {
@@ -3543,7 +3544,7 @@ struct MuscleFigureBlockView: View {
             partial + min(1, (counts[name] ?? 0) / 10)
         }
         let pct = Int((covered / Double(muscles.count) * 100).rounded())
-        return (rows, pct)
+        return (rows, counts, pct)
     }
 
     private var metricRows: [(workoutName: String, latestDate: Date, latestVolume: Double, sessionCount: Int, exerciseCount: Int)] {
@@ -3572,6 +3573,61 @@ struct MuscleFigureBlockView: View {
             return "\(display.cleanNumber) \(isMetric ? "kg" : "lbs")·reps"
         case .sessions: return "\(row.sessionCount) session\(row.sessionCount == 1 ? "" : "s")"
         case .exercises: return "\(row.exerciseCount) exercise\(row.exerciseCount == 1 ? "" : "s")"
+        }
+    }
+
+    /// Patch 429/430: one soft glow per coverage bucket on
+    /// the visible figure side, in the 92x192 figure space.
+    /// Centres sit on the character artwork's muscles (the
+    /// figure occupies x 0.122...0.878 of the canvas).
+    /// Strength follows the bar but stays translucent over
+    /// the art: 0.12 at a token set up to 0.50 at the 10-set
+    /// target, volt once the target is met (matching
+    /// `MuscleCoverageRowView`). Buckets with no sets draw
+    /// nothing — the gap is the message.
+    private func coverageHeatSpots(counts: [String: Double]) -> [CoverageHeatSpot] {
+        // (bucket, centre x, centre y, width, height) as
+        // fractions of the figure; bilateral muscles list both
+        // sides under one bucket.
+        let front: [(String, CGFloat, CGFloat, CGFloat, CGFloat)] = [
+            ("Shoulders", 0.220, 0.215, 0.150, 0.080),
+            ("Shoulders", 0.780, 0.215, 0.150, 0.080),
+            ("Chest", 0.387, 0.259, 0.170, 0.076),
+            ("Chest", 0.613, 0.259, 0.170, 0.076),
+            ("Biceps", 0.213, 0.318, 0.090, 0.130),
+            ("Biceps", 0.787, 0.318, 0.090, 0.130),
+            ("Abs", 0.500, 0.377, 0.150, 0.140),
+            ("Quadriceps", 0.394, 0.661, 0.140, 0.150),
+            ("Quadriceps", 0.606, 0.661, 0.140, 0.150)
+        ]
+        let back: [(String, CGFloat, CGFloat, CGFloat, CGFloat)] = [
+            ("Shoulders", 0.220, 0.215, 0.150, 0.080),
+            ("Shoulders", 0.780, 0.215, 0.150, 0.080),
+            ("Back", 0.500, 0.205, 0.200, 0.080),
+            ("Back", 0.387, 0.333, 0.170, 0.190),
+            ("Back", 0.613, 0.333, 0.170, 0.190),
+            ("Triceps", 0.213, 0.318, 0.090, 0.130),
+            ("Triceps", 0.787, 0.318, 0.090, 0.130),
+            ("Glutes", 0.402, 0.524, 0.150, 0.105),
+            ("Glutes", 0.598, 0.524, 0.150, 0.105),
+            ("Hamstrings", 0.402, 0.661, 0.140, 0.150),
+            ("Hamstrings", 0.598, 0.661, 0.140, 0.150),
+            ("Calves", 0.409, 0.813, 0.120, 0.150),
+            ("Calves", 0.591, 0.813, 0.120, 0.150)
+        ]
+        return (showBackFigure ? back : front).enumerated().compactMap { index, spot in
+            let count = counts[spot.0] ?? 0
+            guard count > 0 else { return nil }
+            let fraction = min(1, count / 10)
+            return CoverageHeatSpot(
+                id: index,
+                x: spot.1 * 92,
+                y: spot.2 * 192,
+                width: spot.3 * 92,
+                height: spot.4 * 192,
+                strength: 0.12 + 0.38 * fraction,
+                color: count >= 10 ? PlatonColor.volt : PlatonColor.accent
+            )
         }
     }
 
@@ -3634,37 +3690,64 @@ struct MuscleFigureBlockView: View {
                         }
                     }
                 }
-                ZStack(alignment: .topTrailing) {
-                    VStack(spacing: 4) {
-                        HumanSilhouette(isBack: showBackFigure)
-                            .fill(PlatonColor.figFill)
-                            .frame(width: 92, height: 192)
-                            .overlay(
-                                HumanSilhouette(isBack: showBackFigure)
-                                    .stroke(PlatonColor.accent, lineWidth: 2)
-                                    .frame(width: 92, height: 192)
-                            )
+                VStack(spacing: 2) {
+                    // Patch 429/430: the figure carries the
+                    // coverage itself — each muscle bucket
+                    // glows on the character at the strength
+                    // of its bar (accent under target, volt
+                    // at target), so untrained muscles read
+                    // as gaps, not just missing rows. The
+                    // artwork is Michael's character sheet
+                    // figure, shirt removed, shorts kept
+                    // (Dec 21, 2026); heat is masked to the
+                    // artwork's own alpha so the glow never
+                    // spills off the body. The flip control
+                    // sits under the label, off the head.
+                    ZStack {
+                        Image(showBackFigure
+                              ? "character-figure-back"
+                              : "character-figure-front")
+                            .resizable()
+                            .scaledToFit()
+                        ZStack {
+                            ForEach(coverageHeatSpots(counts: blockCoverage.counts), id: \.id) { spot in
+                                Ellipse()
+                                    .fill(spot.color.opacity(spot.strength))
+                                    .frame(width: spot.width, height: spot.height)
+                                    .position(x: spot.x, y: spot.y)
+                            }
+                        }
+                        .blur(radius: 3)
+                        .mask(
+                            Image(showBackFigure
+                                  ? "character-figure-back"
+                                  : "character-figure-front")
+                                .resizable()
+                                .scaledToFit()
+                        )
+                    }
+                    .frame(width: 92, height: 192)
+                    HStack(spacing: 6) {
                         Text(showBackFigure ? "BACK" : "FRONT")
                             .font(.system(size: PlatonType.micro, weight: .bold))
                             .tracking(PlatonType.trackingEyebrow)
                             .foregroundStyle(PlatonColor.muted)
+                        Button { showBackFigure.toggle() } label: {
+                            Image(systemName: "arrow.left.arrow.right")
+                                .font(.system(size: PlatonType.footnote, weight: .semibold))
+                                .foregroundStyle(PlatonColor.accent)
+                                .frame(width: 26, height: 26)
+                                .background(PlatonColor.surfaceSecondary)
+                                .clipShape(Circle())
+                                .overlay(
+                                    Circle().stroke(PlatonColor.glassLine, lineWidth: 1)
+                                )
+                                .frame(width: PlatonLayout.hitTarget, height: PlatonLayout.hitTarget)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(showBackFigure ? "Show front figure" : "Show back figure")
                     }
-                    Button { showBackFigure.toggle() } label: {
-                        Image(systemName: "arrow.left.arrow.right")
-                            .font(.system(size: PlatonType.body, weight: .semibold))
-                            .foregroundStyle(PlatonColor.accent)
-                            .frame(width: 38, height: 38)
-                            .background(PlatonColor.surfaceSecondary)
-                            .clipShape(Circle())
-                            .overlay(
-                                Circle().stroke(PlatonColor.glassLine, lineWidth: 1)
-                            )
-                            .frame(width: PlatonLayout.hitTarget, height: PlatonLayout.hitTarget)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .padding(.top, 2)
-                    .accessibilityLabel(showBackFigure ? "Show front figure" : "Show back figure")
                 }
                 .frame(width: 92)
             }
@@ -3714,6 +3797,17 @@ struct MuscleFigureBlockView: View {
 /// "6.5 / 10" with the bar part-full. No "32.5 of 10" text,
 /// no ten-pip row. Counts are the existing weighted shares
 /// (primary 1.0, secondary 0.5 per set).
+/// Patch 429: one coverage glow inside the muscle figure.
+private struct CoverageHeatSpot {
+    var id: Int
+    var x: CGFloat
+    var y: CGFloat
+    var width: CGFloat
+    var height: CGFloat
+    var strength: Double
+    var color: Color
+}
+
 private struct MuscleCoverageRowView: View {
     var name: String
     var count: Double

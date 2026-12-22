@@ -11458,72 +11458,6 @@ private struct NotesHistoryView: View {
 
 // MARK: - Target muscles: paired FRONT / BACK figures
 
-/// Simple recognizable human silhouette (head, torso, arms, legs).
-/// Front and back are GENUINELY DIFFERENT outlines honouring
-/// `isBack`: the front is rounded (chest/pecs, thighs), the back
-/// is angular (wide shoulders tapering to the waist, hip/glute
-/// mass, arms hanging slightly away from the body), so the back
-/// figure reads unmistakably as a back. Visual verification
-/// remains device-only: no screenshot can be checked from here.
-/// Highlighting still lands only on the correct figure.
-struct HumanSilhouette: Shape {
-    var isBack: Bool
-
-    func path(in rect: CGRect) -> Path {
-        if isBack { return backPath(in: rect) }
-        var path = Path()
-        let w = rect.width
-        let h = rect.height
-        // Head.
-        path.addEllipse(in: CGRect(x: w * 0.38, y: h * 0.02, width: w * 0.24, height: h * 0.12))
-        // Torso: rounded rectangle.
-        path.addRoundedRect(
-            in: CGRect(x: w * 0.32, y: h * 0.16, width: w * 0.36, height: h * 0.38),
-            cornerSize: CGSize(width: 10, height: 10)
-        )
-        // Arms.
-        path.addRoundedRect(in: CGRect(x: w * 0.16, y: h * 0.17, width: w * 0.12, height: h * 0.34), cornerSize: CGSize(width: 6, height: 6))
-        path.addRoundedRect(in: CGRect(x: w * 0.72, y: h * 0.17, width: w * 0.12, height: h * 0.34), cornerSize: CGSize(width: 6, height: 6))
-        // Legs.
-        path.addRoundedRect(in: CGRect(x: w * 0.33, y: h * 0.55, width: w * 0.14, height: h * 0.42), cornerSize: CGSize(width: 6, height: 6))
-        path.addRoundedRect(in: CGRect(x: w * 0.53, y: h * 0.55, width: w * 0.14, height: h * 0.42), cornerSize: CGSize(width: 6, height: 6))
-        return path
-    }
-
-    private func backPath(in rect: CGRect) -> Path {
-        var path = Path()
-        let w = rect.width
-        let h = rect.height
-        // Head: slightly narrower, no face side.
-        path.addEllipse(in: CGRect(x: w * 0.39, y: h * 0.02, width: w * 0.22, height: h * 0.12))
-        // Torso: angular trapezoid — wide at the shoulders,
-        // tapering to the waist, widening again at the hips.
-        // No rounded corners, unlike the front outline.
-        path.move(to: CGPoint(x: w * 0.40, y: h * 0.14))
-        path.addLine(to: CGPoint(x: w * 0.60, y: h * 0.14))
-        path.addLine(to: CGPoint(x: w * 0.75, y: h * 0.20))
-        path.addLine(to: CGPoint(x: w * 0.70, y: h * 0.38))
-        path.addLine(to: CGPoint(x: w * 0.66, y: h * 0.50))
-        path.addLine(to: CGPoint(x: w * 0.68, y: h * 0.56))
-        path.addLine(to: CGPoint(x: w * 0.32, y: h * 0.56))
-        path.addLine(to: CGPoint(x: w * 0.34, y: h * 0.50))
-        path.addLine(to: CGPoint(x: w * 0.30, y: h * 0.38))
-        path.addLine(to: CGPoint(x: w * 0.25, y: h * 0.20))
-        path.closeSubpath()
-        // Hip/glute mass: a shallow ellipse across the hips,
-        // giving the back figure its unmistakable lower shape.
-        path.addEllipse(in: CGRect(x: w * 0.31, y: h * 0.48, width: w * 0.38, height: h * 0.10))
-        // Arms: hung slightly away from the torso.
-        path.addRoundedRect(in: CGRect(x: w * 0.12, y: h * 0.21, width: w * 0.12, height: h * 0.32), cornerSize: CGSize(width: 6, height: 6))
-        path.addRoundedRect(in: CGRect(x: w * 0.76, y: h * 0.21, width: w * 0.12, height: h * 0.32), cornerSize: CGSize(width: 6, height: 6))
-        // Legs: separated by a visible centre gap, starting below
-        // the glute mass.
-        path.addRoundedRect(in: CGRect(x: w * 0.33, y: h * 0.58, width: w * 0.14, height: h * 0.39), cornerSize: CGSize(width: 6, height: 6))
-        path.addRoundedRect(in: CGRect(x: w * 0.53, y: h * 0.58, width: w * 0.14, height: h * 0.39), cornerSize: CGSize(width: 6, height: 6))
-        return path
-    }
-}
-
 /// A muscle region: where its highlight sits, on which figure.
 /// Internal (not private) so tests can assert the figure side for
 /// every mapped muscle string.
@@ -12155,8 +12089,12 @@ private struct MuscleArtTile: View {
             } else if let region = region(for: muscleName) {
                 zoomedFigure(region: region)
             } else {
-                HumanSilhouette(isBack: false)
-                    .fill(PlatonColor.text.opacity(0.12))
+                // Patch 430: the character figure, shirtless
+                // with shorts kept, replaces the drawn
+                // silhouette as the no-region fallback.
+                Image("character-figure-front")
+                    .resizable()
+                    .scaledToFit()
                     .frame(width: tile / 2, height: tile)
             }
         }
@@ -12196,10 +12134,18 @@ private struct MuscleArtTile: View {
         let regionCenterX = (region.x + region.width / 2) * figureWidth
         let regionCenterY = (region.y + region.height / 2) * figureHeight
         return ZStack {
-            HumanSilhouette(isBack: region.figure == .back)
-                .fill(PlatonColor.text.opacity(0.12))
+            // Patch 430: zoom on the character artwork (the
+            // canvas aspect matches the 100x200 base space
+            // closely enough that region math is unchanged);
+            // the accent ellipse sits translucent over the
+            // muscle instead of hiding it.
+            Image(region.figure == .back
+                  ? "character-figure-back"
+                  : "character-figure-front")
+                .resizable()
+                .frame(width: figureWidth, height: figureHeight)
             Ellipse()
-                .fill(PlatonColor.accent)
+                .fill(PlatonColor.accent.opacity(0.5))
                 .frame(width: regionWidth * scale, height: regionHeight * scale)
                 .offset(
                     x: (region.x + region.width / 2 - 0.5) * figureWidth,
