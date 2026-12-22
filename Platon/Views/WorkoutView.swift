@@ -2363,14 +2363,12 @@ struct WorkoutView: View {
         // session. Any other activity still lists under the
         // expanded card; it just does not complete the card.
         let isToday = Calendar.current.isDateInToday(plan.date)
-        // Patch 427: a future day never reads Complete. A
-        // session dated ahead (started from a preview, Dec 21
-        // screenshot: Tuesday Complete on Monday) is not a
-        // finished workout yet; it completes when its day
-        // arrives. Today/past completion is unchanged.
-        let isFutureDay = Calendar.current.startOfDay(for: plan.date) > Calendar.current.startOfDay(for: Date())
-        let isCompleted = !isFutureDay
-            && ((session.map { !$0.exercises.isEmpty } ?? false) || outsideFullActivity != nil)
+        // Patch 431 (Dec 21, 2026, Michael's call, reversing
+        // Patch 427): a completed workout reads Complete
+        // wherever it sits — including a future day with a
+        // session dated ahead (Tuesday Complete on Monday).
+        // Completed workouts are never hidden.
+        let isCompleted = (session.map { !$0.exercises.isEmpty } ?? false) || outsideFullActivity != nil
         let exerciseCount = session?.exercises.count ?? 0
         // Patch 369: a scheduled workout whose day has passed
         // without completing reads "Missed" where "Complete"
