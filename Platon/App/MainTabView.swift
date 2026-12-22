@@ -136,7 +136,7 @@ struct MainTabView: View {
         // covers part of it, so 40pt leaves the last row
         // clear above the bar. The field background below
         // paints the reserved strip, so nothing shows blank.
-        .padding(.bottom, returnBarInfo == nil ? 0 : (tabBarHidden ? 40 : 57.5))
+        .padding(.bottom, returnBarInfo == nil ? 0 : (tabBarHidden ? 36 : 53.5))
         // Patch 272 (ghost round 3): opaque field behind the
         // whole TabView, so no tab page area is ever
         // transparent to the window or another tab during a
@@ -489,42 +489,34 @@ private struct ReturnToWorkoutBar: View {
     var onDiscard: () -> Void
 
     var body: some View {
-        // Patch 413: compact pill, not a full-width card
-        // (Dec 21 video: "how big the card is"). Content-
-        // sized width (text column capped), 48pt tall; the 44pt
-        // trash target is the height floor, so nothing
-        // tappable shrinks below the hit-target rule.
+        // Patch 427: single-line pill, exactly its content
+        // (user: "size of the pill, nothing less or more").
+        // The 413 two-line version stretched to its 230pt
+        // text cap and truncated the workout name anyway
+        // (Dec 21 screenshot), so the name goes and elapsed
+        // + progress ride the one line. 44pt trash target
+        // is the height floor.
         HStack(spacing: 2) {
             Button(action: onReturn) {
                 HStack(spacing: 8) {
                     Image(systemName: "play.fill")
                         .font(.system(size: PlatonType.sub, weight: .semibold))
-                    VStack(alignment: .leading, spacing: 0) {
-                        Text("Return to workout")
-                            .font(.system(size: PlatonType.sub, weight: .bold))
-                            .lineLimit(1)
-                        HStack(spacing: 4) {
-                            Text(info.workoutName)
-                                .lineLimit(1)
-                                .truncationMode(.tail)
-                            Text("·")
-                            TimelineView(.periodic(from: Date(), by: 1.0)) { context in
-                                Text(elapsedText(now: context.date))
-                                    .monospacedDigit()
-                            }
-                            if info.totalExercises > 0 {
-                                Text("· \(info.doneExercises)/\(info.totalExercises) exercise\(info.totalExercises == 1 ? "" : "s")")
-                            }
-                        }
-                        .font(.system(size: PlatonType.caption, weight: .semibold))
-                        .opacity(0.85)
+                    Text("Return to workout")
+                        .font(.system(size: PlatonType.sub, weight: .bold))
                         .lineLimit(1)
+                    TimelineView(.periodic(from: Date(), by: 1.0)) { context in
+                        Text(elapsedText(now: context.date))
+                            .monospacedDigit()
                     }
-                    // Cap the text column so a long workout
-                    // name truncates instead of stretching
-                    // the pill back to a full-width card.
-                    .frame(maxWidth: 230, alignment: .leading)
+                    .font(.system(size: PlatonType.caption, weight: .semibold))
+                    .opacity(0.85)
+                    if info.totalExercises > 0 {
+                        Text("\(info.doneExercises)/\(info.totalExercises)")
+                            .font(.system(size: PlatonType.caption, weight: .semibold))
+                            .opacity(0.85)
+                    }
                 }
+                .fixedSize(horizontal: true, vertical: false)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -539,7 +531,6 @@ private struct ReturnToWorkoutBar: View {
             .accessibilityLabel("Discard in-progress workout")
         }
         .foregroundStyle(PlatonColor.buttonInk)
-        .padding(.vertical, 2)
         .padding(.leading, 14)
         .padding(.trailing, 2)
         .background(PlatonColor.volt, in: Capsule())

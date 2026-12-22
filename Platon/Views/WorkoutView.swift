@@ -2362,9 +2362,16 @@ struct WorkoutView: View {
         // Soccer-only day showed COMPLETE + Review with no
         // session. Any other activity still lists under the
         // expanded card; it just does not complete the card.
-        let isCompleted = (session.map { !$0.exercises.isEmpty } ?? false) || outsideFullActivity != nil
-        let exerciseCount = session?.exercises.count ?? 0
         let isToday = Calendar.current.isDateInToday(plan.date)
+        // Patch 427: a future day never reads Complete. A
+        // session dated ahead (started from a preview, Dec 21
+        // screenshot: Tuesday Complete on Monday) is not a
+        // finished workout yet; it completes when its day
+        // arrives. Today/past completion is unchanged.
+        let isFutureDay = Calendar.current.startOfDay(for: plan.date) > Calendar.current.startOfDay(for: Date())
+        let isCompleted = !isFutureDay
+            && ((session.map { !$0.exercises.isEmpty } ?? false) || outsideFullActivity != nil)
+        let exerciseCount = session?.exercises.count ?? 0
         // Patch 369: a scheduled workout whose day has passed
         // without completing reads "Missed" where "Complete"
         // goes, in the salmon `deleteFill` the Dashboard week
@@ -3365,10 +3372,20 @@ struct WorkoutView: View {
         guard !rows.isEmpty else { return nil }
         let outside = weeklyVolumeAudit(exercises: rows)
         guard !outside.isEmpty else { return nil }
-        let named = outside.prefix(4).map {
-            "\($0.muscle) \($0.setsPerWeek.cleanNumber)/wk"
-        }.joined(separator: ", ")
-        return "Volume check (10–20 sets/muscle/week): \(named)\(outside.count > 4 ? "…" : "")."
+        // Patch 427: one short line. The named list read as
+        // a truncated text wall on the card (Dec 21
+        // screenshot: "adductors 3/wk, brachialis 7.5/wk…").
+        // The count is the card-level signal; per-muscle
+        // detail belongs to program editing, not status.
+        let under = outside.filter { $0.setsPerWeek < 10 }.count
+        let over = outside.count - under
+        if under > 0 && over > 0 {
+            return "Volume check: \(under) under, \(over) over 10–20 sets/muscle/week."
+        }
+        if under > 0 {
+            return "Volume check: \(under) muscle\(under == 1 ? "" : "s") under 10 sets/week."
+        }
+        return "Volume check: \(over) muscle\(over == 1 ? "" : "s") over 20 sets/week."
     }
 
     private func mesoCardState(profile: Profile) -> MesoCardState {
@@ -3454,13 +3471,13 @@ struct WorkoutView: View {
                 subline: "Cycle \(cycleNumber) · Build phase · Deload in \(weeksLeft) \(weeksLeft == 1 ? "week" : "weeks") (week \(hardWeeks + 1))",
                 dots: dots(hardDone: weekIndex, hardNow: weekIndex, deloadDone: 0, deloadNow: nil),
                 guidance: (mesocycleRampPct(profile: profile, phase: phaseNow).map {
-                    "Ramp week \(week) of \(hardWeeks): reps \(Int(($0 * 100).rounded()))%"
+                    "Ramp week \(week) of \(hardWeeks): reps \(Int(($0 * 100).rounded()))%."
                 } ?? (week == 1
                     ? "Week 1 of \(hardWeeks): leave 2–3 reps in reserve on every set."
                     : week == 2
                     ? "Week 2 of \(hardWeeks): leave 1–2 reps in reserve."
                     : "Week \(week) of \(hardWeeks): leave 0–1 reps in reserve — nearly to failure."))
-                    + (volumeAuditLine().map { " " + $0 } ?? "")
+                    + (volumeAuditLine().map { "\n" + $0 } ?? "")
             )
         case .peak:
             return MesoCardState(
