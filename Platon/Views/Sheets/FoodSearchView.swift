@@ -1133,11 +1133,22 @@ struct FoodSearchView: View {
         for logged in loggedServings {
             storeLastUsedServing(foodKey: logged.foodKey, serving: logged.serving, in: .standard)
         }
-        queuedItems = []
-        queueIsDescribeEstimate = false
-        describeUnmatched = []
+        // Patch 422: dismiss BEFORE clearing the queue.
+        // Clearing first re-rendered the still-visible
+        // review empty for a frame — dashed totals, the
+        // title flipping Review meal -> Item log, and a
+        // bogus "one portion can't be converted" line
+        // (Dec 21 video ghost). The clear rides the next
+        // runloop turn, after the sheet is gone; the
+        // next presentation starts from fresh state
+        // either way.
         onLogged?(targetMeal)
         dismiss()
+        DispatchQueue.main.async {
+            queuedItems = []
+            queueIsDescribeEstimate = false
+            describeUnmatched = []
+        }
     }
 
     /// Logs a saved meal (Patch 92, E), restoring every field
@@ -2946,7 +2957,9 @@ private struct ItemLogSummaryView: View {
                         Rectangle().fill(PlatonColor.line).frame(height: 1)
                     }
                 }
-                if !allConvert {
+                // Patch 422: an empty queue is not an
+                // unconvertible portion — never say so.
+                if !queuedItems.isEmpty, !allConvert {
                     Text("One portion can't be converted for its food. Choose a different unit to log.")
                         .font(.system(size: PlatonType.sub, weight: .medium))
                         .foregroundStyle(PlatonColor.muted)
@@ -5055,6 +5068,48 @@ private func bestDescribedMatch(
         oftenLogged.enumerated().map { ($0.element, $0.offset) },
         uniquingKeysWith: { first, _ in first }
     )
+    // Patch 422: energy-density consensus among the
+    // exact-name candidates. The catalogue carries
+    // mislabeled rows whose name is a plain staple but
+    // whose macros are a different food — "Eggs /
+    // Generic" is a chocolate-egg product (40 g, 210 Cal,
+    // 24 g carbs, 22 g sugar), so "two eggs" priced at
+    // 420 Cal while every real egg row sits near
+    // 140 Cal/100 g. Exact-name + generic bonuses made
+    // the poison row win. A candidate whose Cal/100 g
+    // is a wild outlier against its exact-name peers
+    // (median of at least three) is penalized out of
+    // contention; legitimately dense foods (chocolate,
+    // nuts, butter) agree with their own peers and are
+    // untouched. Density needs a known serving weight —
+    // never guessed.
+    func energyDensity(_ item: FoodItem) -> Double? {
+        let grams: Double?
+        if let weight = item.servingWeightGrams, weight > 0, weight.isFinite {
+            grams = weight
+        } else if item.serving > 0, item.serving.isFinite {
+            switch item.servingUnit.lowercased() {
+            case "g", "gram", "grams": grams = item.serving
+            case "oz", "ounce", "ounces": grams = item.serving * 28.3495
+            case "ml", "milliliter", "milliliters": grams = item.serving
+            default: grams = nil
+            }
+        } else {
+            grams = nil
+        }
+        guard let grams, grams > 0, item.calories.isFinite else { return nil }
+        return item.calories / grams * 100
+    }
+    let peerDensities = candidates
+        .filter {
+            let foldedName = foldedSearchText($0.name)
+            return foldedName == foldedQuery || foldedName == singularQuery
+        }
+        .compactMap(energyDensity)
+        .sorted()
+    let peerMedianDensity: Double? = peerDensities.count >= 3
+        ? peerDensities[peerDensities.count / 2]
+        : nil
     func score(_ item: FoodItem) -> Double {
         var value = 0.0
         let foldedName = foldedSearchText(item.name)
@@ -5082,6 +5137,21 @@ private func bestDescribedMatch(
         }
         if describedPortion(component: component, item: item).scale != nil {
             value += 25
+        }
+        // Patch 422: wild density outlier vs exact-name
+        // peers (see peerMedianDensity) — the mislabeled
+        // staple row loses to a real one. Both directions:
+        // a near-zero row for a calorie-bearing staple is
+        // the same mislabel in reverse.
+        if let peerMedianDensity, peerMedianDensity > 0,
+           let density = energyDensity(item) {
+            if density > peerMedianDensity * 2.2,
+               density - peerMedianDensity > 100 {
+                value -= 90
+            } else if density * 2.2 < peerMedianDensity,
+                      peerMedianDensity - density > 100 {
+                value -= 90
+            }
         }
         return value
     }
