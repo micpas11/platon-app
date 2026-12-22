@@ -4571,9 +4571,13 @@ func dedupeLiveResults(_ live: [FoodItem], against existing: [FoodItem]) -> [Foo
         return canonicalFoodKey(barcode)
     }
     func identityKey(_ item: FoodItem) -> String {
+        // Patch 443.1: FoodItem carbs/fat are Double? (nil =
+        // not listed), so String(...) needs them unwrapped.
+        // Nil keys as "-", distinct from a listed 0.
         [foldedSearchText(item.name), foldedSearchText(item.brand ?? ""),
          String(item.calories), String(item.protein),
-         String(item.carbs), String(item.fat)].joined(separator: "|")
+         item.carbs.map { String($0) } ?? "-",
+         item.fat.map { String($0) } ?? "-"].joined(separator: "|")
     }
     var seenBarcodes = Set(existing.compactMap(barcodeKey))
     var seenIdentities = Set(existing.filter { barcodeKey($0) == nil }.map(identityKey))
