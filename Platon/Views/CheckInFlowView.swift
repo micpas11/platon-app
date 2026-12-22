@@ -390,8 +390,9 @@ struct CheckInFlowView: View {
             return "Nothing is recorded yet, so this check-in stays due. This check-in reads the 7 days ending on its due day, so backfill any missing food logs in that window — or it re-reads fresh on your next check-in day."
         }
         switch evaluation.block {
-        case .latestPartial(let days):
-            let needed = max(3 - days, 1)
+        case .latestPartial:
+            // Patch 454: dropped the unused `needed` local
+            // (Xcode warning); the copy never named the count.
             return "Nothing is recorded yet, so this check-in stays due. This check-in reads the 7 days ending on its due day, so backfill any missing weigh-ins in that window — or it re-reads fresh on your next check-in day."
         case .priorPartial:
             return "Nothing is recorded yet, so this check-in stays due. Keep weighing in — once both 7-day windows have 3+ days, come back and the recommendation will be ready."

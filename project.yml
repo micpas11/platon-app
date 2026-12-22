@@ -153,11 +153,14 @@ targets:
         # re-added the extension; this key is what lets the
         # app request the rest activity.
         NSSupportsLiveActivities: true
-        # Patch 331: iPhone only (standing rule). Without this
-        # the app also installs on iPad, where the unanchored
-        # export share sheet can crash. REGEN REQUIRED.
-        UIDeviceFamily:
-          - 1
+        # Patch 331: iPhone only (standing rule) — declared
+        # ONLY as TARGETED_DEVICE_FAMILY below. Patch 454
+        # removed the UIDeviceFamily info property that also
+        # lived here: Xcode warned the build setting
+        # overwrites it, so it never took effect. The build
+        # setting alone stamps UIDeviceFamily [1] into the
+        # built Info.plist; iPhone-only is unchanged.
+        # REGEN REQUIRED.
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.platon.app
@@ -175,7 +178,8 @@ targets:
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
         CODE_SIGN_STYLE: Manual
-        # Patch 331: iPhone only; see UIDeviceFamily above.
+        # Patch 331: iPhone only (Patch 454: sole declaration;
+        # see the info.properties note above).
         TARGETED_DEVICE_FAMILY: "1"
         DEVELOPMENT_TEAM: ""
         INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES

@@ -10397,15 +10397,11 @@ struct LiveWorkoutView: View {
         // (Patch 183/195 semantics on success are unchanged:
         // no stale return bar, island ends at finish; the
         // cover-dismiss handlers end it again, idempotently.)
-        // Patch 385: grouping as it stands before the blank
-        // filter below — a superset member with no sets
-        // performed today still belongs to next week's
-        // superset. Synced into the program after the
-        // session save succeeds (fresh workouts only: a
-        // Review finish must not resurrect an old grouping
-        // over newer program edits — Review grouping changes
-        // persist at the group/remove tap itself).
-        let groupingAtFinish = exercises
+        // Patch 454: Patch 385's `groupingAtFinish` snapshot
+        // is gone — Patch 438 removed the silent grouping
+        // sync it fed (grouping now asks this-workout-only
+        // vs future sessions like every structural edit),
+        // leaving the local unused (Xcode warning).
         // Truly blank exercises are dropped before anything
         // else: they were never performed, so they save nothing,
         // appear in no comparison, and count toward no totals. A

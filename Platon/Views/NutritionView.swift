@@ -3808,7 +3808,12 @@ struct LogRecipePage: View {
             return true
         }
         recipe.instructionSteps = previous
-        modelContext.platonSave()
+        // Patch 454: result deliberately unused — the first
+        // save already failed and rolled back, and the dialog
+        // below is the failure surface either way. Explicit
+        // discard silences the unused-result warning without
+        // a second alert (platonSaveChecked would double it).
+        _ = modelContext.platonSave()
         showStepSaveFailed = true
         return false
     }

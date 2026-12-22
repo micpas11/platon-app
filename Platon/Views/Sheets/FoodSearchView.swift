@@ -584,7 +584,12 @@ struct FoodSearchView: View {
             // logged portion, so an in-place portion edit must
             // bust the cache even when count/newest are unchanged.
             recentEntries.prefix(40).map {
-                "\($0.foodName)|\($0.brand ?? "")|\($0.foodKey ?? "")|\($0.meal.rawValue)|\($0.servingAmount)|\($0.servingUnit)|\($0.calories)|\($0.protein)|\($0.carbs)|\($0.fat)|\($0.fiber)|\($0.sugar)|\($0.sodium)"
+                // Patch 454: fiber/sugar/sodium are optional;
+                // `?? -1` (same sentinel as the custom-food
+                // signature below) keeps nil distinct from a
+                // listed 0 without the debug-description
+                // interpolation warnings.
+                "\($0.foodName)|\($0.brand ?? "")|\($0.foodKey ?? "")|\($0.meal.rawValue)|\($0.servingAmount)|\($0.servingUnit)|\($0.calories)|\($0.protein)|\($0.carbs)|\($0.fat)|\($0.fiber ?? -1)|\($0.sugar ?? -1)|\($0.sodium ?? -1)"
             }.joined(separator: ";"),
             queuedItems.map(\.item.id).joined(separator: ","),
             // Patch 331: custom-food CONTENT, not just count —
