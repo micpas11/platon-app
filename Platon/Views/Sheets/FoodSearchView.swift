@@ -2061,11 +2061,11 @@ struct FoodSearchView: View {
 
     /// Patch 92 (C): the horizontally scrollable strip of queued
     /// foods — list icon at the left, one pill per food (name +
-    /// tiny × that quick-removes it). The strip is the queue's
-    /// visible state: row circles stay empty rings (as in the
-    /// reference image), so this strip is what shows a food is
-    /// queued. Judgment call, flagged: a filled-circle selected
-    /// state on the row itself is one line away if wanted.
+    /// tiny × that quick-removes it). Patch 451: the strip is no
+    /// longer the only visible state — a queued food's row circle
+    /// fills in too (user, Dec 22, 2026: "I can't even tell an
+    /// item has been selected. Little bubble doesn't get
+    /// filled"). The strip stays as the summary + quick-remove.
     private var selectedFoodsStrip: some View {
         HStack(spacing: PlatonLayout.gapRow) {
             Image(systemName: "list.bullet")
@@ -2789,19 +2789,36 @@ private struct SearchResultRow: View {
             // decorative radio circle the reference shows
             // (non-interactive). The green "Log" word is
             // gone from every row: nothing auto-logs on tap
-            // anymore. The ring itself never changes appearance
-            // when queued (as in the reference image) — the
-            // selected strip above the list is the queued state.
+            // anymore. Patch 451: the bubble itself now shows
+            // the queued state — volt fill + check when queued,
+            // empty faint ring when not, the same selected
+            // circle as `PlatonOptionRow` (gold uniformity).
+            // Before this the ring never changed and only the
+            // chip strip above the list showed the selection,
+            // which read as "nothing happened" on the row
+            // itself (user video, Dec 22, 2026).
             if let onToggleQueued {
                 Button(action: onToggleQueued) {
-                    Circle()
-                        .strokeBorder(PlatonColor.faint, lineWidth: 2)
-                        .frame(width: 24, height: 24)
-                        .frame(width: PlatonLayout.hitTarget, height: PlatonLayout.hitTarget)
-                        .contentShape(Rectangle())
+                    ZStack {
+                        Circle()
+                            .fill(isQueued ? PlatonColor.volt : Color.clear)
+                            .frame(width: 24, height: 24)
+                            .overlay(
+                                Circle()
+                                    .strokeBorder(isQueued ? PlatonColor.volt : PlatonColor.faint, lineWidth: 2)
+                                    .frame(width: 24, height: 24)
+                            )
+                        Image(systemName: "checkmark")
+                            .font(.system(size: 12, weight: .bold))
+                            .foregroundStyle(isQueued ? PlatonColor.voltInk : Color.clear)
+                    }
+                    .frame(width: PlatonLayout.hitTarget, height: PlatonLayout.hitTarget)
+                    .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .sensoryFeedback(.selection, trigger: isQueued)
                 .accessibilityLabel(isQueued ? "Remove \(item.name) from selection" : "Add \(item.name) to selection")
+                .accessibilityAddTraits(isQueued ? .isSelected : [])
             } else {
                 Circle()
                     .strokeBorder(PlatonColor.faint, lineWidth: 2)
