@@ -125,18 +125,18 @@ struct MainTabView: View {
         // pages' scroll viewports (Dec 20 video: Mesocycle's
         // last row sat under the bar with nowhere left to
         // scroll), and tab roots only carry `bottomClearance`
-        // for the tab bar itself. Patch 413: bar is 48pt
-        // tall (44pt trash target + 2pt vertical padding x2;
-        // was 64pt, which read as a big card in the Dec 21
-        // video). At a tab
+        // for the tab bar itself. Patch 432: bar is ~31pt
+        // tall (one text line + 8pt vertical padding x2;
+        // was 44pt from the trash frame, 64pt before that,
+        // both read as a big card). At a tab
         // root the extra is bar + `PlatonLayout.gap` (9.5pt)
         // stack spacing, Patch 370 (the tab bar keeps its
         // own clearance); on a pushed page the
         // tab bar is gone and the page's own bottom margin
-        // covers part of it, so 40pt leaves the last row
+        // covers part of it, so 23pt leaves the last row
         // clear above the bar. The field background below
         // paints the reserved strip, so nothing shows blank.
-        .padding(.bottom, returnBarInfo == nil ? 0 : (tabBarHidden ? 36 : 53.5))
+        .padding(.bottom, returnBarInfo == nil ? 0 : (tabBarHidden ? 23 : 40.5))
         // Patch 272 (ghost round 3): opaque field behind the
         // whole TabView, so no tab page area is ever
         // transparent to the window or another tab during a
@@ -505,9 +505,14 @@ private struct ReturnToWorkoutBar: View {
         // The 413 two-line version stretched to its 230pt
         // text cap and truncated the workout name anyway
         // (Dec 21 screenshot), so the name goes and elapsed
-        // + progress ride the one line. 44pt trash target
-        // is the height floor.
-        HStack(spacing: 2) {
+        // + progress ride the one line.
+        // Patch 432: height is exactly the content too —
+        // the 44pt trash frame was the height floor and
+        // still read as a big card (Dec 21 11:47 PM
+        // screenshot, "It's still there"). Trash glyph
+        // sizes to itself; 8pt vertical padding around
+        // the one text line is the whole capsule.
+        HStack(spacing: 10) {
             Button(action: onReturn) {
                 HStack(spacing: 8) {
                     Image(systemName: "play.fill")
@@ -535,15 +540,14 @@ private struct ReturnToWorkoutBar: View {
             Button(action: onDiscard) {
                 Image(systemName: "trash")
                     .font(.system(size: PlatonType.sub, weight: .semibold))
-                    .frame(width: PlatonLayout.hitTarget, height: PlatonLayout.hitTarget)
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Discard in-progress workout")
         }
         .foregroundStyle(PlatonColor.buttonInk)
-        .padding(.leading, 14)
-        .padding(.trailing, 2)
+        .padding(.horizontal, 14)
+        .padding(.vertical, 8)
         .background(PlatonColor.volt, in: Capsule())
         .overlay(alignment: .bottom) {
             // Exercise-progress fill (reference progressWidth).
