@@ -936,8 +936,13 @@ struct ExportView: View {
     /// laid out off-centre by the TabView host.
     @MainActor
     private static func isOnScreen(_ controller: UIViewController, in window: UIWindow) -> Bool {
-        let view = controller.view
-        guard view.window === window, !view.isHidden, view.alpha > 0.01 else { return false }
+        // Patch 424.1: `UIViewController.view` is implicitly
+        // unwrapped, so a plain `let view = controller.view`
+        // infers `UIView?` and every member access after it
+        // fails to compile (5 errors, Dec 21 9:19 PM).
+        // Unwrap once; no view means not on screen.
+        guard let view = controller.view,
+              view.window === window, !view.isHidden, view.alpha > 0.01 else { return false }
         let frameInWindow = view.convert(view.bounds, to: window)
         let centre = CGPoint(x: window.bounds.midX, y: window.bounds.midY)
         return frameInWindow.contains(centre)
