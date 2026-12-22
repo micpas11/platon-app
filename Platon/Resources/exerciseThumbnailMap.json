@@ -2054,20 +2054,160 @@
   "peak": "machine-reverse-fly-peak.jpg",
   "start": "machine-reverse-fly-start.jpg"
  },
+ "reverse-plank": {
+  "muscle": "Core",
+  "peak": "reverse-plank-main.jpg",
+  "start": null
+ },
+ "reverse-tabletop-hip-pulses": {
+  "muscle": "Glutes",
+  "peak": "reverse-tabletop-hip-pulses-peak.jpg",
+  "start": "reverse-tabletop-hip-pulses-start.jpg"
+ },
+ "reverse-tabletop-hold": {
+  "muscle": "Glutes",
+  "peak": "reverse-tabletop-hold-main.jpg",
+  "start": null
+ },
+ "revolved-chair-pose": {
+  "muscle": "Flexibility",
+  "peak": "revolved-chair-pose-main.jpg",
+  "start": null
+ },
+ "revolved-crescent-lunge": {
+  "muscle": "Flexibility",
+  "peak": "revolved-crescent-lunge-main.jpg",
+  "start": null
+ },
+ "ring-dead-hang": {
+  "muscle": "Forearms",
+  "peak": "ring-dead-hang-main.jpg",
+  "start": null
+ },
+ "ring-dips": {
+  "muscle": "Triceps",
+  "peak": "ring-dips-peak.jpg",
+  "start": "ring-dips-start.jpg"
+ },
+ "ring-face-pull": {
+  "muscle": "Posterior Deltoid",
+  "peak": "ring-face-pull-peak.jpg",
+  "start": "ring-face-pull-start.jpg"
+ },
+ "ring-l-sit": {
+  "muscle": "Rectus Abdominis",
+  "peak": "ring-l-sit-main.jpg",
+  "start": null
+ },
+ "ring-muscle-up": {
+  "muscle": "Lats",
+  "peak": "ring-muscle-up-peak.jpg",
+  "start": "ring-muscle-up-start.jpg"
+ },
+ "ring-plank": {
+  "muscle": "Rectus Abdominis",
+  "peak": "ring-plank-main.jpg",
+  "start": null
+ },
+ "ring-push-up": {
+  "muscle": "Pec Major",
+  "peak": "ring-push-up-peak.jpg",
+  "start": "ring-push-up-start.jpg"
+ },
+ "ring-row": {
+  "muscle": "Lats",
+  "peak": "ring-row-peak.jpg",
+  "start": "ring-row-start.jpg"
+ },
+ "ring-support-hold": {
+  "muscle": "Triceps",
+  "peak": "ring-support-hold-main.jpg",
+  "start": null
+ },
+ "rings-inverted-row": {
+  "muscle": "Lats",
+  "peak": "rings-inverted-row-peak.jpg",
+  "start": "rings-inverted-row-start.jpg"
+ },
+ "romanian-deadlift": {
+  "muscle": "Hamstrings",
+  "peak": "romanian-deadlift-peak.jpg",
+  "start": "romanian-deadlift-start.jpg"
+ },
+ "rope-climb": {
+  "muscle": "Lats",
+  "peak": "rope-climb-main.jpg",
+  "start": null
+ },
  "rope-hammer-curl-cable": {
   "muscle": "Brachialis",
   "peak": "cable-hammer-curl-peak.jpg",
   "start": "cable-hammer-curl-start.jpg"
+ },
+ "rowing-machine-rower": {
+  "muscle": "Quadriceps",
+  "peak": "rowing-machine-peak.jpg",
+  "start": "rowing-machine-start.jpg"
+ },
+ "running": {
+  "muscle": "Quadriceps",
+  "peak": "running-main.jpg",
+  "start": null
+ },
+ "russian-twist": {
+  "muscle": "Obliques",
+  "peak": "russian-twist-peak.jpg",
+  "start": "russian-twist-start.jpg"
+ },
+ "sandbag-carry": {
+  "muscle": "Forearms",
+  "peak": "sandbag-carry-main.jpg",
+  "start": null
+ },
+ "savasana": {
+  "muscle": "Flexibility",
+  "peak": "savasana-main.jpg",
+  "start": null
+ },
+ "scapular-pull-ups": {
+  "muscle": "Traps",
+  "peak": "scapular-pull-ups-peak.jpg",
+  "start": "scapular-pull-ups-start.jpg"
+ },
+ "scissor-kicks": {
+  "muscle": "Rectus Abdominis",
+  "peak": "scissor-kicks-peak.jpg",
+  "start": "scissor-kicks-start.jpg"
  },
  "seal-row": {
   "muscle": "Upper Back",
   "peak": "bench-pull-peak.jpg",
   "start": "bench-pull-start.jpg"
  },
+ "seated-barbell-overhead-press": {
+  "muscle": "Anterior Deltoid",
+  "peak": "seated-barbell-overhead-press-peak.jpg",
+  "start": "seated-barbell-overhead-press-start.jpg"
+ },
+ "seated-cable-row-mid-upper-back-focused": {
+  "muscle": "Upper Back",
+  "peak": "seated-cable-row-peak.jpg",
+  "start": "seated-cable-row-start.jpg"
+ },
+ "seated-calf-raise-machine": {
+  "muscle": "Calves",
+  "peak": "seated-calf-raise-peak.jpg",
+  "start": "seated-calf-raise-start.jpg"
+ },
  "seated-dip-triceps-press-machine": {
   "muscle": "Triceps",
-  "peak": "plate-loaded-seated-dip-machine-peak.jpg",
-  "start": "plate-loaded-seated-dip-machine-start.jpg"
+  "peak": "seated-dip-machine-peak.jpg",
+  "start": "seated-dip-machine-start.jpg"
+ },
+ "seated-dumbbell-shoulder-press": {
+  "muscle": "Anterior Deltoid",
+  "peak": "seated-db-press-peak.jpg",
+  "start": "seated-db-press-start.jpg"
  },
  "seated-flat-cable-press": {
   "muscle": "Pec Major",

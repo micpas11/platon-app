@@ -15913,5 +15913,495 @@
   "videoURL": null,
   "isVerifiedVideo": false,
   "repRange": null
+ },
+ {
+  "id": "reverse-plank",
+  "name": "Reverse Plank",
+  "group": "ABS / CORE",
+  "primaryMuscles": [
+   "core"
+  ],
+  "secondaryMuscles": [
+   "glutes",
+   "spinal erectors",
+   "shoulders"
+  ],
+  "equipment": "Bodyweight, Mat",
+  "instructions": [
+   "Sit on the mat with legs straight, hands planted behind the hips, fingers pointing toward the feet.",
+   "Press through the hands and heels to lift the hips until the body forms one straight line, as pictured.",
+   "Hold with the chest open and glutes tight; lower with control when the hips start to sag."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "reverse-tabletop-hold",
+  "name": "Reverse Tabletop Hold",
+  "group": "GLUTES",
+  "primaryMuscles": [
+   "glutes"
+  ],
+  "secondaryMuscles": [
+   "hamstrings",
+   "spinal erectors",
+   "shoulders"
+  ],
+  "equipment": "Bodyweight, Mat",
+  "instructions": [
+   "Sit with knees bent and feet flat, hands planted behind the hips, fingers pointing toward the feet.",
+   "Press through the hands and feet to lift the hips until the torso and thighs form a flat tabletop, as pictured.",
+   "Hold with the chest open; lower slowly when the position can no longer be held cleanly."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "reverse-tabletop-hip-pulses",
+  "name": "Reverse Tabletop Hip Pulses",
+  "group": "GLUTES",
+  "primaryMuscles": [
+   "glutes"
+  ],
+  "secondaryMuscles": [
+   "hamstrings",
+   "spinal erectors"
+  ],
+  "equipment": "Bodyweight, Mat",
+  "instructions": [
+   "Set up in a reverse tabletop: knees bent, feet flat, hands behind the hips, hips lifted level with the torso.",
+   "Lower the hips a few inches without sitting down, then press back up to the tabletop, squeezing the glutes.",
+   "Keep the chest open and ribs down; stop when the hips can no longer reach the top."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "revolved-chair-pose",
+  "name": "Revolved Chair Pose",
+  "group": "RECOVERY",
+  "primaryMuscles": [
+   "flexibility"
+  ],
+  "secondaryMuscles": [
+   "quadriceps",
+   "glutes",
+   "core"
+  ],
+  "equipment": "Bodyweight, Mat",
+  "instructions": [
+   "Stand with feet together, sit the hips back and down as if into a chair, palms pressed together at the chest.",
+   "Twist the torso and hook the elbow outside the opposite knee, as pictured, keeping the knees level.",
+   "Breathe steadily and hold comfortably; unwind slowly and switch sides."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "revolved-crescent-lunge",
+  "name": "Revolved Crescent Lunge",
+  "group": "RECOVERY",
+  "primaryMuscles": [
+   "flexibility"
+  ],
+  "secondaryMuscles": [
+   "quadriceps",
+   "glutes",
+   "core"
+  ],
+  "equipment": "Bodyweight, Mat",
+  "instructions": [
+   "Step into a long lunge with the back heel lifted and hips squared forward, palms together at the chest.",
+   "Twist toward the front leg and hook the elbow outside the front knee, as pictured.",
+   "Breathe steadily and hold comfortably; unwind slowly and switch sides."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "ring-dead-hang",
+  "name": "Ring Dead Hang",
+  "group": "FOREARMS",
+  "primaryMuscles": [
+   "forearms",
+   "grip"
+  ],
+  "secondaryMuscles": [
+   "lats",
+   "shoulders"
+  ],
+  "equipment": "Gymnastic rings",
+  "instructions": [
+   "Grip the rings with a neutral grip, arms straight, feet off the floor.",
+   "Hang still with shoulders engaged away from the ears, no swinging.",
+   "Hold for time, then step down with control; use a box to mount and dismount."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "ring-dips",
+  "name": "Ring Dips",
+  "group": "TRICEPS",
+  "primaryMuscles": [
+   "triceps"
+  ],
+  "secondaryMuscles": [
+   "pec major",
+   "anterior deltoid",
+   "core"
+  ],
+  "equipment": "Gymnastic rings",
+  "instructions": [
+   "Press up to straight arms on the rings, rings turned out slightly, body tight and still.",
+   "Lower with control until the upper arms are about parallel, elbows tracking back.",
+   "Press back to straight arms without swinging; stop when the rings start to shake apart."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "ring-face-pull",
+  "name": "Ring Face Pull",
+  "group": "SHOULDERS",
+  "primaryMuscles": [
+   "posterior deltoid"
+  ],
+  "secondaryMuscles": [
+   "traps",
+   "rhomboids",
+   "rotator cuff"
+  ],
+  "equipment": "Gymnastic rings",
+  "instructions": [
+   "Hold the rings and lean back with arms straight, body in one line from head to heels.",
+   "Pull the rings toward the face, elbows high and wide, squeezing the shoulder blades together.",
+   "Lower with control to straight arms; walk the feet forward to make it harder."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "ring-l-sit",
+  "name": "Ring L-Sit",
+  "group": "ABS / CORE",
+  "primaryMuscles": [
+   "rectus abdominis"
+  ],
+  "secondaryMuscles": [
+   "hip flexors",
+   "obliques",
+   "core"
+  ],
+  "equipment": "Gymnastic rings",
+  "instructions": [
+   "Press up to straight arms on the rings, shoulders pushed down away from the ears.",
+   "Lift the legs until they are parallel to the floor, knees straight, as pictured.",
+   "Hold with steady breathing; lower the legs when the position breaks."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "ring-muscle-up",
+  "name": "Ring Muscle-Up",
+  "group": "BACK",
+  "primaryMuscles": [
+   "lats",
+   "upper back"
+  ],
+  "secondaryMuscles": [
+   "triceps",
+   "biceps",
+   "core"
+  ],
+  "equipment": "Gymnastic rings",
+  "instructions": [
+   "Grip the rings with a false grip, arms straight, body hanging still.",
+   "Pull explosively to the chest, keeping the rings close, then lean the chest through the rings.",
+   "Press to straight arms at the top, pause, then lower with control. Advanced skill: build strict ring pull-ups and dips first."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "ring-plank",
+  "name": "Ring Plank",
+  "group": "ABS / CORE",
+  "primaryMuscles": [
+   "rectus abdominis",
+   "transverse abdominis"
+  ],
+  "secondaryMuscles": [
+   "shoulders",
+   "glutes",
+   "core"
+  ],
+  "equipment": "Gymnastic rings, Mat",
+  "instructions": [
+   "Set the rings low, grip them with arms straight under the shoulders, feet back in a plank.",
+   "Hold one straight line from head to heels, glutes tight, rings still, as pictured.",
+   "Stop the set when the hips sag or the rings drift apart."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "ring-push-up",
+  "name": "Ring Push-Up",
+  "group": "CHEST",
+  "primaryMuscles": [
+   "pec major"
+  ],
+  "secondaryMuscles": [
+   "triceps",
+   "anterior deltoid",
+   "core"
+  ],
+  "equipment": "Gymnastic rings",
+  "instructions": [
+   "Grip the rings with arms straight under the shoulders, body in one line from head to heels.",
+   "Lower the chest between the rings with control, elbows about 45 degrees from the body.",
+   "Press back to straight arms without letting the hips sag or the rings drift."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "ring-row",
+  "name": "Ring Row",
+  "group": "BACK",
+  "primaryMuscles": [
+   "lats",
+   "upper back"
+  ],
+  "secondaryMuscles": [
+   "biceps",
+   "posterior deltoid",
+   "rhomboids"
+  ],
+  "equipment": "Gymnastic rings",
+  "instructions": [
+   "Hold the rings and lean back with arms straight, body in one line from head to heels.",
+   "Pull the chest to the rings, elbows tracking close to the body, squeezing the shoulder blades.",
+   "Lower with control to straight arms; walk the feet forward to make it harder."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "ring-support-hold",
+  "name": "Ring Support Hold",
+  "group": "TRICEPS",
+  "primaryMuscles": [
+   "triceps",
+   "pec major"
+  ],
+  "secondaryMuscles": [
+   "anterior deltoid",
+   "core",
+   "forearms"
+  ],
+  "equipment": "Gymnastic rings",
+  "instructions": [
+   "Press up to straight arms on the rings, rings turned out slightly, feet off the floor.",
+   "Hold still with shoulders pushed down, body tight, as pictured.",
+   "Hold for time; step down with control when the arms start to shake."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "rings-inverted-row",
+  "name": "Rings Inverted Row",
+  "group": "BACK",
+  "primaryMuscles": [
+   "lats",
+   "upper back"
+  ],
+  "secondaryMuscles": [
+   "biceps",
+   "rhomboids",
+   "core"
+  ],
+  "equipment": "Gymnastic rings",
+  "instructions": [
+   "Set the rings low, lie underneath and grip them with arms straight, heels on the floor, body in one line.",
+   "Pull the chest up to the rings, squeezing the shoulder blades together.",
+   "Lower with control to straight arms; keep the hips extended the whole set."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "rope-climb",
+  "name": "Rope Climb",
+  "group": "BACK",
+  "primaryMuscles": [
+   "lats"
+  ],
+  "secondaryMuscles": [
+   "biceps",
+   "forearms",
+   "grip",
+   "core"
+  ],
+  "equipment": "Climbing rope",
+  "instructions": [
+   "Grip the rope high with both hands and clamp it between the feet in a secure foot lock.",
+   "Stand up on the foot lock, reach higher, and re-clamp the rope, as pictured.",
+   "Climb down hand over hand with the foot lock braking; never slide or jump down."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "running",
+  "name": "Running",
+  "group": "CARDIO",
+  "primaryMuscles": [
+   "quadriceps",
+   "glutes",
+   "calves",
+   "hamstrings"
+  ],
+  "secondaryMuscles": [
+   "core",
+   "hip flexors"
+  ],
+  "equipment": "Bodyweight",
+  "instructions": [
+   "Run tall with a slight forward lean, arms swinging front to back, as pictured.",
+   "Land under the hips with a quick, light stride and steady breathing.",
+   "Build pace gradually; log the time or distance for the session."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "russian-twist",
+  "name": "Russian Twist",
+  "group": "ABS / CORE",
+  "primaryMuscles": [
+   "obliques"
+  ],
+  "secondaryMuscles": [
+   "rectus abdominis",
+   "hip flexors",
+   "core"
+  ],
+  "equipment": "Bodyweight, Mat",
+  "instructions": [
+   "Sit on the mat with knees bent and heels down, leaning back slightly with a tall chest, hands clasped.",
+   "Rotate the torso to one side, turning from the ribs, as pictured, then rotate to the other side.",
+   "Keep the hips still and move slowly; stop when the rotation comes from the arms instead of the trunk."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "sandbag-carry",
+  "name": "Sandbag Carry",
+  "group": "FUNCTIONAL",
+  "primaryMuscles": [
+   "forearms",
+   "grip",
+   "traps"
+  ],
+  "secondaryMuscles": [
+   "glutes",
+   "quadriceps",
+   "core"
+  ],
+  "equipment": "Sandbag",
+  "instructions": [
+   "Hug the sandbag to the chest or shoulder it, standing tall with ribs down.",
+   "Walk with short, controlled steps, keeping the bag tight to the body, as pictured.",
+   "Set the bag down with control when grip or posture starts to go."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "savasana",
+  "name": "Savasana",
+  "group": "RECOVERY",
+  "primaryMuscles": [
+   "flexibility"
+  ],
+  "secondaryMuscles": [
+   "core"
+  ],
+  "equipment": "Mat",
+  "instructions": [
+   "Lie flat on the back, legs relaxed apart, arms at the sides with palms up, as pictured.",
+   "Let the whole body settle into the mat and breathe slowly and evenly.",
+   "Rest for the full hold, then roll to one side and sit up slowly."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "scissor-kicks",
+  "name": "Scissor Kicks",
+  "group": "ABS / CORE",
+  "primaryMuscles": [
+   "rectus abdominis"
+  ],
+  "secondaryMuscles": [
+   "hip flexors",
+   "core"
+  ],
+  "equipment": "Bodyweight, Mat",
+  "instructions": [
+   "Lie on the back, lower back pressed into the mat, legs lifted a few inches off the floor.",
+   "Cross one leg over the other in a scissoring motion, as pictured, keeping the legs straight.",
+   "Move slowly without letting the lower back arch off the mat; stop when it does."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "seated-barbell-overhead-press",
+  "name": "Seated Barbell Overhead Press",
+  "group": "SHOULDERS",
+  "primaryMuscles": [
+   "anterior deltoid",
+   "lateral deltoid"
+  ],
+  "secondaryMuscles": [
+   "triceps",
+   "traps"
+  ],
+  "equipment": "Barbell, Squat rack, Upright bench",
+  "instructions": [
+   "Sit tall on the upright bench, bar racked at chin height, grip just outside the shoulders.",
+   "Press the bar straight overhead to straight arms, head through at the top, as pictured.",
+   "Lower with control to chin height; keep the ribs down and glutes tight on the bench."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
  }
 ]

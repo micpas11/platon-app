@@ -133,7 +133,7 @@ public enum CustomExerciseType: String, CaseIterable, Hashable {
 extension ExerciseEntry {
     /// Patch 250: canonical equipment tags. `equipment` is a
     /// comma-joined list drawn only from
-    /// `ExerciseLibrary.canonicalEquipment` (55 tags, down from
+    /// `ExerciseLibrary.canonicalEquipment` (58 tags, down from
     /// 246 free-text strings) so equipment profile / swap logic
     /// can match on exact tags instead of keyword-guessing.
     public var equipmentTagList: [String] {
@@ -149,9 +149,13 @@ extension ExerciseEntry {
 /// resource bundle so `Bundle.main` can find `exercises.json` at runtime.
 public enum ExerciseLibrary {
 
+    /// Patch 440 (Dec 22, 2026): thumbnail batch brought ring,
+    /// sandbag and rope-climb entries; "Climbing rope",
+    /// "Gymnastic rings" and "Sandbag" join the equipment list
+    /// (55 -> 58 tags).
     /// Patch 250 canonical vocabularies (audit Dec 15, 2026):
     /// every bundled entry's equipment tags and muscle names
-    /// come from these fixed lists — 55 equipment tags (was 246
+    /// come from these fixed lists — 58 equipment tags (was 246
     /// free-text strings) and 35 muscle names (was 150). New
     /// library entries must use these spellings; the unit test
     /// enforces it against the bundled JSON.
@@ -170,6 +174,7 @@ public enum ExerciseLibrary {
         "Calf raise machine",
         "Captain's chair",
         "Cardio machine",
+        "Climbing rope",
         "Chest press machine",
         "Decline bench",
         "Dip machine",
@@ -180,6 +185,7 @@ public enum ExerciseLibrary {
         "Flat bench",
         "Foam roller",
         "Glute-ham developer",
+        "Gymnastic rings",
         "Hack squat machine",
         "Hip abduction/adduction machine",
         "Hip thrust machine",
@@ -199,6 +205,7 @@ public enum ExerciseLibrary {
         "Pull-up bar",
         "Resistance band",
         "Row machine",
+        "Sandbag",
         "Rowing machine",
         "Shoulder press machine",
         "Sled",
