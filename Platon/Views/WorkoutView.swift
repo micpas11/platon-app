@@ -11285,6 +11285,8 @@ private struct AddExerciseSheet: View {
             }
         }
         .platonInstantTransition(value: showCreateCustom) // Patch 324
+        // Patch 453: search Done pill (was missing here).
+        .platonSearchDonePill()
     }
 }
 
@@ -13195,6 +13197,9 @@ struct ExerciseBrowserView: View {
         }
         .platonInstantTransition(value: showCreateCustom) // Patch 324
         .onAppear { computeSwapSuggestions() }
+        // Patch 453: search Done pill (was missing here —
+        // swap/library search keyboard had no way down).
+        .platonSearchDonePill()
     }
 
     /// The reference sheet header: "Select exercise" + "Choose

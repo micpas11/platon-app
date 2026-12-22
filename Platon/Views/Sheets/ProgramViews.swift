@@ -2151,6 +2151,8 @@ struct TemplateWorkoutPickerView: View {
                 }
             }
         }
+        // Patch 453: search Done pill (was missing here).
+        .platonSearchDonePill()
     }
 
     /// One expandable program card: chevron + name + "N
@@ -3615,6 +3617,8 @@ struct AddWorkoutMenuView: View {
                 }
             }
         }
+        // Patch 453: search Done pill (was missing here).
+        .platonSearchDonePill()
     }
 
     /// One expandable program card: chevron + name + "N

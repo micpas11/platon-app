@@ -1615,6 +1615,43 @@ extension View {
     ) -> some View {
         modifier(KeyboardFloatingModifier(isKeyboardUp: isKeyboardUp, floating: floating))
     }
+
+    /// Patch 453: the search-surface Done pill as one shared
+    /// modifier (Patch 443 audit: six search fields had no
+    /// Done pill at all — workout pickers, beverage search,
+    /// exercise picker/browser/add). Owns its keyboard-up
+    /// state, floats trailing above the keyboard like the
+    /// food-search pill, and resigns first responder (search
+    /// fields expose no focus binding). `footerClearance`
+    /// lifts it over a bottom action footer when one shows.
+    /// Search surfaces get Done only (Patch 91.7 pill rule).
+    func platonSearchDonePill(footerClearance: CGFloat = 0) -> some View {
+        modifier(PlatonSearchDonePillModifier(footerClearance: footerClearance))
+    }
+}
+
+/// Patch 453: see `platonSearchDonePill`. The lift animates
+/// on the pill chain only (Patch 129: a container-level
+/// animation ghosted row swaps), with no cross-fade
+/// (Patch 364).
+struct PlatonSearchDonePillModifier: ViewModifier {
+    var footerClearance: CGFloat = 0
+    @State private var isKeyboardUp = false
+
+    func body(content: Content) -> some View {
+        content.keyboardFloating(isKeyboardUp: $isKeyboardUp) { lift in
+            if isKeyboardUp {
+                PlatonDonePill {
+                    UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+                }
+                .padding(.trailing, PlatonLayout.margin)
+                .frame(maxWidth: .infinity, alignment: .trailing)
+                .offset(y: -(lift + 12 + footerClearance))
+                .transition(.identity)
+                .animation(PlatonMotion.keyboard, value: lift)
+            }
+        }
+    }
 }
 
 /// The UIKit half of `KeyboardOverlapReader`: a clear,

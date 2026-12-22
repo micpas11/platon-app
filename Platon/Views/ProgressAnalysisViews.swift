@@ -3454,6 +3454,8 @@ struct ExerciseProgressSectionView: View {
                 }
             }
         }
+        // Patch 453: search Done pill (was missing here).
+        .platonSearchDonePill()
     }
 }
 

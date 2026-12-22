@@ -3254,6 +3254,8 @@ private struct BeverageSearchView: View {
             pendingSearchQuery = nil
             searchGeneration += 1
         }
+        // Patch 453: search Done pill (was missing here).
+        .platonSearchDonePill()
     }
 }
 

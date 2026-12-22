@@ -997,7 +997,17 @@ struct FoodSearchView: View {
     /// history per render. No history = nil = listed serving,
     /// never a guessed portion.
     private func lastLoggedPortion(for item: FoodItem) -> RecentLoggedPortion? {
-        let signature = browseSignature
+        // Patch 453: cheap history token, not the full
+        // browse signature — this runs once per rendered row,
+        // and building the signature (40 entries + every
+        // custom food, string-joined) per row was the
+        // per-keystroke / per-tap lag. Portions derive from
+        // history alone: an append changes count/newest, and
+        // in-place history edits cannot happen while this
+        // sheet is open (a reopened sheet starts a fresh
+        // cache), so count + newest identity is exact here.
+        let newest = recentEntries.first
+        let signature = "\(recentEntries.count)|\(newest.map { "\($0.persistentModelID.hashValue)-\($0.date.timeIntervalSince1970)" } ?? "-")"
         if browseCache.lastPortionSignature != signature {
             var byKey: [String: RecentLoggedPortion] = [:]
             var byNameBrand: [String: RecentLoggedPortion] = [:]
@@ -2124,7 +2134,15 @@ struct FoodSearchView: View {
             // Patch 295: equivalent keys (padded barcode,
             // legacy custom) count — the exact-match check
             // left the star looking unchanged after a tap.
-            isFavorite: favoriteKeys.contains { foodKeysAreEquivalent($0, item.foodKey) },
+            // Patch 453: O(1) membership — the expanded set
+            // already carries canonical + legacy forms, so
+            // exact/canonical/legacy lookups cover every
+            // equivalence the old per-row scan over all
+            // favorite keys checked (100 rows x favorites,
+            // canonicalizing each pair, every render).
+            isFavorite: favoriteKeys.contains(item.foodKey)
+                || favoriteKeys.contains(canonicalFoodKey(item.foodKey))
+                || (legacyCustomName(of: item.foodKey).map { favoriteKeys.contains($0) } ?? false),
             onTap: { openFoodDetail(item) },
             onToggleFavorite: { toggleFavorite(for: item) },
             isQueued: queuedItems.contains { $0.item.id == item.id },
@@ -2145,6 +2163,11 @@ struct FoodSearchView: View {
                 .font(.system(size: PlatonLayout.glyphIconButton, weight: .semibold))
                 .foregroundStyle(PlatonColor.accent)
                 .accessibilityHidden(true)
+            // Patch 453: the strip scrolls to the newest chip
+            // when one is added — before, a third pick sat
+            // clipped at the right edge with its remove x
+            // off-screen (Dec 22 video), reading as a glitch.
+            ScrollViewReader { proxy in
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: PlatonLayout.gapRow) {
                     ForEach(queuedItems) { queued in
@@ -2153,6 +2176,8 @@ struct FoodSearchView: View {
                                 .font(.system(size: PlatonType.sub, weight: .semibold))
                                 .foregroundStyle(PlatonColor.accent)
                                 .lineLimit(1)
+                                .truncationMode(.tail)
+                                .frame(maxWidth: 200, alignment: .leading)
                             Button {
                                 removeQueued(id: queued.id)
                             } label: {
@@ -2170,8 +2195,15 @@ struct FoodSearchView: View {
                         .padding(.vertical, 8)
                         .background(PlatonColor.surfaceSecondary)
                         .clipShape(Capsule())
+                        .id(queued.id)
                     }
                 }
+            }
+            .onChange(of: queuedItems.count) { _, _ in
+                if let last = queuedItems.last {
+                    proxy.scrollTo(last.id, anchor: .trailing)
+                }
+            }
             }
         }
     }
@@ -2207,6 +2239,10 @@ struct FoodSearchView: View {
                     foodRow(item, favoriteKeys: favoriteKeys)
                 }
             }
+            // Patch 453: Done-pill clearance, as in Recents
+            // and results — this list was the one surface
+            // missing it, so the pill sat on the last rows.
+            .padding(.bottom, isSearchKeyboardUp ? 56 + (isQueueFooterVisible ? 56 : 0) : 0)
         }
     }
 
@@ -2327,9 +2363,12 @@ struct FoodSearchView: View {
         }
         // Patch 280 (N5): previous query's rows stay visible
         // while searching (Patch 120.2) but cannot be tapped
-        // into logging the wrong food.
+        // into logging the wrong food. Patch 453: the 0.55
+        // opacity dim is gone — it flashed the whole list
+        // dim/bright on every keystroke (the glitchy feel in
+        // the Dec 22 video); the header already says
+        // "Searching…" and disabled still blocks taps.
         .disabled(isSearchPending)
-        .opacity(isSearchPending ? 0.55 : 1)
     }
 
     private var savedMealsList: some View {
@@ -3124,6 +3163,12 @@ private struct ItemLogSummaryView: View {
             .padding(.horizontal, PlatonLayout.margin)
             .padding(.bottom, 12)
         }
+        // Patch 453: portion fields use the numeric pad (no
+        // Return key) and this page had no Done pill at all —
+        // the keyboard could only be dismissed by logging or
+        // backing out. Same floating pill, clearing the
+        // Log-items footer.
+        .platonSearchDonePill(footerClearance: 56)
     }
 
     /// One queued food's block: thumbnail, name, brand, live
@@ -4391,26 +4436,38 @@ func pairedFoodItems(
         let normalizedB = FoodDatabase.normalizedBarcode(b)
         return !normalizedA.isEmpty && normalizedA == normalizedB
     }
-    func sameName(_ a: String, _ b: String) -> Bool {
-        if a == b { return true }
-        let foldedA = foldedSearchText(a)
-        let foldedB = foldedSearchText(b)
-        return !foldedA.isEmpty && foldedA == foldedB
-    }
     func historyKey(_ entry: FoodEntry) -> String {
         entry.foodKey ?? "Logged food:\(entry.foodName)"
     }
-    func resolve(_ key: String) -> FoodItem? {
-        if !key.contains(":") {
-            let wanted = FoodDatabase.normalizedBarcode(key)
-            if !wanted.isEmpty,
-               let byBarcode = (customs + bundled).first(where: { item in
-                   guard let barcode = item.barcode else { return false }
-                   return FoodDatabase.normalizedBarcode(barcode) == wanted
-               }) {
-                return byBarcode
-            }
+    // Patch 453: resolution indexes built ONCE. The old
+    // resolve() linearly scanned customs+bundled and folded
+    // every name on every call, and isQueued ran it per
+    // history entry per meal-day — quadratic-plus work on
+    // the main thread every time a circle was tapped or the
+    // query cleared (the lag in the Dec 22 video). Maps keep
+    // first-match semantics exactly: customs before bundled
+    // by folded name (Patch 425), (customs + bundled) order
+    // by normalized barcode.
+    var byFoldedName: [String: FoodItem] = [:]
+    for item in bundled {
+        let folded = foldedSearchText(item.name)
+        if byFoldedName[folded] == nil { byFoldedName[folded] = item }
+    }
+    var customByFoldedName: [String: FoodItem] = [:]
+    for item in customs {
+        let folded = foldedSearchText(item.name)
+        if customByFoldedName[folded] == nil { customByFoldedName[folded] = item }
+    }
+    var byBarcode: [String: FoodItem] = [:]
+    for item in customs + bundled {
+        guard let barcode = item.barcode else { continue }
+        let normalized = FoodDatabase.normalizedBarcode(barcode)
+        if !normalized.isEmpty, byBarcode[normalized] == nil {
+            byBarcode[normalized] = item
         }
+    }
+    var resolveCache: [String: FoodItem?] = [:]
+    func resolveByName(_ key: String) -> FoodItem? {
         let name: String
         if let colon = key.firstIndex(of: ":") {
             name = String(key[key.index(after: colon)...])
@@ -4419,27 +4476,46 @@ func pairedFoodItems(
         }
         let foldedName = foldedSearchText(name)
         guard !foldedName.isEmpty else { return nil }
-        // Patch 425: edited copy first, as in Recents —
-        // a brand/name correction must not lose to the
-        // catalogue row in paired suggestions either.
-        if let item = customs.first(where: { foldedSearchText($0.name) == foldedName }) { return item }
-        return bundled.first(where: { foldedSearchText($0.name) == foldedName })
+        // Patch 425: edited copy first, as in Recents.
+        return customByFoldedName[foldedName] ?? byFoldedName[foldedName]
     }
+    func resolve(_ key: String) -> FoodItem? {
+        if let cached = resolveCache[key] { return cached }
+        let resolved: FoodItem?
+        if !key.contains(":") {
+            let wanted = FoodDatabase.normalizedBarcode(key)
+            if !wanted.isEmpty, let byBarcodeItem = byBarcode[wanted] {
+                resolved = byBarcodeItem
+            } else {
+                resolved = resolveByName(key)
+            }
+        } else {
+            resolved = resolveByName(key)
+        }
+        resolveCache[key] = resolved
+        return resolved
+    }
+    let foldedQueuedNames = Set(queuedNames.map { foldedSearchText($0) }.filter { !$0.isEmpty })
     /// Whether a history key IS one of the queued foods: by
     /// stored key, or by the resolved food's name.
+    var queuedKeyCache: [String: Bool] = [:]
     func isQueuedKey(_ key: String) -> Bool {
-        if queuedKeys.contains(where: { sameKey($0, key) }) { return true }
-        let resolvedName = resolve(key)?.name ?? key
-        return queuedNames.contains(where: { sameName($0, resolvedName) })
-    }
-    /// Whether a history entry IS one of the queued foods:
-    /// by stored key, or by name (for key-less entries).
-    func isQueued(_ entry: FoodEntry) -> Bool {
-        isQueuedKey(historyKey(entry)) || queuedNames.contains(where: { sameName($0, entry.foodName) })
+        if let cached = queuedKeyCache[key] { return cached }
+        let result: Bool
+        if queuedKeys.contains(where: { sameKey($0, key) }) {
+            result = true
+        } else {
+            let resolvedName = resolve(key)?.name ?? key
+            result = queuedNames.contains(resolvedName)
+                || foldedQueuedNames.contains(foldedSearchText(resolvedName))
+        }
+        queuedKeyCache[key] = result
+        return result
     }
     let calendar = Calendar.current
     // Meal-days for the TARGET meal only: same day + same meal.
     var groups: [Date: Set<String>] = [:]
+    var queuedDays: Set<Date> = []
     var totalCounts: [String: Int] = [:]
     var latestDates: [String: Date] = [:]
     for entry in history where entry.meal == meal {
@@ -4452,19 +4528,23 @@ func pairedFoodItems(
         }
         let day = calendar.startOfDay(for: entry.date)
         groups[day, default: []].insert(key)
+        // Patch 453: queued-day detection in the same pass —
+        // the old loop rescanned all history for every
+        // meal-day. Key match, or name match for key-less
+        // entries, exactly as before.
+        if isQueuedKey(key)
+            || queuedNames.contains(entry.foodName)
+            || foldedQueuedNames.contains(foldedSearchText(entry.foodName)) {
+            queuedDays.insert(day)
+        }
     }
     var coOccurrence: [String: Int] = [:]
     // A meal-day "contains a queued food" when any entry in it
     // is queued (key or name match). Only the OTHER keys in
     // such meal-days earn points; queued keys never do (they
     // are excluded from candidates below as well).
-    for day in groups.keys {
-        let keys = groups[day, default: []]
-        let dayHasQueued = history.contains {
-            $0.meal == meal && calendar.startOfDay(for: $0.date) == day && isQueued($0)
-        }
-        guard dayHasQueued else { continue }
-        for key in keys where !isQueuedKey(key) {
+    for day in queuedDays {
+        for key in groups[day, default: []] where !isQueuedKey(key) {
             coOccurrence[key, default: 0] += 1
         }
     }
