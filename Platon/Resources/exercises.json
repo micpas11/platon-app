@@ -17174,5 +17174,214 @@
   "videoURL": null,
   "isVerifiedVideo": false,
   "repRange": null
+ },
+ {
+  "id": "smith-machine-upright-row",
+  "name": "Smith Machine Upright Row",
+  "group": "SHOULDERS",
+  "primaryMuscles": [
+   "lateral deltoid",
+   "traps"
+  ],
+  "secondaryMuscles": [
+   "anterior deltoid",
+   "biceps",
+   "forearms"
+  ],
+  "equipment": "Smith machine",
+  "instructions": [
+   "Stand close to the bar, grip just inside shoulder width, bar resting against the thighs.",
+   "Pull the bar straight up the body, elbows leading high and out, to about chest height.",
+   "Lower under control to straight arms; keep the bar close the whole way."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "barbell-snatch",
+  "name": "Barbell Snatch",
+  "group": "BACK",
+  "primaryMuscles": [
+   "glutes",
+   "hamstrings"
+  ],
+  "secondaryMuscles": [
+   "lats",
+   "traps",
+   "spinal erectors",
+   "core",
+   "quadriceps"
+  ],
+  "equipment": "Barbell",
+  "instructions": [
+   "Wide grip on the bar, feet under the hips, chest up, back flat, bar close to the shins.",
+   "Drive through the floor, extend hips and knees hard, shrug and pull the bar up close to the body.",
+   "Drop under the bar and catch it overhead with straight arms in a squat, then stand tall.",
+   "Lower the bar under control and reset before the next rep."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "sphinx-pose",
+  "name": "Sphinx Pose",
+  "group": "RECOVERY",
+  "primaryMuscles": [
+   "flexibility"
+  ],
+  "secondaryMuscles": [
+   "core",
+   "spinal erectors"
+  ],
+  "equipment": "Mat",
+  "instructions": [
+   "Lie face down with the forearms on the mat, elbows under the shoulders, as pictured.",
+   "Press gently through the forearms and lift the chest, keeping the hips down.",
+   "Breathe steadily into the stretch, then lower down slowly."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "spiderman-push-up",
+  "name": "Spiderman Push-Up",
+  "group": "CHEST",
+  "primaryMuscles": [
+   "pec major"
+  ],
+  "secondaryMuscles": [
+   "anterior deltoid",
+   "triceps",
+   "core",
+   "hip flexors"
+  ],
+  "equipment": "Bodyweight",
+  "instructions": [
+   "Start in a push-up position, hands under the shoulders, body in one line.",
+   "Lower the chest toward the floor while driving one knee up toward the same-side elbow.",
+   "Press back up and return the foot; alternate sides each rep."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "split-jerk",
+  "name": "Split Jerk",
+  "group": "BACK",
+  "primaryMuscles": [
+   "glutes",
+   "hamstrings"
+  ],
+  "secondaryMuscles": [
+   "lats",
+   "traps",
+   "spinal erectors",
+   "core",
+   "quadriceps"
+  ],
+  "equipment": "Barbell",
+  "instructions": [
+   "Bar racked at the shoulders, feet under the hips, brace hard.",
+   "Dip straight down a few inches, then drive up and punch the bar overhead.",
+   "Split the feet front and back to catch the bar with straight arms, then step the feet back together.",
+   "Lower the bar to the shoulders under control and reset."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "split-squat",
+  "name": "Split Squat",
+  "group": "QUADRICEPS",
+  "primaryMuscles": [
+   "quadriceps",
+   "glutes"
+  ],
+  "secondaryMuscles": [
+   "hamstrings",
+   "adductors",
+   "calves"
+  ],
+  "equipment": "Bodyweight",
+  "instructions": [
+   "Stagger the feet, front foot flat, back heel up, torso tall.",
+   "Drop straight down until the back knee hovers just above the floor, front shin near vertical.",
+   "Drive through the front foot to stand; finish the set, then switch sides."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "spoto-press",
+  "name": "Spoto Press",
+  "group": "CHEST",
+  "primaryMuscles": [
+   "pec major"
+  ],
+  "secondaryMuscles": [
+   "anterior deltoid",
+   "triceps"
+  ],
+  "equipment": "Barbell, Flat bench, Squat rack",
+  "instructions": [
+   "Set up as for a bench press, grip even, shoulder blades pinched into the bench.",
+   "Lower the bar to about an inch above the chest and pause there, staying tight.",
+   "Press the bar back up to straight arms without bouncing off the pause."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "squat-hold",
+  "name": "Squat Hold",
+  "group": "QUADRICEPS",
+  "primaryMuscles": [
+   "quadriceps",
+   "glutes"
+  ],
+  "secondaryMuscles": [
+   "hamstrings",
+   "adductors",
+   "core"
+  ],
+  "equipment": "Bodyweight",
+  "instructions": [
+   "Feet shoulder-width, arms reaching forward, sit down into a squat as pictured.",
+   "Hold the bottom position with the chest tall and whole foot planted.",
+   "Stand back up under control when the hold is done."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "squat-pulse",
+  "name": "Squat Pulse",
+  "group": "QUADRICEPS",
+  "primaryMuscles": [
+   "quadriceps",
+   "glutes"
+  ],
+  "secondaryMuscles": [
+   "hamstrings",
+   "adductors",
+   "calves"
+  ],
+  "equipment": "Bodyweight",
+  "instructions": [
+   "Feet shoulder-width, arms reaching forward, sit down into a squat.",
+   "Pulse a few inches up and down at the bottom without standing all the way up.",
+   "Keep the chest tall and knees tracking over the toes the whole set."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
  }
 ]

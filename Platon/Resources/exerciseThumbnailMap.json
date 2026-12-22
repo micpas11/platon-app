@@ -274,6 +274,11 @@
   "peak": "box-squat-peak.jpg",
   "start": "box-squat-start.jpg"
  },
+ "barbell-back-squat": {
+  "muscle": "Quadriceps",
+  "peak": "squat-peak.jpg",
+  "start": null
+ },
  "barbell-bench-press-flat": {
   "muscle": "Pec Major",
   "peak": "bench-press-peak.jpg",
@@ -338,6 +343,11 @@
   "muscle": "Traps",
   "peak": "ez-bar-shrug-peak.jpg",
   "start": "ez-bar-shrug-start.jpg"
+ },
+ "barbell-snatch": {
+  "muscle": "Glutes",
+  "peak": "snatch-peak.jpg",
+  "start": "snatch-start.jpg"
  },
  "barbell-wrist-curl-palms-up": {
   "muscle": "Forearm Flexors",
@@ -2484,10 +2494,55 @@
   "peak": "seated-smith-machine-shoulder-press-peak.jpg",
   "start": "seated-smith-machine-shoulder-press-start.jpg"
  },
+ "smith-machine-squat": {
+  "muscle": "Quadriceps",
+  "peak": "smith-machine-squat-peak.jpg",
+  "start": "smith-machine-squat-start.jpg"
+ },
+ "smith-machine-upright-row": {
+  "muscle": "Lateral Deltoid",
+  "peak": "smith-machine-upright-row-peak.jpg",
+  "start": "smith-machine-upright-row-start.jpg"
+ },
+ "sphinx-pose": {
+  "muscle": "Flexibility",
+  "peak": "sphinx-pose-main.jpg",
+  "start": null
+ },
  "spider-curl-dumbbell-ez-bar": {
   "muscle": "Biceps",
-  "peak": "ez-bar-spider-curl-peak.jpg",
-  "start": "ez-bar-spider-curl-start.jpg"
+  "peak": "spider-curl-peak.jpg",
+  "start": "spider-curl-start.jpg"
+ },
+ "spiderman-push-up": {
+  "muscle": "Pec Major",
+  "peak": "spiderman-push-up-peak.jpg",
+  "start": "spiderman-push-up-start.jpg"
+ },
+ "split-jerk": {
+  "muscle": "Glutes",
+  "peak": "split-jerk-peak.jpg",
+  "start": "split-jerk-start.jpg"
+ },
+ "split-squat": {
+  "muscle": "Quadriceps",
+  "peak": "split-squat-peak.jpg",
+  "start": "split-squat-start.jpg"
+ },
+ "spoto-press": {
+  "muscle": "Pec Major",
+  "peak": "spoto-press-peak.jpg",
+  "start": "spoto-press-start.jpg"
+ },
+ "squat-hold": {
+  "muscle": "Quadriceps",
+  "peak": "squat-hold-main.jpg",
+  "start": null
+ },
+ "squat-pulse": {
+  "muscle": "Quadriceps",
+  "peak": "squat-pulse-peak.jpg",
+  "start": "squat-pulse-start.jpg"
  },
  "standing-banded-shoulder-press": {
   "muscle": "Anterior Deltoid",

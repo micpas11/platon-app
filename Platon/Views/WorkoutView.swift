@@ -491,8 +491,18 @@ struct WorkoutView: View {
                         // each day row used to rescan the full
                         // history three times (21 scans).
                         let scheduleData = scheduleDayData
+                        // Patch 447: PR counts for the week's
+                        // completed days, one history pass for
+                        // the whole schedule (Patch 264's
+                        // counter), so each Complete card can
+                        // carry its trophy count again.
+                        let weekPRCounts = analysisPRCounts(
+                            sessions: scheduleData.values.compactMap(\.session),
+                            allSessions: sessions)
                         ForEach(weekPlans) { plan in
-                            dayRow(plan, data: scheduleData[plan.date.dayStart])
+                            let dayData = scheduleData[plan.date.dayStart]
+                            dayRow(plan, data: dayData,
+                                   prCount: dayData?.session.map { weekPRCounts[$0.persistentModelID] ?? 0 } ?? 0)
                         }
                     }
 
@@ -2332,7 +2342,7 @@ struct WorkoutView: View {
         return result
     }
 
-    private func dayRow(_ plan: WeekDayPlan, data: (session: WorkoutSession?, activities: [ActivityLog])?) -> some View {
+    private func dayRow(_ plan: WeekDayPlan, data: (session: WorkoutSession?, activities: [ActivityLog])?, prCount: Int) -> some View {
         let isExpanded = expandedDay?.isSameDay(as: plan.date) ?? false
         // Patch 100 (M28): two sessions can share a day; the
         // preferred session is the one holding exercises
@@ -2489,6 +2499,16 @@ struct WorkoutView: View {
                                         if isCompleted {
                                             Image(systemName: "checkmark.circle")
                                                 .font(.system(size: PlatonType.sub, weight: .medium))
+                                            // Patch 447: same PR count
+                                            // as the collapsed card.
+                                            if prCount > 0 {
+                                                HStack(spacing: 3) {
+                                                    Image(systemName: "trophy.fill")
+                                                    Text("\(prCount) PR\(prCount == 1 ? "" : "s")")
+                                                }
+                                                .font(.system(size: PlatonType.sub, weight: .semibold))
+                                                .foregroundStyle(PlatonColor.amber)
+                                            }
                                         } else if isMissed {
                                             Image(systemName: "xmark.circle")
                                                 .font(.system(size: PlatonType.sub, weight: .medium))
@@ -2779,6 +2799,20 @@ struct WorkoutView: View {
                                                 Image(systemName: "checkmark.circle")
                                                     .font(.system(size: PlatonType.sub, weight: .medium))
                                                     .foregroundStyle(PlatonColor.volt)
+                                                // Patch 447: the day's PR
+                                                // count rides beside
+                                                // Complete — trophy +
+                                                // count, amber like every
+                                                // other PR mark. Zero PRs
+                                                // shows nothing.
+                                                if prCount > 0 {
+                                                    HStack(spacing: 3) {
+                                                        Image(systemName: "trophy.fill")
+                                                        Text("\(prCount) PR\(prCount == 1 ? "" : "s")")
+                                                    }
+                                                    .font(.system(size: PlatonType.sub, weight: .semibold))
+                                                    .foregroundStyle(PlatonColor.amber)
+                                                }
                                             } else if isMissed {
                                                 Image(systemName: "xmark.circle")
                                                     .font(.system(size: PlatonType.sub, weight: .medium))
