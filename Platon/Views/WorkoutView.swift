@@ -5076,6 +5076,12 @@ struct InProgressWorkoutSnapshot: Codable, Equatable {
     /// before this field existed still decode.
     var reviewedSessionDate: Date? = nil
     var isAccessory: Bool = false
+    /// Patch 438: exercise order/links as seeded, and the
+    /// edited signature the user already answered
+    /// today-only/future for. Optional: old snapshots decode
+    /// nil and fall back to the program baseline.
+    var structureBaselineSignature: String? = nil
+    var saveScopeAnsweredSignature: String? = nil
 }
 
 extension InProgressWorkoutSnapshot {
@@ -5084,7 +5090,7 @@ extension InProgressWorkoutSnapshot {
     // isAccessory existed failed to decode and resume vanished.
     // In an extension so the memberwise initializer survives.
     enum CodingKeys: String, CodingKey {
-        case workoutName, date, startTime, restSeconds, exercises, reviewedSessionDate, isAccessory
+        case workoutName, date, startTime, restSeconds, exercises, reviewedSessionDate, isAccessory, structureBaselineSignature, saveScopeAnsweredSignature
     }
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -5095,6 +5101,8 @@ extension InProgressWorkoutSnapshot {
         exercises = try c.decodeIfPresent([LoggedExercise].self, forKey: .exercises) ?? []
         reviewedSessionDate = try c.decodeIfPresent(Date.self, forKey: .reviewedSessionDate)
         isAccessory = try c.decodeIfPresent(Bool.self, forKey: .isAccessory) ?? false
+        structureBaselineSignature = try c.decodeIfPresent(String.self, forKey: .structureBaselineSignature)
+        saveScopeAnsweredSignature = try c.decodeIfPresent(String.self, forKey: .saveScopeAnsweredSignature)
     }
 }
 
@@ -5475,6 +5483,8 @@ struct LiveWorkoutView: View {
             _startTime = State(initialValue: snapshot.startTime)
             _restSeconds = State(initialValue: snapshot.restSeconds)
             _didSeedExercises = State(initialValue: true)
+            _structureBaselineSignature = State(initialValue: snapshot.structureBaselineSignature)
+            _saveScopeAnsweredSignature = State(initialValue: snapshot.saveScopeAnsweredSignature)
         }
     }
 
@@ -5567,6 +5577,13 @@ struct LiveWorkoutView: View {
     /// says so plainly instead of showing a wrap-up for a
     /// session that never saved.
     @State private var showFinishSaveFailedAlert = false
+    /// Patch 438: save-scope ask (today only vs future
+    /// sessions) when exercise order/membership/links were
+    /// edited. Pending action: 0 = leave, 1 = finish.
+    @State private var structureBaselineSignature: String?
+    @State private var saveScopeAnsweredSignature: String?
+    @State private var showSaveScopeDialog = false
+    @State private var pendingSaveScopeAction: Int?
     // W-32/W-35/W-36/W-38 overlay targets. Only one overlay is
     // open at a time; opening one clears the others (see
     // closeLiveOverlays, defined with the rest overlays below).
@@ -5774,6 +5791,108 @@ struct LiveWorkoutView: View {
         reviewSeedExercises
     }
 
+    // MARK: - Patch 438 save scope (today only vs future)
+
+    /// Order + membership + superset links only. Set counts
+    /// are logging, not structure: adding a set never asks.
+    private func structureSignature(_ rows: [LoggedExercise]) -> String {
+        rows.map { "\($0.exerciseId)\($0.isSupersetWithNext ? "+" : "")" }.joined(separator: "|")
+    }
+
+    private var programRowsForSaveScope: [ProgramExercise]? {
+        guard let program = activeProgram else { return nil }
+        if isAccessory {
+            return program.accessoryRoutines.first { $0.name == workoutName }?.exercises
+        }
+        let weekday = Calendar.current.component(.weekday, from: date)
+        return program.days.first {
+            $0.weekday == weekday && !$0.isRest
+                && ($0.workoutName == workoutName
+                    || ($0.workoutName.isEmpty && workoutName == "Workout"))
+        }?.exercises
+    }
+
+    private var programStructureSignature: String? {
+        programRowsForSaveScope.map {
+            $0.map { "\($0.exerciseId)\($0.isSupersetWithNext ? "+" : "")" }.joined(separator: "|")
+        }
+    }
+
+    private var needsSaveScopeAsk: Bool {
+        guard let baseline = structureBaselineSignature,
+              let programSignature = programStructureSignature else { return false }
+        let live = structureSignature(exercises)
+        return live != baseline && live != programSignature
+            && saveScopeAnsweredSignature != live
+    }
+
+    /// Future sessions: live order/membership/links become
+    /// the program rows. Rep range/note/sets ride from the
+    /// claimed row (same exercise), else the row at that
+    /// position (a swap keeps its slot's prescription),
+    /// else the library default range.
+    @discardableResult
+    private func saveStructureForFutureSessions() -> Bool {
+        guard let program = activeProgram,
+              let oldRows = programRowsForSaveScope else { return false }
+        var claimed: Set<Int> = []
+        let library = ExerciseLibrary.loadAll()
+        let newRows: [ProgramExercise] = exercises.enumerated().map { position, live in
+            let claim = oldRows.indices.first {
+                !claimed.contains($0) && oldRows[$0].exerciseId == live.exerciseId
+            }
+            if let claim { claimed.insert(claim) }
+            let donor = claim.map { oldRows[$0] }
+                ?? (oldRows.indices.contains(position) ? oldRows[position] : nil)
+            let range = donor.map { $0.repRangeLower...max($0.repRangeLower, $0.repRangeUpper) }
+                ?? library.first { $0.id == live.exerciseId }.flatMap { defaultRepRange(for: $0) }
+                ?? 8...12
+            return ProgramExercise(
+                exerciseId: live.exerciseId,
+                sets: donor?.sets ?? max(1, live.sets.count),
+                repRangeLower: range.lowerBound,
+                repRangeUpper: range.upperBound,
+                note: donor?.note ?? live.note,
+                isSupersetWithNext: live.isSupersetWithNext)
+        }
+        if isAccessory {
+            var routines = program.accessoryRoutines
+            guard let index = routines.firstIndex(where: { $0.name == workoutName }) else { return false }
+            routines[index].exercises = newRows
+            program.accessoryRoutines = routines
+        } else {
+            var days = program.days
+            let weekday = Calendar.current.component(.weekday, from: date)
+            guard let index = days.firstIndex(where: {
+                $0.weekday == weekday && !$0.isRest
+                    && ($0.workoutName == workoutName
+                        || ($0.workoutName.isEmpty && workoutName == "Workout"))
+            }) else { return false }
+            days[index].exercises = newRows
+            program.days = days
+        }
+        return modelContext.platonSaveChecked()
+    }
+
+    private func answerSaveScope(future: Bool) {
+        if future, !saveStructureForFutureSessions() {
+            // Save failed (alert already shown): stay editing.
+            showSaveScopeDialog = false
+            pendingSaveScopeAction = nil
+            return
+        }
+        saveScopeAnsweredSignature = structureSignature(exercises)
+        showSaveScopeDialog = false
+        let action = pendingSaveScopeAction
+        pendingSaveScopeAction = nil
+        if action == 1 {
+            finish()
+        } else {
+            flushPersistInProgressState()
+            dismiss()
+        }
+    }
+
     /// Patch 183: persist the live state as the resumable
     /// snapshot. Called on every exercises/rest change; a
     /// no-op once finished, and a no-op while the workout is
@@ -5810,7 +5929,9 @@ struct LiveWorkoutView: View {
             workoutName: workoutName, date: date, startTime: startTime,
             restSeconds: restSeconds, exercises: exercises,
             reviewedSessionDate: existingSession?.date,
-            isAccessory: isAccessory
+            isAccessory: isAccessory,
+            structureBaselineSignature: structureBaselineSignature,
+            saveScopeAnsweredSignature: saveScopeAnsweredSignature
         )
         inProgressWorkoutJSON = encodeInProgressSnapshot(snapshot)
     }
@@ -5953,6 +6074,21 @@ struct LiveWorkoutView: View {
             // Hydration pages. No empty nav-bar band remains.
             .toolbar(.hidden, for: .navigationBar)
             .onAppear {
+                // Patch 438: capture the seeded structure once.
+                // A resumed old snapshot has none: the program
+                // rows are the baseline, so an edit made before
+                // this patch still asks on leave/finish.
+                if structureBaselineSignature == nil {
+                    if let snapshot = resumeSnapshot,
+                       snapshot.date.isSameDay(as: date),
+                       snapshot.workoutName == workoutName {
+                        structureBaselineSignature = snapshot.structureBaselineSignature
+                            ?? programStructureSignature
+                            ?? structureSignature(exercises)
+                    } else {
+                        structureBaselineSignature = structureSignature(reviewSeedExercises)
+                    }
+                }
                 // Rest countdowns survive pushes (UH-6): the
                 // countdown task keeps running while a sub-page
                 // is on top, and returning re-syncs the displayed
@@ -6242,7 +6378,40 @@ struct LiveWorkoutView: View {
     /// actions unchanged.
     @ViewBuilder
     private var liveConfirmDialogs: some View {
-        if showDeleteSetAlert {
+        if showSaveScopeDialog {
+            // Patch 438: BWS flow — edited structure asks its
+            // scope on leave/finish, never silently rewrites
+            // future sessions and never silently drops the edit.
+            PlatonPopDialog(title: "Save these changes for future sessions too?", onClose: {
+                showSaveScopeDialog = false
+                pendingSaveScopeAction = nil
+            }) {
+                VStack(alignment: .leading, spacing: 0) {
+                    Text("You changed the exercises in this workout. Keep the change for this workout only, or save it so future sessions use it too?")
+                        .font(.system(size: PlatonType.body))
+                        .lineSpacing(16 * 0.55)
+                        .padding(.top, 8)
+                    Button("Future sessions too") { answerSaveScope(future: true) }
+                        .platonPopStart()
+                        .padding(.top, 11)
+                    Button("This workout only") { answerSaveScope(future: false) }
+                        .font(.system(size: PlatonType.sub, weight: .semibold))
+                        .foregroundStyle(PlatonColor.text)
+                        .padding(PlatonLayout.dialogButtonPad)
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                        .overlay(RoundedRectangle(cornerRadius: PlatonLayout.radiusM, style: .continuous).stroke(PlatonColor.line, lineWidth: 1))
+                        .padding(.top, 11)
+                    Button("Keep editing") {
+                        showSaveScopeDialog = false
+                        pendingSaveScopeAction = nil
+                    }
+                        .font(.system(size: PlatonType.sub, weight: .semibold))
+                        .foregroundStyle(PlatonColor.muted)
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                        .padding(.top, 4)
+                }
+            }
+        } else if showDeleteSetAlert {
             // Patch 382: the same dialog confirms a superset
             // round removal. Patch 396: the round is the
             // swiped row's, not only the last.
@@ -6534,12 +6703,8 @@ struct LiveWorkoutView: View {
         guard exercises.indices.contains(index) else { return }
         exercises[index].isSupersetWithNext = false
         if index > 0 { exercises[index - 1].isSupersetWithNext = false }
-        // Patch 385: ungrouping persists to the program too
-        // (see the helpers at the top of this file).
-        persistSupersetUngroupToProgram(
-            activeProgram, date: date, workoutName: workoutName,
-            live: exercises, liveIndex: index, isAccessory: isAccessory,
-            context: modelContext)
+        // Patch 438: no silent program write — the scope ask
+        // on leave/finish decides future sessions.
     }
 
     /// Merges the source exercise's group with the partner
@@ -6591,19 +6756,8 @@ struct LiveWorkoutView: View {
         }
         if !inserted { result.append(contentsOf: merged) }
         exercises = result
-        // Patch 385: the grouping writes through to the
-        // program day (or accessory routine) immediately, so
-        // next week opens with this superset already made —
-        // even if this workout is left unfinished.
-        if isAccessory {
-            persistSupersetGroupingToAccessoryRoutine(
-                activeProgram, workoutName: workoutName,
-                live: exercises, context: modelContext)
-        } else {
-            persistSupersetGroupingToProgram(
-                activeProgram, date: date, workoutName: workoutName,
-                live: exercises, context: modelContext)
-        }
+        // Patch 438: grouping is an edit like swap/add/remove
+        // — scope asked on leave/finish, not written silently.
     }
 
     /// Patch 269: apply one `ExerciseReorder` permutation
@@ -6940,11 +7094,18 @@ struct LiveWorkoutView: View {
         // Glyph 22pt is a screenshot estimate (veto-flagged).
         HStack(alignment: .center, spacing: 4) {
             Button {
-                // Patch 238: back-save — flush the coalesced
-                // snapshot before leaving, so the return bar
-                // behind this cover reads the final state.
-                flushPersistInProgressState()
-                dismiss()
+                // Patch 438: edited structure asks its scope
+                // before leaving.
+                if needsSaveScopeAsk {
+                    pendingSaveScopeAction = 0
+                    showSaveScopeDialog = true
+                } else {
+                    // Patch 238: back-save — flush the coalesced
+                    // snapshot before leaving, so the return bar
+                    // behind this cover reads the final state.
+                    flushPersistInProgressState()
+                    dismiss()
+                }
             } label: {
                 // Patch 206 (F229): sheet-top circle geometry.
                 Image(systemName: "chevron.left")
@@ -10092,6 +10253,13 @@ struct LiveWorkoutView: View {
         // Finishing twice must not insert the session twice: the
         // wrap-up push sits on top of this still-open view.
         guard !didFinish else { return }
+        // Patch 438: edited structure asks its scope first;
+        // answering re-enters finish() with the ask resolved.
+        if needsSaveScopeAsk {
+            pendingSaveScopeAction = 1
+            showSaveScopeDialog = true
+            return
+        }
         // Patch 185.2 (F141): a hold timer still running when
         // Finish is tapped is stopped here, with the elapsed
         // hold recorded exactly as Stop records it in
@@ -10286,22 +10454,8 @@ struct LiveWorkoutView: View {
         // Live Activity ends.
         inProgressWorkoutJSON = ""
         RestLiveActivity.end()
-        // Patch 385: a fresh finish also carries the grouping
-        // into the program — this is what saves a superset
-        // created before this patch (or resumed from a
-        // snapshot) for next week. Already-grouped = no
-        // change = no save.
-        if existingSession == nil {
-            if isAccessory {
-                persistSupersetGroupingToAccessoryRoutine(
-                    activeProgram, workoutName: workoutName,
-                    live: groupingAtFinish, context: modelContext)
-            } else {
-                persistSupersetGroupingToProgram(
-                    activeProgram, date: date, workoutName: workoutName,
-                    live: groupingAtFinish, context: modelContext)
-            }
-        }
+        // Patch 438: no silent grouping sync at finish —
+        // the save-scope ask already decided future sessions.
 
         // Patch 186: computed after blank filtering, over
         // the session as saved — every kept exercise has at
