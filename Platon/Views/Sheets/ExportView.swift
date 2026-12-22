@@ -89,6 +89,10 @@ struct ExportView: View {
     /// filename: their `.td` rewrites to the "Downloaded · …"
     /// wording (JS `renderExportPanel`, L39897).
     @State private var downloadedFilenames: Set<String> = []
+    /// Patch 424: user-defaults row count cached in state.
+    /// Computing it in `exportSections` built and re-parsed
+    /// the whole user-defaults CSV on every body pass.
+    @State private var cachedUserDefaultsRowCount: Int?
 
     /// Patch 103: selected section filenames for multi-select
     /// export. A row tap toggles membership; Export All selects
@@ -405,6 +409,7 @@ struct ExportView: View {
         .onAppear { hostOnAppear() }
         .onReceive(NotificationCenter.default.publisher(for: .platonBlobQuarantined)) { _ in
             quarantineNotice = BlobQuarantine.userMessage
+        refreshUserDefaultsRowCount() // Patch 424
         }
         // Patch 304.8: leaving mid-import cancels it — the
         // unsaved changes roll back and autosave is restored.
@@ -615,8 +620,14 @@ struct ExportView: View {
     /// Data rows in user-defaults.csv (header excluded).
     private var userDefaultsRowCount: Int {
         // Patch 295: parse, don't count lines — quoted
-        // values may contain newlines.
-        (try? CSVImportService.parseRows(CSVExportService.userDefaultsCSV()).count) ?? 0
+        // values may contain newlines. Patch 424: cached;
+        // refreshed on appear (see `refreshUserDefaultsRowCount`).
+        cachedUserDefaultsRowCount ?? 0
+    }
+
+    private func refreshUserDefaultsRowCount() {
+        cachedUserDefaultsRowCount =
+            (try? CSVImportService.parseRows(CSVExportService.userDefaultsCSV()).count) ?? 0
     }
 
     private var tapeRowCount: Int {
@@ -896,15 +907,40 @@ struct ExportView: View {
             } else if let tab = current as? UITabBarController,
                       let selected = tab.selectedViewController {
                 top = selected
-            } else if let container = current.children.first(where: {
-                $0 is UINavigationController || $0 is UITabBarController
+            } else if let visibleChild = current.children.first(where: {
+                Self.isOnScreen($0, in: window)
             }) {
-                top = container
+                // Patch 424: descend only into the child that
+                // is actually on screen. Patch 423 took the
+                // FIRST navigation/tab container child — but
+                // the SwiftUI TabView host contains every
+                // tab's stack, so "first" is the Hydration
+                // tab, not the selected Dashboard stack the
+                // Export page lives in. Presenting from a
+                // non-visible tab's controller is what kept
+                // the share sheet slow and glitched the tabs
+                // after 423 was rebuilt on the phone
+                // (Dec 21, 8:48 PM: "still same issues").
+                top = visibleChild
             } else {
                 break
             }
         }
         return top
+    }
+
+    /// Patch 424: a child controller counts as on screen
+    /// only when its view is in the key window, not hidden,
+    /// and covers the window's centre — the selected tab's
+    /// stack does; the other tabs' stacks are hidden or
+    /// laid out off-centre by the TabView host.
+    @MainActor
+    private static func isOnScreen(_ controller: UIViewController, in window: UIWindow) -> Bool {
+        let view = controller.view
+        guard view.window === window, !view.isHidden, view.alpha > 0.01 else { return false }
+        let frameInWindow = view.convert(view.bounds, to: window)
+        let centre = CGPoint(x: window.bounds.midX, y: window.bounds.midY)
+        return frameInWindow.contains(centre)
     }
 
     // MARK: - Patch 100: CSV import

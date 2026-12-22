@@ -73,6 +73,22 @@ struct MainTabView: View {
         return decoded
     }
 
+    /// Patch 424: only the SELECTED tab may write the
+    /// shared tab-bar flag. Every tab root reports on
+    /// appear, and presenting a modal over a pushed page
+    /// re-appears the other tab roots (Patch 304.2
+    /// evidence) — their empty paths wrote `false`, the
+    /// floating bar flashed back over the pushed page and
+    /// the bottom inset collapsed/expanded under it: the
+    /// "tabs glitch out" half of the Dec 21 export report,
+    /// still present after Patch 423. Reads stay shared.
+    private func tabBarHiddenBinding(for tag: Int) -> Binding<Bool> {
+        Binding(
+            get: { tabBarHidden },
+            set: { if selection == tag { tabBarHidden = $0 } }
+        )
+    }
+
     var body: some View {
         // Patch 49: the TabView carries CONTENT only. The system
         // tab bar is hidden and the custom floating tab bar
@@ -83,23 +99,23 @@ struct MainTabView: View {
         // reference crop; the screenshot walk now switches tabs
         // via `app.buttons[...]` on the custom buttons.
         TabView(selection: $selection) {
-            HydrationView(tabBarHidden: $tabBarHidden)
+            HydrationView(tabBarHidden: tabBarHiddenBinding(for: 0))
                 .toolbar(.hidden, for: .tabBar)
                 .tag(0)
 
-            NutritionView(tabBarHidden: $tabBarHidden)
+            NutritionView(tabBarHidden: tabBarHiddenBinding(for: 1))
                 .toolbar(.hidden, for: .tabBar)
                 .tag(1)
 
-            DashboardView(tabSelection: $selection, tabBarHidden: $tabBarHidden)
+            DashboardView(tabSelection: $selection, tabBarHidden: tabBarHiddenBinding(for: 2))
                 .toolbar(.hidden, for: .tabBar)
                 .tag(2)
 
-            WorkoutView(tabBarHidden: $tabBarHidden)
+            WorkoutView(tabBarHidden: tabBarHiddenBinding(for: 3))
                 .toolbar(.hidden, for: .tabBar)
                 .tag(3)
 
-            ProgressView(tabBarHidden: $tabBarHidden)
+            ProgressView(tabBarHidden: tabBarHiddenBinding(for: 4))
                 .toolbar(.hidden, for: .tabBar)
                 .tag(4)
         }
