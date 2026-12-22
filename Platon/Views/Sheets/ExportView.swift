@@ -688,11 +688,18 @@ struct ExportView: View {
         guard !isExporting, !isImporting, !sections.isEmpty else { return }
         isExporting = true
         Task { @MainActor in
+            // Patch 423: one yield so "Preparing export…"
+            // paints, then build straight through. Yielding
+            // between sections let the page body re-evaluate
+            // per section — and every body pass recomputes
+            // `exportSections`, including building and
+            // re-parsing the whole user-defaults CSV just
+            // for its row count — stretching a sub-second
+            // build into seconds of apparent hang before
+            // the share sheet (Dec 21 8:36 PM video).
             await Task.yield()
-            var files: [(filename: String, csv: String)] = []
-            for section in sections {
-                files.append((section.filename, section.buildCSV()))
-                await Task.yield()
+            let files: [(filename: String, csv: String)] = sections.map {
+                ($0.filename, $0.buildCSV())
             }
             writeAndShareSections(files: files, sections: sections)
         }
@@ -746,14 +753,16 @@ struct ExportView: View {
         guard !isExporting, !isImporting else { return }
         isExporting = true
         Task { @MainActor in
+            // Patch 423: one yield so "Preparing export…"
+            // paints, then build straight through — see
+            // `shareSections` for why per-section yields
+            // stretched the build into an apparent hang.
             await Task.yield()
             // Patch 377: sections (and their row counts)
             // computed once, not twice.
             let allSections = exportSections
-            var files: [(filename: String, csv: String)] = []
-            for section in allSections {
-                files.append((section.filename, section.buildCSV()))
-                await Task.yield()
+            let files: [(filename: String, csv: String)] = allSections.map {
+                ($0.filename, $0.buildCSV())
             }
             // Patch 206 (W6-16): merged join + file write off
             // the main actor, into a unique temp directory.
@@ -861,6 +870,18 @@ struct ExportView: View {
     /// controller keeps the modal in the pushed page's own
     /// hierarchy. Main actor only: window-scene access must
     /// stay on the main thread.
+    /// Patch 423: descend only through containers
+    /// (presented / navigation / tab, plus a container
+    /// child of a hosting controller) and STOP at the
+    /// visible page's own controller. The old
+    /// `children.last` descent kept going into arbitrary
+    /// child hosting controllers of the Export page
+    /// (overlays/dialog hosts), so the share sheet was
+    /// presented from a controller that is not the page —
+    /// Dec 21 8:36 PM video: Export All jumped straight
+    /// to the Dashboard and the sheet arrived seconds
+    /// later over it. The presenter is now the Export
+    /// page itself; dismissal returns here.
     @MainActor
     private static func topViewController() -> UIViewController? {
         let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
@@ -875,10 +896,10 @@ struct ExportView: View {
             } else if let tab = current as? UITabBarController,
                       let selected = tab.selectedViewController {
                 top = selected
-            } else if let child = current.children.last(where: {
-                $0.view.window != nil && !$0.view.isHidden && $0.view.alpha > 0.01
+            } else if let container = current.children.first(where: {
+                $0 is UINavigationController || $0 is UITabBarController
             }) {
-                top = child
+                top = container
             } else {
                 break
             }

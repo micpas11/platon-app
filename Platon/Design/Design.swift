@@ -2419,7 +2419,19 @@ extension UIViewController {
     /// animation; forcing animated=false left them at a
     /// stale frame and dropped the pick. They present and
     /// dismiss the system way; every app page still cuts.
+    /// Patch 423: the share sheet joins them. Dec 21
+    /// 8:36 PM video: tapping Export All jumped straight
+    /// back to the Dashboard and the share sheet only
+    /// appeared ~7 seconds later over it — the activity
+    /// controller is the same kind of system controller,
+    /// preparing its people/app rows during its
+    /// presentation; forcing animated=false left it
+    /// invisible while it prepared and the stack behind
+    /// it unwound to the root. It presents and dismisses
+    /// the system way too (all three share sites:
+    /// Export, WrapUp, Settings calendar).
     private var platonIsSystemPicker: Bool {
+        if self is UIActivityViewController { return true }
         let name = String(describing: type(of: self))
         return name == "UIImagePickerController"
             || name == "PHPickerViewController"
