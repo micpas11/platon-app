@@ -2354,20 +2354,130 @@
   "peak": "single-arm-plate-loaded-lateral-raise-peak.jpg",
   "start": "single-arm-plate-loaded-lateral-raise-start.jpg"
  },
+ "single-arm-tricep-pushdown": {
+  "muscle": "Triceps",
+  "peak": "single-arm-tricep-pushdown-peak.jpg",
+  "start": "single-arm-tricep-pushdown-start.jpg"
+ },
+ "single-dumbbell-svend-press": {
+  "muscle": "Anterior Deltoid",
+  "peak": "single-db-svend-press-peak.jpg",
+  "start": "single-db-svend-press-start.jpg"
+ },
+ "single-leg-box-squat": {
+  "muscle": "Quadriceps",
+  "peak": "single-leg-box-squat-peak.jpg",
+  "start": "single-leg-box-squat-start.jpg"
+ },
+ "single-leg-calf-raise": {
+  "muscle": "Calves",
+  "peak": "single-leg-calf-raise-peak.jpg",
+  "start": "single-leg-calf-raise-start.jpg"
+ },
+ "single-leg-extension": {
+  "muscle": "Quadriceps",
+  "peak": "single-leg-extension-peak.jpg",
+  "start": "single-leg-extension-start.jpg"
+ },
+ "single-leg-glute-bridge": {
+  "muscle": "Glutes",
+  "peak": "single-leg-glute-bridge-peak.jpg",
+  "start": "single-leg-glute-bridge-start.jpg"
+ },
+ "single-leg-glute-bridge-hold": {
+  "muscle": "Glutes",
+  "peak": "single-leg-glute-bridge-hold-main.jpg",
+  "start": null
+ },
+ "single-leg-hip-thrust": {
+  "muscle": "Glutes",
+  "peak": "single-leg-hip-thrust-peak.jpg",
+  "start": "single-leg-hip-thrust-start.jpg"
+ },
+ "single-leg-hip-thrust-hold": {
+  "muscle": "Glutes",
+  "peak": "single-leg-hip-thrust-hold-main.jpg",
+  "start": null
+ },
+ "single-leg-leg-press": {
+  "muscle": "Quadriceps",
+  "peak": "single-leg-press-peak.jpg",
+  "start": "single-leg-press-start.jpg"
+ },
+ "single-leg-lying-leg-curl": {
+  "muscle": "Hamstrings",
+  "peak": "single-leg-lying-leg-curl-peak.jpg",
+  "start": "single-leg-lying-leg-curl-start.jpg"
+ },
+ "single-leg-rdl-hold": {
+  "muscle": "Hamstrings",
+  "peak": "single-leg-rdl-hold-main.jpg",
+  "start": null
+ },
  "single-leg-romanian-deadlift": {
   "muscle": "Hamstrings",
-  "peak": "db-kickstand-deadlift-start.jpg",
+  "peak": "single-leg-romanian-deadlift-peak.jpg",
+  "start": "single-leg-romanian-deadlift-start.jpg"
+ },
+ "sissy-squat-bodyweight": {
+  "muscle": "Quadriceps",
+  "peak": "sissy-squat-peak.jpg",
+  "start": "sissy-squat-start.jpg"
+ },
+ "sit-ups": {
+  "muscle": "Rectus Abdominis",
+  "peak": "sit-ups-peak.jpg",
+  "start": "sit-ups-start.jpg"
+ },
+ "six-inch-hold": {
+  "muscle": "Rectus Abdominis",
+  "peak": "six-inch-hold-main.jpg",
   "start": null
+ },
+ "ski-erg": {
+  "muscle": "Lats",
+  "peak": "ski-erg-peak.jpg",
+  "start": "ski-erg-start.jpg"
  },
  "skull-crusher-lying-ez-bar-triceps-extension": {
   "muscle": "Triceps",
-  "peak": "ez-bar-lying-tricep-extension-peak.jpg",
-  "start": "ez-bar-lying-tricep-extension-start.jpg"
+  "peak": "skull-crusher-peak.jpg",
+  "start": "skull-crusher-start.jpg"
+ },
+ "sled-push": {
+  "muscle": "Quadriceps",
+  "peak": "sled-push-main.jpg",
+  "start": null
+ },
+ "sled-row": {
+  "muscle": "Lats",
+  "peak": "sled-row-peak.jpg",
+  "start": "sled-row-start.jpg"
+ },
+ "smith-machine-bench-press": {
+  "muscle": "Pec Major",
+  "peak": "smith-machine-bench-press-peak.jpg",
+  "start": "smith-machine-bench-press-start.jpg"
+ },
+ "smith-machine-bulgarian-split-squat": {
+  "muscle": "Quadriceps",
+  "peak": "smith-machine-bulgarian-split-peak.jpg",
+  "start": "smith-machine-bulgarian-split-start.jpg"
+ },
+ "smith-machine-calf-raise": {
+  "muscle": "Calves",
+  "peak": "smith-machine-calf-raise-peak.jpg",
+  "start": "smith-machine-calf-raise-start.jpg"
+ },
+ "smith-machine-decline-bench-press": {
+  "muscle": "Pec Major",
+  "peak": "smith-machine-decline-bench-press-peak.jpg",
+  "start": null
  },
  "smith-machine-row-bent-over": {
   "muscle": "Lats",
-  "peak": "chest-supported-smith-machine-row-peak.jpg",
-  "start": "chest-supported-smith-machine-row-start.jpg"
+  "peak": "smith-machine-bent-over-row-peak.jpg",
+  "start": "smith-machine-bent-over-row-start.jpg"
  },
  "smith-machine-shoulder-press": {
   "muscle": "Anterior Deltoid",

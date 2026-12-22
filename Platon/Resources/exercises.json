@@ -16866,5 +16866,313 @@
   "videoURL": null,
   "isVerifiedVideo": false,
   "repRange": null
+ },
+ {
+  "id": "smith-machine-decline-bench-press",
+  "name": "Smith Machine Decline Bench Press",
+  "group": "CHEST",
+  "primaryMuscles": [
+   "pec major"
+  ],
+  "secondaryMuscles": [
+   "anterior deltoid",
+   "triceps"
+  ],
+  "equipment": "Smith machine, Decline bench",
+  "instructions": [
+   "Set the decline bench under the Smith bar, bar over your lower chest.",
+   "Unrack and lower the bar to your lower chest, elbows about 45 degrees.",
+   "Press back up to straight arms and re-rack with control."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "smith-machine-bulgarian-split-squat",
+  "name": "Smith Machine Bulgarian Split Squat",
+  "group": "QUADRICEPS",
+  "primaryMuscles": [
+   "quadriceps",
+   "glutes"
+  ],
+  "secondaryMuscles": [
+   "hamstrings",
+   "adductors"
+  ],
+  "equipment": "Smith machine, Flat bench",
+  "instructions": [
+   "Rear foot up on the bench, front foot far enough forward that the shin stays near vertical.",
+   "Lower straight down until the front thigh is about parallel, torso tall.",
+   "Drive through the front foot to stand; finish the set, then switch sides."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "sled-row",
+  "name": "Sled Row",
+  "group": "BACK",
+  "primaryMuscles": [
+   "lats",
+   "upper back"
+  ],
+  "secondaryMuscles": [
+   "biceps",
+   "posterior deltoid"
+  ],
+  "equipment": "Sled",
+  "instructions": [
+   "Face the sled, hinge at the hips and grip the handles or straps with straight arms.",
+   "Row the sled toward you, driving the elbows back and squeezing the shoulder blades.",
+   "Walk back to reset the straps and repeat."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "six-inch-hold",
+  "name": "Six-Inch Hold",
+  "group": "ABS / CORE",
+  "primaryMuscles": [
+   "rectus abdominis"
+  ],
+  "secondaryMuscles": [
+   "hip flexors",
+   "core"
+  ],
+  "equipment": "Bodyweight, Mat",
+  "instructions": [
+   "Lie on your back, hands under your glutes, lower back pressed into the floor.",
+   "Lift both legs about six inches and hold, toes pointed.",
+   "Keep breathing and hold for the full time without the back arching."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "sit-ups",
+  "name": "Sit-Ups",
+  "group": "ABS / CORE",
+  "primaryMuscles": [
+   "rectus abdominis"
+  ],
+  "secondaryMuscles": [
+   "hip flexors"
+  ],
+  "equipment": "Bodyweight, Mat",
+  "instructions": [
+   "Lie on your back, knees bent, feet flat and arms crossed over your chest.",
+   "Curl all the way up to sitting, keeping the feet down.",
+   "Lower back down with control, one vertebra at a time."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "single-leg-rdl-hold",
+  "name": "Single-Leg RDL Hold",
+  "group": "HAMSTRINGS",
+  "primaryMuscles": [
+   "hamstrings",
+   "glutes"
+  ],
+  "secondaryMuscles": [
+   "core",
+   "spinal erectors"
+  ],
+  "equipment": "Bodyweight",
+  "instructions": [
+   "Stand on one leg and hinge at the hip, free leg reaching straight back.",
+   "Hold the bottom position with a flat back, hips square to the floor.",
+   "Keep the standing knee soft and hold for the full time; switch sides."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "single-leg-lying-leg-curl",
+  "name": "Single-Leg Lying Leg Curl",
+  "group": "HAMSTRINGS",
+  "primaryMuscles": [
+   "hamstrings"
+  ],
+  "secondaryMuscles": [
+   "calves"
+  ],
+  "equipment": "Leg curl machine",
+  "instructions": [
+   "Lie face down with one ankle under the pad, the other leg resting clear.",
+   "Curl the heel toward your glute as far as you can without lifting the hips.",
+   "Lower slowly to straight; finish the set, then switch sides."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "single-leg-hip-thrust-hold",
+  "name": "Single-Leg Hip Thrust Hold",
+  "group": "GLUTES",
+  "primaryMuscles": [
+   "glutes"
+  ],
+  "secondaryMuscles": [
+   "hamstrings",
+   "core"
+  ],
+  "equipment": "Flat bench",
+  "instructions": [
+   "Upper back on the bench, one foot flat, other leg lifted.",
+   "Thrust the hips up to full extension and hold, ribs down.",
+   "Keep the pelvis level for the full hold; switch sides."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "single-leg-glute-bridge",
+  "name": "Single-Leg Glute Bridge",
+  "group": "GLUTES",
+  "primaryMuscles": [
+   "glutes"
+  ],
+  "secondaryMuscles": [
+   "hamstrings",
+   "core"
+  ],
+  "equipment": "Bodyweight, Mat",
+  "instructions": [
+   "Lie on your back, one foot flat near your glute, other leg lifted.",
+   "Drive through the heel to lift the hips until thigh and torso line up.",
+   "Lower with control; finish the set, then switch sides."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "single-leg-glute-bridge-hold",
+  "name": "Single-Leg Glute Bridge Hold",
+  "group": "GLUTES",
+  "primaryMuscles": [
+   "glutes"
+  ],
+  "secondaryMuscles": [
+   "hamstrings",
+   "core"
+  ],
+  "equipment": "Bodyweight, Mat",
+  "instructions": [
+   "Lie on your back, one foot flat, other leg lifted, hips raised.",
+   "Hold the top position with the pelvis level and ribs down.",
+   "Keep squeezing the glute for the full hold; switch sides."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "single-leg-extension",
+  "name": "Single-Leg Extension",
+  "group": "QUADRICEPS",
+  "primaryMuscles": [
+   "quadriceps"
+  ],
+  "secondaryMuscles": [],
+  "equipment": "Leg extension machine",
+  "instructions": [
+   "Sit tall with one shin behind the pad, the other foot resting clear.",
+   "Extend the knee to straight, squeezing the quad at the top.",
+   "Lower slowly without letting the stack slam; switch sides."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "single-leg-calf-raise",
+  "name": "Single-Leg Calf Raise",
+  "group": "CALVES",
+  "primaryMuscles": [
+   "calves"
+  ],
+  "secondaryMuscles": [],
+  "equipment": "Bodyweight",
+  "instructions": [
+   "Stand on one foot, fingertips on a support for balance, other foot lifted.",
+   "Rise as high as you can onto the ball of the foot and pause.",
+   "Lower slowly to a full stretch; finish the set, then switch sides."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "single-leg-box-squat",
+  "name": "Single-Leg Box Squat",
+  "group": "QUADRICEPS",
+  "primaryMuscles": [
+   "quadriceps",
+   "glutes"
+  ],
+  "secondaryMuscles": [
+   "hamstrings",
+   "adductors"
+  ],
+  "equipment": "Bodyweight, Box",
+  "instructions": [
+   "Stand on one leg in front of the box, free leg reaching forward.",
+   "Sit back and down until you touch the box lightly, chest tall.",
+   "Drive through the whole foot to stand without bouncing; switch sides."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "single-dumbbell-svend-press",
+  "name": "Single Dumbbell Svend Press",
+  "group": "SHOULDERS",
+  "primaryMuscles": [
+   "anterior deltoid",
+   "pec major"
+  ],
+  "secondaryMuscles": [
+   "triceps"
+  ],
+  "equipment": "Dumbbell",
+  "instructions": [
+   "Hold one dumbbell vertically between both palms at chest height, squeezing hard.",
+   "Press it straight out in front of you without letting it slip.",
+   "Bring it back to your chest, keeping the squeeze the whole set."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "single-arm-tricep-pushdown",
+  "name": "Single-Arm Tricep Pushdown",
+  "group": "TRICEPS",
+  "primaryMuscles": [
+   "triceps"
+  ],
+  "secondaryMuscles": [],
+  "equipment": "Cable machine",
+  "instructions": [
+   "Face the cable, one hand on the handle, elbow pinned to your side.",
+   "Push down to a straight arm, squeezing the tricep at the bottom.",
+   "Let the handle rise only to about chest height; switch sides."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
  }
 ]
