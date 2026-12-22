@@ -2204,25 +2204,155 @@
   "peak": "seated-dip-machine-peak.jpg",
   "start": "seated-dip-machine-start.jpg"
  },
+ "seated-dumbbell-curl": {
+  "muscle": "Biceps",
+  "peak": "seated-dumbbell-curl-peak.jpg",
+  "start": "seated-dumbbell-curl-start.jpg"
+ },
+ "seated-dumbbell-lateral-raise": {
+  "muscle": "Lateral Deltoid",
+  "peak": "seated-dumbbell-lateral-raise-peak.jpg",
+  "start": "seated-dumbbell-lateral-raise-start.jpg"
+ },
  "seated-dumbbell-shoulder-press": {
   "muscle": "Anterior Deltoid",
   "peak": "seated-db-press-peak.jpg",
   "start": "seated-db-press-start.jpg"
+ },
+ "seated-dumbbell-tricep-extension": {
+  "muscle": "Triceps",
+  "peak": "seated-dumbbell-tricep-extension-peak.jpg",
+  "start": "seated-dumbbell-tricep-extension-start.jpg"
  },
  "seated-flat-cable-press": {
   "muscle": "Pec Major",
   "peak": "cable-chest-press-peak.jpg",
   "start": "cable-chest-press-start.jpg"
  },
+ "seated-forward-fold": {
+  "muscle": "Flexibility",
+  "peak": "seated-forward-fold-main.jpg",
+  "start": null
+ },
+ "seated-leg-curls": {
+  "muscle": "Hamstrings",
+  "peak": "seated-leg-curl-peak.jpg",
+  "start": "seated-leg-curl-start.jpg"
+ },
  "seated-leg-extensions": {
   "muscle": "Quadriceps",
   "peak": "leg-extension-peak.jpg",
   "start": "leg-extension-start.jpg"
  },
+ "seated-spinal-twist": {
+  "muscle": "Flexibility",
+  "peak": "seated-spinal-twist-main.jpg",
+  "start": null
+ },
+ "seated-straddle-stretch": {
+  "muscle": "Flexibility",
+  "peak": "seated-straddle-stretch-main.jpg",
+  "start": null
+ },
+ "shrimp-squat": {
+  "muscle": "Quadriceps",
+  "peak": "shrimp-squat-peak.jpg",
+  "start": "shrimp-squat-start.jpg"
+ },
+ "shrug": {
+  "muscle": "Traps",
+  "peak": "shrug-peak.jpg",
+  "start": "shrug-start.jpg"
+ },
+ "side-lunge": {
+  "muscle": "Quadriceps",
+  "peak": "side-lunge-peak.jpg",
+  "start": "side-lunge-start.jpg"
+ },
+ "side-lying-hip-abduction": {
+  "muscle": "Gluteus Medius",
+  "peak": "side-lying-hip-abduction-peak.jpg",
+  "start": "side-lying-hip-abduction-start.jpg"
+ },
+ "side-lying-hip-abduction-hold": {
+  "muscle": "Gluteus Medius",
+  "peak": "side-lying-hip-abduction-hold-main.jpg",
+  "start": null
+ },
+ "side-lying-hip-adduction": {
+  "muscle": "Adductors",
+  "peak": "side-lying-hip-adduction-peak.jpg",
+  "start": "side-lying-hip-adduction-start.jpg"
+ },
+ "side-lying-hip-adduction-hold": {
+  "muscle": "Adductors",
+  "peak": "side-lying-hip-adduction-hold-main.jpg",
+  "start": null
+ },
+ "side-lying-lateral-raise": {
+  "muscle": "Lateral Deltoid",
+  "peak": "side-lying-lateral-raise-peak.jpg",
+  "start": "side-lying-lateral-raise-start.jpg"
+ },
+ "side-plank-bodyweight": {
+  "muscle": "Obliques",
+  "peak": "side-plank-main.jpg",
+  "start": null
+ },
+ "side-plank-leg-lift": {
+  "muscle": "Obliques",
+  "peak": "side-plank-leg-lift-peak.jpg",
+  "start": "side-plank-leg-lift-start.jpg"
+ },
+ "side-plank-leg-lift-hold": {
+  "muscle": "Obliques",
+  "peak": "side-plank-leg-lift-hold-main.jpg",
+  "start": null
+ },
  "single-arm-cable-curl-d-handle": {
   "muscle": "Biceps",
   "peak": "cable-curl-peak.jpg",
   "start": "cable-curl-start.jpg"
+ },
+ "single-arm-chest-supported-dumbbell-row": {
+  "muscle": "Lats",
+  "peak": "single-arm-chest-supported-dumbbell-row-peak.jpg",
+  "start": "single-arm-chest-supported-dumbbell-row-start.jpg"
+ },
+ "single-arm-dumbbell-bench-press": {
+  "muscle": "Pec Major",
+  "peak": "single-arm-dumbbell-bench-press-peak.jpg",
+  "start": "single-arm-dumbbell-bench-press-start.jpg"
+ },
+ "single-arm-dumbbell-overhead-extension": {
+  "muscle": "Triceps",
+  "peak": "single-arm-dumbbell-overhead-tricep-extension-peak.jpg",
+  "start": "single-arm-dumbbell-overhead-tricep-extension-start.jpg"
+ },
+ "single-arm-dumbbell-row": {
+  "muscle": "Lats",
+  "peak": "single-arm-db-row-peak.jpg",
+  "start": "single-arm-db-row-start.jpg"
+ },
+ "single-arm-hammer-curl": {
+  "muscle": "Biceps",
+  "peak": "single-arm-hammer-curl-peak.jpg",
+  "start": "single-arm-hammer-curl-start.jpg"
+ },
+ "single-arm-machine-shoulder-press": {
+  "muscle": "Anterior Deltoid",
+  "peak": "single-arm-machine-shoulder-press-peak.jpg",
+  "start": "single-arm-machine-shoulder-press-start.jpg"
+ },
+ "single-arm-plank": {
+  "muscle": "Core",
+  "peak": "single-arm-plank-main.jpg",
+  "start": null
+ },
+ "single-arm-plate-loaded-lateral-raise": {
+  "muscle": "Lateral Deltoid",
+  "peak": "single-arm-plate-loaded-lateral-raise-peak.jpg",
+  "start": "single-arm-plate-loaded-lateral-raise-start.jpg"
  },
  "single-leg-romanian-deadlift": {
   "muscle": "Hamstrings",
@@ -2238,6 +2368,11 @@
   "muscle": "Lats",
   "peak": "chest-supported-smith-machine-row-peak.jpg",
   "start": "chest-supported-smith-machine-row-start.jpg"
+ },
+ "smith-machine-shoulder-press": {
+  "muscle": "Anterior Deltoid",
+  "peak": "seated-smith-machine-shoulder-press-peak.jpg",
+  "start": "seated-smith-machine-shoulder-press-start.jpg"
  },
  "spider-curl-dumbbell-ez-bar": {
   "muscle": "Biceps",

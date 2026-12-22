@@ -16403,5 +16403,468 @@
   "videoURL": null,
   "isVerifiedVideo": false,
   "repRange": null
+ },
+ {
+  "id": "seated-dumbbell-curl",
+  "name": "Seated Dumbbell Curl",
+  "group": "BICEPS",
+  "primaryMuscles": [
+   "biceps"
+  ],
+  "secondaryMuscles": [
+   "brachialis",
+   "forearms"
+  ],
+  "equipment": "Dumbbell, Upright bench",
+  "instructions": [
+   "Sit tall on the bench, dumbbells at your sides, palms facing forward.",
+   "Curl both dumbbells up without swinging the elbows forward.",
+   "Lower with control to straight arms, as pictured."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "seated-dumbbell-lateral-raise",
+  "name": "Seated Dumbbell Lateral Raise",
+  "group": "SHOULDERS",
+  "primaryMuscles": [
+   "lateral deltoid"
+  ],
+  "secondaryMuscles": [
+   "traps"
+  ],
+  "equipment": "Dumbbell, Upright bench",
+  "instructions": [
+   "Sit tall, dumbbells at your sides, slight bend in the elbows.",
+   "Raise the dumbbells out to shoulder height, leading with the elbows.",
+   "Lower slowly; keep the torso still, no swinging."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "seated-dumbbell-tricep-extension",
+  "name": "Seated Dumbbell Tricep Extension",
+  "group": "TRICEPS",
+  "primaryMuscles": [
+   "triceps"
+  ],
+  "secondaryMuscles": [
+   "shoulders"
+  ],
+  "equipment": "Dumbbell, Upright bench",
+  "instructions": [
+   "Sit tall holding one dumbbell overhead with both hands, elbows close to the head.",
+   "Lower the dumbbell behind the head until the forearms pass parallel.",
+   "Extend back to straight arms without flaring the elbows."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "seated-forward-fold",
+  "name": "Seated Forward Fold",
+  "group": "RECOVERY",
+  "primaryMuscles": [
+   "flexibility"
+  ],
+  "secondaryMuscles": [
+   "hamstrings",
+   "spinal erectors"
+  ],
+  "equipment": "Mat",
+  "instructions": [
+   "Sit with legs straight in front, feet flexed, spine tall.",
+   "Hinge from the hips and reach toward the feet, as pictured.",
+   "Breathe into the stretch; keep the back long rather than rounding hard."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "seated-spinal-twist",
+  "name": "Seated Spinal Twist",
+  "group": "RECOVERY",
+  "primaryMuscles": [
+   "flexibility"
+  ],
+  "secondaryMuscles": [
+   "obliques",
+   "spinal erectors"
+  ],
+  "equipment": "Mat",
+  "instructions": [
+   "Sit tall with legs extended, one foot crossed over the opposite thigh.",
+   "Rotate the torso toward the bent knee, one hand behind for support, as pictured.",
+   "Breathe and lengthen the spine taller with each exhale; repeat on the other side."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "seated-straddle-stretch",
+  "name": "Seated Straddle Stretch",
+  "group": "RECOVERY",
+  "primaryMuscles": [
+   "flexibility"
+  ],
+  "secondaryMuscles": [
+   "adductors",
+   "hamstrings"
+  ],
+  "equipment": "Mat",
+  "instructions": [
+   "Sit with legs wide apart, toes pointing up, spine tall.",
+   "Walk the hands forward between the legs, hinging from the hips, as pictured.",
+   "Hold where the inner thighs stretch; keep the knees straight and feet flexed."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "shrimp-squat",
+  "name": "Shrimp Squat",
+  "group": "QUADRICEPS",
+  "primaryMuscles": [
+   "quadriceps"
+  ],
+  "secondaryMuscles": [
+   "glutes",
+   "core"
+  ],
+  "equipment": "Bodyweight",
+  "instructions": [
+   "Stand on one leg, holding the other foot behind you with the same-side hand.",
+   "Lower under control until the back knee touches down behind the standing heel.",
+   "Drive through the standing foot to stand; keep the torso tall."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "shrug",
+  "name": "Shrug",
+  "group": "BACK",
+  "primaryMuscles": [
+   "traps"
+  ],
+  "secondaryMuscles": [
+   "forearms",
+   "grip"
+  ],
+  "equipment": "Dumbbell",
+  "instructions": [
+   "Stand tall holding dumbbells at your sides, arms straight.",
+   "Shrug the shoulders straight up toward the ears, as pictured.",
+   "Pause at the top, then lower slowly; do not roll the shoulders."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "side-lunge",
+  "name": "Side Lunge",
+  "group": "LEGS",
+  "primaryMuscles": [
+   "quadriceps",
+   "adductors"
+  ],
+  "secondaryMuscles": [
+   "glutes",
+   "hamstrings"
+  ],
+  "equipment": "Bodyweight",
+  "instructions": [
+   "Stand tall, then step wide to one side, toes pointing forward.",
+   "Sit the hips back over the stepping leg, other leg straight, as pictured.",
+   "Push through the bent leg to return to standing; repeat on the other side."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "side-lying-hip-abduction-hold",
+  "name": "Side-Lying Hip Abduction Hold",
+  "group": "GLUTES",
+  "primaryMuscles": [
+   "gluteus medius"
+  ],
+  "secondaryMuscles": [
+   "glutes",
+   "obliques"
+  ],
+  "equipment": "Bodyweight, Mat",
+  "instructions": [
+   "Lie on your side, legs straight and stacked, head supported.",
+   "Lift the top leg to hip height and hold, toes pointing forward.",
+   "Keep the hips stacked and still for the full hold; repeat on the other side."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "side-lying-hip-abduction",
+  "name": "Side-Lying Hip Abduction",
+  "group": "GLUTES",
+  "primaryMuscles": [
+   "gluteus medius"
+  ],
+  "secondaryMuscles": [
+   "glutes"
+  ],
+  "equipment": "Bodyweight, Mat",
+  "instructions": [
+   "Lie on your side, legs straight and stacked, bottom arm supporting the head.",
+   "Lift the top leg up, leading with the heel, toes pointing forward.",
+   "Lower with control without letting the hips roll back."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "side-lying-hip-adduction-hold",
+  "name": "Side-Lying Hip Adduction Hold",
+  "group": "LEGS",
+  "primaryMuscles": [
+   "adductors"
+  ],
+  "secondaryMuscles": [
+   "core",
+   "obliques"
+  ],
+  "equipment": "Bodyweight, Mat",
+  "instructions": [
+   "Lie on your side, top leg bent with the foot planted in front.",
+   "Lift the bottom leg toward the ceiling and hold, as pictured.",
+   "Keep the hips stacked for the full hold; repeat on the other side."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "side-lying-hip-adduction",
+  "name": "Side-Lying Hip Adduction",
+  "group": "LEGS",
+  "primaryMuscles": [
+   "adductors"
+  ],
+  "secondaryMuscles": [
+   "core"
+  ],
+  "equipment": "Bodyweight, Mat",
+  "instructions": [
+   "Lie on your side, top leg bent with the foot planted in front of the bottom leg.",
+   "Lift the bottom leg up as high as comfortable, toes pointing forward.",
+   "Lower slowly without resting it fully between reps."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "side-lying-lateral-raise",
+  "name": "Side-Lying Lateral Raise",
+  "group": "SHOULDERS",
+  "primaryMuscles": [
+   "lateral deltoid"
+  ],
+  "secondaryMuscles": [
+   "rotator cuff"
+  ],
+  "equipment": "Dumbbell, Mat",
+  "instructions": [
+   "Lie on your side holding a light dumbbell in the top hand, arm across the body.",
+   "Raise the dumbbell up toward the ceiling in a wide arc, as pictured.",
+   "Lower slowly; keep the shoulder down away from the ear."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "side-plank-leg-lift-hold",
+  "name": "Side Plank Leg Lift Hold",
+  "group": "ABS / CORE",
+  "primaryMuscles": [
+   "obliques"
+  ],
+  "secondaryMuscles": [
+   "gluteus medius",
+   "core"
+  ],
+  "equipment": "Bodyweight, Mat",
+  "instructions": [
+   "Set up in a side plank on the forearm, body in one straight line.",
+   "Lift the top leg to hip height and hold, as pictured.",
+   "Keep the hips high and stacked for the full hold; repeat on the other side."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "side-plank-leg-lift",
+  "name": "Side Plank Leg Lift",
+  "group": "ABS / CORE",
+  "primaryMuscles": [
+   "obliques"
+  ],
+  "secondaryMuscles": [
+   "gluteus medius",
+   "core"
+  ],
+  "equipment": "Bodyweight, Mat",
+  "instructions": [
+   "Set up in a side plank on the forearm, body in one straight line.",
+   "Lift the top leg up and lower it with control, hips staying high.",
+   "Finish the set, then repeat on the other side."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "single-arm-chest-supported-dumbbell-row",
+  "name": "Single-Arm Chest-Supported Dumbbell Row",
+  "group": "BACK",
+  "primaryMuscles": [
+   "lats",
+   "upper back"
+  ],
+  "secondaryMuscles": [
+   "biceps",
+   "posterior deltoid",
+   "rhomboids"
+  ],
+  "equipment": "Dumbbell, Incline bench",
+  "instructions": [
+   "Lie chest-down on the incline bench, one dumbbell hanging straight down.",
+   "Row the dumbbell to the hip, elbow tracking close to the body.",
+   "Lower to a full stretch; keep the chest glued to the bench."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "single-arm-dumbbell-bench-press",
+  "name": "Single-Arm Dumbbell Bench Press",
+  "group": "CHEST",
+  "primaryMuscles": [
+   "pec major"
+  ],
+  "secondaryMuscles": [
+   "anterior deltoid",
+   "triceps",
+   "core"
+  ],
+  "equipment": "Dumbbell, Flat bench",
+  "instructions": [
+   "Lie on the bench holding one dumbbell over the chest, other arm out for balance.",
+   "Lower the dumbbell to chest level, resisting the urge to rotate.",
+   "Press back up; keep both shoulder blades pinned to the bench."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "single-arm-hammer-curl",
+  "name": "Single-Arm Hammer Curl",
+  "group": "BICEPS",
+  "primaryMuscles": [
+   "biceps",
+   "brachialis"
+  ],
+  "secondaryMuscles": [
+   "brachioradialis",
+   "forearms"
+  ],
+  "equipment": "Dumbbell",
+  "instructions": [
+   "Stand tall holding one dumbbell at your side, palm facing the thigh.",
+   "Curl the dumbbell up keeping the neutral grip, elbow pinned.",
+   "Lower with control; finish the set before switching arms."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "single-arm-machine-shoulder-press",
+  "name": "Single-Arm Machine Shoulder Press",
+  "group": "SHOULDERS",
+  "primaryMuscles": [
+   "anterior deltoid",
+   "lateral deltoid"
+  ],
+  "secondaryMuscles": [
+   "triceps",
+   "traps"
+  ],
+  "equipment": "Shoulder press machine",
+  "instructions": [
+   "Sit in the machine, one handle at shoulder height, other hand braced.",
+   "Press the handle overhead to a straight arm, as pictured.",
+   "Lower with control to shoulder height; repeat on the other side."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "single-arm-plank",
+  "name": "Single-Arm Plank",
+  "group": "ABS / CORE",
+  "primaryMuscles": [
+   "core"
+  ],
+  "secondaryMuscles": [
+   "obliques",
+   "shoulders",
+   "glutes"
+  ],
+  "equipment": "Bodyweight, Mat",
+  "instructions": [
+   "Set up in a high plank, feet a little wider than usual for balance.",
+   "Lift one hand off the floor and hold, hips square to the ground.",
+   "Keep the body in one line for the full hold; repeat on the other side."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
+ },
+ {
+  "id": "single-arm-plate-loaded-lateral-raise",
+  "name": "Single-Arm Plate-Loaded Lateral Raise",
+  "group": "SHOULDERS",
+  "primaryMuscles": [
+   "lateral deltoid"
+  ],
+  "secondaryMuscles": [
+   "traps"
+  ],
+  "equipment": "Weight plate",
+  "instructions": [
+   "Stand tall holding a plate at your side, slight bend in the elbow.",
+   "Raise the plate out to shoulder height, leading with the elbow.",
+   "Lower slowly without swinging; repeat on the other side."
+  ],
+  "videoURL": null,
+  "isVerifiedVideo": false,
+  "repRange": null
  }
 ]
