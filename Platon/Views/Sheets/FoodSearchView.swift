@@ -160,6 +160,9 @@ func foodSearchPathReplacingTop(_ path: [FoodSearchDestination], _ destination: 
 enum ScannerHandoff {
     case select(FoodItem)
     case addCustom(LabelPrefill)
+    /// Patch 416: meal-photo foods kept in the scanner,
+    /// priced into the Item Log review on dismissal.
+    case mealEstimate([String])
 }
 
 /// Patch 363: thread-safe one-way cancel flag shared with
@@ -992,6 +995,8 @@ struct FoodSearchView: View {
             pushDestination(.addFood(item))
         case .addCustom(let prefill):
             pushDestination(.customFood(initialName: prefill.name, openAddFoodAfterSave: false, prefill: prefill))
+        case .mealEstimate(let queries):
+            estimateMealPhoto(queries: queries)
         }
     }
 
@@ -1636,6 +1641,12 @@ struct FoodSearchView: View {
                                     showingScanner = false
                                 }
                             },
+                            onMealEstimate: { queries in
+                                pendingScannerHandoff = .mealEstimate(queries)
+                                UIView.performWithoutAnimation {
+                                    showingScanner = false
+                                }
+                            },
                             onBack: { showingScanner = false }
                         )
                     }
@@ -1906,21 +1917,67 @@ struct FoodSearchView: View {
                 describeEstimateMessage = "Couldn't match any of that to the food database. Try naming each food plainly, or add it as a custom food."
                 return
             }
-            for item in estimate.items {
-                LiveFoodCache.store(item.item)
-                if let index = queuedItems.firstIndex(where: {
-                    $0.item.id == item.item.id && $0.unit == item.unit
-                }), let existing = queuedItems[index].parsedAmount,
-                   let added = item.parsedAmount {
-                    queuedItems[index].amountText = exactNumberText(existing + added)
-                } else {
-                    queuedItems.append(item)
-                }
-            }
-            describeUnmatched = estimate.unmatched
-            queueIsDescribeEstimate = true
-            pushDestination(.itemLog)
+            openEstimateReview(estimate)
         }
+    }
+
+    /// Patch 416: meal-photo estimate — the foods kept in
+    /// the scanner, priced by the exact matcher Describe
+    /// uses (own foods first, bundled database, one listed
+    /// serving each: a photo cannot weigh food) and opened
+    /// in the same Item Log review. Unmatched foods are
+    /// named on the review; when nothing matches, the
+    /// Describe bar opens with the reason instead of a
+    /// dead end, so the meal can be named by hand.
+    private func estimateMealPhoto(queries: [String]) {
+        let components = queries.map {
+            DescribedMealComponent(text: $0, quantity: nil, unit: nil, foodQuery: $0)
+        }
+        guard !components.isEmpty else { return }
+        if tab != .food { tab = .food }
+        let bundle = historyBundle
+        let favoriteSet = bundle.expandedFavoriteKeys
+        let boost = bundle.logCountBoost
+        let often = bundle.oftenLoggedKeys
+        let ownFoods = ownFoodsSnapshot()
+        Task {
+            let estimate = await Task.detached(priority: .userInitiated) {
+                describeMealEstimate(
+                    components: components,
+                    ownFoods: ownFoods,
+                    favorites: favoriteSet,
+                    boost: boost,
+                    oftenLogged: often
+                )
+            }.value
+            guard !estimate.items.isEmpty else {
+                describeExpanded = true
+                describeEstimateMessage = "The foods recognized in that photo couldn't be matched to the food database. Describe the meal here instead, or search for each food."
+                return
+            }
+            openEstimateReview(estimate)
+        }
+    }
+
+    /// Merges an estimate (Describe or meal photo) into the
+    /// queue — nothing already queued is lost, a repeat food
+    /// adds to its queued portion — and opens the Item Log
+    /// review. Nothing logs until the review's Log button.
+    private func openEstimateReview(_ estimate: DescribeMealEstimateResult) {
+        for item in estimate.items {
+            LiveFoodCache.store(item.item)
+            if let index = queuedItems.firstIndex(where: {
+                $0.item.id == item.item.id && $0.unit == item.unit
+            }), let existing = queuedItems[index].parsedAmount,
+               let added = item.parsedAmount {
+                queuedItems[index].amountText = exactNumberText(existing + added)
+            } else {
+                queuedItems.append(item)
+            }
+        }
+        describeUnmatched = estimate.unmatched
+        queueIsDescribeEstimate = true
+        pushDestination(.itemLog)
     }
 
     /// Collapses the inline Describe bar and clears its state

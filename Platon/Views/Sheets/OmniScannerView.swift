@@ -57,11 +57,15 @@ struct LabelPrefill: Hashable {
 enum OmniScanMode: String, CaseIterable, Hashable {
     case barcode
     case label
+    /// Patch 416: meal photo scan (BWS-style flow, Platón's
+    /// own on-device implementation — see MealPhotoClassifier).
+    case meal
 
     var label: String {
         switch self {
         case .barcode: return "Barcode"
         case .label: return "Label"
+        case .meal: return "Meal"
         }
     }
 
@@ -69,8 +73,21 @@ enum OmniScanMode: String, CaseIterable, Hashable {
         switch self {
         case .barcode: return "Point the camera at the barcode."
         case .label: return "Frame the nutrition label, then tap the shutter."
+        case .meal: return "Frame the meal, then tap the shutter."
         }
     }
+}
+
+/// Patch 416: one food the meal photo may contain, as named
+/// by the on-device classifier. `query` is the plain food
+/// words handed to the same database matcher Describe uses;
+/// `confidence` is the classifier's own score, shown so a
+/// weak guess reads as one. Nothing here is a portion or a
+/// macro — those come from the database in the review.
+struct MealPhotoSuggestion: Identifiable, Equatable {
+    var query: String
+    var confidence: Double
+    var id: String { query }
 }
 
 /// The scanner's phase machine. Detection and capture
@@ -92,6 +109,11 @@ struct OmniScannerPage: View {
     var onSelect: (FoodItem) -> Void
     /// Label result / not-found -> prefilled custom food.
     var onAddCustom: (LabelPrefill) -> Void
+    /// Patch 416: meal-photo foods the user kept -> the
+    /// parent prices them from the database into the Item
+    /// Log review (the Describe estimate path). Defaulted so
+    /// the one call site opts in explicitly.
+    var onMealEstimate: ([String]) -> Void = { _ in }
     /// Patch 243: dismisses the cover.
     var onBack: (() -> Void)? = nil
 
@@ -133,6 +155,12 @@ struct OmniScannerPage: View {
     // Label staging.
     @State private var stagedPhoto: UIImage?
     @State private var labelPrefill: LabelPrefill?
+
+    // Patch 416: meal staging — classifier suggestions and
+    // which of them the user kept (all kept by default; a
+    // wrong guess is one tap to drop before review).
+    @State private var mealSuggestions: [MealPhotoSuggestion] = []
+    @State private var mealKept: Set<String> = []
 
     var body: some View {
         ScrollView {
@@ -366,6 +394,8 @@ struct OmniScannerPage: View {
             barcodeBody
         case .label:
             labelBody
+        case .meal:
+            mealBody
         }
     }
 
@@ -444,6 +474,65 @@ struct OmniScannerPage: View {
         }
     }
 
+    /// Patch 416: meal staging. The photo is classified on
+    /// this device; the foods it may contain are listed with
+    /// the classifier's confidence, kept ones go to the Item
+    /// Log review priced from the food database. Portions
+    /// start at one listed serving — the photo cannot weigh
+    /// food, so the review is where portions get fixed, and
+    /// nothing logs from this page.
+    private var mealBody: some View {
+        VStack(alignment: .leading, spacing: PlatonLayout.gap) {
+            Text("The meal photo is read on this device — it never leaves the phone. Keep the foods that are really there; portions and macros are estimated from the food database in the review, where you fix them before anything logs.")
+                .font(.system(size: PlatonType.sub, weight: .medium))
+                .foregroundStyle(PlatonColor.muted)
+            if !mealSuggestions.isEmpty {
+                ForEach(mealSuggestions) { suggestion in
+                    Button {
+                        if mealKept.contains(suggestion.query) {
+                            mealKept.remove(suggestion.query)
+                        } else {
+                            mealKept.insert(suggestion.query)
+                        }
+                    } label: {
+                        HStack(spacing: PlatonLayout.gapRow) {
+                            Image(systemName: mealKept.contains(suggestion.query)
+                                  ? "checkmark.circle.fill" : "circle")
+                                .font(.system(size: PlatonType.body, weight: .semibold))
+                                .foregroundStyle(PlatonColor.accent)
+                            Text(suggestion.query.capitalized)
+                                .font(.system(size: PlatonType.body, weight: .semibold))
+                                .foregroundStyle(PlatonColor.text)
+                            Spacer()
+                            Text("\(Int((suggestion.confidence * 100).rounded()))%")
+                                .font(.system(size: PlatonType.sub, weight: .medium))
+                                .foregroundStyle(PlatonColor.muted)
+                        }
+                        .frame(minHeight: PlatonLayout.hitTarget)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("\(suggestion.query), \(mealKept.contains(suggestion.query) ? "kept" : "dropped")")
+                }
+                Button("Review meal") {
+                    let kept = mealSuggestions
+                        .filter { mealKept.contains($0.query) }
+                        .map(\.query)
+                    guard !kept.isEmpty else { return }
+                    onMealEstimate(kept)
+                }
+                .platonPrimary()
+                .disabled(mealKept.isEmpty)
+                .opacity(mealKept.isEmpty ? PlatonOpacity.disabled : 1)
+                Button("Scan again") { resetStaging() }
+                    .platonSecondary()
+            } else if phase == .staging {
+                Button("Scan again") { resetStaging() }
+                    .platonSecondary()
+            }
+        }
+    }
+
     // MARK: State transitions
 
     /// Patch 295: re-check camera permission; clear a stale
@@ -465,6 +554,8 @@ struct OmniScannerPage: View {
         lookupFailed = false
         suppressedCode = nil
         labelPrefill = nil
+        mealSuggestions = []
+        mealKept = []
         stagedPhoto = nil
         message = nil
         status = mode.statusIdle
@@ -808,6 +899,28 @@ struct OmniScannerPage: View {
                     labelPrefill = prefill
                     message = nil
                     status = "Label read. Review the values before saving."
+                }
+                phase = .staging
+            }
+        case .meal:
+            // Patch 416: classify on-device, stage the food
+            // suggestions for keep/drop. No match is said
+            // plainly — Describe/search remain the fallback,
+            // never a guessed food.
+            phase = .checking
+            status = "Reading the meal on this device…"
+            Task { @MainActor in
+                let suggestions = await OmniVision.classifyMeal(
+                    in: cgImage, orientation: orientation)
+                guard generation == lookupGeneration, mode == photoMode else { return }
+                mealSuggestions = suggestions
+                mealKept = Set(suggestions.map(\.query))
+                if suggestions.isEmpty {
+                    message = "No foods could be recognized in that photo. Try closer, straight-on, with even light — or use Describe and name the meal instead."
+                    status = "Meal not recognized."
+                } else {
+                    message = nil
+                    status = "Meal read. Keep the foods that are really there."
                 }
                 phase = .staging
             }
@@ -1195,6 +1308,176 @@ enum OmniVision {
                 catch { once.resume(returning: []) }
             }
         }
+    }
+
+    /// Patch 416: meal-photo food suggestions from Apple's
+    /// built-in image classifier (VNClassifyImageRequest) —
+    /// on-device, no model download, no network, the photo
+    /// never leaves the phone. Only labels that name a
+    /// specific food survive (MealPhotoClassifier); generic
+    /// labels ("food", "dessert", "fruit") name nothing the
+    /// database could price, so they are dropped, never
+    /// turned into a guessed item.
+    static func classifyMeal(
+        in cgImage: CGImage,
+        orientation: CGImagePropertyOrientation = .up
+    ) async -> [MealPhotoSuggestion] {
+        await withCheckedContinuation { continuation in
+            let once = ResumeOnce(continuation)
+            let request = VNClassifyImageRequest { request, _ in
+                let observations = (request.results as? [VNClassificationObservation]) ?? []
+                once.resume(returning: MealPhotoClassifier.suggestions(
+                    from: observations.map { ($0.identifier, Double($0.confidence)) }))
+            }
+            let handler = VNImageRequestHandler(cgImage: cgImage, orientation: orientation, options: [:])
+            DispatchQueue.global(qos: .userInitiated).async {
+                do { try handler.perform([request]) }
+                catch { once.resume(returning: []) }
+            }
+        }
+    }
+}
+
+/// Patch 416: which classifier labels name a food the
+/// database can price, and the plain food words each one
+/// searches as. Identifiers are Apple's built-in taxonomy
+/// (VNClassifyImageRequest supportedIdentifiers). Deliberately
+/// excluded: generic buckets (food, dessert, fruit,
+/// vegetable, meat, seafood, drink), tableware/kitchen
+/// labels, and live-animal labels that do not name the food
+/// as eaten. A label not in this table is ignored — the
+/// scanner would rather say "not recognized" than guess.
+enum MealPhotoClassifier {
+    static let foodQueries: [String: String] = [
+        "almond": "almonds", "anchovy": "anchovies",
+        "antipasti": "antipasto", "apple": "apple",
+        "apricot": "apricot", "artichoke": "artichoke",
+        "arugula": "arugula", "asparagus": "asparagus",
+        "avocado": "avocado", "bacon": "bacon",
+        "bagel": "bagel", "baklava": "baklava",
+        "banana": "banana", "bean": "beans",
+        "beef": "beef", "beer": "beer", "beet": "beets",
+        "bell_pepper": "bell pepper", "berry": "berries",
+        "biryani": "biryani", "biscotti": "biscotti",
+        "biscuit": "biscuit", "blackberry": "blackberries",
+        "blueberry": "blueberries", "bread": "bread",
+        "broccoli": "broccoli", "brownie": "brownie",
+        "bruschetta": "bruschetta", "bubble_tea": "bubble tea",
+        "burrito": "burrito", "butter": "butter",
+        "cake": "cake", "candy": "candy",
+        "cantaloupe": "cantaloupe", "caprese": "caprese salad",
+        "caramel": "caramel", "carrot": "carrots",
+        "cashew": "cashews", "casserole": "casserole",
+        "cauliflower": "cauliflower", "celery": "celery",
+        "cereal": "cereal", "cheese": "cheese",
+        "cheesecake": "cheesecake", "cherry": "cherries",
+        "chestnut": "chestnuts", "chocolate": "chocolate",
+        "chocolate_chip": "chocolate chip cookie",
+        "cilantro": "cilantro", "clam": "clams",
+        "coconut": "coconut", "coffee": "coffee",
+        "coleslaw": "coleslaw", "cookie": "cookie",
+        "corn": "corn", "crab": "crab", "cranberry": "cranberries",
+        "crepe": "crepe", "croissant": "croissant",
+        "cucumber": "cucumber", "cupcake": "cupcake",
+        "curry": "curry", "daikon": "daikon",
+        "donut": "donut", "dumpling": "dumplings",
+        "edamame": "edamame", "egg": "egg",
+        "eggplant": "eggplant", "falafel": "falafel",
+        "fig": "figs", "flan": "flan", "fondue": "fondue",
+        "fried_chicken": "fried chicken", "fried_egg": "fried egg",
+        "fries": "french fries", "garlic": "garlic",
+        "gingerbread": "gingerbread", "grape": "grapes",
+        "grapefruit": "grapefruit", "green_beans": "green beans",
+        "grilled_chicken": "grilled chicken",
+        "guacamole": "guacamole", "guava": "guava",
+        "gyoza": "gyoza", "ham": "ham",
+        "hamburger": "hamburger", "honey": "honey",
+        "honeydew": "honeydew melon", "hotdog": "hot dog",
+        "hummus": "hummus", "ice_cream": "ice cream",
+        "jalapeno": "jalapeno pepper", "jello": "gelatin dessert",
+        "juice": "juice", "kebab": "kebab", "kiwi": "kiwi",
+        "kohlrabi": "kohlrabi", "leek": "leek",
+        "lemon": "lemon", "lettuce": "lettuce",
+        "lime": "lime", "lobster": "lobster",
+        "lychee": "lychee", "macadamia": "macadamia nuts",
+        "mackerel": "mackerel", "mandarine": "mandarin orange",
+        "mango": "mango", "mangosteen": "mangosteen",
+        "marshmallow": "marshmallow", "matzo": "matzo",
+        "meatball": "meatballs", "melon": "melon",
+        "milkshake": "milkshake", "muffin": "muffin",
+        "mushroom": "mushrooms", "mussel": "mussels",
+        "mustard": "mustard", "naan": "naan",
+        "nachos": "nachos", "nectarine": "nectarine",
+        "nut": "mixed nuts", "oatmeal": "oatmeal",
+        "omelet": "omelet", "onion": "onion",
+        "oranges": "orange", "oyster": "oysters",
+        "paella": "paella", "pancake": "pancakes",
+        "papaya": "papaya", "passionfruit": "passion fruit",
+        "pasta": "pasta", "pastry": "pastry",
+        "pea": "peas", "peach": "peach", "peanut": "peanuts",
+        "pear": "pear", "pecan": "pecans",
+        "pepper_veggie": "pepper", "pepperoni": "pepperoni",
+        "persimmon": "persimmon", "pickle": "pickles",
+        "pie": "pie", "pierogi": "pierogi",
+        "pineapple": "pineapple", "pistachio": "pistachios",
+        "pita": "pita bread", "pizza": "pizza",
+        "plum": "plum", "pomegranate": "pomegranate",
+        "popcorn": "popcorn", "popsicle": "popsicle",
+        "potato": "potato", "pretzel": "pretzel",
+        "pudding": "pudding", "pumpkin": "pumpkin",
+        "quesadilla": "quesadilla", "quinoa": "quinoa",
+        "radish": "radish", "rambutan": "rambutan",
+        "ramen": "ramen", "raspberry": "raspberries",
+        "rhubarb": "rhubarb", "rice": "rice",
+        "risotto": "risotto", "salad": "salad",
+        "salami": "salami", "salmon": "salmon",
+        "samosa": "samosa", "sandwich": "sandwich",
+        "sardine": "sardines", "satay": "satay",
+        "sauerkraut": "sauerkraut", "sausage": "sausage",
+        "scallop": "scallops", "scrambled_eggs": "scrambled eggs",
+        "seaweed": "seaweed", "sesame": "sesame seeds",
+        "shawarma": "shawarma", "shellfish_prepared": "shellfish",
+        "smoothie": "smoothie", "soda": "soda",
+        "souffle": "souffle", "soup": "soup",
+        "souvlaki": "souvlaki", "spaghetti": "spaghetti",
+        "spareribs": "spare ribs", "spinach": "spinach",
+        "springroll": "spring rolls", "steak": "steak",
+        "stir_fry": "stir fry", "strawberry": "strawberries",
+        "strudel": "strudel", "sunflower_seeds": "sunflower seeds",
+        "sushi": "sushi", "tabbouleh": "tabbouleh",
+        "taco": "taco", "tapas": "tapas",
+        "tea_drink": "tea", "tempura": "tempura",
+        "teriyaki": "teriyaki", "tiramisu": "tiramisu",
+        "tomato": "tomato", "tortilla": "tortilla",
+        "trout": "trout", "tuna": "tuna",
+        "turmeric": "turmeric", "waffle": "waffle",
+        "wasabi": "wasabi", "watermelon": "watermelon",
+        "white_bread": "white bread", "wine": "wine",
+        "wonton": "wontons", "yogurt": "yogurt",
+        "yolk": "egg yolk", "zucchini": "zucchini",
+    ]
+
+    /// Classifier output -> staged suggestions: specific
+    /// foods only, at or above a low confidence floor (the
+    /// taxonomy is hierarchical, so a specific label's score
+    /// sits under its parents'), strongest first, one row
+    /// per food, capped so the keep/drop list stays a glance.
+    /// Pure, so the filtering is unit-testable without Vision.
+    static func suggestions(
+        from labels: [(identifier: String, confidence: Double)]
+    ) -> [MealPhotoSuggestion] {
+        var seen = Set<String>()
+        var result: [MealPhotoSuggestion] = []
+        for label in labels.sorted(by: { $0.confidence > $1.confidence }) {
+            guard label.confidence >= 0.03,
+                  let query = foodQueries[label.identifier],
+                  seen.insert(query).inserted
+            else { continue }
+            result.append(MealPhotoSuggestion(
+                query: query, confidence: label.confidence))
+            if result.count == 8 { break }
+        }
+        return result
     }
 }
 
