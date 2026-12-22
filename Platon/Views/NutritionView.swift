@@ -55,6 +55,17 @@ struct NutritionView: View {
     @Query(sort: \WeighIn.date) private var weighIns: [WeighIn]
 
     @State private var selectedDate = Date()
+    /// Patch 450: true while the pager is sitting on today.
+    /// Leaving the app (Home, another app) and coming back
+    /// keeps whatever day was being viewed — the day only
+    /// defaults back to today on a cold launch, when this
+    /// @State is rebuilt. The one exception: if the pager
+    /// was ON today and the calendar day rolled over while
+    /// away (or while the app sat in front past midnight),
+    /// it follows to the new today, so logging never stamps
+    /// yesterday by accident (the Patch 100/206 stale-day
+    /// bug). A deliberately browsed past day never moves.
+    @State private var followingToday = true
     /// Consumed/Remaining hero view, persisted like the Display
     /// Settings toggles below so the choice survives relaunch.
     @AppStorage("nutrition.display.showConsumed") private var showConsumed = true
@@ -346,6 +357,10 @@ struct NutritionView: View {
                 }
             }
             .onChange(of: selectedDate) {
+                // Patch 450: browsing to a past day stops
+                // following today; landing back on today
+                // resumes it.
+                followingToday = selectedDate.isSameDay(as: Date())
                 // A day change hides the panel that owned the
                 // button in the reference (one pair per pager
                 // day); the menu never survives it here either.
@@ -359,19 +374,28 @@ struct NutritionView: View {
             // Collapsed-first-open comes from the empty initial
             // state; toggles then persist per day (see
             // expandedMealsByDay).
+            // Patch 450: NO reset on foreground return. Dec 22
+            // video: Nutrition was on Friday Dec 18, Michael
+            // left to the Home screen and came straight back,
+            // and the pager had jumped to Today. Leaving is
+            // not closing — the viewed day survives; only a
+            // cold launch (fresh @State above) starts on
+            // today. Supersedes Patch 100 (M33)'s reset,
+            // keeping its stale-stamp protection through
+            // `followingToday`: a pager left ON today follows
+            // the calendar across midnight, a browsed past
+            // day stays put. Open flows still carry their
+            // captured day (Patch 295), so this cannot
+            // retarget an in-flight log either way.
             .onReceive(NotificationCenter.default.publisher(for: UIApplication.willEnterForegroundNotification)) { _ in
-                // Patch 100 (M33): the pager day is @State set
-                // once and never reset, so food logged after the
-                // app sat alive across midnight (or for days) was
-                // stamped with the stale pager day while the
-                // Dashboard had already moved on to today. Reset
-                // to today on foreground return, matching the
-                // Dashboard's day reset; in-session browsing of
-                // past days via the arrows is untouched.
-                // Patch 295: open flows carry their captured
-                // day (search request / page payloads), so this
-                // reset cannot retarget an in-flight log.
-                selectedDate = Date()
+                if followingToday, !selectedDate.isSameDay(as: Date()) {
+                    selectedDate = Date()
+                }
+            }
+            .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged)) { _ in
+                if followingToday, !selectedDate.isSameDay(as: Date()) {
+                    selectedDate = Date()
+                }
             }
             // Patch 295: Dashboard past-day hand-off — the
             // notification carries the day being viewed there;

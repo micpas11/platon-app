@@ -335,6 +335,17 @@ struct HydrationView: View {
     @AppStorage("platonFavoriteDrinkNames") private var favoriteNamesJSON = "[]"
 
     @State private var selectedDate = Date()
+    /// Patch 450: true while the pager is sitting on today.
+    /// Leaving the app (Home, another app) and coming back
+    /// keeps whatever day was being viewed — the day only
+    /// defaults back to today on a cold launch, when this
+    /// @State is rebuilt. The one exception: if the pager
+    /// was ON today and the calendar day rolled over while
+    /// away (or while the app sat in front past midnight),
+    /// it follows to the new today, so logging never stamps
+    /// yesterday by accident (the Patch 100/206 stale-day
+    /// bug). A deliberately browsed past day never moves.
+    @State private var followingToday = true
     /// Patch 323: session-only expand state. Starts collapsed
     /// on fresh app open (empty @State), remembers the user's
     /// toggle for the session — across tab switches and pushed
@@ -786,22 +797,29 @@ struct HydrationView: View {
                 .padding(.bottom, PlatonLayout.bottomClearance)
             }
             .background(PlatonField())
+            // Patch 450: NO reset on foreground return —
+            // leaving the app is not closing it, so the
+            // viewed day survives the trip (Dec 22 video,
+            // Nutrition). Only a cold launch starts on
+            // today. Supersedes Patch 206 (F186)'s reset,
+            // keeping its stale-stamp protection through
+            // `followingToday`: a pager left ON today
+            // follows the calendar across midnight, a
+            // browsed past day stays put. Pushed pages
+            // capture their day in the destination, so this
+            // cannot mis-stamp an in-flight log or create.
+            .onChange(of: selectedDate) {
+                followingToday = selectedDate.isSameDay(as: Date())
+            }
             .onReceive(NotificationCenter.default.publisher(for: UIApplication.willEnterForegroundNotification)) { _ in
-                // Patch 206 (F186): the pager day is @State set
-                // once and never reset, so a drink logged after
-                // the app sat alive across midnight was stamped
-                // with the stale pager day. Reset to today on
-                // foreground return (Nutrition's Patch 100 M33
-                // fix, parity); in-session browsing of past
-                // days is untouched, and pushed pages capture
-                // their day in the destination, so a reset
-                // cannot mis-stamp an in-flight log or create.
-                selectedDate = Date()
+                if followingToday, !selectedDate.isSameDay(as: Date()) {
+                    selectedDate = Date()
+                }
             }
             .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged)) { _ in
-                // Patch 206 (F186): same reset when the day
-                // rolls over while the app stays in front.
-                selectedDate = Date()
+                if followingToday, !selectedDate.isSameDay(as: Date()) {
+                    selectedDate = Date()
+                }
             }
             // Patch 323: no onAppear reset. It fired on every
             // reappear — including popping back from Add

@@ -131,10 +131,6 @@ struct DashboardView: View {
     }
 
     @State private var dashboardPath = NavigationPath()
-    /// Patch 206 (W4-27): true while a pushed page is/was open,
-    /// so the root `onAppear` can tell a pop (keep the viewed
-    /// day) from a tab return (reset to today).
-    @State private var returningFromPush = false
 
     /// Reports pushed-ness to MainTabView (Patch 93.3): the
     /// floating tab bar hides on any pushed page. Defaults to
@@ -143,6 +139,17 @@ struct DashboardView: View {
     var tabBarHidden: Binding<Bool> = .constant(false)
 
     @State private var selectedDay: Date = Date()
+    /// Patch 450: true while the pager is sitting on today.
+    /// Leaving the app (Home, another app) and coming back
+    /// keeps whatever day was being viewed — the day only
+    /// defaults back to today on a cold launch, when this
+    /// @State is rebuilt. The one exception: if the pager
+    /// was ON today and the calendar day rolled over while
+    /// away (or while the app sat in front past midnight),
+    /// it follows to the new today, so logging never stamps
+    /// yesterday by accident (the Patch 100/206 stale-day
+    /// bug). A deliberately browsed past day never moves.
+    @State private var followingToday = true
     /// Patch 107.2 (F47): weeks stepped from the current week
     /// (0 = current, negative = past). Forward stepping caps at
     /// the current week; resets wherever the selection resets
@@ -1426,22 +1433,36 @@ struct DashboardView: View {
             }
             .platonInstantTransition(value: showMesocycleCheckIn) // Patch 324
             // Patch 265: the greeting's own foreground
-            // re-check moved into `DashboardGreetingHeader`;
-            // this handler keeps the selected-day reset.
+            // re-check lives in `DashboardGreetingHeader`.
+            // Patch 450: NO selected-day reset on foreground
+            // return or tab return — leaving the app is not
+            // closing it (Dec 22 video: Nutrition on Friday
+            // Dec 18 jumped to Today after a trip to the
+            // Home screen). The viewed day and week survive
+            // backgrounding, tab switches and pops; only a
+            // cold launch starts on today, by @State
+            // construction. Supersedes Patch 79 (D-25) and
+            // the UM-1 tab-return reset below. The one
+            // exception is `followingToday`: a strip left ON
+            // today follows the calendar across midnight so
+            // it never goes stale; a browsed past day/week
+            // stays put. An open weigh-in sheet is
+            // unaffected either way: it captured its day at
+            // presentation (Patch 93.3).
+            .onChange(of: selectedDay) {
+                followingToday = selectedDay.isSameDay(as: Date())
+            }
             .onReceive(NotificationCenter.default.publisher(for: UIApplication.willEnterForegroundNotification)) { _ in
-                // Patch 79 (D-25, user decision): the selected day
-                // resets to today whenever the app returns to the
-                // foreground (closes/exits), so a stale selected
-                // day never survives leaving the app. Tab returns
-                // already reset via onAppear below (UM-1); fresh
-                // launches start at today by construction.
-                // Trigger flagged: every foreground entry,
-                // including brief backgroundings — not only
-                // process termination. An open weigh-in sheet
-                // is unaffected: it captured its day at
-                // presentation (Patch 93.3).
-                selectedDay = Date()
-                weekOffset = 0
+                if followingToday, !selectedDay.isSameDay(as: Date()) {
+                    selectedDay = Date()
+                    weekOffset = 0
+                }
+            }
+            .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged)) { _ in
+                if followingToday, !selectedDay.isSameDay(as: Date()) {
+                    selectedDay = Date()
+                    weekOffset = 0
+                }
             }
             .onAppear {
                 // Patch 304.2: Patch 304.1's desync self-heal
@@ -1459,16 +1480,9 @@ struct DashboardView: View {
                 if dashboardPath.isEmpty {
                     DispatchQueue.main.async { tabBarHidden.wrappedValue = false }
                 }
-                // UM-1 + Patch 206 (W4-27): reset the week-view
-                // selection to today on TAB return only. Popping
-                // back from Settings/DEXA/cycle keeps the viewed
-                // day — `returningFromPush` marks that path.
-                if returningFromPush, dashboardPath.isEmpty {
-                    returningFromPush = false
-                } else if dashboardPath.isEmpty {
-                    selectedDay = Date()
-                    weekOffset = 0
-                }
+                // Patch 450: no day reset here either — tab
+                // returns and pops both keep the viewed day
+                // and week (see the foreground handler above).
                 // First run with no profile data: offer setup once.
                 // Patch 44: temporarily disabled (see
                 // `setupTemporarilyDisabled` above).
@@ -1527,8 +1541,7 @@ struct DashboardView: View {
             // the transition's update completes, so the bar
             // still hides while a page is pushed and returns at
             // the root — one frame later at most, invisible.
-            .onChange(of: dashboardPath.count) { _, newCount in
-                if newCount > 0 { returningFromPush = true }
+            .onChange(of: dashboardPath.count) { _, _ in
                 DispatchQueue.main.async { tabBarHidden.wrappedValue = !dashboardPath.isEmpty }
             }
             .onAppear {
