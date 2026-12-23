@@ -3732,8 +3732,18 @@ struct SwipeRowHost<Content: View, Actions: View>: UIViewRepresentable {
     /// fitting height falls back to SwiftUI's default sizing.
     func sizeThatFits(_ proposal: ProposedViewSize, uiView: SwipeRowHostView, context: Context) -> CGSize? {
         guard let width = proposal.width else { return nil }
-        let fitted = context.coordinator.contentHost.view.sizeThatFits(
-            CGSize(width: width, height: .greatestFiniteMagnitude)
+        // Patch 470 (uneven spacing, Dec 22 screenshot): ask
+        // the hosting CONTROLLER, not its view. The view's
+        // sizeThatFits priced wrapped text at a narrower
+        // width than the row finally gets, so a long food
+        // name measured two lines, rendered one truncated
+        // line centred in a two-line host, and left a double
+        // gap above and below that row (17.3pt vs the 8.5pt
+        // row gap everywhere else). The controller API
+        // measures at the proposed width, so the host height
+        // is the height the content actually renders at.
+        let fitted = context.coordinator.contentHost.sizeThatFits(
+            in: CGSize(width: width, height: .greatestFiniteMagnitude)
         )
         guard fitted.height > 0 else { return nil }
         return CGSize(width: width, height: fitted.height)
@@ -3913,8 +3923,8 @@ final class SwipeRowHostCoordinator: NSObject, UIGestureRecognizerDelegate, Swip
         // no bar can show outside the card at any height.
         let fittedHeight = min(
             bounds.height,
-            max(0, contentHost.view.sizeThatFits(
-                CGSize(width: bounds.width, height: .greatestFiniteMagnitude)
+            max(0, contentHost.sizeThatFits(
+                in: CGSize(width: bounds.width, height: .greatestFiniteMagnitude)
             ).height)
         )
         let rowHeight = fittedHeight > 0 ? fittedHeight : bounds.height

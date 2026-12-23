@@ -49,7 +49,9 @@ struct NutritionView: View {
     @Environment(\.modelContext) private var modelContext
     @Query private var profiles: [Profile]
     @Query(sort: \FoodEntry.date) private var allEntries: [FoodEntry]
-    @Query private var savedMeals: [SavedMeal]
+    // Patch 469: newest saved meal first, matching the
+    // Meals list in FoodSearchView.
+    @Query(sort: \SavedMeal.createdAt, order: .reverse) private var savedMeals: [SavedMeal]
     @Query(sort: \Recipe.name) private var recipes: [Recipe]
     @Query(sort: \ActivityLog.date) private var activities: [ActivityLog]
     @Query(sort: \WeighIn.date) private var weighIns: [WeighIn]
@@ -4328,13 +4330,20 @@ private struct FoodDragPreview: View {
     var body: some View {
         HStack(alignment: .top, spacing: PlatonLayout.gap) {
             VStack(alignment: .leading, spacing: 1) {
+                // Patch 470: fixedSize vertical so a long
+                // name wraps to the height the swipe host
+                // measured instead of truncating to one line
+                // inside a taller host (the double gap in
+                // the Dec 22 screenshot). Same for the brand.
                 Text(entry.foodName)
                     .font(.system(size: PlatonType.body, weight: .semibold))
                     .foregroundStyle(PlatonColor.text)
+                    .fixedSize(horizontal: false, vertical: true)
                 if let brand = entry.brand, !brand.isEmpty {
                     Text(brand)
                         .font(.system(size: PlatonType.footnote, weight: .medium))
                         .foregroundStyle(PlatonColor.muted)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
             }
             Spacer()
@@ -4475,13 +4484,20 @@ private struct FoodRow: View {
     private var content: some View {
         HStack(alignment: .top, spacing: PlatonLayout.gap) {
             VStack(alignment: .leading, spacing: 1) {
+                // Patch 470: fixedSize vertical so a long
+                // name wraps to the height the swipe host
+                // measured instead of truncating to one line
+                // inside a taller host (the double gap in
+                // the Dec 22 screenshot). Same for the brand.
                 Text(entry.foodName)
                     .font(.system(size: PlatonType.body, weight: .semibold))
                     .foregroundStyle(PlatonColor.text)
+                    .fixedSize(horizontal: false, vertical: true)
                 if let brand = entry.brand, !brand.isEmpty {
                     Text(brand)
                         .font(.system(size: PlatonType.footnote, weight: .medium))
                         .foregroundStyle(PlatonColor.muted)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
             }
             Spacer()

@@ -207,7 +207,9 @@ struct FoodSearchView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.modelContext) private var modelContext
     @Query private var favorites: [FavoriteFood]
-    @Query private var savedMeals: [SavedMeal]
+    // Patch 469 (user, Dec 22, 2026): newest saved meal at
+    // the top, not alphabetical/insertion order.
+    @Query(sort: \SavedMeal.createdAt, order: .reverse) private var savedMeals: [SavedMeal]
     @Query(sort: \Recipe.name) private var recipes: [Recipe]
     @Query private var customFoods: [CustomFood]
     @Query(sort: \FoodEntry.date, order: .reverse) private var recentEntries: [FoodEntry]
@@ -1369,6 +1371,17 @@ struct FoodSearchView: View {
                 AddSavedMealView(
                     savedMeal: savedMeal, meal: meal, date: date,
                     onEdit: { pushDestination(.editSavedMeal(id)) },
+                    onDelete: {
+                        // Patch 469: delete the template only;
+                        // entries already logged from it stay.
+                        // Pop back to the Meals list only when
+                        // the checked save lands (a failed save
+                        // rolls back and the meal stays).
+                        modelContext.delete(savedMeal)
+                        if modelContext.platonSaveChecked(), !navPath.isEmpty {
+                            navPath.removeLast()
+                        }
+                    },
                     onLog: { targetMeal in logSavedMeal(savedMeal, to: targetMeal) }
                 )
             } else {
@@ -3283,15 +3296,19 @@ private struct AddSavedMealView: View {
     var meal: Meal
     var date: Date
     var onEdit: () -> Void
+    var onDelete: () -> Void
     var onLog: (_ targetMeal: Meal) -> Void
 
     @State private var targetMeal: Meal
+    /// Patch 469: delete confirmation for the trash button.
+    @State private var showingDeleteConfirmation = false
 
-    init(savedMeal: SavedMeal, meal: Meal, date: Date, onEdit: @escaping () -> Void, onLog: @escaping (_ targetMeal: Meal) -> Void) {
+    init(savedMeal: SavedMeal, meal: Meal, date: Date, onEdit: @escaping () -> Void, onDelete: @escaping () -> Void, onLog: @escaping (_ targetMeal: Meal) -> Void) {
         self.savedMeal = savedMeal
         self.meal = meal
         self.date = date
         self.onEdit = onEdit
+        self.onDelete = onDelete
         self.onLog = onLog
         _targetMeal = State(initialValue: meal)
     }
@@ -3393,14 +3410,37 @@ private struct AddSavedMealView: View {
             .padding(.bottom, PlatonLayout.bottomClearance)
         }
         .platonSheetTopChrome(title: "Add meal", paintsField: false) {
-            Button(action: onEdit) {
-                Image(systemName: "pencil")
-                    .font(.system(size: PlatonLayout.glyphIconButton, weight: .semibold))
-                    .foregroundStyle(PlatonColor.muted)
-                    .frame(width: PlatonLayout.iconButtonSize, height: PlatonLayout.iconButtonSize)
+            // Patch 469 (user, Dec 22, 2026): trash beside
+            // the pencil — there was no way to delete a meal
+            // from here (only the buried manage page).
+            HStack(spacing: 2) {
+                Button { showingDeleteConfirmation = true } label: {
+                    Image(systemName: "trash")
+                        .font(.system(size: PlatonLayout.glyphIconButton, weight: .semibold))
+                        .foregroundStyle(PlatonColor.danger)
+                        .frame(width: PlatonLayout.iconButtonSize, height: PlatonLayout.iconButtonSize)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Delete \(savedMeal.name)")
+                Button(action: onEdit) {
+                    Image(systemName: "pencil")
+                        .font(.system(size: PlatonLayout.glyphIconButton, weight: .semibold))
+                        .foregroundStyle(PlatonColor.muted)
+                        .frame(width: PlatonLayout.iconButtonSize, height: PlatonLayout.iconButtonSize)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Edit \(savedMeal.name)")
             }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Edit \(savedMeal.name)")
+        }
+        .confirmationDialog(
+            "Delete \(savedMeal.name)?",
+            isPresented: $showingDeleteConfirmation,
+            titleVisibility: .visible
+        ) {
+            Button("Delete meal", role: .destructive) { onDelete() }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("The saved meal is removed. Foods already logged from it stay as they are.")
         }
         .safeAreaInset(edge: .bottom) {
             Button("Add to meal log") {
