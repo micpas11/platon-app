@@ -3541,9 +3541,22 @@ struct MuscleFigureBlockView: View {
         }
         // Patch 306: most-trained muscle first, so the list
         // reads top-down instead of fixed anatomy order.
-        let rows = muscles.compactMap { name -> (name: String, count: Double)? in
-            let count = counts[name] ?? 0
-            return count > 0 ? (name, count) : nil
+        // Patch 459 (Michael, Dec 22, 2026): the list follows
+        // the figure side — flipping FRONT/BACK swaps the
+        // body parts beside him, like the reference flow.
+        // Front: chest/shoulders/biceps/quadriceps/abs.
+        // Back: back/shoulders/triceps/glutes/hamstrings/
+        // calves (shoulders read from both sides). Every
+        // muscle on the visible side lists, untrained ones
+        // at 0 / 10, so the gaps show as rows the same way
+        // they show as unlit muscles on the figure. The
+        // percent complete below still counts all ten
+        // buckets — flipping never changes the score.
+        let sideMuscles = showBackFigure
+            ? ["Back", "Shoulders", "Triceps", "Glutes", "Hamstrings", "Calves"]
+            : ["Chest", "Shoulders", "Biceps", "Quadriceps", "Abs"]
+        let rows = sideMuscles.map { name -> (name: String, count: Double) in
+            (name, counts[name] ?? 0)
         }.sorted { $0.count != $1.count ? $0.count > $1.count : $0.name < $1.name }
         let covered: Double = muscles.reduce(0.0) { partial, name in
             partial + min(1, (counts[name] ?? 0) / 10)
@@ -3690,15 +3703,11 @@ struct MuscleFigureBlockView: View {
             // size/placement moved.
             HStack(alignment: .top, spacing: PlatonLayout.margin) {
                 VStack(alignment: .leading, spacing: 0) {
-                    if blockCoverage.rows.isEmpty {
-                        Text("No sets logged this week — finish workouts and coverage builds from them.")
-                            .font(.system(size: PlatonType.sub, weight: .medium))
-                            .foregroundStyle(PlatonColor.muted)
-                            .padding(.vertical, 9)
-                    } else {
-                        ForEach(blockCoverage.rows, id: \.name) { row in
-                            MuscleCoverageRowView(name: row.name, count: row.count)
-                        }
+                    // Patch 459: rows are never empty — the
+                    // visible side's muscles always list,
+                    // untrained at 0 / 10.
+                    ForEach(blockCoverage.rows, id: \.name) { row in
+                        MuscleCoverageRowView(name: row.name, count: row.count)
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -3765,7 +3774,7 @@ struct MuscleFigureBlockView: View {
                                 .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
-                        .accessibilityLabel(showBackFigure ? "Show front figure" : "Show back figure")
+                        .accessibilityLabel(showBackFigure ? "Show front figure and muscles" : "Show back figure and muscles")
                     }
                 }
                 .frame(maxWidth: .infinity)
