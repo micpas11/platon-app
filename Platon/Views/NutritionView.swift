@@ -4922,8 +4922,6 @@ private struct FullBreakdownPage: View {
         .padding(.vertical, PlatonLayout.cardPadV)
     }
 
-    /// The rows of one micronutrient section, dividers between.
-    @ViewBuilder
     /// Patch 481: listed data means a positive summed
     /// value; nil (never listed) and 0 (listed as zero
     /// everywhere) both read as no data.
@@ -4931,6 +4929,12 @@ private struct FullBreakdownPage: View {
         keys.contains { (snap.dayMicros[$0].flatMap { $0 } ?? 0) > 0 }
     }
 
+    /// The rows of one micronutrient section, dividers between.
+    /// Patch 483.1: @ViewBuilder belongs here — Patch 481
+    /// inserted hasMicroData between the attribute and this
+    /// function, so the builder landed on the Bool helper
+    /// and this body lost its implicit return.
+    @ViewBuilder
     private func microRows(for keys: [MicroKey], snap: BreakdownSnapshot) -> some View {
         let visible = keys.filter { (snap.dayMicros[$0].flatMap { $0 } ?? 0) > 0 }
         ForEach(visible, id: \.self) { key in
