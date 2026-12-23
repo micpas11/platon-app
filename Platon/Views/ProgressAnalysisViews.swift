@@ -3477,21 +3477,28 @@ struct ExerciseProgressSectionView: View {
 // MARK: - Muscle coverage (MUSCLE COVERAGE)
 
 /// Patch 466 (Michael, Dec 22, 2026): Muscle Coverage
-/// counts from Monday, always — "it should come from the
-/// start of the week. so monday, it might be pulling from
-/// last week." The window no longer follows the profile
-/// week-start setting or the locale calendar's week
-/// numbering: plain weekday arithmetic back to Monday
-/// (weekday 2), then whole weeks back for `weekOffset`.
-/// Tue Dec 22, 2026 counts Mon Dec 21 – Sun Dec 27;
-/// nothing from the week before can leak in.
-private func muscleCoverageWeekStart(weekOffset: Int, today: Date = Date()) -> Date {
+/// counts from the start of the week — "it should come
+/// from the start of the week. so monday, it might be
+/// pulling from last week." Patch 468 (Michael, Dec 22,
+/// 2026, same night): the start of the week is the day
+/// picked in Settings → Week starts on — Sunday or
+/// Monday (`profile.weekStart`, the same setting the
+/// schedule and check-in already follow) — not Monday
+/// forced. Plain weekday arithmetic back to that day,
+/// then whole weeks back for `weekOffset`; the locale
+/// calendar's week numbering never enters it. With
+/// Monday picked, Tue Dec 22, 2026 counts Mon Dec 21 –
+/// Sun Dec 27; with Sunday picked it counts Sun Dec 20 –
+/// Sat Dec 26. Nothing from the week before can leak in
+/// either way.
+private func muscleCoverageWeekStart(weekOffset: Int, weekStartDay: WeekStart, today: Date = Date()) -> Date {
     let calendar = Calendar.current
     let dayStart = calendar.startOfDay(for: today)
     let weekday = calendar.component(.weekday, from: dayStart) // 1 = Sunday ... 7 = Saturday
-    let daysBackToMonday = (weekday + 5) % 7
-    let monday = calendar.date(byAdding: .day, value: -daysBackToMonday, to: dayStart) ?? dayStart
-    return calendar.date(byAdding: .day, value: -weekOffset * 7, to: monday) ?? monday
+    let firstWeekday = weekStartDay == .sunday ? 1 : 2
+    let daysBack = (weekday - firstWeekday + 7) % 7
+    let weekStart = calendar.date(byAdding: .day, value: -daysBack, to: dayStart) ?? dayStart
+    return calendar.date(byAdding: .day, value: -weekOffset * 7, to: weekStart) ?? weekStart
 }
 
 /// The muscle figure block, moved verbatim from the expanded
@@ -3504,6 +3511,9 @@ private func muscleCoverageWeekStart(weekOffset: Int, today: Date = Date()) -> D
 /// removed whole at Michael's call.)
 struct MuscleFigureBlockView: View {
     var sessions: [WorkoutSession]
+    /// Patch 468: Settings → Week starts on (Sunday or
+    /// Monday) — the coverage week begins on that day.
+    var weekStartDay: WeekStart
     @Binding var weekOffset: Int
     @Binding var showBackFigure: Bool
     /// Patch 206 (F198): weighted coverage — primary muscle
@@ -3538,7 +3548,7 @@ struct MuscleFigureBlockView: View {
     private var coverage: (rows: [(name: String, count: Double)], counts: [String: Double], pct: Int) {
         let muscles = ["Chest", "Back", "Shoulders", "Biceps", "Triceps", "Quadriceps", "Hamstrings", "Glutes", "Calves", "Abs"]
         var counts: [String: Double] = Dictionary(uniqueKeysWithValues: muscles.map { ($0, 0.0) })
-        let start = muscleCoverageWeekStart(weekOffset: weekOffset)
+        let start = muscleCoverageWeekStart(weekOffset: weekOffset, weekStartDay: weekStartDay)
         guard let end = Calendar.current.date(byAdding: .day, value: 7, to: start) else { return ([], [:], 0) }
         for session in sessions where session.date >= start && session.date < end
             && session.date.dayStart <= Date().dayStart {
@@ -3926,6 +3936,10 @@ private struct MuscleCoverageRowView: View {
 /// Each section is an AnyView boundary (stack-depth rule).
 struct WorkoutsAnalysisView: View {
     @Query(sort: \WorkoutSession.date, order: .reverse) private var sessions: [WorkoutSession]
+    /// Patch 468: the coverage week follows Settings →
+    /// Week starts on (`profile.weekStart`).
+    @Query private var profiles: [Profile]
+    private var weekStartDay: WeekStart { profiles.first?.weekStart ?? .monday }
 
     var onOpenExerciseHistory: (String, String) -> Void
 
@@ -3934,12 +3948,14 @@ struct WorkoutsAnalysisView: View {
     @State private var historyExpanded = true
     @State private var recordsExpanded = true
 
-    /// Patch 466: the exact Monday–Sunday window the
-    /// coverage counts, named in the section summary so
-    /// "this week" is never a guess ("Mon, Dec 21 – Sun,
-    /// Dec 27 · target 10 sets per muscle").
+    /// Patch 466: the exact window the coverage counts,
+    /// named in the section summary so "this week" is
+    /// never a guess. Patch 468: the window starts on
+    /// the Settings week-start day, so it reads e.g.
+    /// "Mon, Dec 21 – Sun, Dec 27" or "Sun, Dec 20 – Sat,
+    /// Dec 26 · target 10 sets per muscle".
     private var muscleWeekSummary: String {
-        let start = muscleCoverageWeekStart(weekOffset: muscleWeekOffset)
+        let start = muscleCoverageWeekStart(weekOffset: muscleWeekOffset, weekStartDay: weekStartDay)
         let end = Calendar.current.date(byAdding: .day, value: 6, to: start) ?? start
         let label = { (date: Date) in
             date.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day())
@@ -4002,6 +4018,7 @@ struct WorkoutsAnalysisView: View {
                     alwaysExpanded: true,
                     content: AnyView(MuscleFigureBlockView(
                         sessions: finished,
+                        weekStartDay: weekStartDay,
                         weekOffset: $muscleWeekOffset,
                         showBackFigure: $showBackFigure
                     ))
