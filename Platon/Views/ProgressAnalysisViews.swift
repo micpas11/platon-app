@@ -3563,10 +3563,13 @@ struct MuscleFigureBlockView: View {
     /// the same fractional centres on the artwork.
     /// Centres sit on the character artwork's muscles (the
     /// figure occupies x 0.122...0.878 of the canvas).
-    /// Strength follows the bar but stays translucent over
-    /// the art: 0.12 at a token set up to 0.50 at the 10-set
-    /// target, volt once the target is met (matching
-    /// `MuscleCoverageRowView`). Buckets with no sets draw
+    /// Patch 464 (Michael, Dec 22, 2026): the glow is green
+    /// and deepens as sets accumulate — pale mint for the
+    /// first sets, volt at the 10-set target, deeper still
+    /// past it, matching the segmented bar's ramp
+    /// (`coverageGreen`). Strength rises with it, 0.18 at a
+    /// token set to 0.60 once well past target, staying
+    /// translucent over the art. Buckets with no sets draw
     /// nothing — the gap is the message.
     private func coverageHeatSpots(counts: [String: Double], width: CGFloat, height: CGFloat) -> [CoverageHeatSpot] {
         // (bucket, centre x, centre y, width, height) as
@@ -3602,14 +3605,17 @@ struct MuscleFigureBlockView: View {
             let count = counts[spot.0] ?? 0
             guard count > 0 else { return nil }
             let fraction = min(1, count / 10)
+            // Past-target sets keep deepening the green:
+            // 19.5 sets reads visibly deeper than exactly 10.
+            let over = min(0.30, max(0, count - 10) / 10 * 0.30)
             return CoverageHeatSpot(
                 id: index,
                 x: spot.1 * width,
                 y: spot.2 * height,
                 width: spot.3 * width,
                 height: spot.4 * height,
-                strength: 0.12 + 0.38 * fraction,
-                color: count >= 10 ? PlatonColor.volt : PlatonColor.accent
+                strength: min(0.62, 0.18 + 0.32 * fraction + over),
+                color: coverageGreen(0.15 + 0.55 * fraction + over)
             )
         }
     }
@@ -3679,9 +3685,9 @@ struct MuscleFigureBlockView: View {
                 VStack(alignment: .trailing, spacing: 2) {
                     // Patch 429/430: the figure carries the
                     // coverage itself — each muscle bucket
-                    // glows on the character at the strength
-                    // of its bar (accent under target, volt
-                    // at target), so untrained muscles read
+                    // glows green on the character, deepening
+                    // with its sets like its bar (Patch 464),
+                    // so untrained muscles read
                     // as gaps, not just missing rows. The
                     // artwork is Michael's character sheet
                     // figure, shirt removed, shorts kept
@@ -3761,6 +3767,29 @@ struct MuscleFigureBlockView: View {
 /// so the empty segments are the sets left for that
 /// muscle at a glance. A part segment fills part-way, so
 /// 6.5 reads six full segments and one half.
+/// Patch 464: the coverage green ramp, shared by the
+/// segmented bar and the figure glow so a muscle reads
+/// the same shade in both places. `depth` 0 is pale mint
+/// (first sets), about 0.7 is the app volt green (the
+/// 10-set target), 1 is deep green (well past target).
+/// Fixed RGB rather than a dynamic token: it always sits
+/// on skin or on the bar track, in both appearances.
+private func coverageGreen(_ depth: Double) -> Color {
+    let t = min(1, max(0, depth))
+    // Pale mint -> volt -> deep green, two lerps.
+    let pale = (r: 0.62, g: 0.90, b: 0.66)
+    let volt = (r: 0.20, g: 0.78, b: 0.35)
+    let deep = (r: 0.02, g: 0.42, b: 0.17)
+    let from = t < 0.7 ? pale : volt
+    let to = t < 0.7 ? volt : deep
+    let f = t < 0.7 ? t / 0.7 : (t - 0.7) / 0.3
+    return Color(
+        red: from.r + (to.r - from.r) * f,
+        green: from.g + (to.g - from.g) * f,
+        blue: from.b + (to.b - from.b) * f
+    )
+}
+
 /// Patch 429: one coverage glow inside the muscle figure.
 private struct CoverageHeatSpot {
     var id: Int
@@ -3810,8 +3839,16 @@ private struct MuscleCoverageRowView: View {
                         ZStack(alignment: .leading) {
                             RoundedRectangle(cornerRadius: 5, style: .continuous)
                                 .fill(PlatonColor.remainder)
+                            // Patch 464: each segment is a
+                            // deeper green than the one before
+                            // it, and sets past the target
+                            // deepen the whole bar further —
+                            // the same ramp as the figure glow.
                             RoundedRectangle(cornerRadius: 5, style: .continuous)
-                                .fill(targetMet ? PlatonColor.volt : PlatonColor.accent)
+                                .fill(coverageGreen(
+                                    0.15 + 0.55 * Double(index + 1) / 10
+                                    + min(0.30, max(0, count - 10) / 10 * 0.30)
+                                ))
                                 .frame(width: geo.size.width * CGFloat(fill))
                         }
                         .clipShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
