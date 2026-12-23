@@ -578,6 +578,69 @@ struct HydrationView: View {
     /// are never reachable (the next chevron disables at today
     /// and `moveDay` refuses future days).
 
+    /// Patch 485.1: the bottle + stats row, extracted from
+    /// `body` — the compiler timed out type-checking the
+    /// percent-of-goal chip inside the whole tab body
+    /// (HydrationView.swift:718). Values are broken into
+    /// named, explicitly typed sub-expressions here so this
+    /// row type-checks on its own. Layout and values are
+    /// exactly Patch 485's.
+    private func hydrationBottleStats(_ snap: DaySnapshot) -> some View {
+        let goalMet: Bool = snap.totalOz >= snap.goalOz
+        let fraction: Double = snap.goalOz > 0
+            ? min(1, snap.totalOz / snap.goalOz)
+            : 0
+        let percent: Int = snap.goalOz > 0
+            ? Int((snap.totalOz / snap.goalOz * 100).rounded())
+            : 0
+        let fillColor: Color = goalMet ? PlatonColor.volt : PlatonColor.aqua
+        let chipColor: Color = goalMet ? PlatonColor.volt : PlatonColor.accent
+        let captionColor: Color = snap.ozOverRounded > 0
+            ? PlatonColor.amber
+            : PlatonColor.muted
+        let totalText: String = hydrationOzDisplayText(snap.totalOz)
+        return HStack(spacing: 24) {
+            HydrationBottleView(
+                fraction: fraction,
+                fillColor: fillColor
+            )
+            .frame(width: 96, height: 180)
+            .animation(PlatonMotion.spring, value: snap.totalOz)
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(alignment: .lastTextBaseline, spacing: 4) {
+                    Text(totalText)
+                        .font(.system(size: PlatonType.hero, weight: .bold).monospacedDigit())
+                        .tracking(PlatonType.trackingHero)
+                        .contentTransition(.numericText())
+                        .animation(PlatonMotion.spring, value: snap.totalOz)
+                        .foregroundStyle(PlatonColor.text)
+                    Text("oz")
+                        .font(.system(size: PlatonType.sub, weight: .semibold))
+                        .tracking(PlatonType.trackingRow)
+                        .foregroundStyle(PlatonColor.muted)
+                }
+                Text(snap.goalCaption)
+                    .font(.system(size: PlatonType.body, weight: .semibold))
+                    .foregroundStyle(captionColor)
+                PlatonChip(
+                    text: "\(percent)% of goal",
+                    color: chipColor,
+                    background: PlatonColor.linkSoft
+                )
+            }
+            Spacer()
+        }
+        .padding(.leading, 8)
+        .frame(
+            maxWidth: .infinity,
+            height: PlatonLayout.tabHeroCardHeight
+                - PlatonLayout.cardPadV * 2
+                - PlatonLayout.hitTarget
+        )
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("\(totalText) oz, \(snap.goalCaption)")
+    }
+
     var body: some View {
         // Patch 261: one snapshot per body pass (see DaySnapshot).
         let snap = daySnapshot
@@ -691,46 +754,9 @@ struct HydrationView: View {
                             // still starts where Meals starts.
                             // Aqua under goal, volt at goal,
                             // same fill rule as the ring.
-                            HStack(spacing: 24) {
-                                HydrationBottleView(
-                                    fraction: snap.goalOz > 0 ? min(1, snap.totalOz / snap.goalOz) : 0,
-                                    fillColor: snap.totalOz >= snap.goalOz ? PlatonColor.volt : PlatonColor.aqua
-                                )
-                                .frame(width: 96, height: 180)
-                                .animation(PlatonMotion.spring, value: snap.totalOz)
-                                VStack(alignment: .leading, spacing: 6) {
-                                    HStack(alignment: .lastTextBaseline, spacing: 4) {
-                                        Text("\(hydrationOzDisplayText(snap.totalOz))")
-                                            .font(.system(size: PlatonType.hero, weight: .bold).monospacedDigit())
-                                            .tracking(PlatonType.trackingHero)
-                                            .contentTransition(.numericText())
-                                            .animation(PlatonMotion.spring, value: snap.totalOz)
-                                            .foregroundStyle(PlatonColor.text)
-                                        Text("oz")
-                                            .font(.system(size: PlatonType.sub, weight: .semibold))
-                                            .tracking(PlatonType.trackingRow)
-                                            .foregroundStyle(PlatonColor.muted)
-                                    }
-                                    Text(snap.goalCaption)
-                                        .font(.system(size: PlatonType.body, weight: .semibold))
-                                        .foregroundStyle(snap.ozOverRounded > 0 ? PlatonColor.amber : PlatonColor.muted)
-                                    PlatonChip(
-                                        text: "\(snap.goalOz > 0 ? Int((snap.totalOz / snap.goalOz * 100).rounded()) : 0)% of goal",
-                                        color: snap.totalOz >= snap.goalOz ? PlatonColor.volt : PlatonColor.accent,
-                                        background: PlatonColor.linkSoft
-                                    )
-                                }
-                                Spacer()
-                            }
-                            .padding(.leading, 8)
-                            .frame(
-                                maxWidth: .infinity,
-                                height: PlatonLayout.tabHeroCardHeight
-                                    - PlatonLayout.cardPadV * 2
-                                    - PlatonLayout.hitTarget
-                            )
-                            .accessibilityElement(children: .combine)
-                            .accessibilityLabel("\(hydrationOzDisplayText(snap.totalOz)) oz, \(snap.goalCaption)")
+                            // Patch 485.1: extracted so the huge body
+                            // type-checks (line 718 timeout).
+                            hydrationBottleStats(snap)
                         }
                     }
                     }
