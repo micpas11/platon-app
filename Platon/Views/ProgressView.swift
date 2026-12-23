@@ -4702,19 +4702,35 @@ private struct BodyMeasurementsSection: View {
     @AppStorage("progress.favoriteMeasurements")
     private var favoritesRaw = "Waist,Shoulder,Chest"
 
-    /// Left column, top to bottom (reference layout).
-    private static let leftSites = ["Neck", "L-Bicep", "Chest", "Abdomen", "L-Thigh", "L-Calf"]
-    /// Right column, top to bottom (reference layout).
-    private static let rightSites = ["Shoulder", "R-Bicep", "Waist", "Hip", "R-Thigh", "R-Calf"]
-    private static let forearmSites = ["L-Forearm", "R-Forearm"]
-    static let allSites = leftSites + rightSites + forearmSites
+    /// Patch 472 (user, Dec 23, 2026): cards read in the
+    /// order he actually measures, across the rows, left
+    /// card then right card, tape travelling down the
+    /// body: Neck, Shoulder, Chest, Waist, Abdomen, Hip,
+    /// L-Thigh, R-Thigh, L-Calf, R-Calf, L-Forearm,
+    /// R-Forearm, and biceps last. Biceps were in Patch
+    /// 471 already, second row; they move to their own
+    /// bottom row so they are measured last, not missed.
+    /// Left column holds the odd steps of that order,
+    /// right column the even steps.
+    private static let leftSites = ["Neck", "Chest", "Abdomen", "L-Thigh", "L-Calf", "L-Forearm"]
+    private static let rightSites = ["Shoulder", "Waist", "Hip", "R-Thigh", "R-Calf", "R-Forearm"]
+    private static let bicepSites = ["L-Bicep", "R-Bicep"]
+    /// Canonical measuring order, first to last.
+    static let allSites = [
+        "Neck", "Shoulder", "Chest", "Waist", "Abdomen", "Hip",
+        "L-Thigh", "R-Thigh", "L-Calf", "R-Calf",
+        "L-Forearm", "R-Forearm", "L-Bicep", "R-Bicep",
+    ]
 
     private var useMetricLength: Bool { profile?.unitsLength == .centimeters }
     private var unitLabel: String { useMetricLength ? "cm" : "inch" }
 
+    /// Pinned sites in measuring order (Patch 472), not
+    /// pin order, so Favorites reads top-to-bottom the
+    /// same way General does.
     private var favorites: [String] {
-        favoritesRaw.split(separator: ",").map(String.init)
-            .filter { Self.allSites.contains($0) }
+        let pinned = favoritesRaw.split(separator: ",").map(String.init)
+        return Self.allSites.filter { pinned.contains($0) }
     }
 
     /// Latest reading for a site, in inches, with its date.
@@ -4796,8 +4812,10 @@ private struct BodyMeasurementsSection: View {
                     }
                 }
             }
+            // Biceps last (Patch 472): their own row under
+            // the character, measured after the forearms.
             HStack(spacing: PlatonLayout.gapRow) {
-                ForEach(Self.forearmSites, id: \.self) { site in
+                ForEach(Self.bicepSites, id: \.self) { site in
                     measurementCard(site)
                 }
             }
@@ -4812,7 +4830,7 @@ private struct BodyMeasurementsSection: View {
                     .foregroundStyle(PlatonColor.muted)
                     .frame(maxWidth: .infinity, alignment: .leading)
             } else {
-                // Two cards per row, in favorite order.
+                // Two cards per row, in measuring order.
                 ForEach(Array(stride(from: 0, to: favorites.count, by: 2)), id: \.self) { start in
                     HStack(spacing: PlatonLayout.gapRow) {
                         measurementCard(favorites[start])
