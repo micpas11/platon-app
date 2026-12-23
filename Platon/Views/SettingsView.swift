@@ -4090,13 +4090,13 @@ struct NutritionTargetsDetailView: View {
         }
         if hasInvalid { return "Check the values — enter numbers greater than zero, or leave a field blank. Decimals are accepted." }
         if calorieBlank && !hasOverride && !hasPartialOverride {
-            return "No override is set. Enter values above to set one, or complete your profile to see a recommendation."
+            return "You haven't set your own target. Enter values above to set one, or finish your profile to see our recommendation."
         }
         if !calorieBlank && derivedMacros == nil && calculationWeight == nil {
-            return "Enter calories, or log your weight for a few days so the macros can be worked out from your weight trend."
+            return "Enter your calories, or log your weight for a few days so we can work out your macros from your weight trend."
         }
         if !calorieBlank && parsed(calorieText) == nil && recommendationCenter == nil {
-            return "Log your weight for a few days to get a recommendation to override from."
+            return "Log your weight for a few days and we'll have a recommendation you can change."
         }
         return nil
     }
@@ -4112,7 +4112,7 @@ struct NutritionTargetsDetailView: View {
             // build (dormant HealthKit, P1-18).
             // Patch 59 (N-04): `.set-note` — faint 14/500,
             // line-height 1.45.
-            setNoteText("Your starting estimate (±~10% for any formula) comes from your profile and activity level. Logged cardio and steps can only raise it, never drag it down — unlogged activity is unmeasured, not zero. The weekly check-in does the real calibrating, from what you actually ate and how your weight trend moved over 28 days. Apple Health is not connected in this build, so log steps by hand for them to count. Override targets here only if you have a specific target in mind.")
+            setNoteText("Your starting estimate comes from your profile and activity level, and any formula like this can be off by about 10%. Logged cardio and steps can raise it, but they never lower it — if you didn't log activity, we don't assume you did none. The weekly check-in gives a better number based on what you actually ate and how your weight changed over 28 days. Apple Health isn't connected in this build, so log your steps by hand for them to count. Only set your own target here if you have a specific number in mind.")
 
             // Patch 67 (V-73): JS `renderNutOverridePanel`
             // (L42258–42273) — four `.prow` rows (Calories /
@@ -4625,7 +4625,7 @@ struct NutritionTargetsDetailView: View {
             // Never return silently: the button is disabled in this
             // state, but a save attempt must still say why it
             // could not save.
-            savedMessage = "Could not save — enter calories, or log your weight for a few days so the macros can be worked out from your weight trend."
+            savedMessage = "Couldn't save. Enter your calories, or log your weight for a few days so we can work out your macros from your weight trend."
             UINotificationFeedbackGenerator().notificationOccurred(.error)
             return false
         }

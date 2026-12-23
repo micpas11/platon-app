@@ -322,7 +322,7 @@ struct CheckInFlowView: View {
         }
         // Patch 343: guidance wording wins over the raw verdict.
         if guidance == .adherenceHold {
-            return "Keep calories as they are — average intake is already past the target, so adherence is the lever this week."
+            return "Keep your calories as they are. You're already eating past your target, so the goal this week is to hit the target you have."
         }
         switch verdict {
         case .keep:
@@ -402,11 +402,11 @@ struct CheckInFlowView: View {
         case .latestPartial:
             // Patch 454: dropped the unused `needed` local
             // (Xcode warning); the copy never named the count.
-            return "Nothing is recorded yet, so this check-in stays due. This check-in reads the 7 days ending on its due day, so backfill any missing weigh-ins in that window — or it re-reads fresh on your next check-in day."
+            return "Nothing is recorded yet, so this check-in is still due. It looks at the 7 days ending on its due day. Add any missing weigh-ins from that week, or wait and it will look at a fresh week on your next check-in day."
         case .priorPartial:
-            return "Nothing is recorded yet, so this check-in stays due. Keep weighing in — once both 7-day windows have 3+ days, come back and the recommendation will be ready."
+            return "Nothing is recorded yet, so this check-in is still due. Keep weighing in. Once you have at least 3 weigh-in days in each of the last two weeks, come back and we'll have a recommendation for you."
         case .gapWeek, .stale, .notEnoughWeeks, nil:
-            return "Nothing is recorded yet, so this check-in stays due. Log weigh-ins on at least 3 days in each 7-day window, then come back."
+            return "Nothing is recorded yet, so this check-in is still due. Log your weight on at least 3 days in each of the last two weeks, then come back."
         }
     }
 
@@ -429,14 +429,14 @@ struct CheckInFlowView: View {
             text += " Rate \(rate >= 0 ? "+" : "")\(shown(rate).cleanNumber) \(unit)/week; target \(target >= 0 ? "+" : "")\(shown(target).cleanNumber) \(unit)/week."
         }
         if let averageIntake {
-            text += " Average intake \(cappedInt(averageIntake)) Cal/day (weighted toward days at 80% or more of target)."
+            text += " You ate an average of \(cappedInt(averageIntake)) Cal a day. Days where you logged at least 80% of your target count more."
         }
         if let calibration {
             // Patch 420 honest label: intake is self-reported
             // (underreports 12-21% vs DLW), so this is
             // calibrated LOGGED TDEE — the right target in
             // logged calories, not measured expenditure.
-            text += " Calibrated logged TDEE ~\(cappedInt(calibration.calibratedTDEE)) Cal from \(calibration.eligibleDays) complete food-log days over 28 days (average logged intake \(cappedInt(calibration.averageIntake)) Cal/day)."
+            text += " Based on your logs, you burn about \(cappedInt(calibration.calibratedTDEE)) Cal a day. That's from \(calibration.eligibleDays) days of complete food logging over the last 28 days, where you ate an average of \(cappedInt(calibration.averageIntake)) Cal a day."
         }
         // Patch 462: the transition explains itself beside
         // the trend evidence it was guarded by.
@@ -453,13 +453,13 @@ struct CheckInFlowView: View {
                                  deloadWeeks: profile.mesocycleDeloadWeeks,
                                  extraDeloadWeeks: profile.mesocycleDeloadExtensionWeeks ?? 0)
             if phaseNow == .deload {
-                text += " Deload week: glycogen/water refill can mask fat loss this week."
+                text += " It's a deload week, so your weight may hold extra water and hide fat loss this week."
             } else if phaseNow == .peak {
-                text += " Peak week: soreness/glycogen shifts can move the trend either way."
+                text += " It's a peak week, so soreness and water weight can move your weight up or down this week."
             }
         }
         if profile?.cycleTrackingEnabled == true, profile?.sex == .female {
-            text += " Cycle phase can shift water weight week to week; the 28-day calibration averages most of it out."
+            text += " Your cycle can shift your water weight from week to week. Looking at 28 days smooths most of that out."
         }
         return text
     }
@@ -539,21 +539,21 @@ struct CheckInFlowView: View {
         case .loseFat:
             if delta > 0 {
                 return step.completes
-                    ? "Reverse transition: final +\(delta) Cal step reaches your estimated maintenance. Accepting ends the transition; normal check-ins take over."
-                    : "Reverse transition: +\(delta) Cal this week, continuing up from your cut toward estimated maintenance. Your trend is not climbing too fast, so the next step is on."
+                    ? "Coming out of your cut: this last +\(delta) Cal step gets you to your estimated maintenance. Accept it and you're done bringing calories up — normal check-ins take it from there."
+                    : "Coming out of your cut: +\(delta) Cal this week, still working up toward your estimated maintenance. Your weight isn't climbing too fast, so you're good for the next step."
             }
             return step.completes
-                ? "Reverse transition complete: your target is already at estimated maintenance, so no step is needed."
-                : "Reverse transition held: your trend is already climbing, so calories stay here this week instead of adding another 100."
+                ? "You're done coming out of your cut. Your target is already at your estimated maintenance, so no step is needed."
+                : "We'll hold off this week. Your weight is already going up, so your calories stay where they are instead of adding another 100."
         case .leanBulk:
             if delta < 0 {
                 return step.completes
-                    ? "Step-down transition: final \(delta) Cal step reaches your estimated maintenance. Accepting ends the transition; normal check-ins take over."
-                    : "Step-down transition: \(delta) Cal this week, continuing down from your bulk toward estimated maintenance. Your trend is not falling too fast, so the next step is on."
+                    ? "Coming out of your bulk: this last \(delta) Cal step gets you to your estimated maintenance. Accept it and you're done bringing calories down — normal check-ins take it from there."
+                    : "Coming out of your bulk: \(delta) Cal this week, still working down toward your estimated maintenance. Your weight isn't dropping too fast, so you're good for the next step."
             }
             return step.completes
-                ? "Step-down transition complete: your target is already at estimated maintenance, so no step is needed."
-                : "Step-down transition held: your trend is already falling, so calories stay here this week instead of cutting another 100."
+                ? "You're done coming out of your bulk. Your target is already at your estimated maintenance, so no step is needed."
+                : "We'll hold off this week. Your weight is already going down, so your calories stay where they are instead of cutting another 100."
         case .maintain:
             return nil
         }
@@ -696,11 +696,11 @@ struct CheckInFlowView: View {
     private var weighInExplainer: (heading: String, text: String) {
         switch weighInTier {
         case .great:
-            return ("GREAT WEIGH-IN FREQUENCY", "Great consistency over the last 7 days. This gives us the best data to accurately fine-tune your calories.")
+            return ("GREAT WEIGH-IN FREQUENCY", "You've been consistent over the last 7 days. That gives us the best information to adjust your calories accurately.")
         case .good:
-            return ("GOOD WEIGH-IN FREQUENCY", "Good consistency over the last 7 days. More weigh-ins would give us even better data to accurately fine-tune your calories.")
+            return ("GOOD WEIGH-IN FREQUENCY", "You've been fairly consistent over the last 7 days. More weigh-ins would help us adjust your calories more accurately.")
         case .low:
-            return ("FEW WEIGH-INS", "Only \(weighInDayCount) day\(weighInDayCount == 1 ? "" : "s") with weigh-ins in the last 7 days. Weigh-ins give us the data to accurately fine-tune your calories — try to log your weight most mornings.")
+            return ("FEW WEIGH-INS", "Only \(weighInDayCount) day\(weighInDayCount == 1 ? "" : "s") with weigh-ins in the last 7 days. Weigh-ins help us adjust your calories accurately — try to log your weight most mornings.")
         case .none:
             return ("NO WEIGH-INS", "No weigh-ins in the last 7 days.")
         }
@@ -711,11 +711,11 @@ struct CheckInFlowView: View {
         case .great:
             // Patch 255 (rec 4): the 80%-day weighting now
             // exists in the engine, so the sentence renders.
-            return ("GREAT NUTRITION LOGGING", "Great consistency over the last 7 days. This gives us the best data to accurately fine-tune your calories. Days where you logged less than 80% of your calorie goal carry less weight in the average, since they are usually partial logs.")
+            return ("GREAT NUTRITION LOGGING", "You've been consistent over the last 7 days. That gives us the best information to adjust your calories accurately. Days where you logged less than 80% of your calorie goal count less in the average, since they're usually incomplete logs.")
         case .good:
-            return ("GOOD NUTRITION LOGGING", "Good consistency over the last 7 days. More logged days would give us even better data to accurately fine-tune your calories.")
+            return ("GOOD NUTRITION LOGGING", "You've been fairly consistent over the last 7 days. More logged days would help us adjust your calories more accurately.")
         case .low:
-            return ("FEW FOOD LOGS", "Only \(loggedFoodDayCount) day\(loggedFoodDayCount == 1 ? "" : "s") with food logged in the last 7 days. Food logs give us the data to accurately fine-tune your calories — try to log every meal.")
+            return ("FEW FOOD LOGS", "Only \(loggedFoodDayCount) day\(loggedFoodDayCount == 1 ? "" : "s") with food logged in the last 7 days. Food logs help us adjust your calories accurately — try to log every meal.")
         case .none:
             return ("NO FOOD LOGGED", "No food logged in the last 7 days.")
         }
@@ -723,7 +723,7 @@ struct CheckInFlowView: View {
 
     private var intakeExplainer: (heading: String, text: String) {
         guard let average = averageIntake, let target = currentCalorieCenter else {
-            return ("NO FOOD LOGGED", "No food logged in the last 7 days. Log your meals and your average intake will appear here.")
+            return ("NO FOOD LOGGED", "No food logged in the last 7 days. Log your meals and your average calories will show up here.")
         }
         let averageInt = cappedInt(average)
         let targetInt = cappedInt(target)
@@ -1160,7 +1160,7 @@ struct CheckInFlowView: View {
             HStack(spacing: 6) {
                 Image(systemName: "checkmark.circle.fill")
                     .font(.system(size: PlatonType.sub, weight: .semibold))
-                Text(transitionStep != nil ? "Transition held — no step this week." : guidance == .adherenceHold ? "Keep the target — adherence is the lever." : "On pace — no change suggested.")
+                Text(transitionStep != nil ? "Holding here — no step this week." : guidance == .adherenceHold ? "Keep your target — focus on hitting it this week." : "On pace — no change suggested.")
                     .font(.system(size: PlatonType.sub, weight: .semibold))
             }
             .foregroundStyle(PlatonColor.volt)
@@ -1178,12 +1178,12 @@ struct CheckInFlowView: View {
         }
         switch recommendationState {
         case .adjustment:
-            return "Based on your energy intake and weight trends, we're adjusting your daily calorie target to keep you on pace with your goal."
+            return "Based on what you've been eating and how your weight has been trending, we suggest changing your daily calorie target to keep you on pace with your goal."
         case .keep:
             if guidance == .adherenceHold, let averageIntake, let current = currentCalorieCenter {
-                return "Your average intake (\(cappedInt(averageIntake)) Cal/day) is already \(averageIntake > current ? "above" : "below") your \(cappedInt(current)) Cal target, so changing the target would chase adherence, not pace. Keep the target and aim to hit it this week; next check-in re-reads the trend."
+                return "You're already eating an average of \(cappedInt(averageIntake)) Cal a day, which is \(averageIntake > current ? "above" : "below") your \(cappedInt(current)) Cal target. Changing the target now wouldn't fix that. Keep your target, aim to hit it this week, and we'll look at your trend again at the next check-in."
             }
-            return "Based on your energy intake and weight trends, you're on pace with your goal. Your daily calorie target stays where it is."
+            return "Based on what you've been eating and how your weight has been trending, you're on pace with your goal. Your daily calorie target stays where it is."
         case .noVerdict, .noTarget:
             return ""
         }

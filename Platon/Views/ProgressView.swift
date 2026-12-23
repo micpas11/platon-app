@@ -1417,7 +1417,7 @@ struct ProgressView: View {
                 PlatonPopDialog(title: "Streak", onClose: closeTileDialogs) {
                     VStack(alignment: .leading, spacing: 0) {
                         // Patch 100: wording follows the Dec 6, 2026 rule change — any Workout-tab activity counts.
-                        Text("Streak counts consecutive days on which you completed at least one daily task: logging your weight, finishing a workout, logging food, or logging any activity in the Workout tab. It counts through today when today is logged; when today is not logged yet, a streak through yesterday is still alive.")
+                        Text("Your streak is how many days in a row you've done at least one daily task: log your weight, finish a workout, log food, or log any activity in the Workout tab. If you haven't done one yet today, your streak through yesterday is still going.")
                             .font(.system(size: PlatonType.body))
                             .lineSpacing(16 * 0.55)
                             .padding(.top, 8)
@@ -1473,8 +1473,8 @@ struct ProgressView: View {
                 }
                 breakdownRow("Estimated TDEE\(breakdown.usedBlend ? " (blended)" : " (picker-only)")", "\(breakdown.blended.macroWholeNumber) Cal")
                 Text(breakdown.usedBlend
-                    ? "Starting estimate: Mifflin-St Jeor BMR × activity picker. Logged cardio and steps can only raise it, never drag it down — unlogged activity is unmeasured, not zero. Your weekly check-in calibrates the real number from what you ate and how your weight trend moved."
-                    : "Picker-only estimate: Mifflin-St Jeor BMR × activity picker, from what you entered in your profile. With 7 or more active days logged in the last 28 days, measured activity above the picker can raise it; your weekly check-in calibrates it from intake and weight trend.")
+                    ? "This is a starting estimate from your profile and activity level. Logged cardio and steps can raise it, but they never lower it — if you didn't log activity, we don't assume you did none. The weekly check-in gives a better number based on what you ate and how your weight changed."
+                    : "This estimate comes only from your profile and activity level. If you log activity on 7 or more days in the last 28 days, that can raise it. The weekly check-in adjusts it based on what you ate and how your weight changed.")
                     .font(.system(size: PlatonType.sub, weight: .medium)).foregroundStyle(PlatonColor.muted)
             } else {
                 Text("Set up your profile (sex, age, height, weight) to see an estimated TDEE.")
@@ -1625,10 +1625,10 @@ private struct GoalPickerPage: View {
         switch (goal, preset) {
         case (.loseFat, 0.5): base = "Steady"
         case (.loseFat, 1.0): base = "Balanced"
-        case (.loseFat, _): base = "Fast — harder to hold"
-        case (.leanBulk, 0.25): base = "Slowest fat gain"
+        case (.loseFat, _): base = "Fast — harder to stick to"
+        case (.leanBulk, 0.25): base = "Slowest gain, least fat"
         case (.leanBulk, 0.5): base = "Balanced"
-        case (.leanBulk, _): base = "Faster, more fat"
+        case (.leanBulk, _): base = "Faster gain, more fat"
         case (.maintain, _): base = ""
         }
         return preset == recommendedPace ? "\(base) · Recommended" : base
@@ -1749,9 +1749,9 @@ private struct GoalPickerPage: View {
     private func goalSubtitle(_ value: Goal) -> String {
         let base: String
         switch value {
-        case .leanBulk: base = "Lean bulk — a slow surplus"
-        case .loseFat: base = "A steady deficit"
-        case .maintain: base = "Hold weight, keep training"
+        case .leanBulk: base = "Eat a little more to gain slowly"
+        case .loseFat: base = "Eat a little less to lose slowly"
+        case .maintain: base = "Keep your weight about the same"
         }
         return value == profile.goal ? "\(base) · Current goal" : base
     }
@@ -1763,12 +1763,12 @@ private struct GoalPickerPage: View {
     private var suggestionTitle: String {
         switch warning {
         case .leanLoseFat: return "You're already lean"
-        case .highBuildMuscle: return "Lose fat first fits better"
+        case .highBuildMuscle: return "Lose fat first"
         case nil:
             switch suggestedGoal {
-            case .leanBulk: return "Build muscle fits you best"
-            case .loseFat: return "Lose fat fits you best"
-            case .maintain: return "Maintain fits you best"
+            case .leanBulk: return "Building muscle looks right for you"
+            case .loseFat: return "Losing fat looks right for you"
+            case .maintain: return "Maintaining looks right for you"
             }
         }
     }
@@ -1776,29 +1776,29 @@ private struct GoalPickerPage: View {
     private var suggestionWhy: String {
         switch warning {
         case .leanLoseFat:
-            let base = "Your DEXA on file reads \(bodyFatText ?? "lean") body fat. Cutting from here usually means more hunger, lower energy, and harder training for very little visible change. Maintaining lets you train hard and hold what you built — and you can still lose fat if you want to."
+            let base = "Your last DEXA showed \(bodyFatText ?? "low") body fat. You're already lean, so cutting more will likely mean more hunger, less energy, and harder workouts, with little visible change. Maintaining lets you keep training hard and hold onto the muscle you've built. You can still choose to lose fat."
             // Patch 462: maintaining after a cut reverses up
             // gradually; say so before the preview.
             if let transitionExplainer { return "\(base) \(transitionExplainer)" }
             return base
         case .highBuildMuscle:
-            return "Your DEXA on file reads \(bodyFatText ?? "high") body fat. A surplus now adds fat faster than muscle. Losing first, then building from a leaner start, usually lands better — and you can still build now if you want to."
+            return "Your last DEXA showed \(bodyFatText ?? "high") body fat. Eating more now would likely add fat faster than muscle. Losing some fat first usually works better, then you can build from there. You can still choose to build now."
         case nil:
             switch suggestedGoal {
             case .leanBulk:
                 if let bodyFatText {
-                    return "At \(bodyFatText) body fat on your DEXA, a slow surplus adds muscle with little fat. Expect months, not weeks — the pace step keeps the gain lean."
+                    return "At \(bodyFatText) body fat on your last DEXA, eating a little more should help you gain muscle without much fat. This takes months, not weeks. Next, you'll pick how fast to gain."
                 }
-                return "A slow surplus adds muscle with little fat. Expect months, not weeks — the pace step keeps the gain lean."
+                return "Eating a little more should help you gain muscle without much fat. This takes months, not weeks. Next, you'll pick how fast to gain."
             case .loseFat:
                 if let bodyFatText {
-                    return "At \(bodyFatText) body fat on your DEXA, a steady deficit has room to work. The pace step sets how fast, and the weekly check-in corrects the target from your weight trend."
+                    return "At \(bodyFatText) body fat on your last DEXA, you have room to lose fat at a steady pace. Next, you'll pick how fast. Each week, the check-in adjusts your calories based on your weight trend."
                 }
-                return "A steady deficit, set by the pace step. The weekly check-in corrects the target from your weight trend as you go."
+                return "Eating a little less lets you lose fat at a steady pace. Next, you'll pick how fast. Each week, the check-in adjusts your calories based on your weight trend."
             case .maintain:
                 // Patch 462: name where they are coming from.
                 if let transitionExplainer { return transitionExplainer }
-                return "Eating at your burn holds your weight while training keeps progressing. The weekly check-in still watches the trend and flags drift."
+                return "You eat about as many calories as you burn, so your weight stays about the same while you keep training. Each week, the check-in looks at your weight trend and tells you if your calories need to change."
             }
         }
     }
@@ -1958,11 +1958,14 @@ private struct GoalPickerPage: View {
     private var transitionExplainer: String? {
         guard let plan = transitionPlan else { return nil }
         let destination = rangeText(Double(plan.destinationCentre))
+        // Patch 465: plain copy, and "1 weeks" never shows.
+        let weeksText = plan.estimatedWeeks == 1
+            ? "1 week" : "\(plan.estimatedWeeks) weeks"
         switch plan.origin {
         case .loseFat:
-            return "You're coming off a cut, so maintenance starts as a reverse: +100 Cal this week, then +100 at each weekly check-in toward about \(destination) — roughly \(plan.estimatedWeeks) weeks. If your trend is already climbing, the check-in holds the step instead of adding more."
+            return "You're coming out of a cut, so we'll bring your calories back up slowly: +100 Cal this week, then +100 more at each weekly check-in until you reach about \(destination). That's about \(weeksText). If your weight is already going up, the check-in will keep your calories where they are that week."
         case .leanBulk:
-            return "You're coming down from a bulk, so maintenance steps down gradually: -100 Cal this week, then -100 at each weekly check-in toward about \(destination) — roughly \(plan.estimatedWeeks) weeks. If your trend is already falling, the check-in holds the step instead of cutting more."
+            return "You're coming out of a bulk, so we'll bring your calories back down slowly: -100 Cal this week, then -100 more at each weekly check-in until you reach about \(destination). That's about \(weeksText). If your weight is already going down, the check-in will keep your calories where they are that week."
         case .maintain:
             return nil
         }
@@ -2161,17 +2164,17 @@ private struct GoalPickerPage: View {
         PlatonCard(density: .flat, flatFill: PlatonColor.linkSoft2, verticalPadding: 12, horizontalPadding: 14) {
             VStack(alignment: .leading, spacing: 2) {
                 if let latestDexa, let bodyFatText {
-                    Text("On file: DEXA \(bodyFatText) body fat")
+                    Text("Last DEXA: \(bodyFatText) body fat")
                         .font(.system(size: PlatonType.body, weight: .bold))
                         .foregroundStyle(PlatonColor.accent)
                     Text("Scanned \(latestDexa.date.formatted(.dateTime.month(.abbreviated).day().year()))\(trendSuffix)")
                         .font(.system(size: PlatonType.sub, weight: .medium))
                         .foregroundStyle(PlatonColor.muted)
                 } else {
-                    Text("No body-fat scan on file")
+                    Text("No DEXA on file")
                         .font(.system(size: PlatonType.body, weight: .bold))
                         .foregroundStyle(PlatonColor.accent)
-                    Text("The suggestion uses your pick\(trendSuffix.isEmpty ? "" : " and weight trend") only — nothing is guessed.")
+                    Text("We'll go by your choice\(trendSuffix.isEmpty ? "" : " and your weight trend"). We won't guess your body fat.")
                         .font(.system(size: PlatonType.sub, weight: .medium))
                         .foregroundStyle(PlatonColor.muted)
                 }
@@ -2245,8 +2248,8 @@ private struct GoalPickerPage: View {
             stepHeading(
                 "Choose your pace",
                 subtitle: goal == .leanBulk
-                    ? "How fast the scale should climb. Slower keeps the gain leaner."
-                    : "How fast the scale should drop. Slower is easier to hold."
+                    ? "How fast do you want the scale to go up? Slower usually means less fat gain."
+                    : "How fast do you want the scale to go down? Slower is usually easier to stick to."
             )
             ForEach(presetPaces, id: \.self) { preset in
                 PlatonOptionRow(
@@ -2330,7 +2333,7 @@ private struct GoalPickerPage: View {
                         checkmarkSize: 15
                     )
                 }
-                Text("Your typical week, workouts included. This sets your starting calorie burn estimate — logged steps and cardio refine it, and the weekly check-in corrects it from your weight trend.")
+                Text("Pick what a normal week looks like, workouts included. This gives us a starting estimate of how many calories you burn. Your logged steps and cardio can raise it, and the weekly check-in adjusts it based on your weight trend.")
                     .font(.system(size: PlatonType.sub, weight: .medium))
                     .foregroundStyle(PlatonColor.muted)
             }
@@ -2348,14 +2351,14 @@ private struct GoalPickerPage: View {
                 // a Patch 462 transition, which replaces it
                 // with the first step (said plainly here).
                 Text(transitionPlan == nil
-                    ? "Custom target active: \(cappedInt(customTarget)) Cal. Accepting updates the recommendation and check-in pace, but your custom target stays until you change it in Nutrition targets or accept a check-in adjustment."
-                    : "Custom target active: \(cappedInt(customTarget)) Cal. Accepting starts the transition from there — your target becomes the first step above, then moves 100 Cal at each weekly check-in.")
+                    ? "You have a custom target of \(cappedInt(customTarget)) Cal. Accepting updates our recommendation, but your custom target stays until you change it in Nutrition targets or accept a check-in change."
+                    : "You have a custom target of \(cappedInt(customTarget)) Cal. Accepting starts from there — your target moves to the first step above, then changes by 100 Cal at each weekly check-in.")
                     .font(.system(size: PlatonType.sub, weight: .semibold))
                     .foregroundStyle(PlatonColor.amber)
             }
             Text(transitionPlan == nil
-                ? "Workouts stay as they are. The weekly check-in follows the new pace from here."
-                : "Workouts stay as they are. Each weekly check-in proposes the next 100-Cal step — nothing moves without your accept.")
+                ? "Your workouts don't change. From here, the weekly check-in follows your new goal."
+                : "Your workouts don't change. At each weekly check-in, we'll suggest the next 100-Cal step. Nothing changes unless you accept.")
                 .font(.system(size: PlatonType.sub, weight: .medium))
                 .foregroundStyle(PlatonColor.muted)
             Button("Accept new goal") { acceptGoal() }
@@ -2397,7 +2400,7 @@ private struct GoalPickerPage: View {
                         previewRow(label: "Carbs · Fat", value: "\(draftMacros.carbs)g · \(draftMacros.fat)g")
                     }
                 } else {
-                    Text("Targets preview needs a few weigh-ins (3 days in the last week) plus your profile basics. Accepting still saves the goal — targets appear once the trend exists.")
+                    Text("We need a few more weigh-ins to preview your targets — at least 3 days in the last week — plus your basic profile info. You can still accept the goal now. Your targets will show up once we have enough weigh-ins.")
                         .font(.system(size: PlatonType.sub, weight: .medium))
                         .foregroundStyle(PlatonColor.muted)
                 }

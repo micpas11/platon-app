@@ -4451,7 +4451,7 @@ struct ProgressReviewsView: View {
                 .padding(.top, PlatonLayout.gap)
             }
             if count >= 4, buildingCount > 0 {
-                Text("\(buildingCount) newer exercise\(buildingCount == 1 ? " is" : "s are") still building data — not enough completions to judge yet.")
+                Text("\(buildingCount) newer exercise\(buildingCount == 1 ? " doesn't have" : "s don't have") enough finished workouts yet to show progress.")
                     .font(.system(size: PlatonType.sub, weight: .medium))
                     .foregroundStyle(PlatonColor.muted)
                     .lineSpacing(3)

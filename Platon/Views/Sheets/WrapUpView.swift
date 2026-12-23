@@ -318,8 +318,8 @@ struct WrapUpView: View {
                     // every checked-off set was warmup/deload
                     // vs no sets checked off at all.
                     setNote(anyLoggedSets == true
-                        ? "Every checked-off set was a warmup or light / deload set, so no working volume was counted — the workout is saved for that day either way."
-                        : "No sets were checked off in this session, so there is nothing to break down yet — the workout is saved for that day either way.")
+                        ? "Every set you checked off was a warmup or a light set, so there's no working volume to count. Your workout is still saved for that day."
+                        : "You didn't check off any sets, so there's nothing to break down yet. Your workout is still saved for that day.")
                         .padding(.top, PlatonLayout.gap)
                 }
             }

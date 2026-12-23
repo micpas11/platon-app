@@ -1022,7 +1022,7 @@ extension PhilosopherEngine {
         // Patch 374: TDEE and target are different numbers —
         // a custom override must never be reported as TDEE.
         if let tdee = PlatonTargets.tdee(profile: profile, weightLbs: weight) {
-            lines.append("Estimated TDEE (daily burn, starting estimate ±~10%): about \(whole(tdee)) Cal. The weekly check-in calibrates logged TDEE from intake + trend.")
+            lines.append("You burn an estimated \(whole(tdee)) Cal a day. That's a starting estimate and can be off by about 10%. The weekly check-in adjusts it based on what you ate and how your weight changed.")
         }
         if let custom = profile.customCalorieCenter, custom.isFinite,
            (800...8000).contains(custom),

@@ -2474,7 +2474,7 @@ struct AdherenceCalendarView: View {
                 Text(selectedDay, style: .date)
                     .font(.system(size: PlatonType.body, weight: .bold))
                 if dayState == .todayPending, sum == nil {
-                    Text("Today is still in progress — adherence is judged when the day ends.")
+                    Text("Today isn't over yet, so we won't score it until the day ends.")
                         .font(.system(size: PlatonType.footnote, weight: .medium))
                         .foregroundStyle(PlatonColor.muted)
                 } else if dayState == .future {
@@ -2598,7 +2598,7 @@ struct AdherenceCalendarView: View {
             }
             .padding(.top, 2)
             if calorieBand == nil {
-                Text("Targets need at least 3 days of weigh-ins before adherence can be judged.")
+                Text("We need at least 3 days of weigh-ins before we can score this.")
                     .font(.system(size: PlatonType.footnote, weight: .medium))
                     .foregroundStyle(PlatonColor.muted)
             }
