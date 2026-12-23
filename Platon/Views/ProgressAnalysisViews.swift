@@ -480,55 +480,6 @@ func analysisPRCounts(sessions: [WorkoutSession], allSessions: [WorkoutSession])
     return counts
 }
 
-// MARK: - "Equivalent to" tile (Q3, answered: random objects)
-
-/// Starter comparison list (Patch 107, Q3 — ASSISTANT-CHOSEN,
-/// flagged for the user's veto in the fix log). One object is
-/// picked at random per workout, seeded by the session so the
-/// tile is stable while viewing and varies across workouts.
-/// Count = total lifted ÷ object weight.
-struct EquivalentObject {
-    let singular: String
-    let plural: String
-    let weightLbs: Double
-}
-
-let equivalentObjects: [EquivalentObject] = [
-    EquivalentObject(singular: "gallon of milk", plural: "gallons of milk", weightLbs: 8.6),
-    EquivalentObject(singular: "housecat", plural: "housecats", weightLbs: 10),
-    EquivalentObject(singular: "bowling ball", plural: "bowling balls", weightLbs: 14),
-    EquivalentObject(singular: "bicycle", plural: "bicycles", weightLbs: 30),
-    EquivalentObject(singular: "bag of dog food", plural: "bags of dog food", weightLbs: 40),
-    EquivalentObject(singular: "golden retriever", plural: "golden retrievers", weightLbs: 65),
-    EquivalentObject(singular: "adult human", plural: "adult humans", weightLbs: 170),
-    EquivalentObject(singular: "refrigerator", plural: "refrigerators", weightLbs: 250),
-    EquivalentObject(singular: "grizzly bear", plural: "grizzly bears", weightLbs: 600),
-    EquivalentObject(singular: "grand piano", plural: "grand pianos", weightLbs: 700),
-    EquivalentObject(singular: "horse", plural: "horses", weightLbs: 1000),
-    EquivalentObject(singular: "small car", plural: "small cars", weightLbs: 3000),
-    EquivalentObject(singular: "African elephant", plural: "African elephants", weightLbs: 12000),
-    EquivalentObject(singular: "blue whale", plural: "blue whales", weightLbs: 300000),
-]
-
-/// The comparison for one workout, or nil when nothing was
-/// lifted. Candidates are the objects no heavier than the
-/// total (so the count is ≥ 1); when the total is lighter than
-/// every object, the lightest object is used with a fractional
-/// count. The pick is a stable FNV-1a hash of `seed` — NOT
-/// `Hasher`, whose seed is randomized per launch.
-func equivalentComparison(totalLifted: Double, seed: String) -> (count: Double, object: EquivalentObject)? {
-    guard totalLifted > 0 else { return nil }
-    let candidates = equivalentObjects.filter { $0.weightLbs <= totalLifted }
-    let pool = candidates.isEmpty ? [equivalentObjects[0]] : candidates
-    var hash: UInt64 = 14_695_981_109_346_563_037
-    for byte in seed.utf8 {
-        hash ^= UInt64(byte)
-        hash = hash &* 1_099_511_628_211
-    }
-    let pick = pool[Int(hash % UInt64(pool.count))]
-    return (totalLifted / pick.weightLbs, pick)
-}
-
 // MARK: - Top 5 Foods (Q7, rank-number tiles)
 
 struct TopFood: Identifiable {
@@ -897,10 +848,12 @@ struct AnalysisPRRow: View {
         HStack(spacing: PlatonLayout.gap) {
             ExerciseThumbnailView(exerciseId: record.exerciseId, size: 40)
             VStack(alignment: .leading, spacing: 1) {
+                // Patch 481 (mockup 4A): long PR names wrap
+                // to two lines instead of truncating.
                 Text(record.name)
                     .font(.system(size: PlatonType.body, weight: .semibold))
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.85)
+                    .lineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true)
                 // Patch 306: date and the vs-previous-best delta
                 // share one subline (delta in volt when present).
                 HStack(spacing: 5) {
@@ -2928,7 +2881,7 @@ struct SessionStatTile: View {
 /// count, the working-volume % pill vs the previous session of
 /// the same workout name (Q9; no pill when there is no previous
 /// session or the previous volume is zero), Duration / Lifted /
-/// Equivalent-to tiles, and the Highlights PR line.
+/// Sets tiles, and the Highlights PR line.
 struct LastCompletedCardView: View {
     var session: WorkoutSession
     var previousSession: WorkoutSession?
@@ -2953,13 +2906,6 @@ struct LastCompletedCardView: View {
             return String(format: "%+.1f%% vs. previous", pct)
         }
         return String(format: "%+.0f%% vs. previous", pct)
-    }
-
-    private var equivalent: (count: Double, object: EquivalentObject)? {
-        equivalentComparison(
-            totalLifted: session.workingVolume,
-            seed: "\(session.date.timeIntervalSince1970)-\(session.workoutName)"
-        )
     }
 
     var body: some View {
@@ -2997,13 +2943,13 @@ struct LastCompletedCardView: View {
                         title: "Lifted",
                         value: volumeText(session.workingVolume)
                     )
-                    if let equivalent {
-                        let noun = equivalent.count == 1 ? equivalent.object.singular : equivalent.object.plural
-                        SessionStatTile(
-                            title: "Equivalent to",
-                            value: "\(equivalent.count.cleanNumber) \(noun)"
-                        )
-                    }
+                    // Patch 481 (mockup 10A): plain copy —
+                    // the "Equivalent to N bicycles" tile is
+                    // gone; sets is the plain third number.
+                    SessionStatTile(
+                        title: "Sets",
+                        value: "\(session.exercises.reduce(0) { $0 + $1.sets.count })"
+                    )
                 }
                 HighlightsLineView(session: session)
             }
@@ -3724,10 +3670,8 @@ struct MuscleFigureBlockView: View {
                     .foregroundStyle(PlatonColor.linkLight)
                     .clipShape(Capsule())
                 Spacer(minLength: 0)
-                Text("Target 10 sets / muscle")
-                    .font(.system(size: PlatonType.footnote, weight: .semibold))
-                    .foregroundStyle(PlatonColor.muted)
-                    .lineLimit(1)
+                // Patch 481 (mockup 2A): target is named once,
+                // in the section header summary line.
             }
             .padding(.top, PlatonLayout.gap)
             Text("Weighted sets — primary muscle counts 1, secondary counts ½.")
@@ -4006,7 +3950,12 @@ struct WorkoutsAnalysisView: View {
                         if let last = last {
                             AnyView(LastCompletedCardView(session: last, previousSession: previous))
                         }
-                        AnyView(RecentWorkoutsListView(sessions: finished))
+                        // Patch 481 (mockup 1A): hero stays,
+                        // the list starts at the next workout
+                        // — the latest is not shown twice.
+                        if finished.count > 1 {
+                            AnyView(RecentWorkoutsListView(sessions: Array(finished.dropFirst())))
+                        }
                     })
                 ))
                 AnyView(AnalysisSectionDisclosure(

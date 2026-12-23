@@ -428,17 +428,21 @@ struct ProgressView: View {
                                         .monospacedDigit()
                                         .lineSpacing(16 * 0.35)
                                 }
-                                HStack(spacing: PlatonLayout.gap) {
+                                // Patch 481 (mockup 10A): plain
+                                // copy — the real goal-change
+                                // date when known, nothing when
+                                // it is not. No placeholder line.
+                                if let changedAt = profile.goalChangedAt {
                                     HStack(spacing: 6) {
                                         Image(systemName: "calendar")
                                             .font(.system(size: PlatonType.sub, weight: .medium))
                                             .foregroundStyle(PlatonColor.faint)
-                                        Text("Starts with your first logged day")
+                                        Text("Since \(changedAt.formatted(.dateTime.month(.abbreviated).day().year()))")
                                             .font(.system(size: PlatonType.sub, weight: .medium))
                                     }
+                                    .foregroundStyle(PlatonColor.muted)
+                                    .padding(.top, 4)
                                 }
-                                .foregroundStyle(PlatonColor.muted)
-                                .padding(.top, 4)
                             } else {
                                 Text("No goal set yet.")
                                     .font(.system(size: PlatonType.sub, weight: .medium))
@@ -516,7 +520,13 @@ struct ProgressView: View {
                     Text("BONUS TRACKING")
                         .platonEyebrow()
                     VStack(spacing: PlatonLayout.gap) {
-                        stepsRow
+                        // Patch 481 (mockup 7A): no dead
+                        // "— / 9,000 · —%" row. Steps show
+                        // once a day is logged (Health is
+                        // not connected in this build).
+                        if stepEntries.contains(where: { $0.date.isSameDay(as: Date()) }) {
+                            stepsRow
+                        }
                         // Patch 102 (reference Bonus Tracking row):
                         // the photo/tape history lives behind this
                         // row now — the big create button is the

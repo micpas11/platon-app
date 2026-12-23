@@ -719,7 +719,10 @@ struct ProfileSetupView: View {
                         }
                     } else {
                         HStack(spacing: 7) {
-                            Text("Current weight")
+                            // Patch 481 (mockup 6A): this is
+                            // the 7-day trend, not today's
+                            // scale weight — label it so.
+                            Text("Trend weight")
                                 .font(.system(size: PlatonType.body, weight: .semibold))
                             Spacer()
                             if let text = displayTrendText {

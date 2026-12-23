@@ -19,6 +19,18 @@ struct WeekDayPlan: Identifiable {
     var exercises: [ProgramExercise] = []
 }
 
+/// Patch 481 (mockup 3A): the schedule row shows the workout
+/// name only — "Pull A", not "Pull A (Back, Shoulder &
+/// Biceps)". Display only; the stored name is untouched and
+/// still titles the preview and recorded sessions.
+func scheduleDisplayName(_ name: String) -> String {
+    let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard let paren = trimmed.range(of: " (") else { return trimmed }
+    let head = String(trimmed[..<paren.lowerBound])
+        .trimmingCharacters(in: .whitespacesAndNewlines)
+    return head.isEmpty ? trimmed : head
+}
+
 // MARK: - Superset grouping persists to the program (Patch 385)
 //
 // Creating a superset in a live (or recorded) workout used to
@@ -2402,8 +2414,13 @@ struct WorkoutView: View {
         // name, "Rest day" for rest days, and the same "Workout"
         // fallback the Open-workout action uses for an unnamed
         // non-rest day.
+        // Patch 481 (mockup 3A): schedule shows the name
+        // only, every day — the muscle parenthetical
+        // ("Pull A (Back, Shoulder & Biceps)") made some
+        // days wrap and others read bare. Full name still
+        // titles the preview and the recorded session.
         let expandedName = !plan.workoutName.isEmpty
-            ? plan.workoutName
+            ? scheduleDisplayName(plan.workoutName)
             : (plan.isRest ? "Rest day" : "Workout")
         // Expanded status line (`.wk-today-status`, JS
         // L34813–34815): today carries the date plus " · Complete"
@@ -2826,7 +2843,7 @@ struct WorkoutView: View {
                                         }
                                     }
                                     if !plan.workoutName.isEmpty {
-                                        Text(plan.workoutName)
+                                        Text(scheduleDisplayName(plan.workoutName))
                                             .font(.system(size: PlatonType.body, weight: .semibold))
                                             .tracking(PlatonType.trackingRow)
                                             .foregroundStyle(isCompleted ? PlatonColor.muted : PlatonColor.text)

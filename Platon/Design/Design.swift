@@ -4358,6 +4358,9 @@ struct PlatonCheckmarkShape: Shape {
 /// box exactly (29pt circle, 13pt check, 2.4pt stroke).
 struct PlatonCompletionCheck: View {
     var isComplete: Bool
+    /// Patch 481 (mockup 5C): complete but over range —
+    /// the check still shows, filled amber not volt.
+    var isOverRange: Bool = false
     var animateOnAppear: Bool = false
     var diameter: CGFloat = 29
     var checkSize: CGFloat = 13
@@ -4371,9 +4374,9 @@ struct PlatonCompletionCheck: View {
     var body: some View {
         ZStack {
             Circle()
-                .fill(isComplete ? PlatonColor.volt : Color.clear)
+                .fill(isComplete ? (isOverRange ? PlatonColor.amber : PlatonColor.volt) : Color.clear)
             Circle()
-                .stroke(isComplete ? PlatonColor.volt : PlatonColor.surface3, lineWidth: 2)
+                .stroke(isComplete ? (isOverRange ? PlatonColor.amber : PlatonColor.volt) : PlatonColor.surface3, lineWidth: 2)
             PlatonCheckmarkShape()
                 .trim(from: 0, to: drawProgress)
                 .stroke(PlatonColor.voltInk, style: StrokeStyle(lineWidth: lineWidth, lineCap: .round, lineJoin: .round))

@@ -4765,14 +4765,24 @@ private struct FullBreakdownPage: View {
                     breakdownMetricRow(name: "Carbohydrates", consumed: snap.carbs, top: positiveTargetTop(macroTop?.carbs), unit: "g", fill: PlatonColor.carbs, showWarn: positiveTargetTop(macroTop?.carbs).map { snap.carbs > $0 } ?? false)
                 }
             }
-            breakdownSection(title: "Other nutrients") {
-                microRows(for: [.fiber, .cholesterol, .sugar], snap: snap)
+            // Patch 481 (mockup 8A): a nutrient with no
+            // listed data that day (nil or a listed 0)
+            // shows no row at all — no false "B12 0".
+            // A section with nothing listed is omitted.
+            if hasMicroData([.fiber, .cholesterol, .sugar], snap: snap) {
+                breakdownSection(title: "Other nutrients") {
+                    microRows(for: [.fiber, .cholesterol, .sugar], snap: snap)
+                }
             }
-            breakdownSection(title: "Vitamins") {
-                microRows(for: [.vitaminC, .vitaminD, .vitaminB12], snap: snap)
+            if hasMicroData([.vitaminC, .vitaminD, .vitaminB12], snap: snap) {
+                breakdownSection(title: "Vitamins") {
+                    microRows(for: [.vitaminC, .vitaminD, .vitaminB12], snap: snap)
+                }
             }
-            breakdownSection(title: "Minerals") {
-                microRows(for: [.calcium, .iron, .magnesium, .potassium, .sodium, .zinc], snap: snap)
+            if hasMicroData([.calcium, .iron, .magnesium, .potassium, .sodium, .zinc], snap: snap) {
+                breakdownSection(title: "Minerals") {
+                    microRows(for: [.calcium, .iron, .magnesium, .potassium, .sodium, .zinc], snap: snap)
+                }
             }
         }
         .platonPushedPage()
@@ -4914,9 +4924,17 @@ private struct FullBreakdownPage: View {
 
     /// The rows of one micronutrient section, dividers between.
     @ViewBuilder
+    /// Patch 481: listed data means a positive summed
+    /// value; nil (never listed) and 0 (listed as zero
+    /// everywhere) both read as no data.
+    private func hasMicroData(_ keys: [MicroKey], snap: BreakdownSnapshot) -> Bool {
+        keys.contains { (snap.dayMicros[$0].flatMap { $0 } ?? 0) > 0 }
+    }
+
     private func microRows(for keys: [MicroKey], snap: BreakdownSnapshot) -> some View {
-        ForEach(keys, id: \.self) { key in
-            if key != keys.first { bdDivider }
+        let visible = keys.filter { (snap.dayMicros[$0].flatMap { $0 } ?? 0) > 0 }
+        ForEach(visible, id: \.self) { key in
+            if key != visible.first { bdDivider }
             if let target = snap.targets.first(where: { $0.key == key }) {
                 breakdownMicroRow(target: target, consumed: snap.dayMicros[key].flatMap { $0 })
             }

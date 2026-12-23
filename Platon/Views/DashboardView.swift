@@ -1212,6 +1212,7 @@ struct DashboardView: View {
                     title: "Nutrition",
                     subline: snap.nutritionRowSubline,
                     isDone: snap.nutritionDone,
+                    isOverRange: snap.nutritionOverRange,
                     status: checklistStatus(isDone: snap.nutritionDone, index: 2),
                     isLast: !snap.mesocycleDue && !snap.mesocycleDone && !snap.checkInDue
                 ) {
@@ -1287,6 +1288,7 @@ struct DashboardView: View {
         var weighedIn: Bool = false
         var workoutDone: Bool = false
         var nutritionDone: Bool = false
+        var nutritionOverRange: Bool = false
         var mesocycleDue: Bool = false
         var mesocycleDone: Bool = false
         var checkInDue: Bool = false
@@ -1332,6 +1334,9 @@ struct DashboardView: View {
         snap.workoutDone = workoutDoneSelectedDay
         let calories = selectedDayCalories
         snap.nutritionDone = calories > 0
+        // Patch 481 (mockup 5C): logged still checks the
+        // row, but over the range top (centre + 50) the
+        // check turns amber instead of green.
         snap.mesocycleDue = mesocycleCheckInDue
         snap.mesocycleDone = mesocycleCheckInDoneToday
         snap.checkInDue = checkInDue
@@ -1343,6 +1348,7 @@ struct DashboardView: View {
         let selectedState = weekDayState(for: selectedDay, taskDayStarts: taskDayStarts, sessionByDay: sessionByDay, program: program)
         snap.workoutRowSubline = workoutRowSubline(state: selectedState, workoutDone: snap.workoutDone)
         let target = calorieTarget
+        snap.nutritionOverRange = target.map { calories > $0 + 50 } ?? false
         snap.nutritionRowSubline = nutritionRowSubline(calories: calories, target: target)
         snap.isEmpty = weighIns.isEmpty && foodEntries.isEmpty && sessions.isEmpty
             && activities.isEmpty && hydrationEntries.isEmpty
@@ -2599,6 +2605,7 @@ private struct ChecklistRow: View {
     var title: String
     var subline: String
     var isDone: Bool
+    var isOverRange: Bool = false
     var status: ChecklistStatus
     var isFirst: Bool = false
     var isLast: Bool = false
@@ -2620,7 +2627,7 @@ private struct ChecklistRow: View {
                 // check draws itself on with the launch
                 // screen's trim technique + a light success
                 // haptic when the row completes while mounted.
-                PlatonCompletionCheck(isComplete: isDone)
+                PlatonCompletionCheck(isComplete: isDone, isOverRange: isOverRange)
                 VStack(alignment: .leading, spacing: 2) {
                     // Patch 295: one line each, truncating —
                     // long workout names squeezed the status
@@ -2674,7 +2681,7 @@ private struct ChecklistRow: View {
         .buttonStyle(.plain)
         // Patch 206 (W4-25): done state is announced, not only
         // conveyed by the check glyph.
-        .accessibilityValue(isDone ? "Done" : "Not done")
+        .accessibilityValue(isDone ? (isOverRange ? "Done, over range" : "Done") : "Not done")
     }
 }
 

@@ -543,48 +543,45 @@ struct HydrationView: View {
                                 }
                                 .buttonStyle(.plain)
                             }
-                            HStack(alignment: .lastTextBaseline, spacing: 4) {
-                                Text("\(hydrationOzDisplayText(snap.totalOz))")
-                                    .font(.system(size: PlatonType.hero, weight: .bold).monospacedDigit())
-                                    .tracking(PlatonType.trackingHero)
-                                    // Patch 100 Delta 3 (beauty #2):
-                                    // the day total glides to its new
-                                    // value on the shared spring as
-                                    // drinks are logged/removed.
-                                    .contentTransition(.numericText())
+                            // Patch 481 (mockup 9A): big
+                            // progress ring fills the hero —
+                            // total and caption inside it.
+                            // Aqua under goal, volt at goal,
+                            // same fill rule as the old bar.
+                            ZStack {
+                                Circle()
+                                    .stroke(PlatonColor.remainder, lineWidth: 16)
+                                Circle()
+                                    .trim(from: 0, to: snap.goalOz > 0 ? min(1, snap.totalOz / snap.goalOz) : 0)
+                                    .stroke(
+                                        snap.totalOz >= snap.goalOz ? PlatonColor.volt : PlatonColor.aqua,
+                                        style: StrokeStyle(lineWidth: 16, lineCap: .round)
+                                    )
+                                    .rotationEffect(.degrees(-90))
                                     .animation(PlatonMotion.spring, value: snap.totalOz)
-                                    .foregroundStyle(PlatonColor.text)
-                                Text("oz")
-                                    .font(.system(size: PlatonType.sub, weight: .semibold))
-                                    .tracking(PlatonType.trackingRow)
-                                    .foregroundStyle(PlatonColor.muted)
+                                VStack(spacing: 2) {
+                                    HStack(alignment: .lastTextBaseline, spacing: 4) {
+                                        Text("\(hydrationOzDisplayText(snap.totalOz))")
+                                            .font(.system(size: PlatonType.hero, weight: .bold).monospacedDigit())
+                                            .tracking(PlatonType.trackingHero)
+                                            .contentTransition(.numericText())
+                                            .animation(PlatonMotion.spring, value: snap.totalOz)
+                                            .foregroundStyle(PlatonColor.text)
+                                        Text("oz")
+                                            .font(.system(size: PlatonType.sub, weight: .semibold))
+                                            .tracking(PlatonType.trackingRow)
+                                            .foregroundStyle(PlatonColor.muted)
+                                    }
+                                    Text(snap.goalCaption)
+                                        .font(.system(size: PlatonType.caption, weight: .semibold))
+                                        .foregroundStyle(snap.ozOverRounded > 0 ? PlatonColor.amber : PlatonColor.muted)
+                                }
                             }
+                            .frame(width: 190, height: 190)
+                            .frame(maxWidth: .infinity)
                             .padding(.top, PlatonLayout.gap)
-                            // Fill rule (v.126 code): aqua, volt once
-                            // the goal is reached (`.bar i.hyd.goal`).
-                            PlatonBar(value: snap.totalOz, topOfRange: snap.goalOz, fillColor: snap.totalOz >= snap.goalOz ? PlatonColor.volt : PlatonColor.aqua, height: 10)
-                                .padding(.top, PlatonLayout.cardPadH)
-                            // Bar label (Patch 91, user-directed
-                            // simplification — deliberate deviation
-                            // from the reference, which renders the
-                            // "of N oz goal · N oz to go" / "Goal
-                            // reached" subline): the goal pill above
-                            // already states the goal, so the subline
-                            // (Patch 76, H-07) and the "0 oz" /
-                            // "N oz goal" labels are gone. The single
-                            // remaining label is the dynamic
-                            // remaining amount, right-aligned as
-                            // before. At the goal it reads "Goal
-                            // reached"; over the goal (Patch 98) it
-                            // reads "N oz over" in amber — the shared
-                            // over wording and the over-range color.
-                            HStack {
-                                Spacer()
-                                Text(snap.goalCaption)
-                                    .font(.system(size: PlatonType.caption, weight: .semibold))
-                                    .foregroundStyle(snap.ozOverRounded > 0 ? PlatonColor.amber : PlatonColor.muted)
-                            }
-                            .padding(.top, PlatonLayout.gapRow)
+                            .accessibilityElement(children: .combine)
+                            .accessibilityLabel("\(hydrationOzDisplayText(snap.totalOz)) oz, \(snap.goalCaption)")
                         }
                     }
                     }
