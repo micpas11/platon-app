@@ -34,6 +34,7 @@ func groupedInteger(_ value: Double) -> String {
 private enum ProgressPage: Hashable {
     case goal
     case progressEntries
+    case bodyMeasurements
     case progressEntryForm(PersistentIdentifier?)
     case microSettings
     case checkIn
@@ -509,8 +510,9 @@ struct ProgressView: View {
                     }
 
                     // Bonus Tracking: eyebrow header (reference),
-                    // then Steps, Progress photos, Daily check-ins,
-                    // and Check-ins rows (Patch 392).
+                    // then Steps, Progress photos, Body
+                    // measurements, Daily check-ins, and
+                    // Check-ins rows (Patches 392, 475).
                     Text("BONUS TRACKING")
                         .platonEyebrow()
                     VStack(spacing: PlatonLayout.gap) {
@@ -519,54 +521,26 @@ struct ProgressView: View {
                         // the photo/tape history lives behind this
                         // row now — the big create button is the
                         // first card of the entries page instead.
-                        Button {
+                        // Patch 475 (user, Dec 23, 2026): Body
+                        // measurements is the same pill row,
+                        // right below Progress photos — the big
+                        // always-open section (Patch 471) made
+                        // Bonus tracking a screenful tall. Both
+                        // pills push their page; the measurements
+                        // page carries the cards, character,
+                        // ratio and ruler sheet unchanged.
+                        bonusLinkRow(
+                            title: "Progress photos",
+                            subtitle: "See the progress the scale doesn't show",
+                            systemImage: "camera") {
                             path.append(.progressEntries)
-                        } label: {
-                            // Patch 112.1 (F50): PlatonCard, matching
-                            // the summary cards — the flat surface fill
-                            // read as a different color. Content verbatim;
-                            // PlatonCard pads 14/16 itself.
-                            PlatonCard {
-                                HStack(spacing: PlatonLayout.gap) {
-                                    ZStack {
-                                        RoundedRectangle(cornerRadius: PlatonLayout.radiusM, style: .continuous)
-                                            .fill(PlatonColor.linkSoft)
-                                            .frame(width: PlatonLayout.tileStandard, height: PlatonLayout.tileStandard)
-                                            .overlay(
-                                                RoundedRectangle(cornerRadius: PlatonLayout.radiusM, style: .continuous)
-                                                    .stroke(PlatonColor.glassLine, lineWidth: 1)
-                                            )
-                                        Image(systemName: "camera")
-                                            // Patch 112 (F50): 25pt tile glyph,
-                                            // matching the summary-card tiles.
-                                            .font(.system(size: PlatonLayout.tileStandardGlyph))
-                                            .foregroundStyle(PlatonColor.accent)
-                                    }
-                                    VStack(alignment: .leading, spacing: 1) {
-                                        Text("Progress photos")
-                                            .font(.system(size: PlatonType.body, weight: .bold))
-                                        Text("See the progress the scale doesn't show")
-                                            .font(.system(size: PlatonType.sub, weight: .medium))
-                                            .foregroundStyle(PlatonColor.muted)
-                                    }
-                                    .lineLimit(1)
-                                    Spacer()
-                                    Image(systemName: "chevron.right")
-                                        // Patch 112.1 (F50): faint
-                                        // 17pt/medium, matching the
-                                        // summary-card chevrons.
-                                        .font(.system(size: PlatonLayout.glyphChevron, weight: .medium))
-                                        .foregroundStyle(PlatonColor.faint)
-                                }
-                            }
                         }
-                        .buttonStyle(.plain)
-                        // Patch 471 (user, Dec 23, 2026): Body
-                        // measurements, mockup A — always open
-                        // below Progress photos. AnyView boundary
-                        // keeps the root body shallow (100.8).
-                        AnyView(BodyMeasurementsSection(
-                            photoSets: photoSets, profile: profile))
+                        bonusLinkRow(
+                            title: "Body measurements",
+                            subtitle: "See how your measurements change over time",
+                            systemImage: "ruler") {
+                            path.append(.bodyMeasurements)
+                        }
                         // Patch 392 (user, Dec 20, 2026): Daily
                         // check-ins and Check-ins are Bonus
                         // tracking rows now — collapsed pills/
@@ -685,6 +659,16 @@ struct ProgressView: View {
                 case .progressEntries:
                     ProgressEntriesListView(onOpenForm: { id in path.append(.progressEntryForm(id)) })
                         .platonSheetTopChrome(title: "Progress entries")
+                case .bodyMeasurements:
+                    // Patch 475: the measurements page —
+                    // Patch 471's section behind its Bonus
+                    // tracking pill, same as Progress photos.
+                    // AnyView boundary keeps the destination
+                    // switch shallow (Patch 100.8).
+                    AnyView(BodyMeasurementsSection(
+                        photoSets: photoSets, profile: profile))
+                        .platonPushedPage()
+                        .platonSheetTopChrome(title: "Body measurements")
                 case .progressEntryForm(let id):
                     // Look the set up by persistent id: nil means a
                     // fresh entry; a missing set (deleted since the
@@ -1248,13 +1232,82 @@ struct ProgressView: View {
     }
 
     /// Patch 392 (user, Dec 20, 2026): the shared Bonus
-    /// tracking toggle row — identical construction to the
-    /// Progress photos row above it (PlatonCard, linkSoft
-    /// icon tile, body-bold title in text ink, sub-medium
-    /// muted subline, faint chevron), so Daily check-ins
-    /// and Check-ins match the rest of Bonus tracking in
-    /// font and color instead of reading as big section
-    /// headers. Chevron points down collapsed, up expanded.
+    /// tracking row label — PlatonCard, linkSoft icon tile,
+    /// body-bold title in text ink, sub-medium muted
+    /// subline, faint chevron — so every Bonus tracking
+    /// pill (Steps aside, which carries its bar) matches
+    /// in font and color instead of reading as a big
+    /// section header. Patch 475: Progress photos and
+    /// Body measurements build their pill from this same
+    /// label, so the two are identical by construction,
+    /// not by copy. Toggle rows point the chevron down
+    /// (rotating up when expanded); link rows point it
+    /// right, like every pushed page.
+    private func bonusRowLabel(
+        title: String,
+        subtitle: String,
+        systemImage: String,
+        chevronSystemImage: String,
+        chevronRotation: Double = 0
+    ) -> some View {
+        PlatonCard {
+            HStack(spacing: PlatonLayout.gap) {
+                ZStack {
+                    RoundedRectangle(cornerRadius: PlatonLayout.radiusM, style: .continuous)
+                        .fill(PlatonColor.linkSoft)
+                        .frame(width: PlatonLayout.tileStandard, height: PlatonLayout.tileStandard)
+                        .overlay(
+                            RoundedRectangle(cornerRadius: PlatonLayout.radiusM, style: .continuous)
+                                .stroke(PlatonColor.glassLine, lineWidth: 1)
+                        )
+                    Image(systemName: systemImage)
+                        .font(.system(size: PlatonLayout.tileStandardGlyph))
+                        .foregroundStyle(PlatonColor.accent)
+                }
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(title)
+                        .font(.system(size: PlatonType.body, weight: .bold))
+                        .foregroundStyle(PlatonColor.text)
+                    Text(subtitle)
+                        .font(.system(size: PlatonType.sub, weight: .medium))
+                        .foregroundStyle(PlatonColor.muted)
+                }
+                .lineLimit(1)
+                Spacer()
+                Image(systemName: chevronSystemImage)
+                    .font(.system(size: PlatonLayout.glyphChevron, weight: .medium))
+                    .foregroundStyle(PlatonColor.faint)
+                    .rotationEffect(.degrees(chevronRotation))
+                    .animation(PlatonMotion.spring, value: chevronRotation)
+            }
+        }
+    }
+
+    /// Patch 475 (user, Dec 23, 2026): a Bonus tracking
+    /// pill that pushes its page — Progress photos and
+    /// Body measurements. Same label as the toggle rows
+    /// below; chevron right because it navigates.
+    private func bonusLinkRow(
+        title: String,
+        subtitle: String,
+        systemImage: String,
+        action: @escaping () -> Void
+    ) -> some View {
+        Button {
+            action()
+        } label: {
+            bonusRowLabel(
+                title: title,
+                subtitle: subtitle,
+                systemImage: systemImage,
+                chevronSystemImage: "chevron.right")
+        }
+        .buttonStyle(.plain)
+    }
+
+    /// Patch 392: Daily check-ins and Check-ins expand in
+    /// place under their pill. Chevron points down
+    /// collapsed, up expanded.
     private func bonusToggleRow(
         title: String,
         subtitle: String,
@@ -1264,37 +1317,12 @@ struct ProgressView: View {
         Button {
             isExpanded.wrappedValue.toggle()
         } label: {
-            PlatonCard {
-                HStack(spacing: PlatonLayout.gap) {
-                    ZStack {
-                        RoundedRectangle(cornerRadius: PlatonLayout.radiusM, style: .continuous)
-                            .fill(PlatonColor.linkSoft)
-                            .frame(width: PlatonLayout.tileStandard, height: PlatonLayout.tileStandard)
-                            .overlay(
-                                RoundedRectangle(cornerRadius: PlatonLayout.radiusM, style: .continuous)
-                                    .stroke(PlatonColor.glassLine, lineWidth: 1)
-                            )
-                        Image(systemName: systemImage)
-                            .font(.system(size: PlatonLayout.tileStandardGlyph))
-                            .foregroundStyle(PlatonColor.accent)
-                    }
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text(title)
-                            .font(.system(size: PlatonType.body, weight: .bold))
-                            .foregroundStyle(PlatonColor.text)
-                        Text(subtitle)
-                            .font(.system(size: PlatonType.sub, weight: .medium))
-                            .foregroundStyle(PlatonColor.muted)
-                    }
-                    .lineLimit(1)
-                    Spacer()
-                    Image(systemName: "chevron.down")
-                        .font(.system(size: PlatonLayout.glyphChevron, weight: .medium))
-                        .foregroundStyle(PlatonColor.faint)
-                        .rotationEffect(.degrees(isExpanded.wrappedValue ? 180 : 0))
-                        .animation(PlatonMotion.spring, value: isExpanded.wrappedValue)
-                }
-            }
+            bonusRowLabel(
+                title: title,
+                subtitle: subtitle,
+                systemImage: systemImage,
+                chevronSystemImage: "chevron.down",
+                chevronRotation: isExpanded.wrappedValue ? 180 : 0)
         }
         .buttonStyle(.plain)
         .accessibilityValue(isExpanded.wrappedValue ? "Expanded" : "Collapsed")
@@ -5347,7 +5375,12 @@ private final class ProgressPreviewView: UIView {
 
 
 /// Patch 471 (user, Dec 23, 2026): Body measurements —
-/// mockup A, always open below Progress photos. General /
+/// mockup A. Patch 475 (same day): no longer always open
+/// on the Progress tab — it sits behind its Bonus
+/// tracking pill, same as Progress photos, and this is
+/// the pushed page's content (the chrome carries the
+/// title, the pill carries the subline, so neither
+/// repeats here). General /
 /// Favorites tabs, measurement cards flanking the
 /// character, Waist-Hip Ratio underneath. Values are the
 /// latest reading per site across progress entries (sites
@@ -5421,26 +5454,17 @@ private struct BodyMeasurementsSection: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: PlatonLayout.gap) {
-            VStack(alignment: .leading, spacing: 1) {
-                Text("Body measurements")
-                    .font(.system(size: PlatonType.body, weight: .bold))
-                Text("See how your measurements change over time")
-                    .font(.system(size: PlatonType.sub, weight: .medium))
-                    .foregroundStyle(PlatonColor.muted)
-            }
-            PlatonCard {
-                VStack(spacing: PlatonLayout.gap) {
-                    PlatonSegmentControl(
-                        options: ["General", "Favorites"],
-                        selection: $tab, fillsWidth: true)
-                    if tab == "General" {
-                        generalLayout
-                    } else {
-                        favoritesLayout
-                    }
-                    waistHipCard
+        PlatonCard {
+            VStack(spacing: PlatonLayout.gap) {
+                PlatonSegmentControl(
+                    options: ["General", "Favorites"],
+                    selection: $tab, fillsWidth: true)
+                if tab == "General" {
+                    generalLayout
+                } else {
+                    favoritesLayout
                 }
+                waistHipCard
             }
         }
         .sheet(item: Binding(
