@@ -599,21 +599,40 @@ struct HydrationView: View {
             ? PlatonColor.amber
             : PlatonColor.muted
         let totalText: String = hydrationOzDisplayText(snap.totalOz)
-        // Patch 488 (mockup A): the bottle + stats group is
-        // centered in the card — equal spacers either side —
-        // instead of pinned left with the empty space all on
-        // the right. Bottle size, stats, card height and the
-        // Drinks position below are unchanged.
-        return HStack(spacing: 24) {
-            Spacer()
+        // Patch 489: the caption split for the right-hand
+        // column — same words `goalCaption` carries
+        // ("126 oz to go" / "Goal reached" / "6 oz over"),
+        // value over unit. The accessibility label below
+        // still reads the whole caption.
+        let remainingText: String = hydrationOzDisplayText(
+            max(0, snap.goalOz - snap.totalOz)
+        )
+        let captionValueText: String = snap.ozOverRounded > 0
+            ? snap.ozOverRounded.cleanNumber
+            : (goalMet ? "Goal" : remainingText)
+        let captionUnitText: String = snap.ozOverRounded > 0
+            ? "oz over"
+            : (goalMet ? "reached" : "oz to go")
+        // Patch 489: the bottle itself sits dead center in
+        // the card (Patch 488 centered the bottle + stats
+        // group, which still left the bottle left of
+        // center). The bottle is centered in the full card
+        // width by the ZStack, and the stats split either
+        // side of it — total on the left, to-go and percent
+        // on the right, in equal 104pt columns — so the
+        // bottle stays at its Patch 485 size (96x180)
+        // instead of shrinking to fit stats underneath.
+        // Card height and the Drinks position below are
+        // unchanged.
+        return ZStack {
             HydrationBottleView(
                 fraction: fraction,
                 fillColor: fillColor
             )
             .frame(width: 96, height: 180)
             .animation(PlatonMotion.spring, value: snap.totalOz)
-            VStack(alignment: .leading, spacing: 6) {
-                HStack(alignment: .lastTextBaseline, spacing: 4) {
+            HStack(spacing: 0) {
+                VStack(alignment: .center, spacing: 6) {
                     Text(totalText)
                         .font(.system(size: PlatonType.hero, weight: .bold).monospacedDigit())
                         .tracking(PlatonType.trackingHero)
@@ -625,16 +644,26 @@ struct HydrationView: View {
                         .tracking(PlatonType.trackingRow)
                         .foregroundStyle(PlatonColor.muted)
                 }
-                Text(snap.goalCaption)
-                    .font(.system(size: PlatonType.body, weight: .semibold))
-                    .foregroundStyle(captionColor)
-                PlatonChip(
-                    text: "\(percent)% of goal",
-                    color: chipColor,
-                    background: PlatonColor.linkSoft
-                )
+                .frame(width: 104)
+                Spacer()
+                VStack(alignment: .center, spacing: 6) {
+                    Text(captionValueText)
+                        .font(.system(size: PlatonType.hero, weight: .bold).monospacedDigit())
+                        .tracking(PlatonType.trackingHero)
+                        .contentTransition(.numericText())
+                        .animation(PlatonMotion.spring, value: snap.totalOz)
+                        .foregroundStyle(PlatonColor.text)
+                    Text(captionUnitText)
+                        .font(.system(size: PlatonType.body, weight: .semibold))
+                        .foregroundStyle(captionColor)
+                    PlatonChip(
+                        text: "\(percent)% of goal",
+                        color: chipColor,
+                        background: PlatonColor.linkSoft
+                    )
+                }
+                .frame(width: 104)
             }
-            Spacer()
         }
         // Patch 485.2: fixed and range sizing are separate
         // `frame` overloads — one call cannot mix
@@ -755,9 +784,10 @@ struct HydrationView: View {
                             }
                             // Patch 485 (mockup A, his pick):
                             // a water bottle that fills up
-                            // replaces the Patch 481/484 ring —
-                            // bottle left, stats right (total,
-                            // oz to go, % of goal). Same hero
+                            // replaces the Patch 481/484 ring.
+                            // Patch 489: bottle dead center,
+                            // stats either side (total left,
+                            // oz to go + % of goal right). Same hero
                             // area height, so the card still
                             // matches Nutrition and Drinks
                             // still starts where Meals starts.
