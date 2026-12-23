@@ -5758,6 +5758,49 @@ private struct MeasurementEditSheet: View {
 
     private var unitLabel: String { useMetricLength ? "cm" : "inch" }
 
+    /// Patch 478 (user, Dec 23, 2026, mockup D):
+    /// nudge buttons flanking the number step the
+    /// reading by exactly 0.01 for fine adjustment
+    /// after dragging the tape close. Snapped to
+    /// hundredths and clamped to the site range,
+    /// same value semantics as the tape itself.
+    private func nudge(by step: Double) {
+        let snapped = ((value + step) * 100).rounded() / 100
+        value = min(max(snapped, displayRange.lowerBound),
+                    displayRange.upperBound)
+    }
+
+    private func nudgeButton(symbol: String, step: Double,
+                             label: String) -> some View {
+        let atBound = step < 0
+            ? value <= displayRange.lowerBound
+            : value >= displayRange.upperBound
+        return Button {
+            nudge(by: step)
+        } label: {
+            VStack(spacing: 2) {
+                Image(systemName: symbol)
+                    .font(.system(size: 17, weight: .bold))
+                    .foregroundStyle(PlatonColor.accent)
+                    .frame(width: 44, height: 44)
+                    .background(PlatonColor.surfaceSecondary)
+                    .clipShape(Circle())
+                    .overlay(Circle().stroke(PlatonColor.glassLine,
+                                             lineWidth: 1))
+                Text("0.01")
+                    .font(.system(size: PlatonType.caption,
+                                  weight: .semibold))
+                    .foregroundStyle(PlatonColor.muted)
+                    .monospacedDigit()
+            }
+            .opacity(atBound ? 0.35 : 1)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(atBound)
+        .accessibilityLabel(label)
+    }
+
     /// Save this step, then walk to the next site. The
     /// session date carries over; the ruler restarts on
     /// the next site's latest reading.
@@ -5798,8 +5841,8 @@ private struct MeasurementEditSheet: View {
             .frame(height: 6)
             .accessibilityHidden(true)
             Text(nextSite == nil
-                 ? "Last one. Slide the tape to your measurement, then confirm."
-                 : "Slide the tape to your measurement. Confirm saves just this one; Next keeps measuring.")
+                 ? "Last one. Slide the tape to your measurement, tap minus or plus to fine-tune, then confirm."
+                 : "Slide the tape to your measurement, tap minus or plus to fine-tune. Confirm saves just this one; Next keeps measuring.")
                 .font(.system(size: PlatonType.sub, weight: .medium))
                 .foregroundStyle(PlatonColor.muted)
             // Patch 477 (user, Dec 23, 2026): the tape
@@ -5810,15 +5853,24 @@ private struct MeasurementEditSheet: View {
             // tick marks and a fixed center needle, so
             // you slide the tape under the needle like
             // reading a real tape measure.
-            HStack(alignment: .firstTextBaseline, spacing: 4) {
+            // Patch 478 (mockup D): minus/plus circles
+            // flank the number, 0.01 a tap, like the
+            // mockup he picked over plain tape (A).
+            HStack(alignment: .center, spacing: 4) {
+                nudgeButton(symbol: "minus", step: -0.01,
+                            label: "Decrease by 0.01 \(unitLabel)")
                 Spacer()
-                Text(String(format: "%.2f", value))
-                    .font(.system(size: PlatonType.hero, weight: .bold))
-                    .monospacedDigit()
-                Text(unitLabel)
-                    .font(.system(size: PlatonType.body, weight: .medium))
-                    .foregroundStyle(PlatonColor.muted)
+                HStack(alignment: .firstTextBaseline, spacing: 4) {
+                    Text(String(format: "%.2f", value))
+                        .font(.system(size: PlatonType.hero, weight: .bold))
+                        .monospacedDigit()
+                    Text(unitLabel)
+                        .font(.system(size: PlatonType.body, weight: .medium))
+                        .foregroundStyle(PlatonColor.muted)
+                }
                 Spacer()
+                nudgeButton(symbol: "plus", step: 0.01,
+                            label: "Increase by 0.01 \(unitLabel)")
             }
             MeasurementTapeRuler(
                 value: $value,
@@ -5867,7 +5919,10 @@ private struct MeasurementEditSheet: View {
         // above and below it in his screenshot.
         .frame(maxWidth: .infinity, maxHeight: .infinity,
                alignment: .topLeading)
-        .presentationDetents([.height(460), .large])
+        // Patch 478: 500, not 477's 460 — the nudge
+        // circles make the number row taller and the
+        // Clear button must stay inside the detent.
+        .presentationDetents([.height(500), .large])
         .background(PlatonField())
     }
 }
