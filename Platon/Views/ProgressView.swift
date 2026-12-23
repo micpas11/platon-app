@@ -37,6 +37,7 @@ private enum ProgressPage: Hashable {
     case bodyMeasurements
     case progressEntryForm(PersistentIdentifier?)
     case microSettings
+    case checkIns
     case checkIn
     case stepGoal
     case weightAnalysis
@@ -78,17 +79,10 @@ struct ProgressView: View {
     @State private var weightExpanded = false
     @State private var nutritionExpanded = false
     @State private var workoutsExpanded = false
-    /// Patch 390 (user, Dec 20, 2026): the Daily check-ins
-    /// trend joins the summary cards — collapsed by default,
-    /// header tap expands, tab return collapses (onAppear).
-    /// It was the one Progress section with no collapse state
-    /// at all, so its chart card always sat open.
-    @State private var dailyCheckInsExpanded = false
-    /// Patch 392 (user, Dec 20, 2026): weekly Check-ins joins
-    /// Daily check-ins as a collapsed Bonus tracking row —
-    /// same card-row font/color as Steps/Progress photos,
-    /// not a big section header. Tab return collapses it.
-    @State private var checkInsExpanded = false
+    // Patch 486 (user, Dec 23, 2026): Daily check-ins and
+    // weekly Check-ins are one "Check-ins" Bonus tracking
+    // pill that pushes its own page (mockup A) — no expand
+    // state on the tab root any more.
     @State private var path: [ProgressPage] = []
     /// Patch 206 (W4-27): marks a pushed page so root `onAppear`
     /// can tell a pop (keep section state) from a tab return
@@ -515,8 +509,8 @@ struct ProgressView: View {
 
                     // Bonus Tracking: eyebrow header (reference),
                     // then Steps, Progress photos, Body
-                    // measurements, Daily check-ins, and
-                    // Check-ins rows (Patches 392, 475).
+                    // measurements, and Check-ins rows
+                    // (Patches 392, 475, 486).
                     Text("BONUS TRACKING")
                         .platonEyebrow()
                     VStack(spacing: PlatonLayout.gap) {
@@ -551,40 +545,20 @@ struct ProgressView: View {
                             systemImage: "ruler") {
                             path.append(.bodyMeasurements)
                         }
-                        // Patch 392 (user, Dec 20, 2026): Daily
-                        // check-ins and Check-ins are Bonus
-                        // tracking rows now — collapsed pills/
-                        // rows matching Steps/Progress photos
-                        // (icon tile, body-bold title, muted
-                        // subline), replacing the big white
-                        // section headers that sat below.
-                        bonusToggleRow(
-                            title: "Daily check-ins",
-                            subtitle: "Soreness and sleep trend",
-                            systemImage: "checkmark.circle",
-                            isExpanded: $dailyCheckInsExpanded)
-                        if dailyCheckInsExpanded {
-                            // Patch 275 trend; AnyView boundary
-                            // keeps the root body shallow.
-                            AnyView(DailyCheckInTrendCard(
-                                entries: dailyCheckInHistory(from: dailyCheckInHistoryRaw)))
-                        }
-                        bonusToggleRow(
+                        // Patch 486 (user, Dec 23, 2026, mockup
+                        // A): Daily check-ins + weekly
+                        // Check-ins combine into one
+                        // "Check-ins" pill, same as Progress
+                        // photos / Body measurements — it
+                        // opens its own window, it does not
+                        // expand here. Inside: daily
+                        // soreness/sleep chart on top, weekly
+                        // verdict below.
+                        bonusLinkRow(
                             title: "Check-ins",
-                            subtitle: checkIns.isEmpty
-                                ? "No weekly check-ins yet"
-                                : "Most recent weekly check-in",
-                            systemImage: "calendar",
-                            isExpanded: $checkInsExpanded)
-                        if checkInsExpanded {
-                            if checkIns.isEmpty {
-                                PlatonEmptyState(message: "No check-ins yet. Weekly check-ins start from the Dashboard row when one is due.", compact: true, showsIcon: false)
-                            } else if let latest = checkIns.first {
-                                // Patch 391: most recent only;
-                                // prior ones discarded from
-                                // display, records untouched.
-                                checkInHistoryRow(latest)
-                            }
+                            subtitle: "Daily soreness & sleep · weekly calories",
+                            systemImage: "checkmark.circle") {
+                            path.append(.checkIns)
                         }
                     }
                 }
@@ -603,24 +577,6 @@ struct ProgressView: View {
             .overlay {
                 tileInfoDialogs
             }
-            .confirmationDialog("Delete this check-in?", isPresented: Binding(
-                get: { checkInRecordToDelete != nil },
-                set: { if !$0 { checkInRecordToDelete = nil } }
-            ), titleVisibility: .visible) {
-                Button("Delete check-in", role: .destructive) {
-                    if let record = checkInRecordToDelete {
-                        modelContext.delete(record)
-                        // Patch 295: failure rolls back and
-                        // the MainTabView alert shows (no
-                        // sheet is up here).
-                        _ = modelContext.platonSaveChecked()
-                    }
-                    checkInRecordToDelete = nil
-                }
-                Button("Cancel", role: .cancel) { checkInRecordToDelete = nil }
-            } message: {
-                Text("This check-in record will be removed. Your calorie target does not change.")
-            }
             .onAppear {
                 // Collapsed-by-default on TAB return (P-05 +
                 // Patch 206 W4-27): popping back from a pushed
@@ -633,11 +589,9 @@ struct ProgressView: View {
                     weightExpanded = false
                     nutritionExpanded = false
                     workoutsExpanded = false
-                    // Patch 390: daily check-in trend too.
-                    // Patch 392: weekly Check-ins row too.
-                    dailyCheckInsExpanded = false
-                    checkInsExpanded = false
                     // Patch 301: check-in rows collapse too.
+                    // Patch 486: the combined Check-ins page
+                    // is pushed, so no root expand state.
                     expandedCheckInIDs = []
                     weightRange = "14d"
                     macroChartMetric = .calories
@@ -691,6 +645,15 @@ struct ProgressView: View {
                 case .microSettings:
                     MicroSettingsPage(selected: selectedMicrosBinding)
                         .platonSheetTopChrome(title: "Micro consumption")
+                case .checkIns:
+                    // Patch 486: combined Check-ins page —
+                    // daily chart on top, weekly verdict
+                    // below (mockup A), in its own window.
+                    // AnyView boundary keeps the destination
+                    // switch shallow (Patch 100.8).
+                    AnyView(combinedCheckInsPage)
+                        .platonPushedPage()
+                        .platonSheetTopChrome(title: "Check-ins")
                 case .checkIn:
                     CheckInPage(profile: profile, weighIns: weighIns.map { (date: $0.date, weightLbs: $0.weightLbs) }, weighInDates: weighIns.map(\.date), estimatedTDEE: estimatedTDEE, editingRecord: editingCheckInRecord)
                         .platonSheetTopChrome(title: "Weekly check-in")
@@ -736,6 +699,52 @@ struct ProgressView: View {
             }
         }
         .platonInstantTransition(value: path) // Patch 332: full path, same-count swaps cut too
+    }
+
+    /// Patch 486 (user, Dec 23, 2026, mockup A): the
+    /// combined Check-ins page. Daily soreness/sleep chart
+    /// on top, weekly check-in verdict below under its
+    /// eyebrow — the same cards the two Bonus tracking
+    /// rows used to expand in place, now in their own
+    /// window behind one "Check-ins" pill. The delete
+    /// confirmation lives here, not on the tab root: the
+    /// weekly row's trash is only reachable on this page,
+    /// and a dialog on the hidden root would not present
+    /// over the pushed page. Edit (pencil) pushes the
+    /// weekly check-in flow on top of this page, so back
+    /// returns here.
+    private var combinedCheckInsPage: some View {
+        VStack(alignment: .leading, spacing: PlatonLayout.gap) {
+            AnyView(DailyCheckInTrendCard(
+                entries: dailyCheckInHistory(from: dailyCheckInHistoryRaw)))
+            Text("WEEKLY CHECK-IN")
+                .platonEyebrow()
+            if checkIns.isEmpty {
+                PlatonEmptyState(message: "No check-ins yet. Weekly check-ins start from the Dashboard row when one is due.", compact: true, showsIcon: false)
+            } else if let latest = checkIns.first {
+                // Patch 391: most recent only; prior ones
+                // discarded from display, records untouched.
+                checkInHistoryRow(latest)
+            }
+        }
+        .confirmationDialog("Delete this check-in?", isPresented: Binding(
+            get: { checkInRecordToDelete != nil },
+            set: { if !$0 { checkInRecordToDelete = nil } }
+        ), titleVisibility: .visible) {
+            Button("Delete check-in", role: .destructive) {
+                if let record = checkInRecordToDelete {
+                    modelContext.delete(record)
+                    // Patch 295: failure rolls back and
+                    // the MainTabView alert shows (no
+                    // sheet is up here).
+                    _ = modelContext.platonSaveChecked()
+                }
+                checkInRecordToDelete = nil
+            }
+            Button("Cancel", role: .cancel) { checkInRecordToDelete = nil }
+        } message: {
+            Text("This check-in record will be removed. Your calorie target does not change.")
+        }
     }
 
     /// Patch 301: one check-in history row as a visual
@@ -1249,10 +1258,10 @@ struct ProgressView: View {
     /// in font and color instead of reading as a big
     /// section header. Patch 475: Progress photos and
     /// Body measurements build their pill from this same
-    /// label, so the two are identical by construction,
-    /// not by copy. Toggle rows point the chevron down
-    /// (rotating up when expanded); link rows point it
-    /// right, like every pushed page.
+    /// label, so they are identical by construction, not
+    /// by copy. Link rows point the chevron right, like
+    /// every pushed page. (Patch 486 removed the last
+    /// toggle rows — Check-ins pushes its page too.)
     private func bonusRowLabel(
         title: String,
         subtitle: String,
@@ -1294,9 +1303,9 @@ struct ProgressView: View {
     }
 
     /// Patch 475 (user, Dec 23, 2026): a Bonus tracking
-    /// pill that pushes its page — Progress photos and
-    /// Body measurements. Same label as the toggle rows
-    /// below; chevron right because it navigates.
+    /// pill that pushes its page — Progress photos, Body
+    /// measurements, and (Patch 486) Check-ins. Chevron
+    /// right because it navigates.
     private func bonusLinkRow(
         title: String,
         subtitle: String,
@@ -1313,30 +1322,6 @@ struct ProgressView: View {
                 chevronSystemImage: "chevron.right")
         }
         .buttonStyle(.plain)
-    }
-
-    /// Patch 392: Daily check-ins and Check-ins expand in
-    /// place under their pill. Chevron points down
-    /// collapsed, up expanded.
-    private func bonusToggleRow(
-        title: String,
-        subtitle: String,
-        systemImage: String,
-        isExpanded: Binding<Bool>
-    ) -> some View {
-        Button {
-            isExpanded.wrappedValue.toggle()
-        } label: {
-            bonusRowLabel(
-                title: title,
-                subtitle: subtitle,
-                systemImage: systemImage,
-                chevronSystemImage: "chevron.down",
-                chevronRotation: isExpanded.wrappedValue ? 180 : 0)
-        }
-        .buttonStyle(.plain)
-        .accessibilityValue(isExpanded.wrappedValue ? "Expanded" : "Collapsed")
-        .accessibilityHint(isExpanded.wrappedValue ? "Tap to collapse" : "Tap to expand")
     }
 
     private var stepsRow: some View {
@@ -6178,8 +6163,8 @@ private struct DailyCheckInTrendCard: View {
     }
 
     var body: some View {
-        // Patch 392: expanded content only — the Bonus
-        // tracking row above is the collapsed pill/toggle.
+        // Patch 392/486: chart content only — it sits at
+        // the top of the combined Check-ins page.
         if recent.isEmpty {
             PlatonEmptyState(
                 message: "No daily check-ins yet. Answer the Dashboard check-in and your soreness and sleep trend will show here.",
