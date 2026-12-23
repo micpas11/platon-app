@@ -3819,12 +3819,17 @@ struct MuscleFigureBlockView: View {
 }
 
 /// Patch 306: one muscle-coverage summary row — name, clean
-/// value, capped bar. Over target (e.g. Back at 32.5 weighted
+/// value, bar. Over target (e.g. Back at 32.5 weighted
 /// sets) the bar simply sits full in volt with a check and
 /// the value reads "32.5 sets"; under target it reads
-/// "6.5 / 10" with the bar part-full. No "32.5 of 10" text,
-/// no ten-pip row. Counts are the existing weighted shares
-/// (primary 1.0, secondary 0.5 per set).
+/// "6.5 / 10". No "32.5 of 10" text. Counts are the
+/// existing weighted shares (primary 1.0, secondary 0.5
+/// per set — the .5s Michael asked about Dec 22, 2026).
+/// Patch 460 (Michael, Dec 22, 2026): the bar is ten
+/// segments, one per set in the target, reference-style,
+/// so the empty segments are the sets left for that
+/// muscle at a glance. A part segment fills part-way, so
+/// 6.5 reads six full segments and one half.
 /// Patch 429: one coverage glow inside the muscle figure.
 private struct CoverageHeatSpot {
     var id: Int
@@ -3862,18 +3867,31 @@ private struct MuscleCoverageRowView: View {
                     .lineLimit(1)
                     .fixedSize(horizontal: true, vertical: false)
             }
-            // PlatonBar caps its fill at full (barFill clamps
-            // to 0...1), so 32.5/10 can never overflow.
-            PlatonBar(
-                value: count,
-                topOfRange: 10,
-                fillColor: targetMet ? PlatonColor.volt : PlatonColor.accent,
-                height: 6
-            )
+            // Patch 460: ten segments, one per target set.
+            // Each segment fills by clamp(count - index), so
+            // over-target counts sit all-full and can never
+            // overflow, and a .5 secondary share half-fills
+            // its segment. Empty segments = sets left.
+            HStack(spacing: 3) {
+                ForEach(0..<10, id: \.self) { index in
+                    let fill = min(1, max(0, count - Double(index)))
+                    GeometryReader { geo in
+                        ZStack(alignment: .leading) {
+                            RoundedRectangle(cornerRadius: 5, style: .continuous)
+                                .fill(PlatonColor.remainder)
+                            RoundedRectangle(cornerRadius: 5, style: .continuous)
+                                .fill(targetMet ? PlatonColor.volt : PlatonColor.accent)
+                                .frame(width: geo.size.width * CGFloat(fill))
+                        }
+                        .clipShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
+                    }
+                    .frame(height: 16)
+                }
+            }
         }
         .padding(.vertical, 7)
         .accessibilityElement(children: .combine)
-        .accessibilityLabel("\(name), \(count.cleanNumber) weighted sets\(targetMet ? ", target met" : " of 10")")
+        .accessibilityLabel("\(name), \(count.cleanNumber) weighted sets\(targetMet ? ", target met" : " of 10, \((10 - count).cleanNumber) sets left")")
     }
 }
 
