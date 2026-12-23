@@ -663,7 +663,7 @@ struct ProgressView: View {
                     // launch); the destination then swaps
                     // to the goal picker on its own.
                     if let profile {
-                        GoalPickerPage(profile: profile).platonSheetTopChrome(title: "Goal")
+                        GoalPickerPage(profile: profile).platonSheetTopChrome(title: "Change goal")
                     } else {
                         VStack(alignment: .leading, spacing: PlatonLayout.gap) {
                             PlatonEmptyState(message: "No profile yet, so there is no goal to change.", compact: true, showsIcon: false)
@@ -1574,31 +1574,52 @@ func uniformActiveDayStarts(
     )
 }
 
+/// Patch 461 (user, Dec 22, 2026): guided goal-change flow,
+/// mockup A — "what matters most" (using the DEXA already on
+/// file instead of re-asking body fat) → suggestion with the
+/// reason, including the honest lean warning → pace cards →
+/// new-targets preview → Accept. Logic/flow only from the
+/// reference video; Platón style, Platón pace presets, and
+/// Platón's own target engine throughout. Nothing writes to
+/// the profile until Accept, and Accept keeps the old page's
+/// contract: goal/pace/activity together, custom target
+/// preserved and disclosed, checked save, stay on failure.
 private struct GoalPickerPage: View {
     var profile: Profile
     @Environment(\.dismiss) private var dismiss
     @Environment(\.modelContext) private var modelContext
+    @Query(sort: \WeighIn.date) private var weighIns: [WeighIn]
+    @Query(sort: \ActivityLog.date, order: .reverse) private var activities: [ActivityLog]
+    @Query(sort: \DEXAResult.date, order: .reverse) private var dexaResults: [DEXAResult]
+
+    /// 0 priority, 1 suggestion, 2 pace, 3 targets preview.
+    /// Maintain skips the pace step (it has no pace).
+    @State private var step = 0
+    @State private var priority: Goal?
     @State private var goal: Goal = .maintain
     @State private var pace = ""
     // Patch 393: activity moved here with goal/pace when the
-    // duplicate Settings → Your goal row was removed.
+    // duplicate Settings → Your goal row was removed. Patch
+    // 461 keeps it editable on the preview step instead of
+    // asking up front (mockup A: only ask if missing, and it
+    // never is — the profile always carries a level).
     @State private var activityLevel: ActivityLevel = .moderate
+    @State private var showActivityEditor = false
+    @State private var seeded = false
+    /// Which goal the current pace draft was prepared for,
+    /// so stepping back and forth keeps a custom pace.
+    @State private var paceGoal: Goal?
 
-    /// Patch 105: keyboard lift state, mirroring Patch 104.3's
-    /// `AddFoodView` wiring — the shared
-    /// `KeyboardOverlapReader` reports the overlap and whether
-    /// the keyboard is up; visibility is driven by keyboard-up,
-    /// never by the lift (the container shrinks to the
-    /// keyboard's top edge in sheet flows, so the steady-state
-    /// overlap reads zero).
+    /// Patch 105: keyboard lift state for the custom-pace
+    /// field, mirroring the old one-page picker.
     @State private var goalKeyboardHeight: CGFloat = 0
     @State private var isGoalKeyboardUp = false
 
-    /// The floating pills' lift: the reported overlap, with
-    /// the same 0.5pt threshold Patch 104.3 uses.
     private var goalKeyboardLift: CGFloat {
         goalKeyboardHeight > 0.5 ? goalKeyboardHeight : 0
     }
+
+    // MARK: Draft pace (unchanged rules from the old page)
 
     /// Preset paces per goal. Maintain has no pace at all.
     private var presetPaces: [Double] {
@@ -1609,8 +1630,27 @@ private struct GoalPickerPage: View {
         }
     }
 
+    /// The middle preset is the balanced pick (mockup A).
+    private var recommendedPace: Double? {
+        presetPaces.count == 3 ? presetPaces[1] : presetPaces.first
+    }
+
+    private func paceSubtitle(for preset: Double) -> String {
+        let base: String
+        switch (goal, preset) {
+        case (.loseFat, 0.5): base = "Steady"
+        case (.loseFat, 1.0): base = "Balanced"
+        case (.loseFat, _): base = "Fast — harder to hold"
+        case (.leanBulk, 0.25): base = "Slowest fat gain"
+        case (.leanBulk, 0.5): base = "Balanced"
+        case (.leanBulk, _): base = "Faster, more fat"
+        case (.maintain, _): base = ""
+        }
+        return preset == recommendedPace ? "\(base) · Recommended" : base
+    }
+
     /// Patch 206 (F157): pace is typed/shown in the profile's
-    /// weight unit; storage stays lbs/week. Cap is 2.0 lb/week.
+    /// weight unit; storage stays lbs/week.
     private var isMetricWeight: Bool { profile.unitsWeight == .kilograms }
     private var paceUnit: String { isMetricWeight ? "kg" : "lbs" }
     private func displayPace(_ lbsPerWeek: Double) -> Double {
@@ -1642,205 +1682,606 @@ private struct GoalPickerPage: View {
         }
     }
 
-    var body: some View {
-        // Pushed-page chrome: shared `platonPushedPage()` (UH-1/UM-31)
-        // (ScrollView + margin + 96pt clearance over the glass field).
-        // No Cancel toolbar item (UM-22): pushed page, the chrome
-        // bar's back circle is the exit; Save below is the
-        // draft-commit action and stays.
-            VStack(spacing: PlatonLayout.gapRow) {
-                    ForEach([Goal.loseFat, Goal.maintain, Goal.leanBulk], id: \.self) { option in
-                        PlatonOptionRow(
-                            label: option.label,
-                            isSelected: goal == option,
-                            action: {
-                                goal = option
-                                if option == .maintain {
-                                    // Clear the in-sheet pace too, so
-                                    // switching back does not resurrect it.
-                                    pace = ""
-                                }
-                            },
-                            selectedFill: PlatonColor.linkSoft2,
-                            selectedBorderColor: PlatonColor.accent,
-                            checkmarkColor: PlatonColor.voltInk
-                        )
-                    }
-                    if goal != .maintain {
-                        VStack(alignment: .leading, spacing: 0) {
-                            Text("Pace")
-                                .font(.system(size: PlatonType.sub, weight: .semibold))
-                                .foregroundStyle(PlatonColor.muted)
-                                .padding(.bottom, 8)
-                            VStack(spacing: PlatonLayout.gapRow) {
-                                ForEach(presetPaces, id: \.self) { preset in
-                                    PlatonOptionRow(
-                                        label: "\(displayPace(preset).cleanNumber) \(paceUnit)/week",
-                                        isSelected: paceLbsValue == preset,
-                                        action: { pace = String(displayPace(preset)) },
-                                        selectedFill: PlatonColor.linkSoft2,
-                                        selectedBorderColor: PlatonColor.accent,
-                                        checkmarkColor: PlatonColor.voltInk
-                                    )
-                                }
-                            }
-                            HStack(spacing: PlatonLayout.gap) {
-                                Text("Custom pace")
-                                    .font(.system(size: PlatonType.body, weight: .semibold))
-                                Spacer()
-                                PlatonPInput(placeholder: "0.5", text: $pace, width: 84)
-                                PlatonUnitPill(text: "\(paceUnit)/wk")
-                            }
-                            .padding(.top, 12)
-                        }
-                        .padding(.top, 15)
-                        if paceOverCap {
-                            // Patch 206 (W4-24): over-cap pace is
-                            // REJECTED (Save disables), never
-                            // silently clamped to 2.0 on save.
-                            Text("Pace can't be over \(displayPace(paceCap).cleanNumber) \(paceUnit) per week for this goal — lower it to save.")
-                                .font(.system(size: PlatonType.sub, weight: .semibold))
-                                .foregroundStyle(PlatonColor.danger)
-                        } else if paceTooSmall {
-                            Text("Pace needs to be at least \(displayPace(0.1).cleanNumber) \(paceUnit) per week.")
-                                .font(.system(size: PlatonType.sub, weight: .semibold))
-                                .foregroundStyle(PlatonColor.danger)
-                        } else if paceInvalid {
-                            // Patch 295: empty / zero / unreadable
-                            // pace disabled Save silently.
-                            Text("Enter a pace between \(displayPace(0.1).cleanNumber) and \(displayPace(paceCap).cleanNumber) \(paceUnit) per week, or pick one above.")
-                                .font(.system(size: PlatonType.sub, weight: .semibold))
-                                .foregroundStyle(PlatonColor.danger)
-                        }
-                    }
-                    // Patch 393: activity level lives with goal
-                    // and pace here now that Settings no longer
-                    // duplicates this page.
-                    VStack(alignment: .leading, spacing: PlatonLayout.gapRow) {
-                        Text("Activity level")
-                            .font(.system(size: PlatonType.sub, weight: .semibold))
-                            .foregroundStyle(PlatonColor.muted)
-                        Text("Your typical week, workouts included. This sets your starting calorie burn estimate — logged steps and cardio refine it once a week of data exists, and the weekly check-in corrects it from your weight trend.")
-                            .font(.system(size: PlatonType.sub, weight: .medium))
-                            .foregroundStyle(PlatonColor.muted)
-                        ForEach(ActivityLevel.allCases, id: \.self) { option in
-                            PlatonOptionRow(
-                                label: option.label,
-                                subtitle: activityOptionSubtitle(for: option),
-                                isSelected: activityLevel == option,
-                                action: { activityLevel = option },
-                                selectedFill: PlatonColor.linkSoft2,
-                                selectedBorderColor: PlatonColor.accent,
-                                checkmarkColor: PlatonColor.voltInk,
-                                checkmarkSize: 15
-                            )
-                        }
-                    }
-                    .padding(.top, 15)
-                    // Patch 393: keep the custom-target disclosure
-                    // the removed Settings goal page carried.
-                    if let custom = profile.customCalorieCenter, custom.isFinite,
-                       (800...8000).contains(custom) {
-                        Text("Custom target active: \(cappedInt(custom)) Cal. Changing your goal updates the recommendation and check-in pace, but your custom target stays until you change it in Nutrition targets or accept a check-in adjustment.")
-                            .font(.system(size: PlatonType.sub, weight: .semibold))
-                            .foregroundStyle(PlatonColor.amber)
-                    }
-                    goalSaveButton
-                        // Patch 105: one combined disabled call (a
-                        // second `.disabled` would be shadowed) —
-                        // the button stays in the layout, invisible
-                        // and untappable, while the keyboard is up,
-                        // so the content size never jumps; the
-                        // floating copy above the keyboard is the
-                        // live one.
-                        .disabled(paceInvalid || isGoalKeyboardUp)
-                        .opacity(isGoalKeyboardUp ? 0 : 1)
-                        .accessibilityHidden(isGoalKeyboardUp)
-                }
-            .platonPushedPage()
-            // Patch 105: the keyboard's overlap with this page
-            // and whether the keyboard is up at all, reported by
-            // `KeyboardOverlapReader` (AddFoodView.swift) from
-            // UIKit's keyboard layout guide — no frame
-            // measurement, no coordinate-space assumption.
-            // Visibility is driven by keyboard-up (see
-            // `isGoalKeyboardUp`): the container shrinks to the
-            // keyboard's top edge, so the overlap alone reads
-            // zero once the keyboard settles. These modifiers
-            // sit after `.platonPushedPage()` so they attach
-            // to the page's ScrollView, not the scroll content.
-            .background(KeyboardOverlapReader(overlap: $goalKeyboardHeight, isKeyboardUp: $isGoalKeyboardUp))
-            // Patch 105: the floating copy of the Save button
-            // plus the Done pill, offset to sit directly above
-            // the keyboard — the reported overlap plus a 12pt
-            // gap — with the page margin on the sides. Both
-            // exist only while the keyboard is up; with the
-            // keyboard down the in-flow button is the only one.
-            // `.offset` (not padding) carries the lift, so only
-            // the buttons' own rects are tappable. No toolbar
-            // of any kind — the Patch 91.7 ban stands.
-            .overlay(alignment: .bottom) {
-                if isGoalKeyboardUp {
-                    HStack(alignment: .bottom, spacing: 10) {
-                        goalSaveButton
-                            .disabled(paceInvalid)
-                        goalDonePill
-                    }
-                    .padding(.horizontal, PlatonLayout.margin)
-                    .offset(y: -(goalKeyboardLift + 12))
-                    .transition(.identity) // Patch 364: no cross-fade ghost
-                    // Patch 252: lift animation scoped to the floating
-                    // button(s) — container-level animation (Patch 104.3/105)
-                    // cross-faded scroll content while the keyboard settled,
-                    // ghosting/duplicating rows and the in-flow button
-                    // (user videos Dec 15, 2026; same root as Patch 129).
-                    .animation(PlatonMotion.keyboard, value: goalKeyboardLift)
-                }
-            }
-            .onAppear {
-                    goal = profile.goal
-                    activityLevel = profile.activityLevel
-                    // A stored pace of 0 means Maintain cleared it:
-                    // start blank instead of resurrecting it.
-                    pace = profile.paceLbsPerWeek == 0 ? "" : String(displayPace(profile.paceLbsPerWeek))
-                }
+    // MARK: On-file evidence + suggestion
+
+    /// The weight the target math may use (rolling median,
+    /// 3+ weigh-in days in the last 7) — same source as the
+    /// Progress root, never the setup weight.
+    private var calculationWeight: Double? {
+        Platon.tdeeWeight(
+            weighIns: weighIns.map { (date: $0.date, weightLbs: $0.weightLbs) },
+            endDate: Date()
+        )
     }
 
-    /// The "Save" button (Patch 105): the draft-commit action,
-    /// shared verbatim between the in-flow copy and the
-    /// floating copy. The disabled state is applied per copy
-    /// (the in-flow copy also hides while the keyboard is up).
-    private var goalSaveButton: some View {
-        Button("Save") {
-            // Patch 374: goal/pace changes preserve a custom /
-            // check-in target (disclosed on the goal page);
-            // deleting it here silently jumped the target.
-            profile.goal = goal
-            profile.activityLevel = activityLevel
-            if goal == .maintain {
-                // Clear the stored pace: switching to
-                // Maintain leaves no stale pace to
-                // resurrect when switching back.
-                profile.paceLbsPerWeek = 0
-            } else if let paceLbsValue, paceLbsValue > 0, !paceOverCap, !paceTooSmall {
-                profile.paceLbsPerWeek = paceLbsValue
-            }
-            // Patch 295: stay on the page when the save
-            // fails (draft intact, alert visible).
-            guard modelContext.platonSaveChecked() else { return }
-            dismiss()
+    /// Latest past DEXA carrying a body-fat reading. A
+    /// future-dated scan is a booking, not evidence.
+    private var latestDexa: DEXAResult? {
+        dexaResults.first { result in
+            result.date <= Date()
+                && (result.bodyFatPct.map { $0.isFinite && (1...70).contains($0) } ?? false)
         }
-        .platonPrimary()
     }
 
-    /// The floating Done pill (Patch 105): capsule styling
-    /// matching Patch 104.3's pills. The pace field is a
-    /// `PlatonPInput` with no focus binding exposed, so the
-    /// pill uses the global resign action; it never saves.
+    private var bodyFatPct: Double? { latestDexa?.bodyFatPct }
+
+    /// Sex-aware body-fat bands for the suggestion only.
+    /// Lean: at/below 12% (male) / 20% (female) a further
+    /// deficit mostly costs hunger, energy, and training
+    /// quality. High: at/above 25% / 35% losing first
+    /// usually beats bulking into it. Unknown sex makes no
+    /// body-composition claim at all.
+    private var isLean: Bool {
+        guard let bodyFatPct else { return false }
+        switch profile.sex {
+        case .male: return bodyFatPct <= 12
+        case .female: return bodyFatPct <= 20
+        case nil: return false
+        }
+    }
+
+    private var isHighBodyFat: Bool {
+        guard let bodyFatPct else { return false }
+        switch profile.sex {
+        case .male: return bodyFatPct >= 25
+        case .female: return bodyFatPct >= 35
+        case nil: return false
+        }
+    }
+
+    private var priorityGoal: Goal { priority ?? profile.goal }
+
+    private enum GoalWarning {
+        case leanLoseFat
+        case highBuildMuscle
+    }
+
+    private var warning: GoalWarning? {
+        if priorityGoal == .loseFat, isLean { return .leanLoseFat }
+        if priorityGoal == .leanBulk, isHighBodyFat { return .highBuildMuscle }
+        return nil
+    }
+
+    /// The goal the suggestion screen leads with. Without a
+    /// warning it is the priority the user just picked —
+    /// the app explains the fit, it does not overrule.
+    private var suggestedGoal: Goal {
+        switch warning {
+        case .leanLoseFat: return .maintain
+        case .highBuildMuscle: return .loseFat
+        case nil: return priorityGoal
+        }
+    }
+
+    private func goalDisplayName(_ value: Goal) -> String {
+        switch value {
+        case .loseFat: return "Lose fat"
+        case .maintain: return "Maintain"
+        case .leanBulk: return "Build muscle"
+        }
+    }
+
+    private func goalSubtitle(_ value: Goal) -> String {
+        let base: String
+        switch value {
+        case .leanBulk: base = "Lean bulk — a slow surplus"
+        case .loseFat: base = "A steady deficit"
+        case .maintain: base = "Hold weight, keep training"
+        }
+        return value == profile.goal ? "\(base) · Current goal" : base
+    }
+
+    private var bodyFatText: String? {
+        bodyFatPct.map { String(format: "%.1f%%", $0) }
+    }
+
+    private var suggestionTitle: String {
+        switch warning {
+        case .leanLoseFat: return "You're already lean"
+        case .highBuildMuscle: return "Lose fat first fits better"
+        case nil:
+            switch suggestedGoal {
+            case .leanBulk: return "Build muscle fits you best"
+            case .loseFat: return "Lose fat fits you best"
+            case .maintain: return "Maintain fits you best"
+            }
+        }
+    }
+
+    private var suggestionWhy: String {
+        switch warning {
+        case .leanLoseFat:
+            return "Your DEXA on file reads \(bodyFatText ?? "lean") body fat. Cutting from here usually means more hunger, lower energy, and harder training for very little visible change. Maintaining lets you train hard and hold what you built — and you can still lose fat if you want to."
+        case .highBuildMuscle:
+            return "Your DEXA on file reads \(bodyFatText ?? "high") body fat. A surplus now adds fat faster than muscle. Losing first, then building from a leaner start, usually lands better — and you can still build now if you want to."
+        case nil:
+            switch suggestedGoal {
+            case .leanBulk:
+                if let bodyFatText {
+                    return "At \(bodyFatText) body fat on your DEXA, a slow surplus adds muscle with little fat. Expect months, not weeks — the pace step keeps the gain lean."
+                }
+                return "A slow surplus adds muscle with little fat. Expect months, not weeks — the pace step keeps the gain lean."
+            case .loseFat:
+                if let bodyFatText {
+                    return "At \(bodyFatText) body fat on your DEXA, a steady deficit has room to work. The pace step sets how fast, and the weekly check-in corrects the target from your weight trend."
+                }
+                return "A steady deficit, set by the pace step. The weekly check-in corrects the target from your weight trend as you go."
+            case .maintain:
+                return "Eating at your burn holds your weight while training keeps progressing. The weekly check-in still watches the trend and flags drift."
+            }
+        }
+    }
+
+    // MARK: Targets preview (Platón's own engine, draft inputs)
+
+    /// Draft TDEE: the same blended model the live tabs use
+    /// (Mifflin-St Jeor × activity, raised by measured
+    /// steps/cardio), priced with the DRAFT activity level
+    /// so the preview never mutates the profile to compute.
+    private var draftTDEE: Double? {
+        guard let sex = profile.sex,
+              let age = profile.effectiveAgeYears, (1...120).contains(age),
+              let height = profile.heightInches, height.isFinite, (24...96).contains(height),
+              let weight = calculationWeight, weight.isFinite, (50...600).contains(weight)
+        else { return nil }
+        let bmr = bmrMifflin(sex: sex, ageYears: age, heightInches: height, weightLbs: weight)
+        let fetched = PlatonTargets.fetchedMeasuredInputs(profile: profile)
+        let cardio = groupCardioCaloriesByDay(activities: activities.map {
+            (date: $0.date, kind: $0.kind, calories: $0.calories)
+        })
+        let measured = measuredActivityCalories(
+            cardioCaloriesByDay: cardio,
+            stepsByDay: fetched?.steps ?? [:],
+            weightLbs: weight,
+            endDate: Date(),
+            windowDays: 28,
+            stepOverlapCaloriesByDay: fetched?.overlap
+        )
+        return blendedTDEE(bmr: bmr, pickerFactor: activityFactor(activityLevel), measured: measured).tdee
+    }
+
+    /// Recommended centre for the draft goal/pace — the
+    /// same `calorieTargetCenter` the live recommendation
+    /// uses, floor and pace ceiling included.
+    private var draftCenter: Double? {
+        guard let draftTDEE else { return nil }
+        return Double(calorieTargetCenter(
+            tdee: draftTDEE,
+            goal: goal,
+            paceLbsPerWeek: goal == .maintain ? 0 : (paceLbsValue ?? 0),
+            weightLbs: calculationWeight,
+            sex: profile.sex
+        ))
+    }
+
+    private var draftMacros: (protein: Int, carbs: Int, fat: Int)? {
+        guard let draftCenter, let weight = calculationWeight else { return nil }
+        return recommendedMacroTargets(
+            calorieCenter: cappedInt(draftCenter),
+            weightLbs: weight,
+            goal: goal
+        )
+    }
+
+    private var currentCenter: Double? {
+        PlatonTargets.calorieCenter(profile: profile, weightLbs: calculationWeight)
+    }
+
+    private func rangeText(_ center: Double) -> String {
+        "\(cappedInt(center - 50))–\(cappedInt(center + 50)) Cal"
+    }
+
+    private var customTarget: Double? {
+        guard let custom = profile.customCalorieCenter, custom.isFinite,
+              (800...8000).contains(custom) else { return nil }
+        return custom
+    }
+
+    // MARK: Flow actions
+
+    private func chooseGoal(_ chosen: Goal) {
+        goal = chosen
+        if chosen == .maintain {
+            pace = ""
+            step = 3
+        } else {
+            preparePace(for: chosen)
+            step = 2
+        }
+    }
+
+    /// Same goal as stored keeps its pace; a new goal starts
+    /// at the balanced preset instead of inheriting a pace
+    /// priced for the other direction.
+    private func preparePace(for chosen: Goal) {
+        if paceGoal == chosen, let paceLbsValue,
+           paceLbsValue >= 0.1,
+           paceLbsValue <= paceCeilingLbsPerWeek(for: chosen) {
+            return
+        }
+        paceGoal = chosen
+        if chosen == profile.goal,
+           profile.paceLbsPerWeek >= 0.1,
+           profile.paceLbsPerWeek <= paceCeilingLbsPerWeek(for: chosen) {
+            pace = String(displayPace(profile.paceLbsPerWeek))
+        } else if let recommended = recommendedPace {
+            pace = String(displayPace(recommended))
+        }
+    }
+
+    private func acceptGoal() {
+        // Patch 374: goal/pace changes preserve a custom /
+        // check-in target (disclosed on the preview step);
+        // deleting it here silently jumped the target.
+        profile.goal = goal
+        profile.activityLevel = activityLevel
+        if goal == .maintain {
+            profile.paceLbsPerWeek = 0
+        } else if let paceLbsValue, paceLbsValue > 0, !paceOverCap, !paceTooSmall {
+            profile.paceLbsPerWeek = paceLbsValue
+        }
+        // Patch 295: stay on the page when the save fails
+        // (draft intact, alert visible).
+        guard modelContext.platonSaveChecked() else { return }
+        dismiss()
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: PlatonLayout.gapRow) {
+            progressSegments
+            switch step {
+            case 0: priorityStep
+            case 1: suggestionStep
+            case 2: paceStep
+            default: targetsStep
+            }
+        }
+        .platonPushedPage()
+        .background(KeyboardOverlapReader(overlap: $goalKeyboardHeight, isKeyboardUp: $isGoalKeyboardUp))
+        .overlay(alignment: .bottom) {
+            if isGoalKeyboardUp, step == 2 {
+                HStack(alignment: .bottom, spacing: 10) {
+                    paceNextButton
+                        .disabled(paceInvalid)
+                    goalDonePill
+                }
+                .padding(.horizontal, PlatonLayout.margin)
+                .offset(y: -(goalKeyboardLift + 12))
+                .transition(.identity) // Patch 364: no cross-fade ghost
+                .animation(PlatonMotion.keyboard, value: goalKeyboardLift)
+            }
+        }
+        .onAppear {
+            guard !seeded else { return }
+            seeded = true
+            priority = profile.goal
+            goal = profile.goal
+            activityLevel = profile.activityLevel
+            paceGoal = profile.goal
+            pace = profile.paceLbsPerWeek == 0 ? "" : String(displayPace(profile.paceLbsPerWeek))
+        }
+    }
+
+    /// Four segments, filled up to the current step. The
+    /// maintain path fills the pace segment as it skips it,
+    /// so the bar never reads as unfinished.
+    private var progressSegments: some View {
+        HStack(spacing: 6) {
+            ForEach(0..<4, id: \.self) { index in
+                Capsule()
+                    .fill(index <= step ? PlatonColor.accent : PlatonColor.surface3)
+                    .frame(height: 4)
+            }
+        }
+        .accessibilityHidden(true)
+    }
+
+    private func stepHeading(_ title: String, subtitle: String? = nil) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(title)
+                .font(.system(size: PlatonType.title, weight: .bold))
+                .tracking(PlatonType.trackingPageTitle)
+            if let subtitle {
+                Text(subtitle)
+                    .font(.system(size: PlatonType.sub, weight: .medium))
+                    .foregroundStyle(PlatonColor.muted)
+            }
+        }
+        .padding(.top, 6)
+    }
+
+    private func backButton(to target: Int) -> some View {
+        Button {
+            step = target
+        } label: {
+            Text("Back")
+                .font(.system(size: PlatonType.body, weight: .semibold))
+                .foregroundStyle(PlatonColor.accent)
+                .frame(maxWidth: .infinity, minHeight: PlatonLayout.hitTarget)
+        }
+        .buttonStyle(.plain)
+    }
+
+    // MARK: Step 1 — what matters most
+
+    private var priorityStep: some View {
+        VStack(alignment: .leading, spacing: PlatonLayout.gapRow) {
+            stepHeading("What matters most right now?")
+            onFileCard
+            ForEach([Goal.leanBulk, Goal.loseFat, Goal.maintain], id: \.self) { option in
+                PlatonOptionRow(
+                    label: goalDisplayName(option),
+                    subtitle: goalSubtitle(option),
+                    isSelected: priorityGoal == option,
+                    action: { priority = option },
+                    selectedFill: PlatonColor.linkSoft2,
+                    selectedBorderColor: PlatonColor.accent,
+                    checkmarkColor: PlatonColor.voltInk
+                )
+            }
+            Button("Next") { step = 1 }
+                .platonPrimary()
+                .padding(.top, 6)
+        }
+    }
+
+    /// What the app already knows, so body fat is never
+    /// re-asked (mockup A). No scan on file says so plainly
+    /// instead of inventing a number.
+    private var onFileCard: some View {
+        PlatonCard(density: .flat, flatFill: PlatonColor.linkSoft2, verticalPadding: 12, horizontalPadding: 14) {
+            VStack(alignment: .leading, spacing: 2) {
+                if let latestDexa, let bodyFatText {
+                    Text("On file: DEXA \(bodyFatText) body fat")
+                        .font(.system(size: PlatonType.body, weight: .bold))
+                        .foregroundStyle(PlatonColor.accent)
+                    Text("Scanned \(latestDexa.date.formatted(.dateTime.month(.abbreviated).day().year()))\(trendSuffix)")
+                        .font(.system(size: PlatonType.sub, weight: .medium))
+                        .foregroundStyle(PlatonColor.muted)
+                } else {
+                    Text("No body-fat scan on file")
+                        .font(.system(size: PlatonType.body, weight: .bold))
+                        .foregroundStyle(PlatonColor.accent)
+                    Text("The suggestion uses your pick\(trendSuffix.isEmpty ? "" : " and weight trend") only — nothing is guessed.")
+                        .font(.system(size: PlatonType.sub, weight: .medium))
+                        .foregroundStyle(PlatonColor.muted)
+                }
+            }
+        }
+    }
+
+    private var trendSuffix: String {
+        guard let calculationWeight else { return "" }
+        let shown = displayWeight(calculationWeight, isMetric: isMetricWeight)
+        return " · trend \(String(format: "%.1f", shown)) \(paceUnit)"
+    }
+
+    // MARK: Step 2 — suggestion / warning
+
+    private var suggestionStep: some View {
+        VStack(alignment: .leading, spacing: PlatonLayout.gapRow) {
+            HStack(spacing: 10) {
+                if let uiImage = UIImage(named: "philosopher") {
+                    Image(uiImage: uiImage)
+                        .resizable()
+                        .scaledToFill()
+                        .frame(width: 44, height: 44)
+                        .clipShape(Circle())
+                }
+                Text(warning == nil ? "Our suggestion" : "Worth knowing first")
+                    .font(.system(size: PlatonType.sub, weight: .semibold))
+                    .foregroundStyle(PlatonColor.muted)
+            }
+            .padding(.top, 6)
+            stepHeading(suggestionTitle)
+            Text(suggestionWhy)
+                .font(.system(size: PlatonType.body, weight: .medium))
+                .foregroundStyle(PlatonColor.muted)
+            Button(suggestionPrimaryLabel) { chooseGoal(suggestedGoal) }
+                .platonPrimary()
+                .padding(.top, 6)
+            if warning != nil {
+                Button("\(goalDisplayName(priorityGoal)) anyway") { chooseGoal(priorityGoal) }
+                    .platonSecondary()
+            }
+            Button {
+                step = 0
+            } label: {
+                Text("Choose another goal")
+                    .font(.system(size: PlatonType.body, weight: .semibold))
+                    .foregroundStyle(PlatonColor.accent)
+                    .frame(maxWidth: .infinity, minHeight: PlatonLayout.hitTarget)
+            }
+            .buttonStyle(.plain)
+        }
+    }
+
+    private var suggestionPrimaryLabel: String {
+        switch warning {
+        case .leanLoseFat: return "Maintain instead"
+        case .highBuildMuscle: return "Lose fat first"
+        case nil:
+            switch suggestedGoal {
+            case .leanBulk: return "Yes, build muscle"
+            case .loseFat: return "Yes, lose fat"
+            case .maintain: return "Yes, maintain"
+            }
+        }
+    }
+
+    // MARK: Step 3 — pace
+
+    private var paceStep: some View {
+        VStack(alignment: .leading, spacing: PlatonLayout.gapRow) {
+            stepHeading(
+                "Choose your pace",
+                subtitle: goal == .leanBulk
+                    ? "How fast the scale should climb. Slower keeps the gain leaner."
+                    : "How fast the scale should drop. Slower is easier to hold."
+            )
+            ForEach(presetPaces, id: \.self) { preset in
+                PlatonOptionRow(
+                    label: "\(displayPace(preset).cleanNumber) \(paceUnit)/week",
+                    subtitle: paceSubtitle(for: preset),
+                    isSelected: paceLbsValue == preset,
+                    action: { pace = String(displayPace(preset)) },
+                    selectedFill: PlatonColor.linkSoft2,
+                    selectedBorderColor: PlatonColor.accent,
+                    checkmarkColor: PlatonColor.voltInk
+                )
+            }
+            HStack(spacing: PlatonLayout.gap) {
+                Text("Custom pace")
+                    .font(.system(size: PlatonType.body, weight: .semibold))
+                Spacer()
+                PlatonPInput(placeholder: "0.5", text: $pace, width: 84)
+                PlatonUnitPill(text: "\(paceUnit)/wk")
+            }
+            .padding(.top, 6)
+            if paceOverCap {
+                // Patch 206 (W4-24): over-cap pace is REJECTED
+                // (Next disables), never silently clamped.
+                Text("Pace can't be over \(displayPace(paceCap).cleanNumber) \(paceUnit) per week for this goal — lower it to continue.")
+                    .font(.system(size: PlatonType.sub, weight: .semibold))
+                    .foregroundStyle(PlatonColor.danger)
+            } else if paceTooSmall {
+                Text("Pace needs to be at least \(displayPace(0.1).cleanNumber) \(paceUnit) per week.")
+                    .font(.system(size: PlatonType.sub, weight: .semibold))
+                    .foregroundStyle(PlatonColor.danger)
+            } else if paceInvalid {
+                Text("Enter a pace between \(displayPace(0.1).cleanNumber) and \(displayPace(paceCap).cleanNumber) \(paceUnit) per week, or pick one above.")
+                    .font(.system(size: PlatonType.sub, weight: .semibold))
+                    .foregroundStyle(PlatonColor.danger)
+            }
+            paceNextButton
+                .disabled(paceInvalid || isGoalKeyboardUp)
+                .opacity(isGoalKeyboardUp ? 0 : 1)
+                .accessibilityHidden(isGoalKeyboardUp)
+                .padding(.top, 6)
+            backButton(to: 1)
+        }
+    }
+
+    private var paceNextButton: some View {
+        // Disabled state applied per copy (in-flow also
+        // hides while the keyboard is up) — one combined
+        // `.disabled` per copy, never two stacked.
+        Button("Next") { step = 3 }
+            .platonPrimary()
+    }
+
+    /// The floating Done pill (Patch 105/206): resigns the
+    /// custom-pace field, never saves.
     private var goalDonePill: some View {
-        // Patch 206 (F169): the shared Done pill.
         PlatonDonePill {
             UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+        }
+    }
+
+    // MARK: Step 4 — new targets preview
+
+    private var targetsStep: some View {
+        VStack(alignment: .leading, spacing: PlatonLayout.gapRow) {
+            stepHeading(
+                "Your new targets",
+                subtitle: "Nothing changes until you accept."
+            )
+            targetsCard
+            activityRow
+            if showActivityEditor {
+                ForEach(ActivityLevel.allCases, id: \.self) { option in
+                    PlatonOptionRow(
+                        label: option.label,
+                        subtitle: activityOptionSubtitle(for: option),
+                        isSelected: activityLevel == option,
+                        action: { activityLevel = option },
+                        selectedFill: PlatonColor.linkSoft2,
+                        selectedBorderColor: PlatonColor.accent,
+                        checkmarkColor: PlatonColor.voltInk,
+                        checkmarkSize: 15
+                    )
+                }
+                Text("Your typical week, workouts included. This sets your starting calorie burn estimate — logged steps and cardio refine it, and the weekly check-in corrects it from your weight trend.")
+                    .font(.system(size: PlatonType.sub, weight: .medium))
+                    .foregroundStyle(PlatonColor.muted)
+            }
+            if let customTarget {
+                // Patch 393 disclosure, kept verbatim in
+                // meaning: the custom target survives.
+                Text("Custom target active: \(cappedInt(customTarget)) Cal. Accepting updates the recommendation and check-in pace, but your custom target stays until you change it in Nutrition targets or accept a check-in adjustment.")
+                    .font(.system(size: PlatonType.sub, weight: .semibold))
+                    .foregroundStyle(PlatonColor.amber)
+            }
+            Text("Workouts stay as they are. The weekly check-in follows the new pace from here.")
+                .font(.system(size: PlatonType.sub, weight: .medium))
+                .foregroundStyle(PlatonColor.muted)
+            Button("Accept new goal") { acceptGoal() }
+                .platonPrimary()
+                .padding(.top, 6)
+            backButton(to: goal == .maintain ? 1 : 2)
+        }
+    }
+
+    private var targetsCard: some View {
+        PlatonCard {
+            VStack(alignment: .leading, spacing: 10) {
+                previewRow(
+                    label: "Goal",
+                    value: goal == .maintain
+                        ? goalDisplayName(goal)
+                        : "\(goalDisplayName(goal)) · \(displayPace(paceLbsValue ?? 0).cleanNumber) \(paceUnit)/week"
+                )
+                if let draftCenter {
+                    previewRow(
+                        label: "Calories",
+                        value: currentCenter.map { "\(rangeText($0)) → \(rangeText(draftCenter))\(customTarget == nil ? "" : " (recommended)")" }
+                            ?? rangeText(draftCenter)
+                    )
+                    if let draftMacros {
+                        previewRow(label: "Protein", value: "\(draftMacros.protein)g")
+                        previewRow(label: "Carbs · Fat", value: "\(draftMacros.carbs)g · \(draftMacros.fat)g")
+                    }
+                } else {
+                    Text("Targets preview needs a few weigh-ins (3 days in the last week) plus your profile basics. Accepting still saves the goal — targets appear once the trend exists.")
+                        .font(.system(size: PlatonType.sub, weight: .medium))
+                        .foregroundStyle(PlatonColor.muted)
+                }
+            }
+        }
+    }
+
+    private func previewRow(label: String, value: String) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: PlatonLayout.gap) {
+            Text(label.uppercased())
+                .font(.system(size: PlatonType.caption, weight: .bold))
+                .foregroundStyle(PlatonColor.muted)
+                .frame(width: 84, alignment: .leading)
+            Text(value)
+                .font(.system(size: PlatonType.body, weight: .bold))
+                .monospacedDigit()
+            Spacer()
+        }
+    }
+
+    private var activityRow: some View {
+        HStack(spacing: PlatonLayout.gap) {
+            VStack(alignment: .leading, spacing: 1) {
+                Text("Activity level")
+                    .font(.system(size: PlatonType.body, weight: .semibold))
+                Text(activityLevel.label)
+                    .font(.system(size: PlatonType.sub, weight: .medium))
+                    .foregroundStyle(PlatonColor.muted)
+            }
+            Spacer()
+            Button {
+                showActivityEditor.toggle()
+            } label: {
+                Text(showActivityEditor ? "Done" : "Change")
+                    .font(.system(size: PlatonType.sub, weight: .semibold))
+                    .foregroundStyle(PlatonColor.accent)
+                    .frame(minWidth: PlatonLayout.hitTarget, minHeight: PlatonLayout.hitTarget)
+            }
+            .buttonStyle(.plain)
         }
     }
 }
