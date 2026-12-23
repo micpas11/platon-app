@@ -4314,6 +4314,9 @@ struct ProgressReviewsView: View {
     /// dict itself drives re-renders.
     @State private var decidedOutcomes: [String: Bool] = [:]
     @State private var failedOutcomes: Set<String> = []
+    /// Patch 493 (mockup A): the intro paragraph lives behind
+    /// this collapsed row instead of opening the sheet.
+    @State private var showHowReviewsWork = false
 
     // No active program = no program: never fall back to the
     // first library-only program. With no active program the
@@ -4338,24 +4341,117 @@ struct ProgressReviewsView: View {
         return order.map { (name: $0, count: counts[$0] ?? 0) }
     }
 
+    /// Patch 493 (mockup A): one workout's review data,
+    /// computed once per render so the sheet can group by
+    /// state — decisions first, then reviewed with no
+    /// changes, then building toward a first review —
+    /// instead of listing every workout in completion
+    /// order with the same countdown repeated.
+    private struct ReviewWorkout {
+        let name: String
+        let count: Int
+        let plateaued: [OptimizationRow]
+        let buildingCount: Int
+        let readOnly: Bool
+        let weekday: Int?
+        let bests: [String: (weight: Double, reps: Int)]
+    }
+
+    private var reviewWorkouts: [ReviewWorkout] {
+        let todayStart = Calendar.current.startOfDay(for: Date())
+        return orderedWorkouts.map { item in
+            let name = item.name
+            let count = item.count
+            guard count >= 4 else {
+                return ReviewWorkout(
+                    name: name, count: count, plateaued: [],
+                    buildingCount: 0, readOnly: false,
+                    weekday: nil, bests: [:]
+                )
+            }
+            let prior = sessions.filter {
+                $0.workoutName == name
+                    && Calendar.current.startOfDay(for: $0.date) <= todayStart
+            }.sorted { $0.date < $1.date }
+            // Most-common weekday of the sessions under review
+            // (earliest wins ties): template matching follows
+            // the program day for that weekday even after a
+            // rename.
+            var weekdayCounts: [Int: Int] = [:]
+            var reviewWeekday: Int?
+            var bestWeekdayCount = 0
+            for session in prior {
+                let weekday = Calendar.current.component(.weekday, from: session.date)
+                weekdayCounts[weekday, default: 0] += 1
+                if weekdayCounts[weekday]! > bestWeekdayCount {
+                    bestWeekdayCount = weekdayCounts[weekday]!
+                    reviewWeekday = weekday
+                }
+            }
+            let review = plateauReviewRows(
+                workoutName: name, priorSessions: prior,
+                currentExercises: [], program: activeProgram,
+                weekday: reviewWeekday
+            )
+            // Read-only when the block was consumed BEFORE this
+            // visit. Once any row is decided in-session, the
+            // section stays interactive so its decided notes
+            // remain visible (see the decision-keying note on
+            // the struct).
+            let readOnly = isReviewConsumed(workoutName: name, count: count)
+                && !decidedOutcomes.keys.contains { $0.hasPrefix("\(name)|\(count)|") }
+            return ReviewWorkout(
+                name: name, count: count,
+                plateaued: review.rows.filter { $0.showsDecisionButtons },
+                buildingCount: review.buildingCount,
+                readOnly: readOnly, weekday: reviewWeekday,
+                bests: bestByExercise(workoutName: name)
+            )
+        }
+    }
+
     var body: some View {
-        PlatonSheet {
+        let workouts = reviewWorkouts
+        let decisions = workouts.filter { $0.count >= 4 && !$0.plateaued.isEmpty }
+        let upToDate = workouts.filter { $0.count >= 4 && $0.plateaued.isEmpty }
+        // Closest to a first review first; ties keep
+        // first-completion order.
+        let building = workouts.enumerated()
+            .filter { $0.element.count < 4 }
+            .sorted {
+                if $0.element.count != $1.element.count {
+                    return $0.element.count > $1.element.count
+                }
+                return $0.offset < $1.offset
+            }
+            .map { $0.element }
+        return PlatonSheet {
             ScrollView {
-                VStack(alignment: .leading, spacing: 0) {
-                    Text("After every 4th completion of the same workout, its exercises are checked for a plateau by comparing the best estimated 1RM of the last block with the best from before it. Nothing here changes your plan unless you confirm it.")
-                        .font(.system(size: PlatonType.sub, weight: .medium))
-                        .foregroundStyle(PlatonColor.muted)
-                        .lineSpacing(3)
-                        .padding(.top, PlatonLayout.gap)
-                    if orderedWorkouts.isEmpty {
+                VStack(alignment: .leading, spacing: PlatonLayout.gap) {
+                    howReviewsWorkCard
+                    if workouts.isEmpty {
                         // Patch 100 Delta 3 (beauty #11): avatar
                         // form; no action — reviews appear once
                         // workouts are finished.
                         PlatonEmptyState(icon: "philosopher", title: "Nothing to review", message: "No workouts have been completed yet, so there is nothing to review. Finish a workout and its completions start counting toward its first review.")
-                            .padding(.top, PlatonLayout.gap)
                     }
-                    ForEach(orderedWorkouts, id: \.name) { item in
-                        reviewSection(name: item.name, count: item.count)
+                    if !decisions.isEmpty {
+                        sectionEyebrow("NEEDS YOUR DECISION")
+                        ForEach(decisions, id: \.name) { workout in
+                            decisionGroup(workout)
+                        }
+                    }
+                    if !upToDate.isEmpty {
+                        sectionEyebrow("REVIEWED · NO CHANGES")
+                        ForEach(upToDate, id: \.name) { workout in
+                            upToDateRow(workout)
+                        }
+                    }
+                    if !building.isEmpty {
+                        sectionEyebrow("BUILDING TOWARD FIRST REVIEW")
+                        ForEach(building, id: \.name) { workout in
+                            buildingRow(workout)
+                        }
                     }
                 }
                 .padding(PlatonLayout.margin)
@@ -4376,102 +4472,148 @@ struct ProgressReviewsView: View {
         }
     }
 
-    /// One `.pgm-rev-sec` (v.126 L3004–3005: margin-top 20;
-    /// `.rs-t` 18/700). Notes are `.set-note` (faint 14/500,
-    /// margin 0 0 14, line-height 1.45 → `lineSpacing(3)`); the
-    /// 14pt gaps below are the collapsed-margin values (a
-    /// set-note's 14 bottom margin against the next element's
-    /// top margin). The menu-day unshift (reference L43333:
-    /// the ⋯-menu day is listed even with no completions) is
-    /// NOT implemented: this view has no menu-day input, and
-    /// no day with zero completions can be derived from
-    /// sessions alone. Flagged.
-    private func reviewSection(name: String, count: Int) -> some View {
-        let todayStart = Calendar.current.startOfDay(for: Date())
-        let prior = sessions.filter { $0.workoutName == name && Calendar.current.startOfDay(for: $0.date) <= todayStart }.sorted { $0.date < $1.date }
-        // Most-common weekday of the sessions under review
-        // (earliest wins ties): template matching follows the
-        // program day for that weekday even after a rename.
-        var weekdayCounts: [Int: Int] = [:]
-        var reviewWeekday: Int?
-        var bestWeekdayCount = 0
-        for session in prior {
-            let weekday = Calendar.current.component(.weekday, from: session.date)
-            weekdayCounts[weekday, default: 0] += 1
-            if weekdayCounts[weekday]! > bestWeekdayCount {
-                bestWeekdayCount = weekdayCounts[weekday]!
-                reviewWeekday = weekday
-            }
-        }
-        let review = plateauReviewRows(workoutName: name, priorSessions: prior, currentExercises: [], program: activeProgram, weekday: reviewWeekday)
-        let plateaued = review.rows.filter { $0.showsDecisionButtons }
-        // Patch 93.4: the building count comes from the analysis
-        // (`qoCheckIn`), not from the row filter — every row
-        // carries decision buttons, so the old
-        // `rows.count - plateaued.count` was always 0 and the
-        // "still building data" note could never appear.
-        let buildingCount = review.buildingCount
-        // Read-only when the block was consumed BEFORE this
-        // visit. Once any row is decided in-session, the section
-        // stays interactive so its decided notes remain visible
-        // (see the decision-keying constraint on the struct).
-        let readOnly = isReviewConsumed(workoutName: name, count: count)
-            && !decidedOutcomes.keys.contains { $0.hasPrefix("\(name)|\(count)|") }
-        let bests = bestByExercise(workoutName: name)
-        return VStack(alignment: .leading, spacing: 0) {
-            Text(name)
-                .font(.system(size: PlatonType.title3, weight: .bold))
-                .foregroundStyle(PlatonColor.text)
-            Text("\(count) completion\(count == 1 ? "" : "s") recorded.")
-                .font(.system(size: PlatonType.sub, weight: .medium))
-                .foregroundStyle(PlatonColor.muted)
-                .lineSpacing(3)
-            if count < 4 {
-                Text("First review after completion 4 — \(4 - count) more completion\(4 - count == 1 ? "" : "s") to go.")
-                    .font(.system(size: PlatonType.sub, weight: .medium))
-                    .foregroundStyle(PlatonColor.muted)
-                    .lineSpacing(3)
-                    .padding(.top, PlatonLayout.gap)
-            } else if plateaued.isEmpty {
-                Text("Everything in the last block beat or matched its benchmark — no changes suggested; your plan stays as it is.")
-                    .font(.system(size: PlatonType.sub, weight: .medium))
-                    .foregroundStyle(PlatonColor.muted)
-                    .lineSpacing(3)
-                    .padding(.top, PlatonLayout.gap)
-            } else {
-                VStack(spacing: PlatonLayout.gap) {
-                    ForEach(plateaued) { row in
-                        reviewQoRow(
-                            row: row, name: name, count: count,
-                            best: bests[row.exerciseId], readOnly: readOnly,
-                            weekday: reviewWeekday
-                        )
+    /// Patch 493: the old intro paragraph, tucked behind a
+    /// collapsed row (mockup A) — decisions open the sheet,
+    /// the explanation is one tap away.
+    private var howReviewsWorkCard: some View {
+        PlatonCard(density: .row) {
+            VStack(alignment: .leading, spacing: 0) {
+                Button {
+                    showHowReviewsWork.toggle()
+                } label: {
+                    HStack(spacing: PlatonLayout.gap) {
+                        Text("How reviews work")
+                            .font(.system(size: PlatonType.body, weight: .semibold))
+                            .foregroundStyle(PlatonColor.text)
+                        Spacer()
+                        Image(systemName: "chevron.right")
+                            .font(.system(size: PlatonType.sub, weight: .semibold))
+                            .foregroundStyle(PlatonColor.muted)
+                            .rotationEffect(.degrees(showHowReviewsWork ? 90 : 0))
                     }
+                    .frame(minHeight: PlatonLayout.hitTarget)
+                    .contentShape(Rectangle())
                 }
-                .padding(.top, PlatonLayout.gap)
-            }
-            if count >= 4, buildingCount > 0 {
-                Text("\(buildingCount) newer exercise\(buildingCount == 1 ? " doesn't have" : "s don't have") enough finished workouts yet to show progress.")
-                    .font(.system(size: PlatonType.sub, weight: .medium))
-                    .foregroundStyle(PlatonColor.muted)
-                    .lineSpacing(3)
-                    .padding(.top, plateaued.isEmpty ? 14 : 10)
+                .buttonStyle(.plain)
+                .accessibilityLabel(showHowReviewsWork ? "Hide how reviews work" : "Show how reviews work")
+                if showHowReviewsWork {
+                    Text("After every 4th completion of the same workout, its exercises are checked for a plateau by comparing the best estimated 1RM of the last block with the best from before it. Nothing here changes your plan unless you confirm it.")
+                        .font(.system(size: PlatonType.sub, weight: .medium))
+                        .foregroundStyle(PlatonColor.muted)
+                        .lineSpacing(3)
+                        .padding(.bottom, PlatonLayout.gap)
+                }
             }
         }
-        .padding(.top, PlatonLayout.gap)
     }
 
-    /// One INLINE `.qo-row` (v.126 L2867–2876; geometry verified
-    /// in QuickOptimizationsView.swift and mirrored here): surface
-    /// /line r18, 14/16 padding; `.qn` 700/16; `.qb` muted
-    /// 14/500, 2pt top margin, with the reviews sheet's suffix
-    /// ("— no improvement over the last N completions", L43354);
-    /// `.qs` 600/14, 1.5 line-height, 10pt top margin; `.qo-btns`
-    /// gap 10, 12pt top margin, 46pt r99 700/14 buttons (Confirm
-    /// gradient, Keep surface-2 + line, disabled opacity 0.55);
-    /// `.qo-done-note` volt 700/14, 12pt top margin, with the
-    /// REVIEWS wording from `renderReviews` (L43363–43364),
-    /// which differs from the check-in sheet's note.
+    private func sectionEyebrow(_ text: String) -> some View {
+        Text(text)
+            .platonEyebrow()
+            .padding(.top, PlatonLayout.gapRow)
+    }
+
+    /// One workout's plateau suggestions under a name +
+    /// completions chip header (mockup A).
+    private func decisionGroup(_ workout: ReviewWorkout) -> some View {
+        let completionsText = "\(workout.count) completions"
+        return VStack(alignment: .leading, spacing: PlatonLayout.gapRow) {
+            HStack(spacing: PlatonLayout.gap) {
+                Text(workout.name)
+                    .font(.system(size: PlatonType.title3, weight: .bold))
+                    .foregroundStyle(PlatonColor.text)
+                PlatonChip(text: completionsText)
+                Spacer()
+            }
+            ForEach(workout.plateaued) { row in
+                reviewQoRow(
+                    row: row, name: workout.name, count: workout.count,
+                    best: workout.bests[row.exerciseId],
+                    readOnly: workout.readOnly, weekday: workout.weekday
+                )
+            }
+            if workout.buildingCount > 0 {
+                Text(buildingNote(workout.buildingCount))
+                    .font(.system(size: PlatonType.sub, weight: .medium))
+                    .foregroundStyle(PlatonColor.muted)
+                    .lineSpacing(3)
+            }
+        }
+    }
+
+    private func buildingNote(_ count: Int) -> String {
+        if count == 1 {
+            return "1 newer exercise doesn't have enough finished workouts yet to show progress."
+        }
+        return "\(count) newer exercises don't have enough finished workouts yet to show progress."
+    }
+
+    /// A reviewed workout with no plateau: one compact row
+    /// instead of a heading, a count and a paragraph.
+    private func upToDateRow(_ workout: ReviewWorkout) -> some View {
+        let completionsText = "\(workout.count) completions"
+        return PlatonCard(density: .row) {
+            HStack(spacing: PlatonLayout.gap) {
+                Image(systemName: "checkmark.circle.fill")
+                    .font(.system(size: PlatonType.body, weight: .semibold))
+                    .foregroundStyle(PlatonColor.volt)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(workout.name)
+                        .font(.system(size: PlatonType.body, weight: .semibold))
+                        .foregroundStyle(PlatonColor.text)
+                    if workout.buildingCount > 0 {
+                        Text(buildingNote(workout.buildingCount))
+                            .font(.system(size: PlatonType.sub, weight: .medium))
+                            .foregroundStyle(PlatonColor.muted)
+                            .lineSpacing(3)
+                    }
+                }
+                Spacer()
+                Text(completionsText)
+                    .font(.system(size: PlatonType.sub, weight: .medium))
+                    .foregroundStyle(PlatonColor.muted)
+                    .monospacedDigit()
+            }
+            .frame(minHeight: PlatonLayout.hitTarget)
+        }
+    }
+
+    /// A workout still building toward its first review:
+    /// name, four dots and the count — the repeated
+    /// "First review after completion 4…" line is gone
+    /// (the section header and the dots say it).
+    private func buildingRow(_ workout: ReviewWorkout) -> some View {
+        let countText = "\(workout.count)/4"
+        return PlatonCard(density: .row) {
+            HStack(spacing: PlatonLayout.gap) {
+                Text(workout.name)
+                    .font(.system(size: PlatonType.body, weight: .semibold))
+                    .foregroundStyle(PlatonColor.text)
+                Spacer()
+                HStack(spacing: 5) {
+                    ForEach(0..<4, id: \.self) { index in
+                        Circle()
+                            .fill(index < workout.count ? PlatonColor.accent : PlatonColor.remainder)
+                            .frame(width: 9, height: 9)
+                    }
+                }
+                Text(countText)
+                    .font(.system(size: PlatonType.sub, weight: .semibold))
+                    .foregroundStyle(PlatonColor.muted)
+                    .monospacedDigit()
+                    .frame(width: 30, alignment: .trailing)
+            }
+            .frame(minHeight: PlatonLayout.hitTarget)
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(workout.name), \(workout.count) of 4 completions toward its first review")
+    }
+
+    /// One plateau suggestion card (mockup A): name +
+    /// Plateau chip, short Best line, suggestion, and
+    /// Confirm / Keep as is only while a decision is still
+    /// open — a decided row shows its outcome note instead
+    /// of dead disabled buttons.
     private func reviewQoRow(
         row: OptimizationRow, name: String, count: Int,
         best: (weight: Double, reps: Int)?, readOnly: Bool,
@@ -4479,13 +4621,18 @@ struct ProgressReviewsView: View {
     ) -> some View {
         let key = "\(name)|\(count)|\(row.exerciseId)"
         let decided = decidedOutcomes[key] ?? prDecision(workoutName: name, count: count, exerciseId: row.exerciseId)
+        let blockCount = min(4, count)
         return PlatonCard(density: .flat, flatFill: PlatonColor.surface) {
         VStack(alignment: .leading, spacing: 0) {
-            Text(row.exerciseName)
-                .font(.system(size: PlatonType.body, weight: .semibold))
-                .foregroundStyle(PlatonColor.text)
+            HStack(alignment: .top, spacing: PlatonLayout.gap) {
+                Text(row.exerciseName)
+                    .font(.system(size: PlatonType.body, weight: .semibold))
+                    .foregroundStyle(PlatonColor.text)
+                Spacer()
+                PlatonChip(text: "Plateau", color: PlatonColor.amber, background: PlatonColor.amberSoft)
+            }
             if let best {
-                Text("Best: \(best.weight.cleanNumber) lbs × \(best.reps) — no improvement over the last \(min(4, count)) completions")
+                Text("Best \(best.weight.cleanNumber) lbs × \(best.reps) · no improvement in \(blockCount)")
                     .font(.system(size: PlatonType.sub, weight: .medium))
                     .foregroundStyle(PlatonColor.muted)
                     .padding(.top, 2)
@@ -4495,10 +4642,8 @@ struct ProgressReviewsView: View {
                 .foregroundStyle(PlatonColor.text)
                 .lineSpacing(3)
                 .padding(.top, 10)
-            if !readOnly {
+            if !readOnly && decided == nil {
                 HStack(spacing: 10) {
-                    // Patch 206 (F166): shared primary /
-                    // secondary geometry (was hand-rolled).
                     Button("Confirm") {
                         decide(row: row, name: name, count: count, weekday: weekday, confirmed: true)
                     }
@@ -4508,8 +4653,6 @@ struct ProgressReviewsView: View {
                     }
                     .platonSecondary()
                 }
-                .disabled(decided != nil)
-                .opacity(decided != nil ? PlatonOpacity.disabled : 1)
                 .padding(.top, 12)
             }
             if failedOutcomes.contains(key) {
@@ -4519,10 +4662,14 @@ struct ProgressReviewsView: View {
                     .padding(.top, 12)
             }
             if let confirmed = decided {
-                Text(confirmed ? "Confirmed — this change is in your plan." : "Kept as is — your plan is unchanged.")
-                    .font(.system(size: PlatonType.sub, weight: .bold))
-                    .foregroundStyle(PlatonColor.volt)
-                    .padding(.top, 12)
+                HStack(spacing: 6) {
+                    Image(systemName: "checkmark")
+                        .font(.system(size: PlatonType.sub, weight: .bold))
+                    Text(confirmed ? "Confirmed — this change is in your plan." : "Kept as is — your plan is unchanged.")
+                        .font(.system(size: PlatonType.sub, weight: .bold))
+                }
+                .foregroundStyle(PlatonColor.volt)
+                .padding(.top, 12)
             } else if readOnly {
                 // Patch 145 (F83): a consumed block's row with no
                 // recorded outcome must not reopen as a dead,
