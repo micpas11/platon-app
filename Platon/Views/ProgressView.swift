@@ -691,7 +691,8 @@ struct ProgressView: View {
                     // row was drawn) falls back to a fresh form
                     // rather than a dead page.
                     let editingSet = id.flatMap { wanted in photoSets.first { $0.persistentModelID == wanted } }
-                    ProgressEntryFormView(profile: profile, editingSet: editingSet)
+                    ProgressEntryFormView(profile: profile, editingSet: editingSet,
+                                         photoSets: photoSets)
                         .platonSheetTopChrome(title: editingSet == nil ? "Add progress" : "Edit progress entry")
                 case .microSettings:
                     MicroSettingsPage(selected: selectedMicrosBinding)
@@ -3898,6 +3899,11 @@ private struct ProgressEntryPhotoView: View {
 private struct ProgressEntryFormView: View {
     var profile: Profile?
     var editingSet: ProgressPhotoSet?
+    /// Patch 474: every progress entry, newest first, so a
+    /// new entry's Measurements estimator can prefill
+    /// Waist/Neck/Hip from Body measurements instead of
+    /// asking for the same tape numbers twice.
+    var photoSets: [ProgressPhotoSet] = []
 
     @Environment(\.modelContext) private var modelContext
     @Environment(\.dismiss) private var dismiss
@@ -3971,9 +3977,11 @@ private struct ProgressEntryFormView: View {
         progressFormKeyboardHeight > 0.5 ? progressFormKeyboardHeight : 0
     }
 
-    init(profile: Profile?, editingSet: ProgressPhotoSet?) {
+    init(profile: Profile?, editingSet: ProgressPhotoSet?,
+         photoSets: [ProgressPhotoSet] = []) {
         self.profile = profile
         self.editingSet = editingSet
+        self.photoSets = photoSets
         let names = editingSet?.photoFilenames ?? []
         self.originalFilenames = names
         self.extraFilenames = Array(names.dropFirst(3))
@@ -3998,6 +4006,21 @@ private struct ProgressEntryFormView: View {
         })
         _slotNewData = State(initialValue: [nil, nil, nil])
         let isFemale = profile?.sex == .female
+        // Patch 474 (user, Dec 23, 2026): measurements
+        // integrate with the rest of the app — the latest
+        // Body measurements reading per site, in inches,
+        // so a new entry prefills from them. Editing an
+        // entry still shows that entry's own readings.
+        func latestInches(_ site: String) -> Double? {
+            for set in photoSets {
+                if let tape = set.tapeMeasurements.first(where: { $0.site == site }) {
+                    let average = (tape.first + tape.second) / 2
+                    let inches = tape.unit == "cm" ? cmToInches(average) : average
+                    if inches > 0 { return inches }
+                }
+            }
+            return nil
+        }
         _method = State(initialValue: {
             // Patch 206 (F158): an entry with tape measurements
             // reopens in Measurements mode — previously any stored
@@ -4007,6 +4030,12 @@ private struct ProgressEntryFormView: View {
                 let hasTape = set.tapeMeasurements.contains { ["Waist", "Neck", "Hip"].contains($0.site) }
                 if hasTape { return .measurements }
                 return set.bodyFatPct != nil ? .visual : .measurements
+            }
+            // Patch 474: with Waist and Neck already measured
+            // in Body measurements, a new entry opens on the
+            // Measurements estimate those numbers feed.
+            if latestInches("Waist") != nil, latestInches("Neck") != nil {
+                return .measurements
             }
             return isFemale ? .measurements : .visual
         }())
@@ -4021,10 +4050,21 @@ private struct ProgressEntryFormView: View {
         // twice.
         let metricLength = profile?.unitsLength == .centimeters
         func tapeNumber(_ site: String) -> String {
-            guard let tape = editingSet?.tapeMeasurements.first(where: { $0.site == site }) else { return "" }
-            let average = (tape.first + tape.second) / 2
-            let inches = tape.unit == "cm" ? cmToInches(average) : average
-            return (metricLength ? inchesToCm(inches) : inches).cleanNumber
+            if let tape = editingSet?.tapeMeasurements.first(where: { $0.site == site }) {
+                let average = (tape.first + tape.second) / 2
+                let inches = tape.unit == "cm" ? cmToInches(average) : average
+                return (metricLength ? inchesToCm(inches) : inches).cleanNumber
+            }
+            // Patch 474: a new entry prefills Waist/Neck/Hip
+            // from the latest Body measurements. Like the
+            // profile-height prefill, an untouched prefill
+            // saves nothing by itself (see canSave and
+            // savedBodyFatPct) — it only saves the re-typing.
+            if editingSet == nil, ["Waist", "Neck", "Hip"].contains(site),
+               let inches = latestInches(site) {
+                return (metricLength ? inchesToCm(inches) : inches).cleanNumber
+            }
+            return ""
         }
         _waistText = State(initialValue: tapeNumber("Waist"))
         _neckText = State(initialValue: tapeNumber("Neck"))
@@ -4069,12 +4109,25 @@ private struct ProgressEntryFormView: View {
         return navyBodyFatPercent(waist: waist, neck: neck, height: height, hip: hip, isFemale: isFemale)
     }
 
+    /// Patch 474: any estimator field changed from its
+    /// prefilled text. A new entry whose Waist/Neck/Hip
+    /// came from Body measurements stores no percent and
+    /// enables no Save until the user actually changes
+    /// something — the prefill is a starting point, not
+    /// a new measurement.
+    private var estimatorFieldsChanged: Bool {
+        waistText != initialWaistText || neckText != initialNeckText
+            || hipText != initialHipText || heightText != initialHeightText
+    }
+
     /// The percent stored on the entry: the slider value in
     /// Visual mode, the Navy estimate in Measurements mode, nil
     /// when Measurements has no valid estimate.
     private var savedBodyFatPct: Double? {
         // Patch 206 (F158): untouched slider stores nothing.
-        method == .visual ? (sliderTouched ? sliderPercent : nil) : navyEstimate
+        if method == .visual { return sliderTouched ? sliderPercent : nil }
+        if editingSet == nil, !estimatorFieldsChanged { return nil }
+        return navyEstimate
     }
 
     /// A save needs something real: a photo or a measurement —
@@ -4086,10 +4139,16 @@ private struct ProgressEntryFormView: View {
         // count, so the form is no longer saveable on open.
         let hasPhoto = slotImages.contains { $0 != nil } || slotFilenames.contains { $0 != nil }
         let typedTexts = [waistText, neckText, hipText]
-        let hasTyped = typedTexts.contains { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+        // Patch 474: on a new entry, prefilled Body
+        // measurements do not count as typed content —
+        // only a field the user changed does.
+        let hasTyped = editingSet == nil
+            ? estimatorFieldsChanged
+            : typedTexts.contains { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
         let heightEdited = heightText != initialHeightText
             && !heightText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-        let hasEstimate = (method == .visual && sliderTouched) || navyEstimate != nil
+        let hasEstimate = (method == .visual && sliderTouched)
+            || (navyEstimate != nil && (editingSet != nil || estimatorFieldsChanged))
         return hasPhoto || hasTyped || heightEdited || hasEstimate
     }
 
@@ -5389,14 +5448,19 @@ private struct BodyMeasurementsSection: View {
             set: { editingSite = $0?.site }
         )) { choice in
             MeasurementEditSheet(
-                site: choice.site,
-                currentInches: latest(choice.site)?.inches,
-                currentDate: latest(choice.site)?.date,
+                startSite: choice.site,
+                sites: Self.allSites,
+                readings: Dictionary(uniqueKeysWithValues:
+                    Self.allSites.compactMap { site in
+                        latest(site).map { (site, $0.inches) }
+                    }),
+                readingDates: Dictionary(uniqueKeysWithValues:
+                    Self.allSites.compactMap { site in
+                        latest(site).map { (site, $0.date) }
+                    }),
                 useMetricLength: useMetricLength,
-                isFavorite: favorites.contains(choice.site),
-                onSave: { inches, date, favorite in
-                    save(site: choice.site, inches: inches,
-                         date: date, favorite: favorite)
+                onSave: { site, inches, date in
+                    save(site: site, inches: inches, date: date)
                 })
         }
     }
@@ -5433,7 +5497,7 @@ private struct BodyMeasurementsSection: View {
     private var favoritesLayout: some View {
         VStack(spacing: PlatonLayout.gapRow) {
             if favorites.isEmpty {
-                Text("No favorites yet. Tap a measurement and turn on Favorite to pin it here.")
+                Text("No favorites yet.")
                     .font(.system(size: PlatonType.sub, weight: .medium))
                     .foregroundStyle(PlatonColor.muted)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -5524,6 +5588,21 @@ private struct BodyMeasurementsSection: View {
                     .font(.system(size: PlatonType.sub, weight: .semibold))
                     .foregroundStyle(PlatonColor.muted)
             }
+            // Patch 474: the measurements feed the same
+            // Navy body-fat estimate Add progress uses —
+            // shown here as an estimate only; it never
+            // overwrites a DEXA or a saved entry percent.
+            if let waist, let neck = latest("Neck")?.inches,
+               let height = profile?.heightInches,
+               let estimate = navyBodyFatPercent(
+                   waist: waist, neck: neck, height: height,
+                   hip: latest("Hip")?.inches,
+                   isFemale: profile?.sex == .female) {
+                Text("Estimated body fat about \(Int(estimate))% from your measurements")
+                    .font(.system(size: PlatonType.sub, weight: .semibold))
+                    .foregroundStyle(PlatonColor.muted)
+                    .multilineTextAlignment(.center)
+            }
         }
         .frame(maxWidth: .infinity)
         .padding(.vertical, PlatonLayout.cardPadV)
@@ -5562,12 +5641,7 @@ private struct BodyMeasurementsSection: View {
     /// none exists), replacing that site's reading there.
     /// Checked save; the sheet closes either way and a
     /// failure surfaces through the shared save alert.
-    private func save(site: String, inches: Double?, date: Date, favorite: Bool) {
-        var names = favorites
-        if favorite, !names.contains(site) { names.append(site) }
-        if !favorite { names.removeAll { $0 == site } }
-        favoritesRaw = names.joined(separator: ",")
-
+    private func save(site: String, inches: Double?, date: Date) {
         let day = date.dayStart
         let set = photoSets.first { $0.date.dayStart == day }
             ?? ProgressPhotoSet(date: day)
@@ -5595,41 +5669,75 @@ private struct MeasurementSiteChoice: Identifiable {
     var id: String { site }
 }
 
-/// Patch 471: tap-a-card measurement entry — the
-/// reference's ruler sheet in Platón style. Big value,
-/// ruler slider in the profile's length unit, date, and
-/// Confirm. Favorite pins the site to the Favorites tab.
+/// Patch 474 (user, Dec 23, 2026): measurement input,
+/// mockup A — ruler, then Next. Tapping a card opens the
+/// ruler for that site; Next saves it and walks to the
+/// next site in measuring order (Neck first, biceps
+/// last), Skip moves on without saving, and Confirm —
+/// where mockup A had pin-to-favorites, which he asked
+/// to remove — saves just this one and closes, so
+/// measuring only your neck never drags you through
+/// the other thirteen. The date is the measuring
+/// session's date (today unless changed) and carries
+/// across Next steps; each step saves as it goes, so
+/// closing halfway keeps what was entered.
 private struct MeasurementEditSheet: View {
-    var site: String
-    var currentInches: Double?
-    var currentDate: Date?
+    var startSite: String
+    /// Every site in measuring order (Patch 472).
+    var sites: [String]
+    /// Latest reading per site, inches, for the ruler's
+    /// starting position at each step.
+    var readings: [String: Double]
+    /// Date of each latest reading, so Clear removes
+    /// that reading, not an empty entry today.
+    var readingDates: [String: Date]
     var useMetricLength: Bool
-    var isFavorite: Bool
-    /// (inches or nil to clear, date, favorite)
-    var onSave: (Double?, Date, Bool) -> Void
+    /// (site, inches or nil to clear, date)
+    var onSave: (String, Double?, Date) -> Void
 
     @Environment(\.dismiss) private var dismiss
+    @State private var index: Int
     @State private var value: Double
     @State private var date: Date
-    @State private var favorite: Bool
 
-    init(site: String, currentInches: Double?, currentDate: Date?,
+    init(startSite: String, sites: [String],
+         readings: [String: Double],
+         readingDates: [String: Date],
          useMetricLength: Bool,
-         isFavorite: Bool, onSave: @escaping (Double?, Date, Bool) -> Void) {
-        self.site = site
-        self.currentInches = currentInches
-        self.currentDate = currentDate
-        // Start on the latest reading's date so Clear
-        // removes that reading, not an empty entry today.
-        _date = State(initialValue: currentDate ?? Date())
+         onSave: @escaping (String, Double?, Date) -> Void) {
+        self.startSite = startSite
+        self.sites = sites
+        self.readings = readings
+        self.readingDates = readingDates
         self.useMetricLength = useMetricLength
-        self.isFavorite = isFavorite
         self.onSave = onSave
-        let range = Self.inchRange(for: site)
-        let startInches = currentInches ?? (range.lowerBound + range.upperBound) / 2
-        _value = State(initialValue: useMetricLength
-            ? inchesToCm(startInches) : startInches)
-        _favorite = State(initialValue: isFavorite)
+        let startIndex = sites.firstIndex(of: startSite) ?? 0
+        _index = State(initialValue: startIndex)
+        _date = State(initialValue: Date())
+        _value = State(initialValue: Self.startValue(
+            site: sites.indices.contains(startIndex) ? sites[startIndex] : startSite,
+            readings: readings, useMetricLength: useMetricLength))
+    }
+
+    private var site: String {
+        sites.indices.contains(index) ? sites[index] : startSite
+    }
+    private var nextSite: String? {
+        sites.indices.contains(index + 1) ? sites[index + 1] : nil
+    }
+    private var currentInches: Double? { readings[site] }
+
+    /// Ruler starting position: the latest reading, or
+    /// the middle of the site's plausible range when the
+    /// site was never measured. Nothing is saved until
+    /// Confirm or Next, so the middle is only a start.
+    private static func startValue(site: String,
+                                   readings: [String: Double],
+                                   useMetricLength: Bool) -> Double {
+        let range = inchRange(for: site)
+        let startInches = readings[site]
+            ?? (range.lowerBound + range.upperBound) / 2
+        return useMetricLength ? inchesToCm(startInches) : startInches
     }
 
     /// Plausible tape range per site, in inches. The
@@ -5658,13 +5766,48 @@ private struct MeasurementEditSheet: View {
 
     private var unitLabel: String { useMetricLength ? "cm" : "inch" }
 
+    /// Save this step, then walk to the next site. The
+    /// session date carries over; the ruler restarts on
+    /// the next site's latest reading.
+    private func advance(saving: Bool) {
+        if saving {
+            let inches = useMetricLength ? cmToInches(value) : value
+            onSave(site, inches, date)
+        }
+        guard nextSite != nil else {
+            dismiss()
+            return
+        }
+        index += 1
+        value = Self.startValue(site: site, readings: readings,
+                                useMetricLength: useMetricLength)
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: PlatonLayout.gap) {
-            Text(site)
-                .font(.system(size: PlatonType.title2, weight: .bold))
-            Text(currentInches == nil
-                 ? "Slide to your measurement, then confirm."
-                 : "Slide to change it, then confirm.")
+            HStack(alignment: .firstTextBaseline) {
+                Text(site)
+                    .font(.system(size: PlatonType.title2, weight: .bold))
+                Spacer()
+                Text("\(index + 1) of \(sites.count)")
+                    .font(.system(size: PlatonType.sub, weight: .semibold))
+                    .foregroundStyle(PlatonColor.muted)
+                    .monospacedDigit()
+            }
+            // Progress through the measuring order.
+            GeometryReader { geometry in
+                ZStack(alignment: .leading) {
+                    Capsule().fill(PlatonColor.remainder)
+                    Capsule().fill(PlatonColor.accent)
+                        .frame(width: geometry.size.width
+                               * CGFloat(index + 1) / CGFloat(max(sites.count, 1)))
+                }
+            }
+            .frame(height: 6)
+            .accessibilityHidden(true)
+            Text(nextSite == nil
+                 ? "Last one. Slide to your measurement, then confirm."
+                 : "Slide to your measurement. Confirm saves just this one; Next keeps measuring.")
                 .font(.system(size: PlatonType.sub, weight: .medium))
                 .foregroundStyle(PlatonColor.muted)
             HStack(alignment: .firstTextBaseline, spacing: 4) {
@@ -5675,17 +5818,6 @@ private struct MeasurementEditSheet: View {
                     .font(.system(size: PlatonType.body, weight: .medium))
                     .foregroundStyle(PlatonColor.muted)
                 Spacer()
-                Button {
-                    favorite.toggle()
-                } label: {
-                    Image(systemName: favorite ? "star.fill" : "star")
-                        .font(.system(size: PlatonType.title3))
-                        .foregroundStyle(favorite ? PlatonColor.accent : PlatonColor.muted)
-                        .frame(width: 44, height: 44)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(favorite ? "Remove from favorites" : "Add to favorites")
             }
             Slider(value: $value, in: displayRange, step: 0.01)
                 .tint(PlatonColor.accent)
@@ -5700,16 +5832,33 @@ private struct MeasurementEditSheet: View {
             .monospacedDigit()
             HStack(spacing: PlatonLayout.gap) {
                 PlatonDateField(date: $date, range: Date.distantPast...Date())
-                Button("Confirm") {
-                    let inches = useMetricLength ? cmToInches(value) : value
-                    onSave(inches, date, favorite)
-                    dismiss()
+                if nextSite != nil {
+                    Button("Skip") { advance(saving: false) }
+                        .platonSecondary()
                 }
-                .platonPrimary()
+            }
+            HStack(spacing: PlatonLayout.gap) {
+                if nextSite != nil {
+                    Button("Confirm") {
+                        let inches = useMetricLength ? cmToInches(value) : value
+                        onSave(site, inches, date)
+                        dismiss()
+                    }
+                    .platonSecondary()
+                    Button("Next: \(nextSite ?? "")") { advance(saving: true) }
+                        .platonPrimary()
+                } else {
+                    Button("Confirm") {
+                        let inches = useMetricLength ? cmToInches(value) : value
+                        onSave(site, inches, date)
+                        dismiss()
+                    }
+                    .platonPrimary()
+                }
             }
             if currentInches != nil {
                 Button("Clear this measurement", role: .destructive) {
-                    onSave(nil, date, favorite)
+                    onSave(site, nil, readingDates[site] ?? date)
                     dismiss()
                 }
                 .font(.system(size: PlatonType.body, weight: .semibold))
