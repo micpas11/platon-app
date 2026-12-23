@@ -8,7 +8,8 @@ import XCTest
 // here: the saved-meal duplicate-name check, the
 // collision-resistant custom-food merge, the empty-barcode
 // favorite key, the Hydration discard-guard predicates, the
-// uniform active-day rule, and the Progress volume trend.
+// uniform active-day rule. (The Progress volume-trend
+// tests were removed with that section in Patch 456.)
 // SwiftUI views, SwiftData queries, and bundle loading are not
 // exercised. No Swift toolchain exists on the Linux box these
 // were written on, so these tests were written but never run;
@@ -191,47 +192,5 @@ final class Patch31NutritionTests: XCTestCase {
         )
         XCTAssertEqual(days.count, 1)
         XCTAssertTrue(uniformActiveDayStarts(weighInDates: [], foodEntryDates: [], sessionDates: [], activityDates: []).isEmpty)
-    }
-
-    // MARK: - Volume trend (SM-3)
-
-    func testWorkoutVolumeTrendPairsSameWorkoutOnly() throws {
-        let first = try patch31Date(year: 2026, month: 11, day: 1)
-        let second = try patch31Date(year: 2026, month: 11, day: 8)
-        let other = try patch31Date(year: 2026, month: 11, day: 15)
-        let trend = workoutVolumeTrend(sessions: [
-            (date: first, workoutName: "Upper", volume: 1000),
-            (date: second, workoutName: "Upper", volume: 1200),
-            (date: other, workoutName: "Lower", volume: 900),
-        ])
-        XCTAssertEqual(trend.count, 2)
-        // Newest workout first.
-        XCTAssertEqual(trend[0].workoutName, "Lower")
-        XCTAssertNil(trend[0].previousVolume)
-        XCTAssertNil(trend[0].previousDate)
-        XCTAssertEqual(trend[1].workoutName, "Upper")
-        XCTAssertEqual(trend[1].latestVolume, 1200)
-        XCTAssertEqual(trend[1].previousVolume, 1000)
-        XCTAssertEqual(trend[1].previousDate, second)
-    }
-
-    func testWorkoutVolumeTrendUsesLatestTwoSessions() throws {
-        let dates = try [1, 8, 15].map { try patch31Date(year: 2026, month: 11, day: $0) }
-        let trend = workoutVolumeTrend(sessions: [
-            (date: dates[0], workoutName: "Upper", volume: 800),
-            (date: dates[1], workoutName: "Upper", volume: 1000),
-            (date: dates[2], workoutName: "Upper", volume: 1100),
-        ])
-        XCTAssertEqual(trend.count, 1)
-        XCTAssertEqual(trend[0].latestVolume, 1100)
-        XCTAssertEqual(trend[0].previousVolume, 1000)
-        XCTAssertTrue(workoutVolumeTrend(sessions: []).isEmpty)
-    }
-
-    func testVolumeChangeText() {
-        XCTAssertEqual(volumeChangeText(0), "No change vs. previous")
-        XCTAssertEqual(volumeChangeText(150), "+150 lbs·reps vs. previous")
-        XCTAssertEqual(volumeChangeText(-50), "-50 lbs·reps vs. previous")
-        XCTAssertEqual(volumeChangeText(12.5), "+12.5 lbs·reps vs. previous")
     }
 }

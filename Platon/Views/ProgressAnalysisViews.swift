@@ -3853,210 +3853,15 @@ private struct MuscleCoverageRowView: View {
     }
 }
 
-// MARK: - Volume trend (moved to the bottom of the destination)
-
-/// The volume trend block (Patch 306, visual first): one
-/// summary row per workout — name, latest volume, a % delta
-/// pill vs its own previous session, session bars, one
-/// footer line. The old block opened with a two-line text
-/// wall and repeated every number as "Latest · …" /
-/// "Previous · …" sentences under each chart. Rows cap at
-/// four workouts until Show all. The section title/summary
-/// live on the disclosure header in `WorkoutsAnalysisView`.
-struct VolumeTrendSectionView: View {
-    var sessions: [WorkoutSession]
-
-    /// Patch 152 (W4-16): the unit preference for the volume
-    /// lines; stored volumes stay lbs, display converts via
-    /// the existing `lbsToKg` helper.
-    @Query private var profiles: [Profile]
-    private var isMetric: Bool { profiles.first?.unitsWeight == .kilograms }
-    /// Patch 306: cap at four workouts until Show all.
-    @State private var showAllRows = false
-
-    var body: some View {
-        // Patch 261/262: trend rows + per-workout session series
-        // computed ONCE per pass (snapshot), not per row render.
-        let finished = sessions.filter {
-            !$0.exercises.isEmpty && $0.date.dayStart <= Date().dayStart
-        }
-        let trend = workoutVolumeTrend(sessions: finished
-            .map { (date: $0.date, workoutName: $0.workoutName, volume: $0.workingVolume) })
-        var seriesByName: [String: [(date: Date, volume: Double)]] = [:]
-        for session in finished {
-            seriesByName[session.workoutName, default: []]
-                .append((date: session.date, volume: session.workingVolume))
-        }
-        for name in seriesByName.keys {
-            seriesByName[name] = Array(
-                (seriesByName[name] ?? []).sorted { $0.date < $1.date }.suffix(10)
-            )
-        }
-        return VStack(alignment: .leading, spacing: 0) {
-            Text("Working + drop sets only · each workout vs its own previous session")
-                .font(.system(size: PlatonType.footnote, weight: .medium))
-                .foregroundStyle(PlatonColor.muted)
-                .lineLimit(2)
-            ForEach(showAllRows ? trend : Array(trend.prefix(4)), id: \.workoutName) { row in
-                VolumeTrendRowView(
-                    workoutName: row.workoutName,
-                    latestDate: row.latestDate,
-                    latestVolume: row.latestVolume,
-                    previousDate: row.previousDate,
-                    previousVolume: row.previousVolume,
-                    series: seriesByName[row.workoutName] ?? [],
-                    isMetric: isMetric
-                )
-            }
-            if trend.count > 4 {
-                AnalysisShowAllButton(isShowingAll: showAllRows, totalCount: trend.count) {
-                    showAllRows.toggle()
-                }
-            }
-        }
-    }
-}
-
-/// One volume-trend summary row (Patch 306): name + latest
-/// volume + delta pill, session bars (last 10, latest solid
-/// accent, earlier accent at 35% — was blue-grey `faint`),
-/// one footer line. Scrub callout unchanged.
-private struct VolumeTrendRowView: View {
-    var workoutName: String
-    var latestDate: Date
-    var latestVolume: Double
-    var previousDate: Date?
-    var previousVolume: Double?
-    var series: [(date: Date, volume: Double)]
-    var isMetric: Bool
-
-    @State private var selectedDate: Date?
-
-    private func volumeText(_ volume: Double) -> String {
-        let display = isMetric ? lbsToKg(volume) : volume
-        return "\(display.cleanNumber) \(isMetric ? "kg" : "lbs")·reps"
-    }
-
-    /// % vs the previous session of the same workout; nil for
-    /// a first session or a zero previous volume.
-    private var deltaPercent: Double? {
-        guard let previousVolume, previousVolume > 0 else { return nil }
-        return (latestVolume - previousVolume) / previousVolume * 100
-    }
-
-    var body: some View {
-        let scrubIndex: Int? = selectedDate.flatMap { date in
-            series.indices.min(by: {
-                abs(series[$0].date.timeIntervalSince(date))
-                    < abs(series[$1].date.timeIntervalSince(date))
-            })
-        }
-        VStack(alignment: .leading, spacing: 2) {
-            HStack(alignment: .firstTextBaseline, spacing: PlatonLayout.gapRow) {
-                Text(workoutName)
-                    .font(.system(size: PlatonType.body, weight: .semibold))
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.85)
-                Spacer(minLength: 0)
-                Text(volumeText(latestVolume))
-                    .font(.system(size: PlatonType.sub, weight: .bold))
-                    .monospacedDigit()
-                    .lineLimit(1)
-                    .fixedSize(horizontal: true, vertical: false)
-                if let deltaPercent {
-                    PlatonChip(
-                        text: String(format: "%+.0f%%", deltaPercent),
-                        color: deltaPercent >= 0 ? PlatonColor.volt : PlatonColor.amber,
-                        systemImage: deltaPercent >= 0 ? "arrow.up.right" : "arrow.down.right"
-                    )
-                } else {
-                    PlatonChip(text: "First", color: PlatonColor.muted)
-                }
-            }
-            if series.count >= 2 {
-                ZStack(alignment: (scrubIndex ?? 0) * 2 < series.count ? .topTrailing : .topLeading) {
-                    Chart {
-                        ForEach(Array(series.enumerated()), id: \.offset) { index, point in
-                            BarMark(
-                                x: .value("Session", point.date, unit: .day),
-                                y: .value("Volume", isMetric ? lbsToKg(point.volume) : point.volume),
-                                width: .ratio(0.55)
-                            )
-                            .cornerRadius(4)
-                            .foregroundStyle(
-                                index == series.count - 1
-                                    ? PlatonColor.accent
-                                    : PlatonColor.accent.opacity(0.35)
-                            )
-                            .opacity(scrubIndex == nil || scrubIndex == index ? 1 : 0.45)
-                        }
-                        if let scrubIndex {
-                            RuleMark(x: .value("Selected session", series[scrubIndex].date))
-                                .foregroundStyle(PlatonColor.muted)
-                                .lineStyle(StrokeStyle(lineWidth: 1, dash: [6, 4]))
-                        }
-                    }
-                    .frame(height: 72)
-                    .chartYAxis(.hidden)
-                    // Patch 306: automatic date labels — the
-                    // monthly stride left short histories
-                    // with almost no labels.
-                    .platonChartXAxis(desiredCount: 3)
-                    .chartXSelection(value: $selectedDate)
-                    .animation(PlatonChartStyle.animation, value: series.count)
-
-                    if let scrubIndex {
-                        PlatonChartCallout(
-                            title: series[scrubIndex].date.formatted(date: .abbreviated, time: .omitted),
-                            rows: [
-                                PlatonChartCalloutRow(
-                                    color: PlatonColor.accent,
-                                    label: "Volume",
-                                    value: volumeText(series[scrubIndex].volume)
-                                )
-                            ]
-                        )
-                    }
-                }
-                .padding(.vertical, 6)
-            }
-            // One footer line: latest date left, previous
-            // volume + absolute change right. No sentences.
-            HStack(spacing: PlatonLayout.gapRow) {
-                Text("Latest \(latestDate.formatted(.dateTime.month(.abbreviated).day()))")
-                    .lineLimit(1)
-                Spacer(minLength: 0)
-                if let previousDate, let previousVolume {
-                    Text("Prev \(previousDate.formatted(.dateTime.month(.abbreviated).day())) · \(volumeText(previousVolume)) · \(volumeChangeText(latestVolume - previousVolume, isMetric: isMetric))")
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.8)
-                } else {
-                    Text("No previous session")
-                        .lineLimit(1)
-                }
-            }
-            .font(.system(size: PlatonType.footnote, weight: .medium))
-            .monospacedDigit()
-            .foregroundStyle(PlatonColor.muted)
-        }
-        .padding(.vertical, PlatonLayout.gap)
-        .overlay(alignment: .top) {
-            Rectangle()
-                .fill(PlatonColor.line)
-                .frame(height: 1)
-        }
-    }
-}
-
 // MARK: - Workouts destination page (F38)
 
-/// Patch 306: four collapsible summary sections instead of
+/// Patch 306: collapsible summary sections instead of
 /// everything expanded at once ("too much going on").
 /// History and Personal Records open by default; Muscle
-/// Coverage and Volume Trend start as one summary row each
-/// and open on tap. Order unchanged: HISTORY, PERSONAL
-/// RECORDS, MUSCLE COVERAGE, VOLUME TREND. Each section is
-/// an AnyView boundary (stack-depth rule).
+/// Coverage starts as one summary row and opens on tap.
+/// Order: HISTORY, PERSONAL RECORDS, MUSCLE COVERAGE.
+/// (Patch 456: Volume Trend removed at Michael's call.)
+/// Each section is an AnyView boundary (stack-depth rule).
 struct WorkoutsAnalysisView: View {
     @Query(sort: \WorkoutSession.date, order: .reverse) private var sessions: [WorkoutSession]
     @Query private var profiles: [Profile]
@@ -4069,7 +3874,6 @@ struct WorkoutsAnalysisView: View {
     @State private var historyExpanded = true
     @State private var recordsExpanded = true
     @State private var muscleExpanded = false
-    @State private var volumeExpanded = false
 
     private var profile: Profile? { profiles.first }
 
@@ -4132,12 +3936,6 @@ struct WorkoutsAnalysisView: View {
                         showBackFigure: $showBackFigure,
                         muscleMetric: $muscleMetric
                     ))
-                ))
-                AnyView(AnalysisSectionDisclosure(
-                    title: "VOLUME TREND",
-                    summary: "Latest vs. previous, by workout",
-                    isExpanded: $volumeExpanded,
-                    content: AnyView(VolumeTrendSectionView(sessions: finished))
                 ))
             }
         }

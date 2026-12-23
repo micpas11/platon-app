@@ -1575,54 +1575,6 @@ func uniformActiveDayStarts(
     )
 }
 
-/// Per-workout working-volume trend from persisted sessions
-/// (SM-3, Patch 31): for each workout name, the latest
-/// session's volume and the previous session's, newest
-/// workout first. Scoping matches `previousSets` in
-/// WorkoutView: same workout name only — a session never
-/// becomes the "previous" for a different workout. Callers
-/// pass volumes already computed by
-/// `WorkoutSession.workingVolume` (completed working + drop
-/// sets only; warmup/deload excluded); the filter is defined
-/// there and is NOT redefined here. Nothing is persisted by
-/// this function.
-func workoutVolumeTrend(
-    sessions: [(date: Date, workoutName: String, volume: Double)]
-) -> [(workoutName: String, latestDate: Date, latestVolume: Double, previousDate: Date?, previousVolume: Double?)] {
-    var grouped: [String: [(date: Date, volume: Double)]] = [:]
-    for session in sessions {
-        grouped[session.workoutName, default: []].append((date: session.date, volume: session.volume))
-    }
-    var result: [(workoutName: String, latestDate: Date, latestVolume: Double, previousDate: Date?, previousVolume: Double?)] = []
-    for (name, entries) in grouped {
-        let sorted = entries.sorted { $0.date < $1.date }
-        guard let latest = sorted.last else { continue }
-        let previous = sorted.dropLast().last
-        result.append((
-            workoutName: name,
-            latestDate: latest.date,
-            latestVolume: latest.volume,
-            previousDate: previous?.date,
-            previousVolume: previous?.volume
-        ))
-    }
-    return result.sorted { $0.latestDate > $1.latestDate }
-}
-
-/// Signed change wording for one volume comparison: "+123
-/// lb·reps vs. previous", "-123 lb·reps vs. previous", or "No
-/// change vs. previous" at exactly zero. Patch 152 (W4-16):
-/// metric users read the change in kg·reps, converted via the
-/// existing `lbsToKg` helper; stored volumes stay lbs.
-func volumeChangeText(_ change: Double, isMetric: Bool = false) -> String {
-    let displayChange = isMetric ? lbsToKg(change) : change
-    // Patch 443: near-zero reads "No change", never "-0.0";
-    // unit is "lbs" per standing rule.
-    if abs(displayChange) < 0.05 { return "No change vs. previous" }
-    let signed = displayChange > 0 ? "+\(displayChange.cleanNumber)" : displayChange.cleanNumber
-    return "\(signed) \(isMetric ? "kg" : "lbs")·reps vs. previous"
-}
-
 private struct GoalPickerPage: View {
     var profile: Profile
     @Environment(\.dismiss) private var dismiss
