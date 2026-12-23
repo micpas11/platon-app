@@ -394,6 +394,11 @@
   "peak": "behind-the-back-barbell-shrug-peak.jpg",
   "start": "behind-the-back-barbell-shrug-start.jpg"
  },
+ "behind-the-neck-pull-ups": {
+  "muscle": "Lats",
+  "peak": "behind-the-neck-pull-ups-peak.jpg",
+  "start": "behind-the-neck-pull-ups-start.jpg"
+ },
  "bench-adductor-stretch": {
   "muscle": "Flexibility",
   "peak": "bench-adductor-stretch-main.jpg",
@@ -427,6 +432,11 @@
  "bench-couch-stretch": {
   "muscle": "Flexibility",
   "peak": "bench-couch-stretch-main.jpg",
+  "start": null
+ },
+ "bench-decline-plank-hold": {
+  "muscle": "Transverse Abdominis",
+  "peak": "bench-decline-plank-hold-main.jpg",
   "start": null
  },
  "bench-dip-bodyweight": {
@@ -638,6 +648,11 @@
   "muscle": "Lats",
   "peak": "chest-supported-machine-row-peak.jpg",
   "start": "chest-supported-machine-row-start.jpg"
+ },
+ "chest-supported-smith-machine-row": {
+  "muscle": "Lats",
+  "peak": "chest-supported-smith-machine-row-peak.jpg",
+  "start": "chest-supported-smith-machine-row-start.jpg"
  },
  "childs-pose": {
   "muscle": "Flexibility",
@@ -1118,6 +1133,11 @@
   "muscle": "Anterior Deltoid",
   "peak": "ez-bar-front-raise-peak.jpg",
   "start": "ez-bar-front-raise-start.jpg"
+ },
+ "ez-bar-lying-tricep-extension": {
+  "muscle": "Triceps",
+  "peak": "ez-bar-lying-tricep-extension-peak.jpg",
+  "start": "ez-bar-lying-tricep-extension-start.jpg"
  },
  "ez-bar-overhead-extension": {
   "muscle": "Core",

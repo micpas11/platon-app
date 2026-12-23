@@ -17236,5 +17236,85 @@
    "Press through the whole foot without locking the knees."
   ],
   "repRange": null
+ },
+ {
+  "id": "behind-the-neck-pull-ups",
+  "name": "Behind-the-Neck Pull-Ups",
+  "group": "BACK",
+  "primaryMuscles": [
+   "lats",
+   "upper back"
+  ],
+  "secondaryMuscles": [
+   "biceps",
+   "rhomboids",
+   "posterior deltoid"
+  ],
+  "equipment": "Pull-up bar",
+  "instructions": [
+   "Grip the bar wider than shoulder width and hang straight.",
+   "Pull up until the bar is behind the neck, without swinging.",
+   "Lower slowly to straight arms."
+  ],
+  "repRange": null
+ },
+ {
+  "id": "chest-supported-smith-machine-row",
+  "name": "Chest-Supported Smith Machine Row",
+  "group": "BACK",
+  "primaryMuscles": [
+   "lats",
+   "rhomboids",
+   "traps"
+  ],
+  "secondaryMuscles": [
+   "biceps",
+   "posterior deltoid"
+  ],
+  "equipment": "Smith machine, Incline bench",
+  "instructions": [
+   "Lie chest-supported on the bench under the Smith bar, arms hanging straight.",
+   "Row the bar toward the lower ribs, elbows back and shoulder blades together.",
+   "Lower slowly to straight arms without lifting the chest off the bench."
+  ],
+  "repRange": null
+ },
+ {
+  "id": "ez-bar-lying-tricep-extension",
+  "name": "EZ-Bar Lying Tricep Extension",
+  "group": "TRICEPS",
+  "primaryMuscles": [
+   "triceps"
+  ],
+  "secondaryMuscles": [
+   "anterior deltoid"
+  ],
+  "equipment": "EZ bar, Flat bench",
+  "instructions": [
+   "Lie on the bench holding the EZ bar over the chest, upper arms still.",
+   "Bend only at the elbows, lowering the bar toward the forehead.",
+   "Extend back to straight arms without moving the upper arms."
+  ],
+  "repRange": null
+ },
+ {
+  "id": "bench-decline-plank-hold",
+  "name": "Bench Decline Plank Hold",
+  "group": "ABS / CORE",
+  "primaryMuscles": [
+   "transverse abdominis"
+  ],
+  "secondaryMuscles": [
+   "rectus abdominis",
+   "obliques",
+   "core"
+  ],
+  "equipment": "Bodyweight, Flat bench",
+  "instructions": [
+   "Set up for the bench decline plank hold as pictured, braced through the trunk.",
+   "Hold the position with steady breathing, keeping the shape shown.",
+   "Stop the set when the position can no longer be held cleanly."
+  ],
+  "repRange": null
  }
 ]
