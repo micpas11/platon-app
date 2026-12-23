@@ -12312,7 +12312,9 @@ struct DayTargetMusclesRow: View {
 /// 60pt and centred in the tile, with the accent ellipse at the
 /// exact region. No highlight when `region(for:)` returns nil
 /// for the name: the full front figure shows instead, fitted to
-/// the tile. FRONT/BACK labels are gone - one figure needs none.
+/// the tile. No FRONT/SIDE/REAR badge (Patch 490: Michael
+/// asked why a front figure says FRONT — the muscle name
+/// beside/under the tile already says which head it is).
 private struct MuscleArtTile: View {
     var muscleName: String
     /// Tile edge (Patch 171): 44 on the day cards, 66 on the
@@ -12325,20 +12327,6 @@ private struct MuscleArtTile: View {
     private var zoomSpan: CGFloat { size * 37 / 44 }
     /// Corner radius scales with the tile (8pt at 44).
     private var cornerRadius: CGFloat { size * 8 / 44 }
-
-    /// Patch 291: anterior / lateral / posterior deltoid all
-    /// share the one shoulders blueprint tile, so the three
-    /// tiles read as duplicates side by side (Arnold Press,
-    /// Dec 17 video). A small Front / Side / Rear badge on
-    /// the tile tells them apart without inventing new art.
-    private var deltoidBadge: String? {
-        let name = muscleName.lowercased()
-        guard name.contains("delt") else { return nil }
-        if name.contains("anterior") || name.contains("front") { return "FRONT" }
-        if name.contains("lateral") || name.contains("side") { return "SIDE" }
-        if name.contains("posterior") || name.contains("rear") { return "REAR" }
-        return nil
-    }
 
     var body: some View {
         ZStack {
@@ -12364,26 +12352,6 @@ private struct MuscleArtTile: View {
             }
         }
         .frame(width: tile, height: tile)
-        // Badge as an overlay, NOT a ZStack child with
-        // bottomLeading alignment: that alignment would
-        // also move the zoomed-figure fallback, whose
-        // offset math assumes a centred child.
-        .overlay(alignment: .bottomLeading) {
-            if let deltoidBadge {
-                // Patch 479: "FRONT" wrapped to "FRO / NT" on
-                // the 44pt tile in Michael's video — the badge
-                // keeps one line at its natural width.
-                Text(deltoidBadge)
-                    .font(.system(size: PlatonType.micro, weight: .bold))
-                    .lineLimit(1)
-                    .fixedSize(horizontal: true, vertical: false)
-                    .foregroundStyle(.white)
-                    .padding(.horizontal, 5)
-                    .padding(.vertical, 2)
-                    .background(Color.black.opacity(0.55), in: Capsule())
-                    .padding(4)
-            }
-        }
         .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
     }
 
