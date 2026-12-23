@@ -494,7 +494,14 @@ struct HydrationView: View {
                     // margin-top), bar→scale 8 (`.hyd-scale`
                     // margin-top) — hence spacing 0 plus explicit
                     // top paddings, not a uniform VStack spacing.
-                    PlatonCard {
+                    // Patch 484 (mockup A): same hero height as
+                    // Nutrition (`tabHeroCardHeight`), so Drinks
+                    // starts where Meals starts and flipping
+                    // tabs does not jump. This card measured
+                    // 261.3pt against Nutrition's 250.3pt on his
+                    // phone; the ring below now fits the
+                    // shorter card instead of stretching it.
+                    PlatonCard(minHeight: PlatonLayout.tabHeroCardHeight) {
                         VStack(alignment: .leading, spacing: 0) {
                             // Patch 300: back-to-today lives
                             // inside the hero (trailing, above
@@ -548,6 +555,17 @@ struct HydrationView: View {
                             // total and caption inside it.
                             // Aqua under goal, volt at goal,
                             // same fill rule as the old bar.
+                            // Patch 484 (mockup A): ring 190 ->
+                            // 172 so it fits Nutrition's card
+                            // height (the 16pt stroke draws
+                            // 8pt outside the frame, so the
+                            // visible ring is 188), centred in
+                            // the space under the 44pt header
+                            // row — equal room above and below
+                            // instead of sitting low in the
+                            // card. Area height is the shared
+                            // hero height minus card padding
+                            // and the header row.
                             ZStack {
                                 Circle()
                                     .stroke(PlatonColor.remainder, lineWidth: 16)
@@ -577,9 +595,13 @@ struct HydrationView: View {
                                         .foregroundStyle(snap.ozOverRounded > 0 ? PlatonColor.amber : PlatonColor.muted)
                                 }
                             }
-                            .frame(width: 190, height: 190)
-                            .frame(maxWidth: .infinity)
-                            .padding(.top, PlatonLayout.gap)
+                            .frame(width: 172, height: 172)
+                            .frame(
+                                maxWidth: .infinity,
+                                height: PlatonLayout.tabHeroCardHeight
+                                    - PlatonLayout.cardPadV * 2
+                                    - PlatonLayout.hitTarget
+                            )
                             .accessibilityElement(children: .combine)
                             .accessibilityLabel("\(hydrationOzDisplayText(snap.totalOz)) oz, \(snap.goalCaption)")
                         }

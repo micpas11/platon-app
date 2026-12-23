@@ -223,6 +223,19 @@ enum PlatonLayout {
     /// `hitTarget` (44) — buttons, inputs, unit/percent pills,
     /// segment track, Done pill — one pill height.
     static let rowCardHeight: CGFloat = 63
+    /// Patch 484 (user, Dec 23, 2026, mockup A): ONE hero-card
+    /// height for the Nutrition and Hydration tabs, so flipping
+    /// between them does not jump and Drinks starts exactly
+    /// where Meals starts. 250.5 is the Nutrition hero's own
+    /// stack measured on his phone (250.3pt): cardPadV x2 (19)
+    /// + segment track (44) + 4 + hero headline (~31.5) +
+    /// calorie bar (10) + 4 + macro columns (~51.5) + gapRow
+    /// (8.5) + Full Breakdown pill (44) + 4 x gapRow stack
+    /// spacing (34). Both heroes floor at this height via
+    /// `PlatonCard(minHeight:)`; taller content (the
+    /// back-to-today row, added equally on both tabs) still
+    /// grows past it.
+    static let tabHeroCardHeight: CGFloat = 250.5
     /// Patch 282: pill/chip internal horizontal padding — the
     /// 14pt every pill already used, named once. Patch 375:
     /// restored to that 14 (scale passes had shrunk it to

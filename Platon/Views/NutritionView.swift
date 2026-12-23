@@ -680,7 +680,12 @@ struct NutritionView: View {
     /// were a separate row above the card), and the macro
     /// columns moved in from the separate row.
     private func calorieHeroCard(_ snap: DaySnapshot) -> some View {
-        PlatonCard {
+        // Patch 484: shared hero height with Hydration (see
+        // `PlatonLayout.tabHeroCardHeight`) — this card's own
+        // stack is what the token was measured from, so the
+        // floor changes nothing here today and keeps the two
+        // tabs the same height if either stack shrinks.
+        PlatonCard(minHeight: PlatonLayout.tabHeroCardHeight) {
             VStack(alignment: .leading, spacing: PlatonLayout.gapRow) {
                 // Patch 300: back-to-today inside the card
                 // (trailing, top) — it used to be a row
