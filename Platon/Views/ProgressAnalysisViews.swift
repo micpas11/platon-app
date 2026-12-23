@@ -351,6 +351,13 @@ func analysisPersonalRecords(sessions: [WorkoutSession]) -> [AnalysisPR] {
             }
             for set in exercise.sets where set.isComplete && (set.type == .working || set.type == .drop) {
                 let estimate = estimated1RM(weight: set.weight, reps: set.reps)
+                // Patch 480: a zero-weight set estimates 0, so
+                // every such exercise became a "record" tied
+                // at 0 and resolved to its earliest session —
+                // Recent PRs counted 53 while the header pill
+                // (which requires estimate > 0) counted 47.
+                // Same > 0 rule as analysisPRCounts/PRsSet.
+                guard estimate > 0 else { continue }
                 values[exercise.exerciseId, default: []].append((
                     estimate: estimate, date: session.date,
                     weight: set.weight, reps: set.reps,

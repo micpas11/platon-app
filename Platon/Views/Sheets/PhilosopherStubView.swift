@@ -598,11 +598,14 @@ extension PhilosopherEngine {
 
     static func workoutAnswer(_ ctx: Context) -> String {
         let window = scope(ctx)
-        let scoped = ctx.data.sessions.filter { window.contains($0.date) }
+        // Patch 480: empty sessions (no recorded exercises)
+        // are not workouts — they carried an old schedule
+        // name and inflated the count.
+        let scoped = ctx.data.sessions.filter { window.contains($0.date) && !$0.exercises.isEmpty }
         // "Last workout" and a bare workout question read the most
         // recent session even when it is not today.
         if ctx.has(["last", "latest", "recent"]) || scoped.isEmpty {
-            guard let last = ctx.data.sessions.max(by: { $0.date < $1.date }) else {
+            guard let last = ctx.data.sessions.filter({ !$0.exercises.isEmpty }).max(by: { $0.date < $1.date }) else {
                 return "No workouts are logged yet. Finish one on the Workout tab and I can read it back."
             }
             return sessionSummary(ctx, session: last, prefix: "Last workout")
@@ -1119,7 +1122,7 @@ extension PhilosopherEngine {
         if !drinks.isEmpty {
             lines.append("Water: \(whole(drinks.reduce(0) { $0 + $1.amountOz })) oz.")
         }
-        let workouts = ctx.data.sessions.filter { window.contains($0.date) }
+        let workouts = ctx.data.sessions.filter { window.contains($0.date) && !$0.exercises.isEmpty }
         if !workouts.isEmpty {
             lines.append("Workout: \(workouts.map(\.workoutName).joined(separator: ", ")).")
         }

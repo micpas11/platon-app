@@ -284,7 +284,11 @@ struct DashboardView: View {
         let whatLabel: String
         if isRest {
             whatLabel = "Rest"
-        } else if let session {
+        } else if let session, !session.exercises.isEmpty {
+            // Patch 480: an empty session left on the date
+            // from an earlier schedule must not name the day
+            // (Dashboard said Lower A while Workout said
+            // Push) — same rule Patch 479 gave the preview.
             whatLabel = session.workoutName
         } else if let programDay, !programDay.workoutName.isEmpty {
             whatLabel = programDay.workoutName
@@ -705,7 +709,7 @@ struct DashboardView: View {
             if state.isRest { return "Workout complete" }
             // Patch 100: any same-day activity's label may
             // name the row, not only `.fullWorkout` ones.
-            let name = sessions.first { $0.date.isSameDay(as: selectedDay) }?.workoutName
+            let name = sessions.first { $0.date.isSameDay(as: selectedDay) && !$0.exercises.isEmpty }?.workoutName
                 ?? activities.first { $0.date.isSameDay(as: selectedDay) }?.customText?.trimmingCharacters(in: .whitespacesAndNewlines)
             if let name, !name.isEmpty { return name }
             return "Workout complete"
@@ -1306,8 +1310,16 @@ struct DashboardView: View {
         // did; task days normalize through `dayStart`, the
         // same-day comparison Patch 100 M33 required.
         var sessionByDay: [Date: WorkoutSession] = [:]
-        for session in sessions where sessionByDay[session.date.dayStart] == nil {
-            sessionByDay[session.date.dayStart] = session
+        for session in sessions {
+            // Patch 480: a recorded session outranks an
+            // empty one left on the same date.
+            if let existing = sessionByDay[session.date.dayStart] {
+                if existing.exercises.isEmpty && !session.exercises.isEmpty {
+                    sessionByDay[session.date.dayStart] = session
+                }
+            } else {
+                sessionByDay[session.date.dayStart] = session
+            }
         }
         let taskDayStarts = Set(taskDays.map { $0.dayStart })
         snap.weekStates = snap.weekDays.map {
