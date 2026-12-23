@@ -1955,7 +1955,7 @@ final class CombinedEndToEndTests: XCTestCase {
     /// spelling settled.
     func testCanonicalExerciseVocabulary() {
         let entries = ExerciseLibrary.loadAll()
-        XCTAssertEqual(entries.count, 727)
+        XCTAssertEqual(entries.count, 745)
         XCTAssertEqual(Set(entries.map(\.id)).count, entries.count)
         XCTAssertEqual(Set(entries.map(\.name)).count, entries.count)
         for entry in entries {

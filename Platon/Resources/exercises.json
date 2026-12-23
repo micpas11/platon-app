@@ -15929,5 +15929,350 @@
    "Keep the chest tall and knees tracking over the toes the whole set."
   ],
   "repRange": null
+ },
+ {
+  "id": "strict-curl",
+  "name": "Strict Curl",
+  "group": "BICEPS",
+  "primaryMuscles": [
+   "biceps"
+  ],
+  "secondaryMuscles": [
+   "brachialis",
+   "forearms"
+  ],
+  "equipment": "Dumbbell",
+  "instructions": [
+   "Stand tall with a dumbbell in each hand, elbows pinned to your sides.",
+   "Curl the dumbbells up without swinging or leaning back.",
+   "Lower slowly to straight arms, keeping the elbows still."
+  ],
+  "repRange": null
+ },
+ {
+  "id": "straight-bar-dips",
+  "name": "Straight Bar Dips",
+  "group": "TRICEPS",
+  "primaryMuscles": [
+   "triceps"
+  ],
+  "secondaryMuscles": [
+   "pec major",
+   "anterior deltoid",
+   "lats"
+  ],
+  "equipment": "Pull-up bar",
+  "instructions": [
+   "Grip the straight bar and press up to straight arms, body hanging below it.",
+   "Lower by bending the elbows until the chest nears the bar.",
+   "Press back up to lockout without swinging."
+  ],
+  "repRange": null
+ },
+ {
+  "id": "straight-bar-cable-front-raise",
+  "name": "Straight-Bar Cable Front Raise",
+  "group": "SHOULDERS",
+  "primaryMuscles": [
+   "anterior deltoid"
+  ],
+  "secondaryMuscles": [
+   "lateral deltoid",
+   "traps"
+  ],
+  "equipment": "Cable machine",
+  "instructions": [
+   "Face away from a low pulley holding the straight bar in front of your thighs.",
+   "Raise the bar forward to shoulder height with nearly straight arms.",
+   "Lower slowly, keeping the torso still."
+  ],
+  "repRange": null
+ },
+ {
+  "id": "step-ups",
+  "name": "Step-Ups",
+  "group": "QUADRICEPS",
+  "primaryMuscles": [
+   "quadriceps",
+   "glutes"
+  ],
+  "secondaryMuscles": [
+   "hamstrings",
+   "calves",
+   "core"
+  ],
+  "equipment": "Bodyweight, Box",
+  "instructions": [
+   "Place one whole foot on the box, torso tall.",
+   "Drive through that foot to stand on the box, bringing the other knee up.",
+   "Step down slowly; finish the set, then switch sides."
+  ],
+  "repRange": null
+ },
+ {
+  "id": "step-up-to-balance",
+  "name": "Step-Up to Balance",
+  "group": "QUADRICEPS",
+  "primaryMuscles": [
+   "quadriceps",
+   "glutes"
+  ],
+  "secondaryMuscles": [
+   "calves",
+   "core"
+  ],
+  "equipment": "Bodyweight, Box",
+  "instructions": [
+   "Step onto the box with one foot and drive up to standing on that leg.",
+   "Lift the other knee and balance tall on the box for a breath.",
+   "Lower slowly; finish the set, then switch sides."
+  ],
+  "repRange": null
+ },
+ {
+  "id": "standing-split",
+  "name": "Standing Split",
+  "group": "RECOVERY",
+  "primaryMuscles": [
+   "flexibility"
+  ],
+  "secondaryMuscles": [
+   "adductors",
+   "hamstrings"
+  ],
+  "equipment": "Bodyweight",
+  "instructions": [
+   "Stand tall and hinge forward, hands reaching toward the floor.",
+   "Lift one leg up behind you as high as comfortable, hips square.",
+   "Breathe steadily, then lower slowly and switch sides."
+  ],
+  "repRange": null
+ },
+ {
+  "id": "standing-side-bend",
+  "name": "Standing Side Bend",
+  "group": "RECOVERY",
+  "primaryMuscles": [
+   "flexibility"
+  ],
+  "secondaryMuscles": [
+   "obliques"
+  ],
+  "equipment": "Bodyweight",
+  "instructions": [
+   "Stand tall, reach both arms overhead and clasp the hands.",
+   "Bend gently to one side until you feel the opposite side stretch.",
+   "Breathe steadily, return to centre, then bend the other way."
+  ],
+  "repRange": null
+ },
+ {
+  "id": "standing-side-bend-flow",
+  "name": "Standing Side Bend Flow",
+  "group": "RECOVERY",
+  "primaryMuscles": [
+   "flexibility"
+  ],
+  "secondaryMuscles": [
+   "obliques",
+   "core"
+  ],
+  "equipment": "Bodyweight",
+  "instructions": [
+   "Stand tall with arms overhead.",
+   "Flow slowly from a side bend on one side to the other, passing through centre.",
+   "Keep the hips facing forward and breathe with the movement."
+  ],
+  "repRange": null
+ },
+ {
+  "id": "standing-quad-stretch",
+  "name": "Standing Quad Stretch",
+  "group": "RECOVERY",
+  "primaryMuscles": [
+   "flexibility"
+  ],
+  "secondaryMuscles": [
+   "quadriceps"
+  ],
+  "equipment": "Bodyweight",
+  "instructions": [
+   "Stand tall holding a wall or chair for balance if needed.",
+   "Bend one knee and pull the heel toward the glute until the front of the thigh stretches.",
+   "Keep the knees together, breathe steadily, then switch sides."
+  ],
+  "repRange": null
+ },
+ {
+  "id": "standing-hip-abduction",
+  "name": "Standing Hip Abduction",
+  "group": "GLUTES",
+  "primaryMuscles": [
+   "gluteus medius"
+  ],
+  "secondaryMuscles": [
+   "glutes",
+   "core"
+  ],
+  "equipment": "Bodyweight",
+  "instructions": [
+   "Stand tall, hands on hips, weight on one leg.",
+   "Lift the other leg out to the side, toes pointing forward, without leaning.",
+   "Lower slowly; finish the set, then switch sides."
+  ],
+  "repRange": null
+ },
+ {
+  "id": "standing-forward-fold-to-half-lift",
+  "name": "Standing Forward Fold to Half Lift",
+  "group": "RECOVERY",
+  "primaryMuscles": [
+   "flexibility"
+  ],
+  "secondaryMuscles": [
+   "hamstrings",
+   "spinal erectors"
+  ],
+  "equipment": "Bodyweight",
+  "instructions": [
+   "Fold forward from the hips, hands toward the floor or shins.",
+   "Lift halfway up with a flat back, hands on the shins, neck long.",
+   "Fold back down, then roll up slowly to standing."
+  ],
+  "repRange": null
+ },
+ {
+  "id": "standing-forward-fold",
+  "name": "Standing Forward Fold",
+  "group": "RECOVERY",
+  "primaryMuscles": [
+   "flexibility"
+  ],
+  "secondaryMuscles": [
+   "hamstrings",
+   "calves"
+  ],
+  "equipment": "Bodyweight",
+  "instructions": [
+   "Stand tall, then hinge from the hips and fold forward.",
+   "Let the head and arms hang, knees soft, until the hamstrings stretch.",
+   "Breathe steadily, then roll up slowly to standing."
+  ],
+  "repRange": null
+ },
+ {
+  "id": "standing-calf-stretch",
+  "name": "Standing Calf Stretch",
+  "group": "RECOVERY",
+  "primaryMuscles": [
+   "flexibility"
+  ],
+  "secondaryMuscles": [
+   "calves"
+  ],
+  "equipment": "Bodyweight",
+  "instructions": [
+   "Step one foot back, heel pressed into the floor, front knee bent.",
+   "Lean gently forward until the back calf stretches.",
+   "Breathe steadily, then switch sides."
+  ],
+  "repRange": null
+ },
+ {
+  "id": "standing-adductor-stretch",
+  "name": "Standing Adductor Stretch",
+  "group": "RECOVERY",
+  "primaryMuscles": [
+   "flexibility"
+  ],
+  "secondaryMuscles": [
+   "adductors"
+  ],
+  "equipment": "Bodyweight",
+  "instructions": [
+   "Stand with feet wide, toes pointing forward.",
+   "Shift your weight to one side, bending that knee, until the opposite inner thigh stretches.",
+   "Breathe steadily, return to centre, then switch sides."
+  ],
+  "repRange": null
+ },
+ {
+  "id": "stability-ball-wall-squat",
+  "name": "Stability Ball Wall Squat",
+  "group": "QUADRICEPS",
+  "primaryMuscles": [
+   "quadriceps",
+   "glutes"
+  ],
+  "secondaryMuscles": [
+   "hamstrings",
+   "calves"
+  ],
+  "equipment": "Stability ball",
+  "instructions": [
+   "Pin the ball between your lower back and a wall, feet stepped forward.",
+   "Squat down, rolling the ball up your back, knees tracking over the toes.",
+   "Drive through the feet to stand, keeping the ball pinned."
+  ],
+  "repRange": null
+ },
+ {
+  "id": "stability-ball-push-up",
+  "name": "Stability Ball Push-Up",
+  "group": "CHEST",
+  "primaryMuscles": [
+   "pec major"
+  ],
+  "secondaryMuscles": [
+   "triceps",
+   "anterior deltoid",
+   "core"
+  ],
+  "equipment": "Stability ball, Mat",
+  "instructions": [
+   "Set up in a plank with your shins on the ball, hands under the shoulders.",
+   "Lower the chest toward the floor, body in one straight line.",
+   "Press back up without letting the hips sag."
+  ],
+  "repRange": null
+ },
+ {
+  "id": "stability-ball-push-up-hands-on-ball",
+  "name": "Stability Ball Push-Up (hands on ball)",
+  "group": "CHEST",
+  "primaryMuscles": [
+   "pec major"
+  ],
+  "secondaryMuscles": [
+   "triceps",
+   "anterior deltoid",
+   "core"
+  ],
+  "equipment": "Stability ball, Mat",
+  "instructions": [
+   "Set up in a plank with both hands on the ball, feet on the floor.",
+   "Lower the chest toward the ball, keeping the body straight and still.",
+   "Press back up slowly, controlling the ball the whole way."
+  ],
+  "repRange": null
+ },
+ {
+  "id": "stability-ball-hip-bridge",
+  "name": "Stability Ball Hip Bridge",
+  "group": "GLUTES",
+  "primaryMuscles": [
+   "glutes"
+  ],
+  "secondaryMuscles": [
+   "hamstrings",
+   "core"
+  ],
+  "equipment": "Stability ball, Mat",
+  "instructions": [
+   "Lie on your back with your heels on the ball, knees bent, arms by your sides.",
+   "Drive through the heels and lift the hips until the body is straight.",
+   "Squeeze the glutes, then lower slowly."
+  ],
+  "repRange": null
  }
 ]

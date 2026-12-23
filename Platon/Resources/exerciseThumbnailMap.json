@@ -277,7 +277,7 @@
  "barbell-back-squat": {
   "muscle": "Quadriceps",
   "peak": "squat-peak.jpg",
-  "start": null
+  "start": "squat-start.jpg"
  },
  "barbell-bench-press-flat": {
   "muscle": "Pec Major",
@@ -2544,6 +2544,36 @@
   "peak": "squat-pulse-peak.jpg",
   "start": "squat-pulse-start.jpg"
  },
+ "stability-ball-hip-bridge": {
+  "muscle": "Glutes",
+  "peak": "stability-ball-hip-bridge-peak.jpg",
+  "start": "stability-ball-hip-bridge-start.jpg"
+ },
+ "stability-ball-pull-in-knee-tuck": {
+  "muscle": "Rectus Abdominis",
+  "peak": "stability-ball-knee-tuck-peak.jpg",
+  "start": "stability-ball-knee-tuck-start.jpg"
+ },
+ "stability-ball-push-up": {
+  "muscle": "Pec Major",
+  "peak": "stability-ball-push-up-peak.jpg",
+  "start": "stability-ball-push-up-start.jpg"
+ },
+ "stability-ball-push-up-hands-on-ball": {
+  "muscle": "Pec Major",
+  "peak": "stability-ball-push-up-hands-on-ball-peak.jpg",
+  "start": "stability-ball-push-up-hands-on-ball-start.jpg"
+ },
+ "stability-ball-wall-squat": {
+  "muscle": "Quadriceps",
+  "peak": "stability-ball-wall-squat-peak.jpg",
+  "start": "stability-ball-wall-squat-start.jpg"
+ },
+ "standing-adductor-stretch": {
+  "muscle": "Flexibility",
+  "peak": "standing-adductor-stretch-main.jpg",
+  "start": null
+ },
  "standing-banded-shoulder-press": {
   "muscle": "Anterior Deltoid",
   "peak": "banded-overhead-press-peak.jpg",
@@ -2556,13 +2586,33 @@
  },
  "standing-calf-raise-machine": {
   "muscle": "Calves",
-  "peak": "machine-calf-raise-peak.jpg",
-  "start": "machine-calf-raise-start.jpg"
+  "peak": "standing-calf-raise-peak.jpg",
+  "start": "standing-calf-raise-start.jpg"
+ },
+ "standing-calf-stretch": {
+  "muscle": "Flexibility",
+  "peak": "standing-calf-stretch-main.jpg",
+  "start": null
  },
  "standing-dumbbell-shoulder-press": {
   "muscle": "Anterior Deltoid",
   "peak": "dumbbell-shoulder-press-peak.jpg",
   "start": "dumbbell-shoulder-press-start.jpg"
+ },
+ "standing-forward-fold": {
+  "muscle": "Flexibility",
+  "peak": "standing-forward-fold-main.jpg",
+  "start": null
+ },
+ "standing-forward-fold-to-half-lift": {
+  "muscle": "Flexibility",
+  "peak": "standing-forward-fold-to-half-lift-peak.jpg",
+  "start": "standing-forward-fold-to-half-lift-start.jpg"
+ },
+ "standing-hip-abduction": {
+  "muscle": "Gluteus Medius",
+  "peak": "standing-hip-abduction-peak.jpg",
+  "start": "standing-hip-abduction-start.jpg"
  },
  "standing-leg-curl-machine": {
   "muscle": "Hamstrings",
@@ -2574,9 +2624,74 @@
   "peak": "behind-the-neck-press-peak.jpg",
   "start": "behind-the-neck-press-start.jpg"
  },
+ "standing-quad-stretch": {
+  "muscle": "Flexibility",
+  "peak": "standing-quad-stretch-main.jpg",
+  "start": null
+ },
+ "standing-side-bend": {
+  "muscle": "Flexibility",
+  "peak": "standing-side-bend-main.jpg",
+  "start": null
+ },
+ "standing-side-bend-flow": {
+  "muscle": "Flexibility",
+  "peak": "standing-side-bend-flow-peak.jpg",
+  "start": "standing-side-bend-flow-start.jpg"
+ },
+ "standing-split": {
+  "muscle": "Flexibility",
+  "peak": "standing-split-main.jpg",
+  "start": null
+ },
  "standing-weighted-calf-raises": {
   "muscle": "Calves",
   "peak": "calf-raise-hold-main.jpg",
+  "start": null
+ },
+ "step-up-to-balance": {
+  "muscle": "Quadriceps",
+  "peak": "step-up-to-balance-peak.jpg",
+  "start": "step-up-to-balance-start.jpg"
+ },
+ "step-ups": {
+  "muscle": "Quadriceps",
+  "peak": "step-ups-peak.jpg",
+  "start": "step-ups-start.jpg"
+ },
+ "stepmill-stair-climber": {
+  "muscle": "Quadriceps",
+  "peak": "stair-climber-main.jpg",
+  "start": null
+ },
+ "stiff-leg-deadlift-barbell": {
+  "muscle": "Hamstrings",
+  "peak": "stiff-leg-deadlift-peak.jpg",
+  "start": "stiff-leg-deadlift-start.jpg"
+ },
+ "straight-arm-pulldown-cable": {
+  "muscle": "Lats",
+  "peak": "straight-arm-pulldown-peak.jpg",
+  "start": "straight-arm-pulldown-start.jpg"
+ },
+ "straight-bar-cable-front-raise": {
+  "muscle": "Anterior Deltoid",
+  "peak": "straight-bar-cable-front-raise-peak.jpg",
+  "start": "straight-bar-cable-front-raise-start.jpg"
+ },
+ "straight-bar-dips": {
+  "muscle": "Triceps",
+  "peak": "straight-bar-dips-peak.jpg",
+  "start": "straight-bar-dips-start.jpg"
+ },
+ "strict-curl": {
+  "muscle": "Biceps",
+  "peak": "strict-curl-peak.jpg",
+  "start": "strict-curl-start.jpg"
+ },
+ "suitcase-carry": {
+  "muscle": "Obliques",
+  "peak": "suitcase-carry-main.jpg",
   "start": null
  },
  "swiss-ball-leg-curls": {
@@ -2603,6 +2718,11 @@
   "muscle": "Lateral Deltoid",
   "peak": "ez-bar-upright-row-peak.jpg",
   "start": "ez-bar-upright-row-start.jpg"
+ },
+ "upright-stationary-bike": {
+  "muscle": "Quadriceps",
+  "peak": "stationary-bike-main.jpg",
+  "start": null
  },
  "wide-grip-barbell-upright-row": {
   "muscle": "Lateral Deltoid",
