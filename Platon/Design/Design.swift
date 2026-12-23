@@ -5190,6 +5190,73 @@ enum PlatonTargets {
         }
     }
 
+    /// Patch 482: logged TDEE from the store — trailing
+    /// 28 days of food logs minus 500 x the 21-day trend
+    /// rate. Nil until 10+ complete-enough food days
+    /// spanning 13+ days and 10+ weigh-in days exist; the
+    /// formula estimate below is only the starting point
+    /// until then, never a HIGH CONF. number beside logs
+    /// that contradict it.
+    private struct LoggedTDEEMemo {
+        let context: ModelContext
+        let dayStart: Date
+        let fetchedAt: Date
+        let logged: LoggedTDEE?
+    }
+    private static var loggedTDEEMemo: LoggedTDEEMemo?
+
+    static func loggedTDEE(profile: Profile) -> LoggedTDEE? {
+        guard let context = profile.modelContext else { return nil }
+        let calendar = Calendar.current
+        let todayStart = calendar.startOfDay(for: Date())
+        // Same 5-second staleness the measured-inputs memo
+        // already allows; tiles ask on every render.
+        measuredInputsLock.lock()
+        if let memo = loggedTDEEMemo,
+           memo.context === context,
+           memo.dayStart == todayStart,
+           Date().timeIntervalSince(memo.fetchedAt) < 5 {
+            measuredInputsLock.unlock()
+            return memo.logged
+        }
+        measuredInputsLock.unlock()
+        guard let cutoff = calendar.date(byAdding: .day, value: -27, to: todayStart),
+              let weighCutoff = calendar.date(byAdding: .day, value: -20, to: todayStart)
+        else { return nil }
+        do {
+            let entries = try context.fetch(FetchDescriptor<FoodEntry>(
+                predicate: #Predicate { $0.date >= cutoff }
+            ))
+            var totals: [Date: Double] = [:]
+            for entry in entries where entry.calories.isFinite {
+                totals[calendar.startOfDay(for: entry.date), default: 0] += entry.calories
+            }
+            let dailyIntake: [(daysAgo: Int, kcal: Double)] = totals.compactMap { day, kcal in
+                guard day <= todayStart,
+                      let daysAgo = calendar.dateComponents([.day], from: day, to: todayStart).day
+                else { return nil }
+                return (daysAgo: daysAgo, kcal: kcal)
+            }
+            let weighIns = try context.fetch(FetchDescriptor<WeighIn>(
+                predicate: #Predicate { $0.date >= weighCutoff }
+            ))
+            let rate = checkInRegressionRate(
+                weighIns: weighIns.map { (date: $0.date, weightLbs: $0.weightLbs) },
+                endingOn: Date()
+            )
+            let logged = Platon.loggedTDEE(dailyIntake: dailyIntake, ratePerWeek: rate)
+            measuredInputsLock.lock()
+            loggedTDEEMemo = LoggedTDEEMemo(
+                context: context, dayStart: todayStart,
+                fetchedAt: Date(), logged: logged
+            )
+            measuredInputsLock.unlock()
+            return logged
+        } catch {
+            return nil
+        }
+    }
+
     static func tdee(
         profile: Profile,
         weightLbs: Double?,
@@ -5242,6 +5309,24 @@ enum PlatonTargets {
             return memo.tdee
         }
         measuredInputsLock.unlock()
+
+        // Patch 482: logs beat the picker. Once intake +
+        // trend support it, the estimate IS the logged
+        // number (eating ~1,850, trend flat = ~1,850),
+        // not BMR x activity (~2,842). Target pricing,
+        // goal preview and every TDEE card read this one
+        // path, so they can no longer disagree.
+        if let logged = loggedTDEE(profile: profile) {
+            measuredInputsLock.lock()
+            tdeeMemo = TDEEMemo(
+                signature: signature,
+                context: profile.modelContext,
+                fetchedAt: Date(),
+                tdee: logged.tdee
+            )
+            measuredInputsLock.unlock()
+            return logged.tdee
+        }
 
         let bmr = bmrMifflin(sex: sex, ageYears: age, heightInches: height, weightLbs: weight)
         let factor = activityFactor(profile.activityLevel)

@@ -116,6 +116,9 @@ struct CheckInFlowView: View {
         /// Patch 374: intake + trend calibrated TDEE, when the
         /// 28-day data supports it.
         var calibration: CheckInCalibration?
+        /// Patch 482: why calibration could not run, named
+        /// in the evidence instead of silence.
+        var calibrationNote: String?
     }
     private let snapshot: Snapshot
 
@@ -167,6 +170,7 @@ struct CheckInFlowView: View {
         // (centres ~21 days apart, both 3+ weigh-in days), and
         // daily intake over the trailing 28 days.
         var calibration: CheckInCalibration? = nil
+        var calibrationNote: String? = nil
         if let profile, let centre = currentCalorieCenter {
             let oldWindows = checkInTrailingWindows(
                 weighIns: weighIns,
@@ -193,6 +197,13 @@ struct CheckInFlowView: View {
                 ).day else { return nil }
                 return (daysAgo: daysAgo, kcal: kcal)
             }
+            // Patch 482: the 21-day regression rate is the
+            // fallback when the older median window is thin
+            // (that gate silently killed calibration on
+            // Dec 22 while the verdict showed +0.3/week).
+            if rate28 == nil {
+                rate28 = checkInRegressionRate(weighIns: weighIns, endingOn: dueDay)
+            }
             // Prior expenditure implied by the live centre and
             // goal, so a hand-set target calibrates from itself,
             // not from the formula estimate it replaced.
@@ -218,6 +229,11 @@ struct CheckInFlowView: View {
                 ratePerWeek: rate28,
                 sex: profile.sex
             )
+            if calibration == nil {
+                calibrationNote = rate28 == nil
+                    ? "Your burn estimate still uses the starting formula: it needs weigh-ins on 10 or more days over the last 3 weeks before your logs can set it."
+                    : "Your burn estimate still uses the starting formula: it needs 10 or more complete food-log days over the last 28 days before your logs can set it."
+            }
         }
         snapshot = Snapshot(
             windows: windows,
@@ -246,7 +262,8 @@ struct CheckInFlowView: View {
                     : baseRate < target - band ? .increaseCalories : .decreaseCalories
                 return CheckInEvaluation(verdict: verdict, block: nil, ratePerWeek: baseRate, separationDays: base.separationDays)
             }(),
-            calibration: calibration
+            calibration: calibration,
+            calibrationNote: calibrationNote
         )
     }
 
@@ -291,6 +308,7 @@ struct CheckInFlowView: View {
     }
 
     private var calibration: CheckInCalibration? { snapshot.calibration }
+    private var calibrationNote: String? { snapshot.calibrationNote }
 
     private var verdict: CheckInVerdict { evaluation.verdict }
 
@@ -436,7 +454,10 @@ struct CheckInFlowView: View {
             // (underreports 12-21% vs DLW), so this is
             // calibrated LOGGED TDEE — the right target in
             // logged calories, not measured expenditure.
-            text += " Based on your logs, you burn about \(cappedInt(calibration.calibratedTDEE)) Cal a day. That's from \(calibration.eligibleDays) days of complete food logging over the last 28 days, where you ate an average of \(cappedInt(calibration.averageIntake)) Cal a day."
+            text += " Based on your logs, you burn about \(cappedInt(calibration.observedTDEE)) Cal a day. That's from \(calibration.eligibleDays) days of complete food logging over the last 28 days, where you ate an average of \(cappedInt(calibration.averageIntake)) Cal a day."
+        }
+        if calibration == nil, let calibrationNote {
+            text += " \(calibrationNote)"
         }
         // Patch 462: the transition explains itself beside
         // the trend evidence it was guarded by.
@@ -520,7 +541,7 @@ struct CheckInFlowView: View {
         case .maintain:
             return nil
         }
-        let destination = calibration?.calibratedTDEE ?? storedDestination
+        let destination = calibration?.observedTDEE ?? storedDestination
         let days = min(windows.current.loggedDays, windows.prior.loggedDays)
         return goalTransitionNextCentre(
             origin: origin,
@@ -749,11 +770,11 @@ struct CheckInFlowView: View {
     private var tdeeExplainer: (heading: String, text: String) {
         switch tdeeTier {
         case .great:
-            return ("HIGH CONFIDENCE", "We've got a strong read on your TDEE from your consistent logging. Your body changes over time, so we'll keep this updated as you go. Staying consistent is what keeps it accurate.")
+            return ("HIGH CONFIDENCE", "This number comes from your logs: what you ate over the last 28 days and how your weight trend moved. Keep logging and it stays accurate.")
         case .good:
-            return ("ESTIMATED TDEE", "This estimate uses your profile activity level only — no recent logged activity was available to blend in. Log cardio activity and we'll keep refining it as you go.")
+            return ("STARTING ESTIMATE", "This is only a starting estimate from your profile and activity level. Once you have enough food logs and weigh-ins, your logs set this number instead.")
         case .low:
-            return ("ESTIMATED TDEE", "This estimate uses your profile activity level only — no recent logged activity was available to blend in. Log cardio activity and we'll keep refining it as you go.")
+            return ("STARTING ESTIMATE", "This is only a starting estimate from your profile and activity level. Once you have enough food logs and weigh-ins, your logs set this number instead.")
         case .none:
             return ("NO ESTIMATE YET", "Complete your profile and log your weight to estimate your TDEE.")
         }

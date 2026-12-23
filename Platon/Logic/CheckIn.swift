@@ -592,18 +592,25 @@ public struct CheckInCalibration: Equatable {
     public let desiredCentre: Int
 }
 
-public func checkInCalibration(
+/// Patch 482: the logged TDEE itself — average intake
+/// minus 500 x trend rate (lb/week). Eating ~1,850 with a
+/// flat trend burns ~1,850, whatever the activity picker
+/// says; the picker formula (BMR x 1.725 = ~2,842 for
+/// Michael) is only a starting estimate until logs exist.
+/// This is the number every Estimated TDEE surface shows
+/// once the data supports it.
+public struct LoggedTDEE: Equatable {
+    public let tdee: Double
+    public let averageIntake: Double
+    public let eligibleDays: Int
+    public let ratePerWeek: Double
+}
+
+public func loggedTDEE(
     dailyIntake: [(daysAgo: Int, kcal: Double)],
-    currentCentre: Double,
-    priorTDEE: Double,
-    goal: Goal,
-    paceLbsPerWeek: Double,
-    ratePerWeek: Double?,
-    sex: Sex? = nil
-) -> CheckInCalibration? {
-    guard currentCentre.isFinite, currentCentre > 0,
-          priorTDEE.isFinite, priorTDEE > 0,
-          let ratePerWeek, ratePerWeek.isFinite else { return nil }
+    ratePerWeek: Double?
+) -> LoggedTDEE? {
+    guard let ratePerWeek, ratePerWeek.isFinite else { return nil }
     // Patch 420 (trap #1): eligibility detects PARTIAL
     // logging against the user's own typical logged day,
     // never distance from centre. The old >=80%-of-centre
@@ -640,7 +647,31 @@ public func checkInCalibration(
     guard weightTotal > 0 else { return nil }
     let averageIntake = weightedSum / weightTotal
     let observed = averageIntake - 500 * ratePerWeek
-    guard observed.isFinite, observed > 0 else { return nil }
+    guard observed.isFinite, (800...8000).contains(observed) else { return nil }
+    return LoggedTDEE(
+        tdee: observed,
+        averageIntake: averageIntake,
+        eligibleDays: eligible.count,
+        ratePerWeek: ratePerWeek
+    )
+}
+
+public func checkInCalibration(
+    dailyIntake: [(daysAgo: Int, kcal: Double)],
+    currentCentre: Double,
+    priorTDEE: Double,
+    goal: Goal,
+    paceLbsPerWeek: Double,
+    ratePerWeek: Double?,
+    sex: Sex? = nil
+) -> CheckInCalibration? {
+    guard currentCentre.isFinite, currentCentre > 0,
+          priorTDEE.isFinite, priorTDEE > 0,
+          let logged = loggedTDEE(dailyIntake: dailyIntake, ratePerWeek: ratePerWeek)
+    else { return nil }
+    let averageIntake = logged.averageIntake
+    let eligibleCount = logged.eligibleDays
+    let observed = logged.tdee
     // Patch 420: inverse-variance-scale confidence. At
     // minimum data the observed TDEE carries ~250-400 Cal
     // SE, so it earns 15%, rising to 60% only near-complete
@@ -648,7 +679,7 @@ public func checkInCalibration(
     // re-anchored weekly, ratcheted 300/week. The caller
     // now persists the calibrated value as the prior, so
     // this weight is a proper update gain.
-    let observedWeight = min(0.6, 0.15 + 0.45 * Double(eligible.count - 10) / 18)
+    let observedWeight = min(0.6, 0.15 + 0.45 * Double(eligibleCount - 10) / 18)
     let calibrated = observedWeight * observed + (1 - observedWeight) * priorTDEE
     let pace = paceLbsPerWeek.isFinite
         ? min(max(paceLbsPerWeek, 0), paceCeilingLbsPerWeek(for: goal))
@@ -671,8 +702,8 @@ public func checkInCalibration(
     }
     return CheckInCalibration(
         averageIntake: averageIntake,
-        eligibleDays: eligible.count,
-        ratePerWeek: ratePerWeek,
+        eligibleDays: eligibleCount,
+        ratePerWeek: logged.ratePerWeek,
         observedTDEE: observed,
         calibratedTDEE: calibrated,
         desiredCentre: desired

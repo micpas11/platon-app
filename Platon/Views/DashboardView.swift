@@ -534,32 +534,18 @@ struct DashboardView: View {
         return PlatonTargets.tdee(profile: profile, weightLbs: calculationWeight, cardioCaloriesByDay: cardioCaloriesByDay, stepsByDay: [:])
     }
 
-    /// Whether the TDEE estimate blended measured activity —
+    /// Whether the TDEE estimate comes from logged intake + trend —
     /// the flow's HIGH/LOW CONF. pill input (was
     /// `tdeeBreakdown?.usedBlend` on Progress; same
     /// bmrMifflin / activityFactor / measuredActivityCalories
     /// / blendedTDEE chain, steps still [:] — HealthKit is
     /// unentitled in this build).
     private var tdeeUsedBlend: Bool {
-        guard let profile,
-              let sex = profile.sex,
-              let age = profile.effectiveAgeYears,
-              let height = profile.heightInches,
-              let weight = calculationWeight else { return false }
-        let bmr = bmrMifflin(sex: sex, ageYears: age, heightInches: height, weightLbs: weight)
-        // Patch 265: same logged-steps inputs PlatonTargets
-        // blends, so the confidence pill cannot disagree with
-        // the target it describes.
-        let fetched = PlatonTargets.fetchedMeasuredInputs(profile: profile)
-        let measured = measuredActivityCalories(
-            cardioCaloriesByDay: cardioCaloriesByDay,
-            stepsByDay: fetched?.steps ?? [:],
-            weightLbs: weight,
-            endDate: Date(),
-            windowDays: 28,
-            stepOverlapCaloriesByDay: fetched?.overlap
-        )
-        return blendedTDEE(bmr: bmr, pickerFactor: activityFactor(profile.activityLevel), measured: measured).usedBlend
+        // Patch 482: HIGH CONF. means the number came from
+        // logged intake + trend, not that measured activity
+        // was blended into the picker formula.
+        guard let profile else { return false }
+        return PlatonTargets.loggedTDEE(profile: profile) != nil
     }
 
     /// Daily mesocycle check-in row gating (Patch 253, user

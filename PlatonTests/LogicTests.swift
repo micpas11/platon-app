@@ -1251,6 +1251,17 @@ final class CheckInTests: XCTestCase {
         XCTAssertEqual(up.desiredCentre, 2180)
     }
 
+    // Patch 482: logged TDEE is intake - 500 x rate.
+    // Eating 1,850, trend flat = 1,850 (not the ~2,842
+    // picker formula); losing 0.3/week = 2,000.
+    func testLoggedTDEE() {
+        let intake = (0..<28).map { (daysAgo: $0, kcal: 1850.0) }
+        XCTAssertEqual(loggedTDEE(dailyIntake: intake, ratePerWeek: 0)?.tdee ?? 0, 1850, accuracy: 0.001)
+        XCTAssertEqual(loggedTDEE(dailyIntake: intake, ratePerWeek: -0.3)?.tdee ?? 0, 2000, accuracy: 0.001)
+        XCTAssertNil(loggedTDEE(dailyIntake: intake, ratePerWeek: nil))
+        XCTAssertNil(loggedTDEE(dailyIntake: Array(intake.prefix(9)), ratePerWeek: 0))
+    }
+
     // Patch 255 (rec 4): days below 80% of the range lower end
     // (centre 1800 -> threshold 1400) count at reduced weight.
     func testCheckInWeightedIntake() {

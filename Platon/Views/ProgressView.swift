@@ -1125,7 +1125,7 @@ struct ProgressView: View {
                 tile(title: "Average calories", value: averageCalories.map { "\($0.macroWholeNumber) Cal" } ?? "—", subline: "Per logged day") {
                     showAvgCalPopover = true
                 }
-                tile(title: "Estimated TDEE", value: estimatedTDEE.map { "\($0.macroWholeNumber) Cal" } ?? "—", subline: tdeeBreakdown.map { $0.usedBlend ? "Blended" : "Picker-only" }) {
+                tile(title: "Estimated TDEE", value: estimatedTDEE.map { "\($0.macroWholeNumber) Cal" } ?? "—", subline: profile.flatMap { PlatonTargets.loggedTDEE(profile: $0) } != nil ? "From your logs" : "Starting estimate") {
                     showTDEEPopover = true
                 }
             }
@@ -1507,7 +1507,16 @@ struct ProgressView: View {
     private var tdeeDialogContent: some View {
         VStack(alignment: .leading, spacing: 6) {
             if let breakdown = tdeeBreakdown, let profile {
-                Text(breakdown.usedBlend ? "Blended estimate" : "Picker-only estimate")
+                if let logged = PlatonTargets.loggedTDEE(profile: profile) {
+                    Text("From your logs")
+                        .font(.system(size: PlatonType.body, weight: .semibold))
+                    breakdownRow("Average intake (28 days)", "\(logged.averageIntake.macroWholeNumber) Cal")
+                    breakdownRow("Weight trend", "\(logged.ratePerWeek >= 0 ? "+" : "")\(String(format: "%.1f", logged.ratePerWeek)) lbs/week")
+                    breakdownRow("Estimated TDEE (logged)", "\(logged.tdee.macroWholeNumber) Cal")
+                    Text("Intake minus 500 x your trend rate, from \(logged.eligibleDays) complete food-log days. The formula below is only a starting estimate and no longer sets this number.")
+                        .font(.system(size: PlatonType.sub, weight: .medium)).foregroundStyle(PlatonColor.muted)
+                }
+                Text(breakdown.usedBlend ? "Starting estimate (blended)" : "Starting estimate (picker-only)")
                     .font(.system(size: PlatonType.body, weight: .semibold))
                 breakdownRow("BMR (Mifflin-St Jeor)", "\(breakdown.bmr.macroWholeNumber) Cal")
                 breakdownRow("Activity picker (\(profile.activityLevel.label))", "\(breakdown.pickerTDEE.macroWholeNumber) Cal")
@@ -1517,7 +1526,7 @@ struct ProgressView: View {
                     Text("Fewer than 7 active days logged, so the picker value is used on its own.")
                         .font(.system(size: PlatonType.sub, weight: .medium)).foregroundStyle(PlatonColor.muted)
                 }
-                breakdownRow("Estimated TDEE\(breakdown.usedBlend ? " (blended)" : " (picker-only)")", "\(breakdown.blended.macroWholeNumber) Cal")
+                breakdownRow("Starting estimate\(breakdown.usedBlend ? " (blended)" : " (picker-only)")", "\(breakdown.blended.macroWholeNumber) Cal")
                 Text(breakdown.usedBlend
                     ? "This is a starting estimate from your profile and activity level. Logged cardio and steps can raise it, but they never lower it — if you didn't log activity, we don't assume you did none. The weekly check-in gives a better number based on what you ate and how your weight changed."
                     : "This estimate comes only from your profile and activity level. If you log activity on 7 or more days in the last 28 days, that can raise it. The weekly check-in adjusts it based on what you ate and how your weight changed.")
@@ -1856,6 +1865,12 @@ private struct GoalPickerPage: View {
     /// steps/cardio), priced with the DRAFT activity level
     /// so the preview never mutates the profile to compute.
     private var draftTDEE: Double? {
+        // Patch 482: preview prices off the logged TDEE
+        // when logs support it; changing the draft activity
+        // picker cannot resurrect the formula number.
+        if let logged = PlatonTargets.loggedTDEE(profile: profile) {
+            return logged.tdee
+        }
         guard let sex = profile.sex,
               let age = profile.effectiveAgeYears, (1...120).contains(age),
               let height = profile.heightInches, height.isFinite, (24...96).contains(height),
