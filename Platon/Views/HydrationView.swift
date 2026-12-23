@@ -631,7 +631,11 @@ struct HydrationView: View {
             )
             .frame(width: 96, height: 180)
             .animation(PlatonMotion.spring, value: snap.totalOz)
-            HStack(spacing: 0) {
+            // Patch 491: top-aligned columns — the right
+            // column carries the percent chip and the left
+            // does not, so centre alignment dropped the
+            // total (56) below the to-go number (94).
+            HStack(alignment: .top, spacing: 0) {
                 VStack(alignment: .center, spacing: 6) {
                     Text(totalText)
                         .font(.system(size: PlatonType.hero, weight: .bold).monospacedDigit())
@@ -653,8 +657,13 @@ struct HydrationView: View {
                         .contentTransition(.numericText())
                         .animation(PlatonMotion.spring, value: snap.totalOz)
                         .foregroundStyle(PlatonColor.text)
+                    // Patch 491 (font mockup A): the unit
+                    // matches the left "oz" and Nutrition's
+                    // "Cal" at sub size — it sat one step
+                    // larger at body size.
                     Text(captionUnitText)
-                        .font(.system(size: PlatonType.body, weight: .semibold))
+                        .font(.system(size: PlatonType.sub, weight: .semibold))
+                        .tracking(PlatonType.trackingRow)
                         .foregroundStyle(captionColor)
                     PlatonChip(
                         text: "\(percent)% of goal",
