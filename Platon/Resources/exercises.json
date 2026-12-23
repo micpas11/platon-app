@@ -17233,5 +17233,729 @@
    "Stop the set when the position can no longer be held cleanly."
   ],
   "repRange": null
+ },
+ {
+  "id": "barbell-isometric-squat-hold",
+  "name": "Barbell Isometric Squat Hold",
+  "group": "QUADRICEPS",
+  "primaryMuscles": [
+   "quadriceps"
+  ],
+  "secondaryMuscles": [
+   "glutes",
+   "core"
+  ],
+  "equipment": "Barbell, Squat rack",
+  "instructions": [
+   "Set up for the barbell isometric squat hold as pictured, braced and balanced.",
+   "Hold the position with steady breathing, keeping the shape shown.",
+   "Stop the set when the position can no longer be held cleanly."
+  ],
+  "repRange": null
+ },
+ {
+  "id": "barbell-lunge",
+  "name": "Barbell Lunge",
+  "group": "QUADRICEPS",
+  "primaryMuscles": [
+   "quadriceps"
+  ],
+  "secondaryMuscles": [
+   "glutes",
+   "hamstrings"
+  ],
+  "equipment": "Barbell",
+  "instructions": [
+   "Set up for the barbell lunge as pictured, braced through the trunk.",
+   "Move through the full range shown under control, without swinging.",
+   "Return slowly to the start position and repeat."
+  ],
+  "repRange": null
+ },
+ {
+  "id": "barbell-pullover",
+  "name": "Barbell Pullover",
+  "group": "BACK",
+  "primaryMuscles": [
+   "lats"
+  ],
+  "secondaryMuscles": [
+   "pec major",
+   "triceps"
+  ],
+  "equipment": "Barbell, Flat bench",
+  "instructions": [
+   "Set up for the barbell pullover as pictured, braced through the trunk.",
+   "Move through the full range shown under control, without swinging.",
+   "Return slowly to the start position and repeat."
+  ],
+  "repRange": null
+ },
+ {
+  "id": "bent-over-dumbbell-row",
+  "name": "Bent-Over Dumbbell Row",
+  "group": "BACK",
+  "primaryMuscles": [
+   "lats",
+   "upper back"
+  ],
+  "secondaryMuscles": [
+   "biceps",
+   "rhomboids"
+  ],
+  "equipment": "Dumbbell",
+  "instructions": [
+   "Set up for the bent-over dumbbell row as pictured, braced through the trunk.",
+   "Move through the full range shown under control, without swinging.",
+   "Return slowly to the start position and repeat."
+  ],
+  "repRange": null
+ },
+ {
+  "id": "bent-over-ez-bar-row",
+  "name": "Bent-Over EZ-Bar Row",
+  "group": "BACK",
+  "primaryMuscles": [
+   "lats",
+   "upper back"
+  ],
+  "secondaryMuscles": [
+   "biceps",
+   "rhomboids"
+  ],
+  "equipment": "EZ bar",
+  "instructions": [
+   "Set up for the bent-over ez-bar row as pictured, braced through the trunk.",
+   "Move through the full range shown under control, without swinging.",
+   "Return slowly to the start position and repeat."
+  ],
+  "repRange": null
+ },
+ {
+  "id": "bird-dog-hold",
+  "name": "Bird Dog Hold",
+  "group": "ABS / CORE",
+  "primaryMuscles": [
+   "core"
+  ],
+  "secondaryMuscles": [
+   "glutes",
+   "spinal erectors"
+  ],
+  "equipment": "Bodyweight, Mat",
+  "instructions": [
+   "Set up for the bird dog hold as pictured, braced and balanced.",
+   "Hold the position with steady breathing, keeping the shape shown.",
+   "Stop the set when the position can no longer be held cleanly."
+  ],
+  "repRange": null
+ },
+ {
+  "id": "boat-pose",
+  "name": "Boat Pose",
+  "group": "ABS / CORE",
+  "primaryMuscles": [
+   "rectus abdominis"
+  ],
+  "secondaryMuscles": [
+   "hip flexors",
+   "core"
+  ],
+  "equipment": "Bodyweight, Mat",
+  "instructions": [
+   "Set up for the boat pose as pictured, braced and balanced.",
+   "Hold the position with steady breathing, keeping the shape shown.",
+   "Stop the set when the position can no longer be held cleanly."
+  ],
+  "repRange": null
+ },
+ {
+  "id": "bodyweight-calf-raise",
+  "name": "Bodyweight Calf Raise",
+  "group": "CALVES",
+  "primaryMuscles": [
+   "calves"
+  ],
+  "secondaryMuscles": [],
+  "equipment": "Bodyweight",
+  "instructions": [
+   "Set up for the bodyweight calf raise as pictured, braced through the trunk.",
+   "Move through the full range shown under control, without swinging.",
+   "Return slowly to the start position and repeat."
+  ],
+  "repRange": null
+ },
+ {
+  "id": "cable-side-bend",
+  "name": "Cable Side Bend",
+  "group": "ABS / CORE",
+  "primaryMuscles": [
+   "obliques"
+  ],
+  "secondaryMuscles": [
+   "core"
+  ],
+  "equipment": "Cable machine",
+  "instructions": [
+   "Set up for the cable side bend as pictured, braced through the trunk.",
+   "Move through the full range shown under control, without swinging.",
+   "Return slowly to the start position and repeat."
+  ],
+  "repRange": null
+ },
+ {
+  "id": "cable-hip-adduction",
+  "name": "Cable Hip Adduction",
+  "group": "GLUTES",
+  "primaryMuscles": [
+   "adductors"
+  ],
+  "secondaryMuscles": [
+   "glutes"
+  ],
+  "equipment": "Cable machine",
+  "instructions": [
+   "Set up for the cable hip adduction as pictured, braced through the trunk.",
+   "Move through the full range shown under control, without swinging.",
+   "Return slowly to the start position and repeat."
+  ],
+  "repRange": null
+ },
+ {
+  "id": "chest-supported-high-row",
+  "name": "Chest-Supported High Row (machine)",
+  "group": "BACK",
+  "primaryMuscles": [
+   "upper back",
+   "traps"
+  ],
+  "secondaryMuscles": [
+   "lats",
+   "biceps",
+   "posterior deltoid"
+  ],
+  "equipment": "Row machine, Weight plate",
+  "instructions": [
+   "Set up for the chest-supported high row (machine) as pictured, braced through the trunk.",
+   "Move through the full range shown under control, without swinging.",
+   "Return slowly to the start position and repeat."
+  ],
+  "repRange": null
+ },
+ {
+  "id": "chest-supported-high-row-alternating",
+  "name": "Chest-Supported High Row, Alternating (machine)",
+  "group": "BACK",
+  "primaryMuscles": [
+   "upper back",
+   "traps"
+  ],
+  "secondaryMuscles": [
+   "lats",
+   "biceps",
+   "posterior deltoid"
+  ],
+  "equipment": "Row machine, Weight plate",
+  "instructions": [
+   "Set up for the chest-supported high row, alternating (machine) as pictured, braced through the trunk.",
+   "Move through the full range shown under control, without swinging.",
+   "Return slowly to the start position and repeat."
+  ],
+  "repRange": null
+ },
+ {
+  "id": "chest-supported-reverse-fly",
+  "name": "Chest-Supported Reverse Fly",
+  "group": "SHOULDERS",
+  "primaryMuscles": [
+   "posterior deltoid"
+  ],
+  "secondaryMuscles": [
+   "rhomboids",
+   "traps"
+  ],
+  "equipment": "Dumbbell, Incline bench",
+  "instructions": [
+   "Set up for the chest-supported reverse fly as pictured, braced through the trunk.",
+   "Move through the full range shown under control, without swinging.",
+   "Return slowly to the start position and repeat."
+  ],
+  "repRange": null
+ },
+ {
+  "id": "chest-supported-t-bar-row",
+  "name": "Chest-Supported T-Bar Row",
+  "group": "BACK",
+  "primaryMuscles": [
+   "lats",
+   "upper back"
+  ],
+  "secondaryMuscles": [
+   "biceps",
+   "rhomboids"
+  ],
+  "equipment": "Row machine, Weight plate",
+  "instructions": [
+   "Set up for the chest-supported t-bar row as pictured, braced through the trunk.",
+   "Move through the full range shown under control, without swinging.",
+   "Return slowly to the start position and repeat."
+  ],
+  "repRange": null
+ },
+ {
+  "id": "close-stance-leg-press",
+  "name": "Close-Stance Leg Press",
+  "group": "QUADRICEPS",
+  "primaryMuscles": [
+   "quadriceps"
+  ],
+  "secondaryMuscles": [
+   "glutes",
+   "hamstrings"
+  ],
+  "equipment": "Leg press machine, Weight plate",
+  "instructions": [
+   "Set up for the close-stance leg press as pictured, braced through the trunk.",
+   "Move through the full range shown under control, without swinging.",
+   "Return slowly to the start position and repeat."
+  ],
+  "repRange": null
+ },
+ {
+  "id": "cobra-stretch",
+  "name": "Cobra Stretch",
+  "group": "RECOVERY",
+  "primaryMuscles": [
+   "flexibility"
+  ],
+  "secondaryMuscles": [
+   "core"
+  ],
+  "equipment": "Bodyweight, Mat",
+  "instructions": [
+   "Move into the cobra stretch as pictured, easing in without forcing the range.",
+   "Hold where a gentle stretch is felt, breathing steadily.",
+   "Come out slowly and repeat on the other side if needed."
+  ],
+  "repRange": null
+ },
+ {
+  "id": "cocoons",
+  "name": "Cocoons",
+  "group": "ABS / CORE",
+  "primaryMuscles": [
+   "rectus abdominis"
+  ],
+  "secondaryMuscles": [
+   "hip flexors"
+  ],
+  "equipment": "Bodyweight, Mat",
+  "instructions": [
+   "Set up for the cocoons as pictured, braced through the trunk.",
+   "Move through the full range shown under control, without swinging.",
+   "Return slowly to the start position and repeat."
+  ],
+  "repRange": null
+ },
+ {
+  "id": "commando-pull-up",
+  "name": "Commando Pull-Up",
+  "group": "BACK",
+  "primaryMuscles": [
+   "lats"
+  ],
+  "secondaryMuscles": [
+   "biceps",
+   "upper back"
+  ],
+  "equipment": "Pull-up bar",
+  "instructions": [
+   "Set up for the commando pull-up as pictured, braced through the trunk.",
+   "Move through the full range shown under control, without swinging.",
+   "Return slowly to the start position and repeat."
+  ],
+  "repRange": null
+ },
+ {
+  "id": "copenhagen-plank-raises",
+  "name": "Copenhagen Plank Raises",
+  "group": "ABS / CORE",
+  "primaryMuscles": [
+   "obliques"
+  ],
+  "secondaryMuscles": [
+   "adductors",
+   "core"
+  ],
+  "equipment": "Bodyweight, Flat bench",
+  "instructions": [
+   "Set up for the copenhagen plank raises as pictured, braced through the trunk.",
+   "Move through the full range shown under control, without swinging.",
+   "Return slowly to the start position and repeat."
+  ],
+  "repRange": null
+ },
+ {
+  "id": "cossack-squat",
+  "name": "Cossack Squat",
+  "group": "QUADRICEPS",
+  "primaryMuscles": [
+   "quadriceps",
+   "adductors"
+  ],
+  "secondaryMuscles": [
+   "glutes",
+   "hamstrings"
+  ],
+  "equipment": "Bodyweight",
+  "instructions": [
+   "Set up for the cossack squat as pictured, braced through the trunk.",
+   "Move through the full range shown under control, without swinging.",
+   "Return slowly to the start position and repeat."
+  ],
+  "repRange": null
+ },
+ {
+  "id": "crab-dips",
+  "name": "Crab Dips",
+  "group": "TRICEPS",
+  "primaryMuscles": [
+   "triceps"
+  ],
+  "secondaryMuscles": [
+   "pec major",
+   "anterior deltoid"
+  ],
+  "equipment": "Bodyweight",
+  "instructions": [
+   "Set up for the crab dips as pictured, braced through the trunk.",
+   "Move through the full range shown under control, without swinging.",
+   "Return slowly to the start position and repeat."
+  ],
+  "repRange": null
+ },
+ {
+  "id": "crescent-lunge",
+  "name": "Crescent Lunge",
+  "group": "RECOVERY",
+  "primaryMuscles": [
+   "flexibility"
+  ],
+  "secondaryMuscles": [
+   "quadriceps",
+   "glutes"
+  ],
+  "equipment": "Bodyweight, Mat",
+  "instructions": [
+   "Set up for the crescent lunge as pictured, braced through the trunk.",
+   "Move through the full range shown under control, without swinging.",
+   "Return slowly to the start position and repeat."
+  ],
+  "repRange": null
+ },
+ {
+  "id": "cross-body-crunch",
+  "name": "Cross-Body Crunch",
+  "group": "ABS / CORE",
+  "primaryMuscles": [
+   "obliques"
+  ],
+  "secondaryMuscles": [
+   "rectus abdominis"
+  ],
+  "equipment": "Bodyweight, Mat",
+  "instructions": [
+   "Set up for the cross-body crunch as pictured, braced through the trunk.",
+   "Move through the full range shown under control, without swinging.",
+   "Return slowly to the start position and repeat."
+  ],
+  "repRange": null
+ },
+ {
+  "id": "cross-body-shoulder-stretch",
+  "name": "Cross-Body Shoulder Stretch",
+  "group": "RECOVERY",
+  "primaryMuscles": [
+   "flexibility"
+  ],
+  "secondaryMuscles": [
+   "shoulders"
+  ],
+  "equipment": "Bodyweight",
+  "instructions": [
+   "Move into the cross-body shoulder stretch as pictured, easing in without forcing the range.",
+   "Hold where a gentle stretch is felt, breathing steadily.",
+   "Come out slowly and repeat on the other side if needed."
+  ],
+  "repRange": null
+ },
+ {
+  "id": "crow-pose",
+  "name": "Crow Pose",
+  "group": "FUNCTIONAL",
+  "primaryMuscles": [
+   "core"
+  ],
+  "secondaryMuscles": [
+   "shoulders",
+   "forearms"
+  ],
+  "equipment": "Bodyweight, Mat",
+  "instructions": [
+   "Set up for the crow pose as pictured, braced and balanced.",
+   "Hold the position with steady breathing, keeping the shape shown.",
+   "Stop the set when the position can no longer be held cleanly."
+  ],
+  "repRange": null
+ },
+ {
+  "id": "cycling",
+  "name": "Cycling",
+  "group": "CARDIO",
+  "primaryMuscles": [
+   "quadriceps"
+  ],
+  "secondaryMuscles": [
+   "calves",
+   "hamstrings",
+   "circulation"
+  ],
+  "equipment": "Exercise bike",
+  "instructions": [
+   "Set the seat so the knee stays slightly bent at the bottom of the pedal stroke.",
+   "Pedal at a steady, controlled cadence with an upright posture.",
+   "Ease off gradually to finish."
+  ],
+  "repRange": null
+ },
+ {
+  "id": "dancer-pose",
+  "name": "Dancer Pose",
+  "group": "RECOVERY",
+  "primaryMuscles": [
+   "flexibility"
+  ],
+  "secondaryMuscles": [
+   "glutes",
+   "core"
+  ],
+  "equipment": "Bodyweight, Mat",
+  "instructions": [
+   "Set up for the dancer pose as pictured, braced and balanced.",
+   "Hold the position with steady breathing, keeping the shape shown.",
+   "Stop the set when the position can no longer be held cleanly."
+  ],
+  "repRange": null
+ },
+ {
+  "id": "dumbbell-kickstand-deadlift",
+  "name": "Dumbbell Kickstand Deadlift",
+  "group": "GLUTES",
+  "primaryMuscles": [
+   "glutes",
+   "hamstrings"
+  ],
+  "secondaryMuscles": [
+   "spinal erectors"
+  ],
+  "equipment": "Dumbbell",
+  "instructions": [
+   "Set up for the dumbbell kickstand deadlift as pictured, braced through the trunk.",
+   "Move through the full range shown under control, without swinging.",
+   "Return slowly to the start position and repeat."
+  ],
+  "repRange": null
+ },
+ {
+  "id": "dumbbell-lunge",
+  "name": "Dumbbell Lunge",
+  "group": "QUADRICEPS",
+  "primaryMuscles": [
+   "quadriceps"
+  ],
+  "secondaryMuscles": [
+   "glutes",
+   "hamstrings"
+  ],
+  "equipment": "Dumbbell",
+  "instructions": [
+   "Set up for the dumbbell lunge as pictured, braced through the trunk.",
+   "Move through the full range shown under control, without swinging.",
+   "Return slowly to the start position and repeat."
+  ],
+  "repRange": null
+ },
+ {
+  "id": "dumbbell-overhead-carry",
+  "name": "Dumbbell Overhead Carry",
+  "group": "FUNCTIONAL",
+  "primaryMuscles": [
+   "shoulders"
+  ],
+  "secondaryMuscles": [
+   "core",
+   "traps",
+   "grip"
+  ],
+  "equipment": "Dumbbell",
+  "instructions": [
+   "Set up for the dumbbell overhead carry as pictured, braced through the trunk.",
+   "Move through the full range shown under control, without swinging.",
+   "Return slowly to the start position and repeat."
+  ],
+  "repRange": null
+ },
+ {
+  "id": "dumbbell-somersault-squat",
+  "name": "Dumbbell Somersault Squat",
+  "group": "QUADRICEPS",
+  "primaryMuscles": [
+   "quadriceps"
+  ],
+  "secondaryMuscles": [
+   "glutes"
+  ],
+  "equipment": "Dumbbell",
+  "instructions": [
+   "Set up for the dumbbell somersault squat as pictured, braced through the trunk.",
+   "Move through the full range shown under control, without swinging.",
+   "Return slowly to the start position and repeat."
+  ],
+  "repRange": null
+ },
+ {
+  "id": "dumbbell-z-press",
+  "name": "Dumbbell Z-Press",
+  "group": "SHOULDERS",
+  "primaryMuscles": [
+   "anterior deltoid",
+   "lateral deltoid"
+  ],
+  "secondaryMuscles": [
+   "triceps",
+   "core"
+  ],
+  "equipment": "Dumbbell",
+  "instructions": [
+   "Set up for the dumbbell z-press as pictured, braced through the trunk.",
+   "Move through the full range shown under control, without swinging.",
+   "Return slowly to the start position and repeat."
+  ],
+  "repRange": null
+ },
+ {
+  "id": "kettlebell-step-up-to-balance",
+  "name": "Kettlebell Step-Up to Balance",
+  "group": "QUADRICEPS",
+  "primaryMuscles": [
+   "quadriceps"
+  ],
+  "secondaryMuscles": [
+   "glutes",
+   "core"
+  ],
+  "equipment": "Kettlebell, Box",
+  "instructions": [
+   "Set up for the kettlebell step-up to balance as pictured, braced through the trunk.",
+   "Move through the full range shown under control, without swinging.",
+   "Return slowly to the start position and repeat."
+  ],
+  "repRange": null
+ },
+ {
+  "id": "kettlebell-bottoms-up-hold",
+  "name": "Kettlebell Bottoms-Up Hold",
+  "group": "SHOULDERS",
+  "primaryMuscles": [
+   "shoulders"
+  ],
+  "secondaryMuscles": [
+   "forearms",
+   "grip",
+   "core"
+  ],
+  "equipment": "Kettlebell",
+  "instructions": [
+   "Set up for the kettlebell bottoms-up hold as pictured, braced and balanced.",
+   "Hold the position with steady breathing, keeping the shape shown.",
+   "Stop the set when the position can no longer be held cleanly."
+  ],
+  "repRange": null
+ },
+ {
+  "id": "kettlebell-bulgarian-split-squat",
+  "name": "Kettlebell Bulgarian Split Squat",
+  "group": "QUADRICEPS",
+  "primaryMuscles": [
+   "quadriceps"
+  ],
+  "secondaryMuscles": [
+   "glutes",
+   "hamstrings"
+  ],
+  "equipment": "Kettlebell, Flat bench",
+  "instructions": [
+   "Set up for the kettlebell bulgarian split squat as pictured, braced through the trunk.",
+   "Move through the full range shown under control, without swinging.",
+   "Return slowly to the start position and repeat."
+  ],
+  "repRange": null
+ },
+ {
+  "id": "kettlebell-concentration-curl",
+  "name": "Kettlebell Concentration Curl",
+  "group": "BICEPS",
+  "primaryMuscles": [
+   "biceps"
+  ],
+  "secondaryMuscles": [
+   "brachialis"
+  ],
+  "equipment": "Kettlebell",
+  "instructions": [
+   "Set up for the kettlebell concentration curl as pictured, braced through the trunk.",
+   "Move through the full range shown under control, without swinging.",
+   "Return slowly to the start position and repeat."
+  ],
+  "repRange": null
+ },
+ {
+  "id": "kettlebell-curl-iso-hold",
+  "name": "Kettlebell Curl Iso Hold",
+  "group": "BICEPS",
+  "primaryMuscles": [
+   "biceps"
+  ],
+  "secondaryMuscles": [
+   "brachialis",
+   "forearms"
+  ],
+  "equipment": "Kettlebell",
+  "instructions": [
+   "Set up for the kettlebell curl iso hold as pictured, braced and balanced.",
+   "Hold the position with steady breathing, keeping the shape shown.",
+   "Stop the set when the position can no longer be held cleanly."
+  ],
+  "repRange": null
+ },
+ {
+  "id": "kettlebell-deadlift",
+  "name": "Kettlebell Deadlift",
+  "group": "GLUTES",
+  "primaryMuscles": [
+   "glutes",
+   "hamstrings"
+  ],
+  "secondaryMuscles": [
+   "spinal erectors",
+   "quadriceps"
+  ],
+  "equipment": "Kettlebell",
+  "instructions": [
+   "Set up for the kettlebell deadlift as pictured, braced through the trunk.",
+   "Move through the full range shown under control, without swinging.",
+   "Return slowly to the start position and repeat."
+  ],
+  "repRange": null
  }
 ]

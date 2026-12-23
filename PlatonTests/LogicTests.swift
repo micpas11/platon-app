@@ -1955,9 +1955,9 @@ final class CombinedEndToEndTests: XCTestCase {
     /// spelling settled.
     func testCanonicalExerciseVocabulary() {
         let entries = ExerciseLibrary.loadAll()
-        // Patch 498: 797 -> 792, five true duplicates merged
-        // into canonical entries (aliases below).
-        XCTAssertEqual(entries.count, 792)
+        // Patch 499: 792 -> 830, thumbnail batch pictured
+        // entries added (Patch 498 merges below still hold).
+        XCTAssertEqual(entries.count, 830)
         XCTAssertEqual(Set(entries.map(\.id)).count, entries.count)
         XCTAssertEqual(Set(entries.map(\.name)).count, entries.count)
         for entry in entries {

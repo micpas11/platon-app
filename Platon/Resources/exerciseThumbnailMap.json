@@ -9,6 +9,11 @@
   "peak": "90-90-switch-peak.jpg",
   "start": "90-90-switch-start.jpg"
  },
+ "ab-crunch": {
+  "muscle": "Rectus Abdominis",
+  "peak": "crunches-peak.jpg",
+  "start": "crunches-start.jpg"
+ },
  "ab-crunch-machine": {
   "muscle": "Rectus Abdominis",
   "peak": "machine-seated-crunch-peak.jpg",
@@ -314,15 +319,30 @@
   "peak": "hip-thrust-peak.jpg",
   "start": "hip-thrust-start.jpg"
  },
+ "barbell-isometric-squat-hold": {
+  "muscle": "Quadriceps",
+  "peak": "barbell-isometric-squat-hold-main.jpg",
+  "start": null
+ },
+ "barbell-lunge": {
+  "muscle": "Quadriceps",
+  "peak": "barbell-lunge-peak.jpg",
+  "start": "barbell-lunge-start.jpg"
+ },
  "barbell-overhead-extension": {
   "muscle": "Core",
   "peak": "barbell-overhead-extension-peak.jpg",
   "start": "barbell-overhead-extension-start.jpg"
  },
+ "barbell-pullover": {
+  "muscle": "Lats",
+  "peak": "barbell-pullover-peak.jpg",
+  "start": "barbell-pullover-start.jpg"
+ },
  "barbell-rear-delt-row": {
   "muscle": "Posterior Deltoid",
-  "peak": "barbell-rear-delt-row-start.jpg",
-  "start": null
+  "peak": "barbell-rear-delt-row-peak.jpg",
+  "start": "barbell-rear-delt-row-start.jpg"
  },
  "barbell-reverse-lunge": {
   "muscle": "Quadriceps",
@@ -481,18 +501,53 @@
  },
  "bent-over-dumbbell-face-pulls": {
   "muscle": "Posterior Deltoid",
-  "peak": "dumbbell-face-pull-start.jpg",
-  "start": null
+  "peak": "dumbbell-face-pull-peak.jpg",
+  "start": "dumbbell-face-pull-start.jpg"
  },
  "bent-over-dumbbell-reverse-fly": {
   "muscle": "Posterior Deltoid",
   "peak": "dumbbell-reverse-fly-peak.jpg",
   "start": "dumbbell-reverse-fly-start.jpg"
  },
+ "bent-over-dumbbell-row": {
+  "muscle": "Lats",
+  "peak": "bent-over-db-row-peak.jpg",
+  "start": "bent-over-db-row-start.jpg"
+ },
+ "bent-over-ez-bar-row": {
+  "muscle": "Lats",
+  "peak": "bent-over-ez-bar-row-peak.jpg",
+  "start": "bent-over-ez-bar-row-start.jpg"
+ },
+ "bird-dog": {
+  "muscle": "Transverse Abdominis",
+  "peak": "bird-dog-peak.jpg",
+  "start": "bird-dog-start.jpg"
+ },
+ "bird-dog-hold": {
+  "muscle": "Core",
+  "peak": "bird-dog-hold-main.jpg",
+  "start": null
+ },
+ "boat-pose": {
+  "muscle": "Rectus Abdominis",
+  "peak": "boat-pose-main.jpg",
+  "start": null
+ },
+ "bodyweight-calf-raise": {
+  "muscle": "Calves",
+  "peak": "bodyweight-calf-raise-peak.jpg",
+  "start": "bodyweight-calf-raise-start.jpg"
+ },
+ "bodyweight-close-grip-push-ups": {
+  "muscle": "Pec Major",
+  "peak": "close-grip-push-ups-peak.jpg",
+  "start": "close-grip-push-ups-start.jpg"
+ },
  "bodyweight-good-morning": {
   "muscle": "Glutes",
-  "peak": "bodyweight-good-morning-start.jpg",
-  "start": null
+  "peak": "bodyweight-good-morning-peak.jpg",
+  "start": "bodyweight-good-morning-start.jpg"
  },
  "bodyweight-hollow-body-hold": {
   "muscle": "Transverse Abdominis",
@@ -559,6 +614,11 @@
   "peak": "cable-crunch-peak.jpg",
   "start": "cable-crunch-start.jpg"
  },
+ "cable-curl-isometric": {
+  "muscle": "Biceps",
+  "peak": "cable-curl-peak.jpg",
+  "start": null
+ },
  "cable-curl-straight-bar": {
   "muscle": "Biceps",
   "peak": "cable-curl-peak.jpg",
@@ -573,6 +633,16 @@
   "muscle": "Glutes",
   "peak": "cable-kickback-peak.jpg",
   "start": "cable-kickback-start.jpg"
+ },
+ "cable-hip-abduction": {
+  "muscle": "Gluteus Medius",
+  "peak": "cable-standing-hip-abduction-peak.jpg",
+  "start": "cable-standing-hip-abduction-start.jpg"
+ },
+ "cable-hip-adduction": {
+  "muscle": "Adductors",
+  "peak": "cable-standing-hip-adduction-peak.jpg",
+  "start": "cable-standing-hip-adduction-start.jpg"
  },
  "cable-kickback-single-arm": {
   "muscle": "Triceps",
@@ -598,6 +668,11 @@
   "muscle": "Posterior Deltoid",
   "peak": "cable-reverse-fly-peak.jpg",
   "start": "cable-reverse-fly-start.jpg"
+ },
+ "cable-side-bend": {
+  "muscle": "Obliques",
+  "peak": "cable-side-bend-peak.jpg",
+  "start": "cable-side-bend-start.jpg"
  },
  "camel-pose": {
   "muscle": "Flexibility",
@@ -639,6 +714,16 @@
   "peak": "chest-supported-db-row-peak.jpg",
   "start": "chest-supported-db-row-start.jpg"
  },
+ "chest-supported-high-row": {
+  "muscle": "Upper Back",
+  "peak": "chest-supported-high-row-peak.jpg",
+  "start": "chest-supported-high-row-start.jpg"
+ },
+ "chest-supported-high-row-alternating": {
+  "muscle": "Upper Back",
+  "peak": "chest-supported-high-row-alternating-peak.jpg",
+  "start": "chest-supported-high-row-alternating-start.jpg"
+ },
  "chest-supported-kettlebell-row": {
   "muscle": "Pec Major",
   "peak": "chest-supported-kettlebell-row-peak.jpg",
@@ -649,10 +734,20 @@
   "peak": "chest-supported-machine-row-peak.jpg",
   "start": "chest-supported-machine-row-start.jpg"
  },
+ "chest-supported-reverse-fly": {
+  "muscle": "Posterior Deltoid",
+  "peak": "chest-supported-reverse-fly-peak.jpg",
+  "start": "chest-supported-reverse-fly-start.jpg"
+ },
  "chest-supported-smith-machine-row": {
   "muscle": "Lats",
   "peak": "chest-supported-smith-machine-row-peak.jpg",
   "start": "chest-supported-smith-machine-row-start.jpg"
+ },
+ "chest-supported-t-bar-row": {
+  "muscle": "Lats",
+  "peak": "chest-supported-t-bar-row-peak.jpg",
+  "start": "chest-supported-t-bar-row-start.jpg"
  },
  "childs-pose": {
   "muscle": "Flexibility",
@@ -727,26 +822,101 @@
  "close-grip-pull-ups": {
   "muscle": "Lats",
   "peak": "close-grip-pull-ups-peak.jpg",
-  "start": null
+  "start": "close-grip-pull-ups-start.jpg"
  },
  "close-grip-underhand-lat-pulldown": {
   "muscle": "Lats",
   "peak": "close-grip-lat-pulldown-peak.jpg",
   "start": "close-grip-lat-pulldown-start.jpg"
  },
+ "close-stance-leg-press": {
+  "muscle": "Quadriceps",
+  "peak": "close-stance-leg-press-peak.jpg",
+  "start": "close-stance-leg-press-start.jpg"
+ },
+ "cobra-stretch": {
+  "muscle": "Flexibility",
+  "peak": "cobra-stretch-main.jpg",
+  "start": null
+ },
+ "cocoons": {
+  "muscle": "Rectus Abdominis",
+  "peak": "cocoons-peak.jpg",
+  "start": "cocoons-start.jpg"
+ },
+ "commando-pull-up": {
+  "muscle": "Lats",
+  "peak": "commando-pull-up-peak.jpg",
+  "start": "commando-pull-up-start.jpg"
+ },
+ "concentration-curl-dumbbell": {
+  "muscle": "Biceps",
+  "peak": "concentration-curl-peak.jpg",
+  "start": "concentration-curl-start.jpg"
+ },
  "conventional-barbell-deadlift": {
   "muscle": "Glutes",
   "peak": "deadlift-peak.jpg",
   "start": "deadlift-start.jpg"
+ },
+ "copenhagen-plank": {
+  "muscle": "Adductors",
+  "peak": "copenhagen-plank-main.jpg",
+  "start": null
+ },
+ "copenhagen-plank-raises": {
+  "muscle": "Obliques",
+  "peak": "copenhagen-plank-raises-peak.jpg",
+  "start": "copenhagen-plank-raises-start.jpg"
+ },
+ "cossack-squat": {
+  "muscle": "Quadriceps",
+  "peak": "cossack-squat-peak.jpg",
+  "start": "cossack-squat-start.jpg"
  },
  "cow-face-pose": {
   "muscle": "Flexibility",
   "peak": "cow-face-pose-main.jpg",
   "start": null
  },
+ "crab-dips": {
+  "muscle": "Triceps",
+  "peak": "crab-dips-peak.jpg",
+  "start": "crab-dips-start.jpg"
+ },
+ "crescent-lunge": {
+  "muscle": "Flexibility",
+  "peak": "crescent-lunge-main.jpg",
+  "start": null
+ },
+ "cross-body-crunch": {
+  "muscle": "Obliques",
+  "peak": "cross-body-crunch-peak.jpg",
+  "start": "cross-body-crunch-start.jpg"
+ },
  "cross-body-hammer-curl": {
   "muscle": "Forearms",
-  "peak": "cross-body-hammer-curl-start.jpg",
+  "peak": "cross-body-hammer-curl-peak.jpg",
+  "start": "cross-body-hammer-curl-start.jpg"
+ },
+ "cross-body-shoulder-stretch": {
+  "muscle": "Flexibility",
+  "peak": "cross-body-shoulder-stretch-main.jpg",
+  "start": null
+ },
+ "crow-pose": {
+  "muscle": "Core",
+  "peak": "crow-pose-main.jpg",
+  "start": null
+ },
+ "cycling": {
+  "muscle": "Quadriceps",
+  "peak": "cycling-main.jpg",
+  "start": null
+ },
+ "dancer-pose": {
+  "muscle": "Flexibility",
+  "peak": "dancer-pose-main.jpg",
   "start": null
  },
  "db-romanian-deadlift": {
@@ -757,7 +927,7 @@
  "db-skull-crusher": {
   "muscle": "Triceps",
   "peak": "db-skull-crusher-peak.jpg",
-  "start": null
+  "start": "db-skull-crusher-start.jpg"
  },
  "db-squat": {
   "muscle": "Quadriceps",
@@ -808,6 +978,11 @@
   "muscle": "Pec Major",
   "peak": "decline-db-fly-peak.jpg",
   "start": "decline-db-fly-start.jpg"
+ },
+ "decline-machine-chest-press": {
+  "muscle": "Pec Major",
+  "peak": "iso-lateral-decline-chest-press-peak.jpg",
+  "start": "iso-lateral-decline-chest-press-start.jpg"
  },
  "decline-push-ups": {
   "muscle": "Pec Major",
@@ -977,7 +1152,7 @@
  "dumbbell-bench-press": {
   "muscle": "Pec Major",
   "peak": "db-bench-press-peak.jpg",
-  "start": null
+  "start": "db-bench-press-start.jpg"
  },
  "dumbbell-bench-pull": {
   "muscle": "Core",
@@ -1007,22 +1182,27 @@
  "dumbbell-deadlift": {
   "muscle": "Glutes",
   "peak": "dumbbell-deadlift-peak.jpg",
-  "start": null
+  "start": "dumbbell-deadlift-start.jpg"
  },
  "dumbbell-floor-press": {
   "muscle": "Pec Major",
   "peak": "dumbbell-floor-press-peak.jpg",
   "start": "dumbbell-floor-press-start.jpg"
  },
+ "dumbbell-fly-flat-bench": {
+  "muscle": "Pec Major",
+  "peak": "db-fly-peak.jpg",
+  "start": "db-fly-start.jpg"
+ },
  "dumbbell-front-raise": {
   "muscle": "Anterior Deltoid",
-  "peak": "cable-front-raise-peak.jpg",
-  "start": "cable-front-raise-start.jpg"
+  "peak": "dumbbell-front-raise-peak.jpg",
+  "start": "dumbbell-front-raise-start.jpg"
  },
  "dumbbell-front-squat": {
   "muscle": "Quadriceps",
-  "peak": "dumbbell-front-squat-start.jpg",
-  "start": null
+  "peak": "dumbbell-front-squat-peak.jpg",
+  "start": "dumbbell-front-squat-start.jpg"
  },
  "dumbbell-hip-thrust": {
   "muscle": "Glutes",
@@ -1034,10 +1214,25 @@
   "peak": "tricep-kickback-peak.jpg",
   "start": "tricep-kickback-start.jpg"
  },
+ "dumbbell-kickstand-deadlift": {
+  "muscle": "Glutes",
+  "peak": "db-kickstand-deadlift-peak.jpg",
+  "start": null
+ },
  "dumbbell-lateral-raise": {
   "muscle": "Lateral Deltoid",
   "peak": "bodyweight-lateral-raise-peak.jpg",
   "start": "bodyweight-lateral-raise-start.jpg"
+ },
+ "dumbbell-lunge": {
+  "muscle": "Quadriceps",
+  "peak": "db-lunge-peak.jpg",
+  "start": "db-lunge-start.jpg"
+ },
+ "dumbbell-overhead-carry": {
+  "muscle": "Shoulders",
+  "peak": "db-overhead-carry-main.jpg",
+  "start": null
  },
  "dumbbell-overhead-tricep-extensions": {
   "muscle": "Triceps",
@@ -1051,23 +1246,28 @@
  },
  "dumbbell-preacher-curl": {
   "muscle": "Biceps",
-  "peak": "one-arm-dumbbell-preacher-curl-peak.jpg",
-  "start": "one-arm-dumbbell-preacher-curl-start.jpg"
+  "peak": "db-preacher-curl-peak.jpg",
+  "start": "db-preacher-curl-start.jpg"
  },
  "dumbbell-pullover": {
   "muscle": "Pec Major",
-  "peak": "bent-arm-barbell-pullover-peak.jpg",
-  "start": "bent-arm-barbell-pullover-start.jpg"
+  "peak": "db-pullover-peak.jpg",
+  "start": null
  },
  "dumbbell-push-press": {
   "muscle": "Anterior Deltoid",
   "peak": "dumbbell-push-press-peak.jpg",
   "start": "dumbbell-push-press-start.jpg"
  },
+ "dumbbell-reverse-wrist-curl": {
+  "muscle": "Forearms",
+  "peak": "db-reverse-wrist-curl-peak.jpg",
+  "start": "db-reverse-wrist-curl-start.jpg"
+ },
  "dumbbell-shrug": {
   "muscle": "Traps",
-  "peak": "chest-supported-dumbbell-shrug-peak.jpg",
-  "start": "chest-supported-dumbbell-shrug-start.jpg"
+  "peak": "db-shrug-peak.jpg",
+  "start": null
  },
  "dumbbell-side-bend": {
   "muscle": "Obliques",
@@ -1078,6 +1278,11 @@
   "muscle": "Glutes",
   "peak": "dumbbell-snatch-peak.jpg",
   "start": "dumbbell-snatch-start.jpg"
+ },
+ "dumbbell-somersault-squat": {
+  "muscle": "Quadriceps",
+  "peak": "db-somersault-squat-peak.jpg",
+  "start": "db-somersault-squat-start.jpg"
  },
  "dumbbell-split-squat": {
   "muscle": "Quadriceps",
@@ -1098,6 +1303,11 @@
   "muscle": "Core",
   "peak": "dumbbell-windmill-peak.jpg",
   "start": "dumbbell-windmill-start.jpg"
+ },
+ "dumbbell-z-press": {
+  "muscle": "Anterior Deltoid",
+  "peak": "dumbbell-z-press-peak.jpg",
+  "start": "dumbbell-z-press-start.jpg"
  },
  "eagle-pose": {
   "muscle": "Flexibility",
@@ -1204,6 +1414,11 @@
   "peak": "flutter-kicks-peak.jpg",
   "start": "flutter-kicks-start.jpg"
  },
+ "frog-pump-bodyweight": {
+  "muscle": "Glutes",
+  "peak": "frog-pump-peak.jpg",
+  "start": "frog-pump-start.jpg"
+ },
  "frog-stretch": {
   "muscle": "Flexibility",
   "peak": "frog-stretch-main.jpg",
@@ -1216,8 +1431,8 @@
  },
  "glute-bridge-barbell-bodyweight": {
   "muscle": "Glutes",
-  "peak": "glute-bridge-peak.jpg",
-  "start": "glute-bridge-start.jpg"
+  "peak": "barbell-glute-bridge-peak.jpg",
+  "start": "barbell-glute-bridge-start.jpg"
  },
  "glute-bridge-hold": {
   "muscle": "Glutes",
@@ -1228,6 +1443,11 @@
   "muscle": "Glutes",
   "peak": "high-foot-leg-press-peak.jpg",
   "start": "high-foot-leg-press-start.jpg"
+ },
+ "glute-ham-raise-ghd": {
+  "muscle": "Hamstrings",
+  "peak": "glute-ham-raise-peak.jpg",
+  "start": "glute-ham-raise-start.jpg"
  },
  "glute-kickback": {
   "muscle": "Triceps",
@@ -1241,8 +1461,8 @@
  },
  "goblet-squat-dumbbell-kettlebell": {
   "muscle": "Quadriceps",
-  "peak": "goblet-squat-peak.jpg",
-  "start": "goblet-squat-start.jpg"
+  "peak": "db-goblet-squat-peak.jpg",
+  "start": "db-goblet-squat-start.jpg"
  },
  "hack-squat-calf-raise": {
   "muscle": "Calves",
@@ -1262,6 +1482,11 @@
  "half-moon-pose": {
   "muscle": "Flexibility",
   "peak": "half-moon-pose-main.jpg",
+  "start": null
+ },
+ "half-way-push-up-isometric": {
+  "muscle": "Pec Major",
+  "peak": "clap-push-ups-peak.jpg",
   "start": null
  },
  "hammer-curl-dumbbell": {
@@ -1327,6 +1552,16 @@
  "head-to-knee-pose": {
   "muscle": "Flexibility",
   "peak": "head-to-knee-pose-main.jpg",
+  "start": null
+ },
+ "heavy-bench-press-isometric": {
+  "muscle": "Pec Major",
+  "peak": "bench-press-peak.jpg",
+  "start": null
+ },
+ "heavy-chest-machine-isometric": {
+  "muscle": "Pec Major",
+  "peak": "chest-press-machine-peak.jpg",
   "start": null
  },
  "heel-elevated-squat": {
@@ -1404,10 +1639,20 @@
   "peak": "incline-bench-press-peak.jpg",
   "start": "incline-bench-press-start.jpg"
  },
+ "incline-barbell-skullcrushers": {
+  "muscle": "Triceps",
+  "peak": "incline-skull-crusher-peak.jpg",
+  "start": "incline-skull-crusher-start.jpg"
+ },
  "incline-bench-ez-bar-press": {
   "muscle": "Pec Major",
   "peak": "incline-bench-ez-bar-press-peak.jpg",
   "start": "incline-bench-ez-bar-press-start.jpg"
+ },
+ "incline-chest-press-machine": {
+  "muscle": "Pec Major",
+  "peak": "incline-machine-chest-press-peak.jpg",
+  "start": "incline-machine-chest-press-start.jpg"
  },
  "incline-dumbbell-bench-press": {
   "muscle": "Pec Major",
@@ -1464,6 +1709,11 @@
   "peak": "jefferson-curl-peak.jpg",
   "start": "jefferson-curl-start.jpg"
  },
+ "jm-press-barbell": {
+  "muscle": "Triceps",
+  "peak": "jm-press-peak.jpg",
+  "start": "jm-press-start.jpg"
+ },
  "jump-rope": {
   "muscle": "Calves",
   "peak": "jump-rope-main.jpg",
@@ -1479,14 +1729,39 @@
   "peak": "jumping-jacks-peak.jpg",
   "start": "jumping-jacks-start.jpg"
  },
+ "kettlebell-bottoms-up-hold": {
+  "muscle": "Shoulders",
+  "peak": "kettlebell-bottoms-up-hold-main.jpg",
+  "start": null
+ },
+ "kettlebell-bulgarian-split-squat": {
+  "muscle": "Quadriceps",
+  "peak": "kettlebell-bulgarian-split-squat-peak.jpg",
+  "start": "kettlebell-bulgarian-split-squat-start.jpg"
+ },
  "kettlebell-close-grip-floor-press": {
   "muscle": "Pec Major",
   "peak": "kettlebell-close-grip-floor-press-peak.jpg",
-  "start": null
+  "start": "kettlebell-close-grip-floor-press-start.jpg"
+ },
+ "kettlebell-concentration-curl": {
+  "muscle": "Biceps",
+  "peak": "kettlebell-concentration-curl-peak.jpg",
+  "start": "kettlebell-concentration-curl-start.jpg"
  },
  "kettlebell-curl": {
   "muscle": "Biceps",
-  "peak": "kettlebell-curl-start.jpg",
+  "peak": "kettlebell-curl-peak.jpg",
+  "start": "kettlebell-curl-start.jpg"
+ },
+ "kettlebell-curl-iso-hold": {
+  "muscle": "Biceps",
+  "peak": "kettlebell-curl-iso-hold-main.jpg",
+  "start": null
+ },
+ "kettlebell-deadlift": {
+  "muscle": "Glutes",
+  "peak": "kettlebell-deadlift-peak.jpg",
   "start": null
  },
  "kettlebell-floor-press": {
@@ -1594,6 +1869,11 @@
   "peak": "kettlebell-squat-peak.jpg",
   "start": "kettlebell-squat-start.jpg"
  },
+ "kettlebell-step-up-to-balance": {
+  "muscle": "Quadriceps",
+  "peak": "kb-step-up-to-balance-peak.jpg",
+  "start": "kb-step-up-to-balance-start.jpg"
+ },
  "kettlebell-sumo-deadlift": {
   "muscle": "Glutes",
   "peak": "kettlebell-sumo-deadlift-peak.jpg",
@@ -1699,9 +1979,19 @@
   "peak": "lateral-raise-peak.jpg",
   "start": "lateral-raise-start.jpg"
  },
+ "lateral-raise-wall-push-isometric": {
+  "muscle": "Lateral Deltoid",
+  "peak": "lateral-raise-peak.jpg",
+  "start": null
+ },
  "lean-back-90-90-hold": {
   "muscle": "Flexibility",
   "peak": "lean-back-90-90-hold-main.jpg",
+  "start": null
+ },
+ "leg-extensions-isometric": {
+  "muscle": "Quadriceps",
+  "peak": "leg-extension-peak.jpg",
   "start": null
  },
  "leg-press-45-degree-standard-foot-placement-machine": {
@@ -1717,6 +2007,21 @@
  "legs-up-the-wall": {
   "muscle": "Flexibility",
   "peak": "legs-up-the-wall-main.jpg",
+  "start": null
+ },
+ "light-bench-press-isometric": {
+  "muscle": "Pec Major",
+  "peak": "bench-press-peak.jpg",
+  "start": null
+ },
+ "light-lateral-raise-isometric": {
+  "muscle": "Lateral Deltoid",
+  "peak": "lateral-raise-peak.jpg",
+  "start": null
+ },
+ "light-overhead-press-isometric": {
+  "muscle": "Anterior Deltoid",
+  "peak": "ohp-peak.jpg",
   "start": null
  },
  "lizard-stretch": {
@@ -1739,10 +2044,20 @@
   "peak": "low-lunge-to-half-split-peak.jpg",
   "start": "low-lunge-to-half-split-start.jpg"
  },
+ "low-to-high-cable-fly": {
+  "muscle": "Pec Major",
+  "peak": "incline-low-to-high-cable-fly-peak.jpg",
+  "start": "incline-low-to-high-cable-fly-start.jpg"
+ },
  "lunge": {
   "muscle": "Quadriceps",
   "peak": "lunge-peak.jpg",
   "start": "lunge-start.jpg"
+ },
+ "lying-incline-lateral-raise": {
+  "muscle": "Lateral Deltoid",
+  "peak": "incline-bench-lateral-raise-peak.jpg",
+  "start": "incline-bench-lateral-raise-start.jpg"
  },
  "lying-leg-curl-machine": {
   "muscle": "Hamstrings",
@@ -1954,6 +2269,11 @@
   "peak": "one-arm-single-leg-kettlebell-romanian-deadlift-peak.jpg",
   "start": "one-arm-single-leg-kettlebell-romanian-deadlift-start.jpg"
  },
+ "overhead-extensions-isometric": {
+  "muscle": "Triceps",
+  "peak": "cable-overhead-tricep-extension-peak.jpg",
+  "start": null
+ },
  "overhead-squat": {
   "muscle": "Quadriceps",
   "peak": "overhead-squat-peak.jpg",
@@ -2059,6 +2379,11 @@
   "peak": "preacher-curl-peak.jpg",
   "start": "preacher-curl-start.jpg"
  },
+ "preacher-curl-isometric": {
+  "muscle": "Biceps",
+  "peak": "preacher-curl-peak.jpg",
+  "start": null
+ },
  "preacher-hammer-curl": {
   "muscle": "Biceps",
   "peak": "preacher-hammer-curl-peak.jpg",
@@ -2079,10 +2404,25 @@
   "peak": "negative-pull-ups-peak.jpg",
   "start": "negative-pull-ups-start.jpg"
  },
+ "pull-ups-isometric": {
+  "muscle": "Lats",
+  "peak": "pull-up-peak.jpg",
+  "start": null
+ },
+ "pulldowns-isometric": {
+  "muscle": "Lats",
+  "peak": "lat-pulldown-peak.jpg",
+  "start": null
+ },
  "push-up-bodyweight": {
   "muscle": "Pec Major",
   "peak": "clap-push-ups-peak.jpg",
   "start": "clap-push-ups-start.jpg"
+ },
+ "pushdown-isometric": {
+  "muscle": "Triceps",
+  "peak": "tricep-pushdown-peak.jpg",
+  "start": null
  },
  "resistance-band-pull-apart": {
   "muscle": "Posterior Deltoid",
@@ -2093,6 +2433,11 @@
   "muscle": "Brachioradialis",
   "peak": "ez-bar-reverse-curl-peak.jpg",
   "start": "ez-bar-reverse-curl-start.jpg"
+ },
+ "reverse-curls-dumbbell": {
+  "muscle": "Brachioradialis",
+  "peak": "db-reverse-curl-peak.jpg",
+  "start": "db-reverse-curl-start.jpg"
  },
  "reverse-lunges": {
   "muscle": "Quadriceps",
@@ -2809,6 +3154,21 @@
   "peak": "torso-twists-main.jpg",
   "start": null
  },
+ "towel-lateral-raise-isometric": {
+  "muscle": "Lateral Deltoid",
+  "peak": "lateral-raise-peak.jpg",
+  "start": null
+ },
+ "towel-overhead-extensions-isometric": {
+  "muscle": "Triceps",
+  "peak": "cable-overhead-tricep-extension-peak.jpg",
+  "start": null
+ },
+ "towel-overhead-press-isometric": {
+  "muscle": "Anterior Deltoid",
+  "peak": "ohp-peak.jpg",
+  "start": null
+ },
  "trap-bar-deadlift": {
   "muscle": "Glutes",
   "peak": "hex-bar-deadlift-peak.jpg",
@@ -2964,6 +3324,11 @@
   "peak": "wall-hamstring-stretch-main.jpg",
   "start": null
  },
+ "wall-push-isometric": {
+  "muscle": "Pec Major",
+  "peak": "clap-push-ups-peak.jpg",
+  "start": null
+ },
  "wall-push-ups": {
   "muscle": "Pec Major",
   "peak": "wall-push-ups-peak.jpg",
@@ -3073,95 +3438,5 @@
   "muscle": "Biceps",
   "peak": "zottman-curl-peak.jpg",
   "start": "zottman-curl-start.jpg"
- },
- "light-overhead-press-isometric": {
-  "muscle": "Anterior Deltoid",
-  "peak": "ohp-peak.jpg",
-  "start": null
- },
- "towel-overhead-press-isometric": {
-  "muscle": "Anterior Deltoid",
-  "peak": "ohp-peak.jpg",
-  "start": null
- },
- "half-way-push-up-isometric": {
-  "muscle": "Pec Major",
-  "peak": "clap-push-ups-peak.jpg",
-  "start": null
- },
- "wall-push-isometric": {
-  "muscle": "Pec Major",
-  "peak": "clap-push-ups-peak.jpg",
-  "start": null
- },
- "leg-extensions-isometric": {
-  "muscle": "Quadriceps",
-  "peak": "leg-extension-peak.jpg",
-  "start": null
- },
- "pulldowns-isometric": {
-  "muscle": "Lats",
-  "peak": "lat-pulldown-peak.jpg",
-  "start": null
- },
- "preacher-curl-isometric": {
-  "muscle": "Biceps",
-  "peak": "preacher-curl-peak.jpg",
-  "start": null
- },
- "cable-curl-isometric": {
-  "muscle": "Biceps",
-  "peak": "cable-curl-peak.jpg",
-  "start": null
- },
- "light-bench-press-isometric": {
-  "muscle": "Pec Major",
-  "peak": "bench-press-peak.jpg",
-  "start": null
- },
- "heavy-bench-press-isometric": {
-  "muscle": "Pec Major",
-  "peak": "bench-press-peak.jpg",
-  "start": null
- },
- "overhead-extensions-isometric": {
-  "muscle": "Triceps",
-  "peak": "cable-overhead-tricep-extension-peak.jpg",
-  "start": null
- },
- "towel-overhead-extensions-isometric": {
-  "muscle": "Triceps",
-  "peak": "cable-overhead-tricep-extension-peak.jpg",
-  "start": null
- },
- "light-lateral-raise-isometric": {
-  "muscle": "Lateral Deltoid",
-  "peak": "lateral-raise-peak.jpg",
-  "start": null
- },
- "towel-lateral-raise-isometric": {
-  "muscle": "Lateral Deltoid",
-  "peak": "lateral-raise-peak.jpg",
-  "start": null
- },
- "lateral-raise-wall-push-isometric": {
-  "muscle": "Lateral Deltoid",
-  "peak": "lateral-raise-peak.jpg",
-  "start": null
- },
- "pull-ups-isometric": {
-  "muscle": "Lats",
-  "peak": "pull-up-peak.jpg",
-  "start": null
- },
- "pushdown-isometric": {
-  "muscle": "Triceps",
-  "peak": "tricep-pushdown-peak.jpg",
-  "start": null
- },
- "heavy-chest-machine-isometric": {
-  "muscle": "Pec Major",
-  "peak": "chest-press-machine-peak.jpg",
-  "start": null
  }
 }
