@@ -388,29 +388,22 @@ struct ProgressView: View {
                     // unchanged.
                     PlatonCard {
                         VStack(alignment: .leading, spacing: 6) {
-                            HStack {
-                                Text("CURRENT GOAL")
-                                    .platonEyebrow()
-                                Spacer()
-                                Button {
-                                    path.append(.goal)
-                                } label: {
-                                    HStack(spacing: 5) {
-                                        Text("Change")
-                                            .font(.system(size: PlatonType.sub, weight: .semibold))
-                                        Image(systemName: "chevron.right")
-                                            .font(.system(size: PlatonType.sub, weight: .semibold))
-                                    }
-                                }
-                                // Governing LATER `.pg-change` L2651
-                                // (link, gap 5, padding 8/2,
-                                // min-height 36) over base L2044
-                                // (muted, gap 3, padding 6/0).
-                                .foregroundStyle(PlatonColor.accent)
-                                .padding(.vertical, 8)
-                                .padding(.horizontal, 2)
-                                .frame(minHeight: PlatonLayout.hitTarget)
-                            }
+                            // Patch 492 (mockup A): compact
+                            // card. The Change button used to
+                            // sit in this header row, and its
+                            // 44pt hit target made the row
+                            // 44pt tall — so with no pace or
+                            // Since line (Maintain), the goal
+                            // name sat low in a tall empty
+                            // card. Change now overlays the
+                            // top-trailing corner (below), so
+                            // the card shrinks to its content
+                            // and the goal name sits right
+                            // under the label. The button
+                            // keeps its full 44pt tap target;
+                            // it just no longer sizes the card.
+                            Text("CURRENT GOAL")
+                                .platonEyebrow()
                             if let profile {
                                 Text(profile.goal.label)
                                     .font(.system(size: PlatonType.title, weight: .bold))
@@ -443,6 +436,30 @@ struct ProgressView: View {
                                     .font(.system(size: PlatonType.sub, weight: .medium))
                                     .foregroundStyle(PlatonColor.muted)
                             }
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        // Patch 492: Change overlays the
+                        // top-trailing corner, level with
+                        // CURRENT GOAL. Its 44pt frame is
+                        // top-aligned so the label stays on
+                        // the eyebrow line while the tap
+                        // target extends down the empty
+                        // right side of the card.
+                        .overlay(alignment: .topTrailing) {
+                            Button {
+                                path.append(.goal)
+                            } label: {
+                                HStack(spacing: 5) {
+                                    Text("Change")
+                                        .font(.system(size: PlatonType.sub, weight: .semibold))
+                                    Image(systemName: "chevron.right")
+                                        .font(.system(size: PlatonType.sub, weight: .semibold))
+                                }
+                            }
+                            .foregroundStyle(PlatonColor.accent)
+                            .padding(.horizontal, 2)
+                            .frame(minHeight: PlatonLayout.hitTarget, alignment: .top)
+                            .contentShape(Rectangle())
                         }
                     }
 
