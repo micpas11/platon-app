@@ -5702,12 +5702,6 @@ private struct MeasurementEditSheet: View {
     var startSite: String
     /// Every site in measuring order (Patch 472).
     var sites: [String]
-    /// Latest reading per site, inches, for the ruler's
-    /// starting position at each step.
-    var readings: [String: Double]
-    /// Date of each latest reading, so Clear removes
-    /// that reading, not an empty entry today.
-    var readingDates: [String: Date]
     var useMetricLength: Bool
     /// (site, inches or nil to clear, date)
     var onSave: (String, Double?, Date) -> Void
@@ -5716,6 +5710,22 @@ private struct MeasurementEditSheet: View {
     @State private var index: Int
     @State private var value: Double
     @State private var date: Date
+    /// Patch 483 (user, Dec 23, 2026): latest reading
+    /// per site, inches — the tape starts where he
+    /// measured last time (Abdomen 30.30 today means
+    /// 30.30 when he opens Abdomen next week), never
+    /// back at a default. State, not a frozen snapshot:
+    /// a reading saved during this walk updates the
+    /// memory at once, so the tape can never restart
+    /// from a value older than one he just confirmed.
+    @State private var readings: [String: Double]
+    /// Date of each latest reading, so Clear removes
+    /// that reading, not an empty entry today.
+    @State private var readingDates: [String: Date]
+    /// First-appearance guard for the Patch 483
+    /// re-seed below, so picking a date can never
+    /// reset a tape he has already slid.
+    @State private var seededFromLastReading = false
 
     init(startSite: String, sites: [String],
          readings: [String: Double],
@@ -5724,13 +5734,13 @@ private struct MeasurementEditSheet: View {
          onSave: @escaping (String, Double?, Date) -> Void) {
         self.startSite = startSite
         self.sites = sites
-        self.readings = readings
-        self.readingDates = readingDates
         self.useMetricLength = useMetricLength
         self.onSave = onSave
         let startIndex = sites.firstIndex(of: startSite) ?? 0
         _index = State(initialValue: startIndex)
         _date = State(initialValue: Date())
+        _readings = State(initialValue: readings)
+        _readingDates = State(initialValue: readingDates)
         _value = State(initialValue: Self.startValue(
             site: sites.indices.contains(startIndex) ? sites[startIndex] : startSite,
             readings: readings, useMetricLength: useMetricLength))
@@ -5744,17 +5754,44 @@ private struct MeasurementEditSheet: View {
     }
     private var currentInches: Double? { readings[site] }
 
-    /// Ruler starting position: the latest reading, or
-    /// the middle of the site's plausible range when the
-    /// site was never measured. Nothing is saved until
-    /// Confirm or Next, so the middle is only a start.
+    /// Ruler starting position (Patch 483): the latest
+    /// reading for this site — last week's number, so
+    /// he only slides the change — or the middle of
+    /// the site's plausible range only when the site
+    /// was never measured (Hip at 49.00 in his
+    /// screenshot, card still "—"). Snapped to
+    /// hundredths and clamped to the site range, same
+    /// value semantics as dragging and nudging, so a
+    /// remembered reading outside today's range can
+    /// never strand the tape off its own scale.
+    /// Nothing is saved until Confirm or Next, so the
+    /// starting position alone writes no history.
     private static func startValue(site: String,
                                    readings: [String: Double],
                                    useMetricLength: Bool) -> Double {
         let range = inchRange(for: site)
         let startInches = readings[site]
             ?? (range.lowerBound + range.upperBound) / 2
-        return useMetricLength ? inchesToCm(startInches) : startInches
+        let display = useMetricLength
+            ? inchesToCm(startInches) : startInches
+        let displayRange = useMetricLength
+            ? inchesToCm(range.lowerBound)...inchesToCm(range.upperBound)
+            : range
+        let snapped = (display * 100).rounded() / 100
+        return min(max(snapped, displayRange.lowerBound),
+                   displayRange.upperBound)
+    }
+
+    /// Save the current step and remember it in this
+    /// sheet at once (Patch 483): the readings the
+    /// tape starts from include what he just
+    /// confirmed, not only what history held when
+    /// the sheet opened.
+    private func saveCurrent() {
+        let inches = useMetricLength ? cmToInches(value) : value
+        onSave(site, inches, date)
+        readings[site] = inches
+        readingDates[site] = date
     }
 
     /// Plausible tape range per site, in inches. The
@@ -5830,10 +5867,7 @@ private struct MeasurementEditSheet: View {
     /// session date carries over; the ruler restarts on
     /// the next site's latest reading.
     private func advance(saving: Bool) {
-        if saving {
-            let inches = useMetricLength ? cmToInches(value) : value
-            onSave(site, inches, date)
-        }
+        if saving { saveCurrent() }
         guard nextSite != nil else {
             dismiss()
             return
@@ -5912,8 +5946,7 @@ private struct MeasurementEditSheet: View {
             HStack(spacing: PlatonLayout.gap) {
                 if nextSite != nil {
                     Button("Confirm") {
-                        let inches = useMetricLength ? cmToInches(value) : value
-                        onSave(site, inches, date)
+                        saveCurrent()
                         dismiss()
                     }
                     .platonSecondary()
@@ -5921,8 +5954,7 @@ private struct MeasurementEditSheet: View {
                         .platonPrimary()
                 } else {
                     Button("Confirm") {
-                        let inches = useMetricLength ? cmToInches(value) : value
-                        onSave(site, inches, date)
+                        saveCurrent()
                         dismiss()
                     }
                     .platonPrimary()
@@ -5931,6 +5963,8 @@ private struct MeasurementEditSheet: View {
             if currentInches != nil {
                 Button("Clear this measurement", role: .destructive) {
                     onSave(site, nil, readingDates[site] ?? date)
+                    readings[site] = nil
+                    readingDates[site] = nil
                     dismiss()
                 }
                 .font(.system(size: PlatonType.body, weight: .semibold))
@@ -5949,6 +5983,16 @@ private struct MeasurementEditSheet: View {
         // Clear button must stay inside the detent.
         .presentationDetents([.height(500), .large])
         .background(PlatonField())
+        // Patch 483: re-seed once on first appearance
+        // from the latest reading, so the tape opens
+        // on last time's number even if SwiftUI kept
+        // this sheet's state from an earlier open.
+        .onAppear {
+            guard !seededFromLastReading else { return }
+            seededFromLastReading = true
+            value = Self.startValue(site: site, readings: readings,
+                                    useMetricLength: useMetricLength)
+        }
     }
 }
 
