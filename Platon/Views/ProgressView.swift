@@ -5380,9 +5380,13 @@ private final class ProgressPreviewView: UIView {
 /// tracking pill, same as Progress photos, and this is
 /// the pushed page's content (the chrome carries the
 /// title, the pill carries the subline, so neither
-/// repeats here). General /
-/// Favorites tabs, measurement cards flanking the
-/// character, Waist-Hip Ratio underneath. Values are the
+/// repeats here). Patch 476 (same day): the General /
+/// Favorites segment is gone — he asked where Favorites
+/// even came from — so the page is just the measurement
+/// cards flanking the character, Waist-Hip Ratio
+/// underneath, and the character is centered against
+/// the card columns instead of pinned to the top with
+/// dead space under his feet. Values are the
 /// latest reading per site across progress entries (sites
 /// can come from different dates, like the reference);
 /// stored tape values stay inches, display follows the
@@ -5395,12 +5399,7 @@ private struct BodyMeasurementsSection: View {
     var profile: Profile?
 
     @Environment(\.modelContext) private var modelContext
-    @State private var tab = "General"
     @State private var editingSite: String?
-    /// Favorite sites, comma-joined (site names contain no
-    /// commas), persisted like the selected micros.
-    @AppStorage("progress.favoriteMeasurements")
-    private var favoritesRaw = "Waist,Shoulder,Chest"
 
     /// Patch 472 (user, Dec 23, 2026): cards read in the
     /// order he actually measures, across the rows, left
@@ -5425,14 +5424,6 @@ private struct BodyMeasurementsSection: View {
     private var useMetricLength: Bool { profile?.unitsLength == .centimeters }
     private var unitLabel: String { useMetricLength ? "cm" : "inch" }
 
-    /// Pinned sites in measuring order (Patch 472), not
-    /// pin order, so Favorites reads top-to-bottom the
-    /// same way General does.
-    private var favorites: [String] {
-        let pinned = favoritesRaw.split(separator: ",").map(String.init)
-        return Self.allSites.filter { pinned.contains($0) }
-    }
-
     /// Latest reading for a site, in inches, with its date.
     /// photoSets arrive newest-first; a stored "cm" value
     /// (CSV import) converts to inches, never double-counted.
@@ -5456,14 +5447,7 @@ private struct BodyMeasurementsSection: View {
     var body: some View {
         PlatonCard {
             VStack(spacing: PlatonLayout.gap) {
-                PlatonSegmentControl(
-                    options: ["General", "Favorites"],
-                    selection: $tab, fillsWidth: true)
-                if tab == "General" {
-                    generalLayout
-                } else {
-                    favoritesLayout
-                }
+                measurementsLayout
                 waistHipCard
             }
         }
@@ -5489,9 +5473,16 @@ private struct BodyMeasurementsSection: View {
         }
     }
 
-    private var generalLayout: some View {
+    private var measurementsLayout: some View {
         VStack(spacing: PlatonLayout.gapRow) {
-            HStack(alignment: .top, spacing: PlatonLayout.gapRow) {
+            // Patch 476: center alignment, not top — the
+            // character is shorter than the six card rows,
+            // so top alignment pinned his head to the first
+            // row and left the dead space under his feet
+            // ("looks weird at the top"). Centered, the
+            // space splits evenly above and below him, and
+            // the frame centers him in his column too.
+            HStack(alignment: .center, spacing: PlatonLayout.gapRow) {
                 VStack(spacing: PlatonLayout.gapRow) {
                     ForEach(Self.leftSites, id: \.self) { site in
                         measurementCard(site)
@@ -5500,7 +5491,7 @@ private struct BodyMeasurementsSection: View {
                 Image("character-figure-front")
                     .resizable()
                     .scaledToFit()
-                    .frame(maxWidth: .infinity)
+                    .frame(maxWidth: .infinity, alignment: .center)
                     .accessibilityHidden(true)
                 VStack(spacing: PlatonLayout.gapRow) {
                     ForEach(Self.rightSites, id: \.self) { site in
@@ -5513,29 +5504,6 @@ private struct BodyMeasurementsSection: View {
             HStack(spacing: PlatonLayout.gapRow) {
                 ForEach(Self.bicepSites, id: \.self) { site in
                     measurementCard(site)
-                }
-            }
-        }
-    }
-
-    private var favoritesLayout: some View {
-        VStack(spacing: PlatonLayout.gapRow) {
-            if favorites.isEmpty {
-                Text("No favorites yet.")
-                    .font(.system(size: PlatonType.sub, weight: .medium))
-                    .foregroundStyle(PlatonColor.muted)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-            } else {
-                // Two cards per row, in measuring order.
-                ForEach(Array(stride(from: 0, to: favorites.count, by: 2)), id: \.self) { start in
-                    HStack(spacing: PlatonLayout.gapRow) {
-                        measurementCard(favorites[start])
-                        if start + 1 < favorites.count {
-                            measurementCard(favorites[start + 1])
-                        } else {
-                            Spacer().frame(maxWidth: .infinity)
-                        }
-                    }
                 }
             }
         }
