@@ -16652,5 +16652,589 @@
    "Press back up to straight arms."
   ],
   "repRange": null
+ },
+ {
+  "id": "trx-face-pull",
+  "name": "TRX Face Pull",
+  "group": "SHOULDERS",
+  "primaryMuscles": [
+   "posterior deltoid",
+   "traps"
+  ],
+  "secondaryMuscles": [
+   "rhomboids",
+   "rotator cuff",
+   "core"
+  ],
+  "equipment": "Suspension trainer",
+  "instructions": [
+   "Hold the straps and lean back with arms straight.",
+   "Pull the hands toward the face, elbows high and wide.",
+   "Lower slowly to straight arms, body in one line."
+  ],
+  "repRange": null
+ },
+ {
+  "id": "trx-hamstring-curl",
+  "name": "TRX Hamstring Curl",
+  "group": "HAMSTRINGS",
+  "primaryMuscles": [
+   "hamstrings"
+  ],
+  "secondaryMuscles": [
+   "glutes",
+   "calves",
+   "core"
+  ],
+  "equipment": "Suspension trainer",
+  "instructions": [
+   "Lie on your back with heels in the straps, hips lifted.",
+   "Curl the heels toward the glutes, keeping the hips up.",
+   "Extend the legs slowly without letting the hips drop."
+  ],
+  "repRange": null
+ },
+ {
+  "id": "trx-lunge",
+  "name": "TRX Lunge",
+  "group": "QUADRICEPS",
+  "primaryMuscles": [
+   "quadriceps",
+   "glutes"
+  ],
+  "secondaryMuscles": [
+   "hamstrings",
+   "core"
+  ],
+  "equipment": "Suspension trainer",
+  "instructions": [
+   "Hold the straps for balance and step one foot back.",
+   "Lower into a lunge, front knee tracking over the toes.",
+   "Drive through the front foot to stand, then switch sides."
+  ],
+  "repRange": null
+ },
+ {
+  "id": "trx-pistol-squat",
+  "name": "TRX Pistol Squat",
+  "group": "QUADRICEPS",
+  "primaryMuscles": [
+   "quadriceps",
+   "glutes"
+  ],
+  "secondaryMuscles": [
+   "hamstrings",
+   "core",
+   "coordination"
+  ],
+  "equipment": "Suspension trainer",
+  "instructions": [
+   "Hold the straps and lift one leg straight in front.",
+   "Squat down on the standing leg as low as control allows.",
+   "Drive through the whole foot to stand, then switch sides."
+  ],
+  "repRange": null
+ },
+ {
+  "id": "trx-side-plank",
+  "name": "TRX Side Plank",
+  "group": "ABS / CORE",
+  "primaryMuscles": [
+   "obliques"
+  ],
+  "secondaryMuscles": [
+   "transverse abdominis",
+   "gluteus medius",
+   "shoulders"
+  ],
+  "equipment": "Suspension trainer",
+  "instructions": [
+   "Set up on one forearm with the feet in the straps.",
+   "Lift the hips until the body is one straight line.",
+   "Hold still, then switch sides."
+  ],
+  "repRange": null
+ },
+ {
+  "id": "trx-tricep-extension",
+  "name": "TRX Tricep Extension",
+  "group": "TRICEPS",
+  "primaryMuscles": [
+   "triceps"
+  ],
+  "secondaryMuscles": [
+   "anterior deltoid",
+   "core"
+  ],
+  "equipment": "Suspension trainer",
+  "instructions": [
+   "Hold the straps and lean forward with arms straight overhead.",
+   "Bend the elbows to lower the head between the hands.",
+   "Press back up to straight arms, body in one line."
+  ],
+  "repRange": null
+ },
+ {
+  "id": "trx-y-fly",
+  "name": "TRX Y Fly",
+  "group": "SHOULDERS",
+  "primaryMuscles": [
+   "posterior deltoid",
+   "traps"
+  ],
+  "secondaryMuscles": [
+   "rhomboids",
+   "core"
+  ],
+  "equipment": "Suspension trainer",
+  "instructions": [
+   "Hold the straps and lean back with arms straight in front.",
+   "Open the arms up and out into a Y, thumbs up.",
+   "Lower slowly to the start, body in one line."
+  ],
+  "repRange": null
+ },
+ {
+  "id": "upward-dog",
+  "name": "Upward Dog",
+  "group": "RECOVERY",
+  "primaryMuscles": [
+   "flexibility"
+  ],
+  "secondaryMuscles": [
+   "spinal erectors",
+   "shoulders"
+  ],
+  "equipment": "Bodyweight, Mat",
+  "instructions": [
+   "Lie face down with hands under the shoulders.",
+   "Press up, straightening the arms and lifting the thighs off the floor.",
+   "Keep the chest open and breathe, then lower slowly."
+  ],
+  "repRange": null
+ },
+ {
+  "id": "v-bar-lat-pulldown",
+  "name": "V-Bar Lat Pulldown",
+  "group": "BACK",
+  "primaryMuscles": [
+   "lats"
+  ],
+  "secondaryMuscles": [
+   "biceps",
+   "rhomboids",
+   "upper back"
+  ],
+  "equipment": "Lat pulldown machine",
+  "instructions": [
+   "Grip the V-bar and sit tall with thighs pinned.",
+   "Pull the bar to the upper chest, elbows driving down.",
+   "Control the bar back up to straight arms."
+  ],
+  "repRange": null
+ },
+ {
+  "id": "v-bar-tricep-pushdown",
+  "name": "V-Bar Tricep Pushdown",
+  "group": "TRICEPS",
+  "primaryMuscles": [
+   "triceps"
+  ],
+  "secondaryMuscles": [
+   "anterior deltoid"
+  ],
+  "equipment": "Cable machine",
+  "instructions": [
+   "Grip the V-bar with elbows pinned to your sides.",
+   "Push down until the arms are straight.",
+   "Let the bar rise slowly without the elbows drifting."
+  ],
+  "repRange": null
+ },
+ {
+  "id": "v-sit",
+  "name": "V-Sit",
+  "group": "ABS / CORE",
+  "primaryMuscles": [
+   "rectus abdominis"
+  ],
+  "secondaryMuscles": [
+   "obliques",
+   "hip flexors"
+  ],
+  "equipment": "Bodyweight, Mat",
+  "instructions": [
+   "Sit tall and lift the legs, balancing on the sit bones.",
+   "Reach the arms toward the feet, body in a V shape.",
+   "Hold still with a tall chest, then lower slowly."
+  ],
+  "repRange": null
+ },
+ {
+  "id": "walking-lunge",
+  "name": "Walking Lunge (bodyweight)",
+  "group": "QUADRICEPS",
+  "primaryMuscles": [
+   "quadriceps",
+   "glutes"
+  ],
+  "secondaryMuscles": [
+   "hamstrings",
+   "adductors",
+   "calves",
+   "core"
+  ],
+  "equipment": "Bodyweight",
+  "instructions": [
+   "Step forward into a lunge, torso tall.",
+   "Drive through the front foot and step straight into the next lunge.",
+   "Alternate legs with each step."
+  ],
+  "repRange": null
+ },
+ {
+  "id": "walking",
+  "name": "Walking",
+  "group": "CARDIO",
+  "primaryMuscles": [
+   "quadriceps",
+   "glutes",
+   "calves"
+  ],
+  "secondaryMuscles": [
+   "hamstrings",
+   "core",
+   "circulation"
+  ],
+  "equipment": "Bodyweight",
+  "instructions": [
+   "Walk at a steady, purposeful pace.",
+   "Keep the chest tall and arms swinging naturally.",
+   "Breathe evenly for the whole walk."
+  ],
+  "repRange": null
+ },
+ {
+  "id": "wall-ball",
+  "name": "Wall Ball",
+  "group": "FUNCTIONAL",
+  "primaryMuscles": [
+   "quadriceps",
+   "glutes",
+   "shoulders"
+  ],
+  "secondaryMuscles": [
+   "triceps",
+   "core",
+   "calves"
+  ],
+  "equipment": "Medicine ball",
+  "instructions": [
+   "Hold the ball at the chest facing a wall and squat down.",
+   "Drive up and throw the ball at the target on the wall.",
+   "Catch the ball and flow straight into the next squat."
+  ],
+  "repRange": null
+ },
+ {
+  "id": "wall-hamstring-stretch",
+  "name": "Wall Hamstring Stretch",
+  "group": "RECOVERY",
+  "primaryMuscles": [
+   "flexibility"
+  ],
+  "secondaryMuscles": [
+   "hamstrings",
+   "calves"
+  ],
+  "equipment": "Bodyweight, Mat",
+  "instructions": [
+   "Lie on your back with one heel resting up on the wall.",
+   "Straighten that leg gently until the hamstring stretches.",
+   "Breathe steadily, then switch sides."
+  ],
+  "repRange": null
+ },
+ {
+  "id": "wall-push-ups",
+  "name": "Wall Push-Ups",
+  "group": "CHEST",
+  "primaryMuscles": [
+   "pec major"
+  ],
+  "secondaryMuscles": [
+   "triceps",
+   "anterior deltoid",
+   "core"
+  ],
+  "equipment": "Bodyweight",
+  "instructions": [
+   "Place the hands on a wall at shoulder height and step back.",
+   "Lower the chest toward the wall, body in one straight line.",
+   "Press back to straight arms."
+  ],
+  "repRange": null
+ },
+ {
+  "id": "wall-sit",
+  "name": "Wall Sit",
+  "group": "QUADRICEPS",
+  "primaryMuscles": [
+   "quadriceps"
+  ],
+  "secondaryMuscles": [
+   "glutes",
+   "calves"
+  ],
+  "equipment": "Bodyweight",
+  "instructions": [
+   "Slide down a wall until the thighs are parallel to the floor.",
+   "Keep the back flat against the wall and knees over the ankles.",
+   "Hold the position for the whole set."
+  ],
+  "repRange": null
+ },
+ {
+  "id": "warrior-one",
+  "name": "Warrior One",
+  "group": "RECOVERY",
+  "primaryMuscles": [
+   "flexibility"
+  ],
+  "secondaryMuscles": [
+   "quadriceps",
+   "glutes",
+   "coordination"
+  ],
+  "equipment": "Bodyweight, Mat",
+  "instructions": [
+   "Step one foot back and bend the front knee.",
+   "Square the hips forward and reach both arms overhead.",
+   "Hold the pose, then switch sides."
+  ],
+  "repRange": null
+ },
+ {
+  "id": "warrior-three",
+  "name": "Warrior Three",
+  "group": "RECOVERY",
+  "primaryMuscles": [
+   "flexibility"
+  ],
+  "secondaryMuscles": [
+   "glutes",
+   "hamstrings",
+   "coordination"
+  ],
+  "equipment": "Bodyweight, Mat",
+  "instructions": [
+   "Balance on one leg and hinge forward, lifting the other leg behind.",
+   "Reach the arms forward so the body forms one long line.",
+   "Hold the balance, then switch sides."
+  ],
+  "repRange": null
+ },
+ {
+  "id": "warrior-two",
+  "name": "Warrior Two",
+  "group": "RECOVERY",
+  "primaryMuscles": [
+   "flexibility"
+  ],
+  "secondaryMuscles": [
+   "quadriceps",
+   "gluteus medius",
+   "shoulders"
+  ],
+  "equipment": "Bodyweight, Mat",
+  "instructions": [
+   "Stand wide, turn one foot out and bend that knee.",
+   "Extend both arms out to the sides and gaze over the front hand.",
+   "Hold the pose, then switch sides."
+  ],
+  "repRange": null
+ },
+ {
+  "id": "weighted-dips",
+  "name": "Weighted Dips",
+  "group": "TRICEPS",
+  "primaryMuscles": [
+   "triceps",
+   "pec major"
+  ],
+  "secondaryMuscles": [
+   "anterior deltoid",
+   "core"
+  ],
+  "equipment": "Dip station, Weight plate",
+  "instructions": [
+   "Support yourself on the dip bars with added weight secured.",
+   "Lower until the upper arms are about parallel to the floor.",
+   "Press back up to straight arms."
+  ],
+  "repRange": null
+ },
+ {
+  "id": "weighted-pull-up",
+  "name": "Weighted Pull-Up",
+  "group": "BACK",
+  "primaryMuscles": [
+   "lats",
+   "upper back"
+  ],
+  "secondaryMuscles": [
+   "biceps",
+   "brachialis",
+   "core",
+   "forearms"
+  ],
+  "equipment": "Pull-up bar, Weight plate",
+  "instructions": [
+   "Hang from the bar with added weight secured.",
+   "Pull the chest to the bar without swinging.",
+   "Lower slowly to straight arms."
+  ],
+  "repRange": null
+ },
+ {
+  "id": "weighted-wall-crunch",
+  "name": "Weighted Wall Crunch",
+  "group": "ABS / CORE",
+  "primaryMuscles": [
+   "rectus abdominis"
+  ],
+  "secondaryMuscles": [
+   "obliques"
+  ],
+  "equipment": "Weight plate, Mat",
+  "instructions": [
+   "Lie on your back with feet up on the wall, holding a plate at the chest.",
+   "Crunch the shoulders off the floor toward the knees.",
+   "Lower slowly without resting between reps."
+  ],
+  "repRange": null
+ },
+ {
+  "id": "wide-grip-bench-press",
+  "name": "Wide-Grip Barbell Bench Press",
+  "group": "CHEST",
+  "primaryMuscles": [
+   "pec major"
+  ],
+  "secondaryMuscles": [
+   "anterior deltoid",
+   "triceps"
+  ],
+  "equipment": "Barbell, Flat bench, Squat rack",
+  "instructions": [
+   "Grip the bar wider than your normal bench grip, feet flat.",
+   "Lower the bar to the mid chest, elbows controlled.",
+   "Press up to straight arms over the shoulders."
+  ],
+  "repRange": null
+ },
+ {
+  "id": "wide-grip-pull-ups",
+  "name": "Wide-Grip Pull-Ups",
+  "group": "BACK",
+  "primaryMuscles": [
+   "lats",
+   "upper back"
+  ],
+  "secondaryMuscles": [
+   "biceps",
+   "rhomboids",
+   "core"
+  ],
+  "equipment": "Pull-up bar",
+  "instructions": [
+   "Grip the bar wider than shoulder width and hang straight.",
+   "Pull the chest toward the bar without swinging.",
+   "Lower slowly to straight arms."
+  ],
+  "repRange": null
+ },
+ {
+  "id": "wide-grip-push-ups",
+  "name": "Wide-Grip Push-Ups",
+  "group": "CHEST",
+  "primaryMuscles": [
+   "pec major"
+  ],
+  "secondaryMuscles": [
+   "triceps",
+   "anterior deltoid",
+   "core"
+  ],
+  "equipment": "Bodyweight, Mat",
+  "instructions": [
+   "Set the hands wider than shoulder width in a plank.",
+   "Lower the chest toward the floor, body in one straight line.",
+   "Press back up to straight arms."
+  ],
+  "repRange": null
+ },
+ {
+  "id": "wide-grip-seated-cable-row",
+  "name": "Wide-Grip Seated Cable Row",
+  "group": "BACK",
+  "primaryMuscles": [
+   "upper back",
+   "rhomboids",
+   "traps"
+  ],
+  "secondaryMuscles": [
+   "lats",
+   "biceps",
+   "posterior deltoid"
+  ],
+  "equipment": "Cable machine",
+  "instructions": [
+   "Sit tall and grip the wide bar with an overhand grip.",
+   "Row the bar to the lower chest, elbows out and shoulder blades together.",
+   "Control the bar back to straight arms."
+  ],
+  "repRange": null
+ },
+ {
+  "id": "wide-legged-forward-fold",
+  "name": "Wide-Legged Forward Fold",
+  "group": "RECOVERY",
+  "primaryMuscles": [
+   "flexibility"
+  ],
+  "secondaryMuscles": [
+   "hamstrings",
+   "adductors",
+   "spinal erectors"
+  ],
+  "equipment": "Bodyweight, Mat",
+  "instructions": [
+   "Stand with feet wide and toes pointing forward.",
+   "Hinge at the hips and fold forward, hands toward the floor.",
+   "Let the back and inner thighs stretch, breathing steadily."
+  ],
+  "repRange": null
+ },
+ {
+  "id": "wide-stance-leg-press",
+  "name": "Wide-Stance Leg Press",
+  "group": "QUADRICEPS",
+  "primaryMuscles": [
+   "quadriceps",
+   "glutes",
+   "adductors"
+  ],
+  "secondaryMuscles": [
+   "hamstrings",
+   "calves"
+  ],
+  "equipment": "Leg press machine, Weight plate",
+  "instructions": [
+   "Place the feet wide and high on the platform, toes turned out.",
+   "Lower the platform until the knees are comfortably bent.",
+   "Press through the whole foot without locking the knees."
+  ],
+  "repRange": null
  }
 ]

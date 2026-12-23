@@ -2839,6 +2839,56 @@
   "peak": "trx-chest-press-peak.jpg",
   "start": "trx-chest-press-start.jpg"
  },
+ "trx-face-pull": {
+  "muscle": "Posterior Deltoid",
+  "peak": "trx-face-pull-peak.jpg",
+  "start": "trx-face-pull-start.jpg"
+ },
+ "trx-hamstring-curl": {
+  "muscle": "Hamstrings",
+  "peak": "trx-hamstring-curl-peak.jpg",
+  "start": "trx-hamstring-curl-start.jpg"
+ },
+ "trx-lunge": {
+  "muscle": "Quadriceps",
+  "peak": "trx-lunge-peak.jpg",
+  "start": "trx-lunge-start.jpg"
+ },
+ "trx-pistol-squat": {
+  "muscle": "Quadriceps",
+  "peak": "trx-pistol-squat-peak.jpg",
+  "start": null
+ },
+ "trx-plank": {
+  "muscle": "Transverse Abdominis",
+  "peak": "trx-plank-main.jpg",
+  "start": null
+ },
+ "trx-side-plank": {
+  "muscle": "Obliques",
+  "peak": "trx-side-plank-main.jpg",
+  "start": null
+ },
+ "trx-squat": {
+  "muscle": "Quadriceps",
+  "peak": "trx-squat-peak.jpg",
+  "start": "trx-squat-start.jpg"
+ },
+ "trx-suspension-row": {
+  "muscle": "Lats",
+  "peak": "trx-row-peak.jpg",
+  "start": "trx-row-start.jpg"
+ },
+ "trx-tricep-extension": {
+  "muscle": "Triceps",
+  "peak": "trx-tricep-extension-peak.jpg",
+  "start": "trx-tricep-extension-start.jpg"
+ },
+ "trx-y-fly": {
+  "muscle": "Posterior Deltoid",
+  "peak": "trx-y-fly-peak.jpg",
+  "start": "trx-y-fly-start.jpg"
+ },
  "turkish-get-up": {
   "muscle": "Core",
   "peak": "kettlebell-turkish-get-ups-peak.jpg",
@@ -2846,23 +2896,143 @@
  },
  "upright-row-ez-bar-barbell": {
   "muscle": "Lateral Deltoid",
-  "peak": "ez-bar-upright-row-peak.jpg",
-  "start": "ez-bar-upright-row-start.jpg"
+  "peak": "upright-row-peak.jpg",
+  "start": "upright-row-start.jpg"
  },
  "upright-stationary-bike": {
   "muscle": "Quadriceps",
   "peak": "stationary-bike-main.jpg",
   "start": null
  },
+ "upward-dog": {
+  "muscle": "Flexibility",
+  "peak": "upward-dog-main.jpg",
+  "start": null
+ },
+ "v-bar-lat-pulldown": {
+  "muscle": "Lats",
+  "peak": "v-bar-lat-pulldown-peak.jpg",
+  "start": "v-bar-lat-pulldown-start.jpg"
+ },
+ "v-bar-tricep-pushdown": {
+  "muscle": "Triceps",
+  "peak": "v-bar-tricep-pushdown-peak.jpg",
+  "start": "v-bar-tricep-pushdown-start.jpg"
+ },
+ "v-sit": {
+  "muscle": "Rectus Abdominis",
+  "peak": "v-sit-main.jpg",
+  "start": null
+ },
+ "v-up-bodyweight": {
+  "muscle": "Rectus Abdominis",
+  "peak": "v-ups-peak.jpg",
+  "start": "v-ups-start.jpg"
+ },
+ "walking": {
+  "muscle": "Quadriceps",
+  "peak": "walking-main.jpg",
+  "start": null
+ },
+ "walking-lunge": {
+  "muscle": "Quadriceps",
+  "peak": "walking-lunge-peak.jpg",
+  "start": "walking-lunge-start.jpg"
+ },
+ "wall-ball": {
+  "muscle": "Quadriceps",
+  "peak": "wall-ball-main.jpg",
+  "start": null
+ },
+ "wall-hamstring-stretch": {
+  "muscle": "Flexibility",
+  "peak": "wall-hamstring-stretch-main.jpg",
+  "start": null
+ },
+ "wall-push-ups": {
+  "muscle": "Pec Major",
+  "peak": "wall-push-ups-peak.jpg",
+  "start": "wall-push-ups-start.jpg"
+ },
+ "wall-sit": {
+  "muscle": "Quadriceps",
+  "peak": "wall-sit-main.jpg",
+  "start": null
+ },
+ "warrior-one": {
+  "muscle": "Flexibility",
+  "peak": "warrior-one-main.jpg",
+  "start": null
+ },
+ "warrior-three": {
+  "muscle": "Flexibility",
+  "peak": "warrior-three-main.jpg",
+  "start": null
+ },
+ "warrior-two": {
+  "muscle": "Flexibility",
+  "peak": "warrior-two-main.jpg",
+  "start": null
+ },
+ "weighted-dips": {
+  "muscle": "Triceps",
+  "peak": "weighted-dips-peak.jpg",
+  "start": "weighted-dips-start.jpg"
+ },
+ "weighted-pull-up": {
+  "muscle": "Lats",
+  "peak": "weighted-pull-up-peak.jpg",
+  "start": "weighted-pull-up-start.jpg"
+ },
+ "weighted-wall-crunch": {
+  "muscle": "Rectus Abdominis",
+  "peak": "weighted-wall-crunch-peak.jpg",
+  "start": "weighted-wall-crunch-start.jpg"
+ },
  "wide-grip-barbell-upright-row": {
   "muscle": "Lateral Deltoid",
   "peak": "cable-upright-row-peak.jpg",
   "start": "cable-upright-row-start.jpg"
  },
+ "wide-grip-bench-press": {
+  "muscle": "Pec Major",
+  "peak": "wide-grip-bench-press-peak.jpg",
+  "start": "wide-grip-bench-press-start.jpg"
+ },
  "wide-grip-lat-pulldown": {
   "muscle": "Lats",
   "peak": "behind-the-neck-lat-pulldown-peak.jpg",
   "start": "behind-the-neck-lat-pulldown-start.jpg"
+ },
+ "wide-grip-pull-ups": {
+  "muscle": "Lats",
+  "peak": "wide-grip-pull-ups-peak.jpg",
+  "start": "wide-grip-pull-ups-start.jpg"
+ },
+ "wide-grip-push-ups": {
+  "muscle": "Pec Major",
+  "peak": "wide-grip-push-ups-peak.jpg",
+  "start": "wide-grip-push-ups-start.jpg"
+ },
+ "wide-grip-seated-cable-row": {
+  "muscle": "Upper Back",
+  "peak": "wide-grip-seated-cable-row-peak.jpg",
+  "start": "wide-grip-seated-cable-row-start.jpg"
+ },
+ "wide-legged-forward-fold": {
+  "muscle": "Flexibility",
+  "peak": "wide-legged-forward-fold-main.jpg",
+  "start": null
+ },
+ "wide-stance-leg-press": {
+  "muscle": "Quadriceps",
+  "peak": "wide-stance-leg-press-peak.jpg",
+  "start": "wide-stance-leg-press-start.jpg"
+ },
+ "worlds-greatest-stretch": {
+  "muscle": "Flexibility",
+  "peak": "worlds-greatest-stretch-peak.jpg",
+  "start": "worlds-greatest-stretch-start.jpg"
  },
  "wrist-curls-cable": {
   "muscle": "Forearms",
@@ -2871,12 +3041,22 @@
  },
  "wrist-curls-dumbbell": {
   "muscle": "Forearms",
-  "peak": "dumbbell-wrist-curl-peak.jpg",
-  "start": "dumbbell-wrist-curl-start.jpg"
+  "peak": "wrist-curl-peak.jpg",
+  "start": "wrist-curl-start.jpg"
+ },
+ "wrist-roller": {
+  "muscle": "Forearms",
+  "peak": "wrist-roller-peak.jpg",
+  "start": "wrist-roller-start.jpg"
  },
  "zercher-squat": {
   "muscle": "Quadriceps",
-  "peak": "barbell-zercher-squat-hold-main.jpg",
-  "start": null
+  "peak": "zercher-squat-peak.jpg",
+  "start": "zercher-squat-start.jpg"
+ },
+ "zottman-curl": {
+  "muscle": "Biceps",
+  "peak": "zottman-curl-peak.jpg",
+  "start": "zottman-curl-start.jpg"
  }
 }
