@@ -3,6 +3,7 @@ import SwiftData
 import Charts
 import PhotosUI
 import UIKit
+import AVFoundation
 import ImageIO
 
 /// Thousands-separated integers from a Double value (step counts,
@@ -4212,29 +4213,37 @@ private struct ProgressEntryFormView: View {
             Button("Choose from library") { showPicker = true }
             Button("Cancel", role: .cancel) { }
         }
-        .sheet(isPresented: $showCamera) {
-            ProgressCameraPicker(onPick: { image in
-                // Patch 471: one dismissal owner — the parent
-                // binding. The pick writes its slot first,
-                // then the sheet closes; nothing waits on
-                // onDismiss, and no instant-transition
-                // modifier sits on this presentation.
-                showCamera = false
-                guard let image else {
-                    saveError = "That photo couldn't be prepared, so it wasn't added. Try taking it again."
-                    return
-                }
-                // Patch 295 (P1): a nil jpegData used to place
-                // the image in the slot with no data behind
-                // it — Save then silently kept the old photo
-                // (or none). Refuse the photo and say so.
-                guard let data = image.jpegData(compressionQuality: 0.85) else {
-                    saveError = "That photo couldn't be prepared, so it wasn't added. Try taking it again."
-                    return
-                }
-                slotImages[pickerSlot] = image
-                slotNewData[pickerSlot] = data
-            }, onCancel: { showCamera = false })
+        // Patch 473: full-screen Platón camera (was a
+        // sheet holding the stock picker).
+        .fullScreenCover(isPresented: $showCamera) {
+            ProgressCameraView(
+                slotLabel: ["Front", "Side", "Back"][pickerSlot],
+                onPick: { image in
+                    // Patch 471: one dismissal owner — the
+                    // parent binding. The pick writes its
+                    // slot first, then the cover closes;
+                    // nothing waits on onDismiss, and no
+                    // instant-transition modifier sits on
+                    // this presentation.
+                    showCamera = false
+                    guard let image else {
+                        saveError = "That photo couldn't be prepared, so it wasn't added. Try taking it again."
+                        return
+                    }
+                    // Patch 295 (P1): a nil jpegData used
+                    // to place the image in the slot with
+                    // no data behind it — Save then
+                    // silently kept the old photo (or
+                    // none). Refuse the photo and say so.
+                    guard let data = image.jpegData(compressionQuality: 0.85) else {
+                        saveError = "That photo couldn't be prepared, so it wasn't added. Try taking it again."
+                        return
+                    }
+                    slotImages[pickerSlot] = image
+                    slotNewData[pickerSlot] = data
+                },
+                onCancel: { showCamera = false }
+            )
         }
         .onChange(of: pickerItem) { _, item in
             guard let item else { return }
@@ -4619,63 +4628,662 @@ private struct ProgressEntryFormView: View {
 
 }
 
-/// Patch 124: the camera source for the Progress entry photo
-/// slots. A thin `UIImagePickerController` wrapper — no
-/// editing, no cropping, photo only — mirroring the library
-/// pick: the picked image lands in the slot through the same
-/// `slotImages` / `slotNewData` path and the same JPEG
-/// re-encode at save time. Dismissal is owned by the sheet
-/// binding: the coordinator dismisses through the
-/// representable's presentation mode — one dismissal path,
-/// never both. The Take Photo choice is offered only when
-/// the device has a camera (`isSourceTypeAvailable`), so the
-/// Simulator keeps the library-only flow.
-private struct ProgressCameraPicker: UIViewControllerRepresentable {
-    /// Patch 471: nil means the picker returned no usable
-    /// image (or was cancelled) — the parent says so
-    /// plainly for a pick, and closes the sheet either
-    /// way through its own binding.
+/// Patch 473 (user, Dec 23, 2026): the progress-photo
+/// camera window. The stock `UIImagePickerController`
+/// (Patch 124) showed a small preview block between huge
+/// black bars, with no slot name and no framing help —
+/// "the camera window is not the best lol". This is a
+/// Platón camera instead: full-screen preview, the slot
+/// named at the top (Front / Side / Back), a framing
+/// guide to fit the whole body in, optional thirds grid,
+/// tap to focus, front/back flip, and a self-timer
+/// (off / 3s / 10s) so the phone can be propped up and
+/// stepped back from. Capture lands on a Retake / Use
+/// photo review; Use photo hands the image to the same
+/// `slotImages` / `slotNewData` path as before, and the
+/// parent still owns dismissal (Patch 471). The Take
+/// photo choice is offered only when the device has a
+/// camera, so the Simulator keeps the library-only flow.
+private struct ProgressCameraView: View {
+    var slotLabel: String
     var onPick: (UIImage?) -> Void
     var onCancel: () -> Void
 
-    func makeUIViewController(context: Context) -> UIImagePickerController {
-        let picker = UIImagePickerController()
-        picker.sourceType = .camera
-        picker.allowsEditing = false
-        picker.delegate = context.coordinator
-        return picker
+    @State private var position: AVCaptureDevice.Position = .back
+    @State private var timerSeconds = 0
+    @State private var countdown: Int?
+    @State private var countdownTask: Task<Void, Never>?
+    @State private var capturedImage: UIImage?
+    @State private var deniedMessage: String?
+    @State private var captureRequest = 0
+    @State private var capturing = false
+    @State private var focusRequest = 0
+    @State private var focusPoint: CGPoint = .zero
+    @State private var showFocusRing = false
+    @State private var showGrid = false
+    @State private var cameraError: String?
+
+    var body: some View {
+        ZStack {
+            Color.black.ignoresSafeArea()
+            if let capturedImage {
+                review(image: capturedImage)
+            } else if let deniedMessage {
+                denied(message: deniedMessage)
+            } else {
+                camera
+            }
+        }
+        .statusBarHidden(true)
+        .onDisappear { countdownTask?.cancel() }
     }
 
-    func updateUIViewController(_ uiViewController: UIImagePickerController, context: Context) {
-        // Patch 471: refresh the coordinator's parent so
-        // onPick is never the stale closure captured at
-        // first creation.
-        context.coordinator.parent = self
+    // MARK: Live camera
+
+    private var camera: some View {
+        GeometryReader { proxy in
+            ZStack {
+                ProgressCameraPreview(
+                    position: position,
+                    captureRequest: captureRequest,
+                    focusRequest: focusRequest,
+                    focusPoint: focusPoint,
+                    onPhoto: { image in
+                        capturing = false
+                        capturedImage = image
+                    },
+                    onError: {
+                        // A failed capture is transient —
+                        // stay in the camera and say so,
+                        // never tear the session down.
+                        capturing = false
+                        cameraError = "That photo didn't take. Try again."
+                    },
+                    onDenied: { message in
+                        deniedMessage = message
+                    }
+                )
+                .frame(width: proxy.size.width, height: proxy.size.height)
+                .contentShape(Rectangle())
+                .onTapGesture { location in
+                    focusPoint = location
+                    focusRequest += 1
+                    showFocusRing = true
+                }
+
+                if showGrid {
+                    gridLines(size: proxy.size)
+                }
+
+                // Framing guide: fit the whole body inside,
+                // the same crop every week.
+                RoundedRectangle(cornerRadius: PlatonLayout.radiusMD, style: .continuous)
+                    .strokeBorder(
+                        Color.white.opacity(0.55),
+                        style: StrokeStyle(lineWidth: 1.5, dash: [7, 6])
+                    )
+                    .padding(.horizontal, 28)
+                    .padding(.top, 164)
+                    .padding(.bottom, 172)
+                    .allowsHitTesting(false)
+
+                if showFocusRing {
+                    RoundedRectangle(cornerRadius: 4, style: .continuous)
+                        .strokeBorder(PlatonColor.volt, lineWidth: 1.5)
+                        .frame(width: 64, height: 64)
+                        .position(focusPoint)
+                        .allowsHitTesting(false)
+                        .task(id: focusRequest) {
+                            try? await Task.sleep(nanoseconds: 700_000_000)
+                            showFocusRing = false
+                        }
+                }
+
+                VStack(spacing: 10) {
+                    topBar
+                    Text("Fit your whole body in the frame")
+                        .font(.system(size: PlatonType.sub, weight: .semibold))
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 6)
+                        .background(Capsule().fill(Color.black.opacity(0.38)))
+                    Spacer()
+                    if let cameraError {
+                        Text(cameraError)
+                            .font(.system(size: PlatonType.sub, weight: .semibold))
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 6)
+                            .background(Capsule().fill(PlatonColor.danger.opacity(0.85)))
+                    }
+                    bottomBar
+                }
+                .padding(.horizontal, PlatonLayout.margin)
+                .padding(.top, 56)
+                .padding(.bottom, 34)
+
+                if let countdown {
+                    Text("\(countdown)")
+                        .font(.system(size: 96, weight: .bold, design: .rounded))
+                        .foregroundStyle(.white)
+                        .shadow(color: .black.opacity(0.45), radius: 12)
+                        .allowsHitTesting(false)
+                }
+            }
+        }
+        .ignoresSafeArea()
     }
+
+    private var topBar: some View {
+        HStack {
+            cameraButton(systemName: "xmark", label: "Close camera") {
+                countdownTask?.cancel()
+                onCancel()
+            }
+            Spacer()
+            Text("\(slotLabel) photo")
+                .font(.system(size: PlatonType.body, weight: .semibold))
+                .foregroundStyle(.white)
+                .padding(.horizontal, 14)
+                .padding(.vertical, 8)
+                .background(Capsule().fill(Color.black.opacity(0.38)))
+            Spacer()
+            Button {
+                timerSeconds = timerSeconds == 0 ? 3 : (timerSeconds == 3 ? 10 : 0)
+            } label: {
+                HStack(spacing: 4) {
+                    Image(systemName: "timer")
+                        .font(.system(size: PlatonType.body, weight: .semibold))
+                    if timerSeconds > 0 {
+                        Text("\(timerSeconds)s")
+                            .font(.system(size: PlatonType.sub, weight: .bold))
+                    }
+                }
+                .foregroundStyle(timerSeconds > 0 ? PlatonColor.volt : .white)
+                .padding(.horizontal, 12)
+                .frame(height: 44)
+                .background(Capsule().fill(Color.black.opacity(0.38)))
+                .contentShape(Capsule())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(timerSeconds == 0
+                ? "Self-timer off"
+                : "Self-timer \(timerSeconds) seconds")
+        }
+    }
+
+    private var bottomBar: some View {
+        HStack {
+            cameraButton(
+                systemName: showGrid ? "grid.circle.fill" : "grid.circle",
+                label: showGrid ? "Hide grid" : "Show grid"
+            ) {
+                showGrid.toggle()
+            }
+            Spacer()
+            Button {
+                shutterTapped()
+            } label: {
+                ZStack {
+                    Circle()
+                        .strokeBorder(Color.white, lineWidth: 4)
+                        .frame(width: 76, height: 76)
+                    Circle()
+                        .fill(countdown == nil ? Color.white : PlatonColor.volt)
+                        .frame(width: 62, height: 62)
+                }
+                .contentShape(Circle())
+            }
+            .buttonStyle(.plain)
+            .disabled(capturing)
+            .accessibilityLabel(countdown == nil ? "Take photo" : "Cancel timer")
+            Spacer()
+            cameraButton(systemName: "arrow.triangle.2.circlepath.camera", label: "Flip camera") {
+                position = position == .back ? .front : .back
+            }
+        }
+        .padding(.horizontal, 18)
+    }
+
+    private func cameraButton(
+        systemName: String,
+        label: String,
+        action: @escaping () -> Void
+    ) -> some View {
+        Button(action: action) {
+            Image(systemName: systemName)
+                .font(.system(size: PlatonType.title3, weight: .semibold))
+                .foregroundStyle(.white)
+                .frame(width: 44, height: 44)
+                .background(Circle().fill(Color.black.opacity(0.38)))
+                .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(label)
+    }
+
+    private func gridLines(size: CGSize) -> some View {
+        Path { path in
+            for fraction in [1.0 / 3.0, 2.0 / 3.0] {
+                path.move(to: CGPoint(x: size.width * fraction, y: 0))
+                path.addLine(to: CGPoint(x: size.width * fraction, y: size.height))
+                path.move(to: CGPoint(x: 0, y: size.height * fraction))
+                path.addLine(to: CGPoint(x: size.width, y: size.height * fraction))
+            }
+        }
+        .stroke(Color.white.opacity(0.35), lineWidth: 1)
+        .allowsHitTesting(false)
+    }
+
+    private func shutterTapped() {
+        if countdown != nil {
+            countdownTask?.cancel()
+            countdown = nil
+            return
+        }
+        guard timerSeconds > 0 else {
+            captureNow()
+            return
+        }
+        countdownTask?.cancel()
+        countdownTask = Task { @MainActor in
+            var remaining = timerSeconds
+            while remaining > 0 {
+                countdown = remaining
+                UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                try? await Task.sleep(nanoseconds: 1_000_000_000)
+                if Task.isCancelled { return }
+                remaining -= 1
+            }
+            countdown = nil
+            captureNow()
+        }
+    }
+
+    private func captureNow() {
+        guard !capturing else { return }
+        cameraError = nil
+        capturing = true
+        UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+        captureRequest += 1
+    }
+
+    // MARK: Review
+
+    private func review(image: UIImage) -> some View {
+        ZStack {
+            Image(uiImage: image)
+                .resizable()
+                .scaledToFill()
+                .ignoresSafeArea()
+            VStack {
+                Text("\(slotLabel) photo")
+                    .font(.system(size: PlatonType.body, weight: .semibold))
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 8)
+                    .background(Capsule().fill(Color.black.opacity(0.38)))
+                    .padding(.top, 56)
+                Spacer()
+                HStack(spacing: 12) {
+                    Button {
+                        capturedImage = nil
+                    } label: {
+                        Text("Retake")
+                            .font(.system(size: PlatonType.body, weight: .semibold))
+                            .foregroundStyle(.white)
+                            .frame(maxWidth: .infinity)
+                            .frame(height: 52)
+                            .background(Capsule().fill(Color.black.opacity(0.45)))
+                            .contentShape(Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    Button {
+                        onPick(image)
+                    } label: {
+                        Text("Use photo")
+                            .font(.system(size: PlatonType.body, weight: .bold))
+                            .foregroundStyle(PlatonColor.voltInk)
+                            .frame(maxWidth: .infinity)
+                            .frame(height: 52)
+                            .background(Capsule().fill(PlatonColor.volt))
+                            .contentShape(Capsule())
+                    }
+                    .buttonStyle(.plain)
+                }
+                .padding(.horizontal, PlatonLayout.margin)
+                .padding(.bottom, 34)
+            }
+        }
+    }
+
+    // MARK: Camera unavailable / denied
+
+    private func denied(message: String) -> some View {
+        VStack(spacing: 14) {
+            Image(systemName: "camera.slash")
+                .font(.system(size: 40, weight: .medium))
+                .foregroundStyle(.white.opacity(0.85))
+            Text(message)
+                .font(.system(size: PlatonType.body, weight: .medium))
+                .foregroundStyle(.white)
+                .multilineTextAlignment(.center)
+            HStack(spacing: 12) {
+                Button {
+                    onCancel()
+                } label: {
+                    Text("Close")
+                        .font(.system(size: PlatonType.body, weight: .semibold))
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 22)
+                        .frame(height: 48)
+                        .background(Capsule().fill(Color.white.opacity(0.18)))
+                        .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
+                Button {
+                    if let url = URL(string: UIApplication.openSettingsURLString) {
+                        UIApplication.shared.open(url)
+                    }
+                } label: {
+                    Text("Open Settings")
+                        .font(.system(size: PlatonType.body, weight: .bold))
+                        .foregroundStyle(PlatonColor.voltInk)
+                        .padding(.horizontal, 22)
+                        .frame(height: 48)
+                        .background(Capsule().fill(PlatonColor.volt))
+                        .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(.horizontal, 32)
+    }
+}
+
+/// The live preview + capture session behind
+/// `ProgressCameraView`, following the scanner's session
+/// pattern (Patch 399): one serial queue owns
+/// start/stop/teardown, callbacks refresh on every
+/// update (Patch 241), nothing reports synchronously
+/// from `makeUIView`.
+private struct ProgressCameraPreview: UIViewRepresentable {
+    var position: AVCaptureDevice.Position
+    var captureRequest: Int
+    var focusRequest: Int
+    var focusPoint: CGPoint
+    var onPhoto: (UIImage) -> Void
+    var onError: () -> Void
+    var onDenied: (String) -> Void
 
     func makeCoordinator() -> Coordinator {
-        Coordinator(self)
+        Coordinator(onPhoto: onPhoto, onError: onError, onDenied: onDenied)
     }
 
-    final class Coordinator: NSObject, UIImagePickerControllerDelegate, UINavigationControllerDelegate {
-        var parent: ProgressCameraPicker
+    func makeUIView(context: Context) -> ProgressPreviewView {
+        let view = ProgressPreviewView()
+        context.coordinator.start(in: view, position: position)
+        return view
+    }
 
-        init(_ parent: ProgressCameraPicker) {
-            self.parent = parent
+    func updateUIView(_ uiView: ProgressPreviewView, context: Context) {
+        context.coordinator.onPhoto = onPhoto
+        context.coordinator.onError = onError
+        context.coordinator.onDenied = onDenied
+        context.coordinator.apply(
+            position: position,
+            captureRequest: captureRequest,
+            focusRequest: focusRequest,
+            focusPoint: focusPoint,
+            in: uiView
+        )
+    }
+
+    static func dismantleUIView(_ uiView: ProgressPreviewView, coordinator: Coordinator) {
+        coordinator.teardown()
+    }
+
+    final class Coordinator: NSObject, AVCapturePhotoCaptureDelegate {
+        private static let cameraOffMessage = "Camera access is off. Allow camera access in Settings to take a progress photo, or choose one from your library."
+        private static let cameraUnavailableMessage = "The camera couldn't start on this device. You can still choose a photo from your library."
+
+        var onPhoto: (UIImage) -> Void
+        var onError: () -> Void
+        var onDenied: (String) -> Void
+
+        private var session: AVCaptureSession?
+        private var photoOutput: AVCapturePhotoOutput?
+        private var device: AVCaptureDevice?
+        private var currentPosition: AVCaptureDevice.Position = .back
+        private var cancelled = false
+        private var lastCaptureRequest = 0
+        private var lastFocusRequest = 0
+        private let sessionQueue = DispatchQueue(
+            label: "platon.progress-camera.session", qos: .userInitiated)
+
+        init(onPhoto: @escaping (UIImage) -> Void,
+             onError: @escaping () -> Void,
+             onDenied: @escaping (String) -> Void) {
+            self.onPhoto = onPhoto
+            self.onError = onError
+            self.onDenied = onDenied
         }
 
-        func imagePickerController(_ picker: UIImagePickerController, didFinishPickingMediaWithInfo info: [UIImagePickerController.InfoKey: Any]) {
-            // Patch 471: always report back, image or nil —
-            // a silent no-image return was indistinguishable
-            // from the dropped-pick bug. The parent closes
-            // the sheet; the coordinator never dismisses.
-            parent.onPick(info[.originalImage] as? UIImage)
+        func start(in view: ProgressPreviewView, position: AVCaptureDevice.Position) {
+            currentPosition = position
+            switch AVCaptureDevice.authorizationStatus(for: .video) {
+            case .authorized:
+                configure(in: view, position: position)
+            case .notDetermined:
+                AVCaptureDevice.requestAccess(for: .video) { [weak self] granted in
+                    guard let self, !cancelled else { return }
+                    if granted {
+                        DispatchQueue.main.async { [weak self] in
+                            guard let self, !cancelled else { return }
+                            self.configure(in: view, position: self.currentPosition)
+                        }
+                    } else {
+                        reportDenied(Self.cameraOffMessage)
+                    }
+                }
+            default:
+                reportDenied(Self.cameraOffMessage)
+            }
         }
 
-        func imagePickerControllerDidCancel(_ picker: UIImagePickerController) {
-            parent.onCancel()
+        func apply(position: AVCaptureDevice.Position,
+                   captureRequest: Int,
+                   focusRequest: Int,
+                   focusPoint: CGPoint,
+                   in view: ProgressPreviewView) {
+            if position != currentPosition {
+                currentPosition = position
+                switchCamera(to: position, in: view)
+            }
+            if focusRequest != lastFocusRequest {
+                lastFocusRequest = focusRequest
+                focus(at: focusPoint, in: view)
+            }
+            if captureRequest != lastCaptureRequest {
+                lastCaptureRequest = captureRequest
+                capturePhoto()
+            }
+        }
+
+        func teardown() {
+            cancelled = true
+            guard let running = session else { return }
+            session = nil
+            photoOutput = nil
+            device = nil
+            sessionQueue.async {
+                running.stopRunning()
+            }
+        }
+
+        private func configure(in view: ProgressPreviewView, position: AVCaptureDevice.Position) {
+            guard !cancelled,
+                  let device = AVCaptureDevice.default(
+                    .builtInWideAngleCamera, for: .video, position: position),
+                  let input = try? AVCaptureDeviceInput(device: device) else {
+                reportDenied(Self.cameraUnavailableMessage)
+                return
+            }
+            let session = AVCaptureSession()
+            session.sessionPreset = .photo
+            let photoOutput = AVCapturePhotoOutput()
+            guard session.canAddInput(input),
+                  session.canAddOutput(photoOutput),
+                  let previewLayer = view.previewLayer else {
+                reportDenied(Self.cameraUnavailableMessage)
+                return
+            }
+            session.addInput(input)
+            session.addOutput(photoOutput)
+            previewLayer.session = session
+            previewLayer.videoGravity = .resizeAspectFill
+            applyOrientation(previewLayer.connection, mirrored: position == .front)
+            applyOrientation(photoOutput.connection(with: .video), mirrored: position == .front)
+            self.session = session
+            self.photoOutput = photoOutput
+            self.device = device
+            sessionQueue.async { [weak self] in
+                guard let self, session === self.session else { return }
+                session.startRunning()
+            }
+        }
+
+        private func switchCamera(to position: AVCaptureDevice.Position, in view: ProgressPreviewView) {
+            guard let session else { return }
+            sessionQueue.async { [weak self] in
+                guard let self, session === self.session, !cancelled,
+                      let newDevice = AVCaptureDevice.default(
+                        .builtInWideAngleCamera, for: .video, position: position),
+                      let newInput = try? AVCaptureDeviceInput(device: newDevice) else {
+                    return
+                }
+                let oldInputs = session.inputs
+                session.beginConfiguration()
+                for oldInput in oldInputs {
+                    session.removeInput(oldInput)
+                }
+                if session.canAddInput(newInput) {
+                    session.addInput(newInput)
+                } else {
+                    // Never leave the session input-less:
+                    // put the old camera back.
+                    for oldInput in oldInputs where session.canAddInput(oldInput) {
+                        session.addInput(oldInput)
+                    }
+                }
+                session.commitConfiguration()
+                DispatchQueue.main.async { [weak self] in
+                    guard let self, !cancelled else { return }
+                    device = newDevice
+                    applyOrientation(view.previewLayer?.connection, mirrored: position == .front)
+                    applyOrientation(photoOutput?.connection(with: .video), mirrored: position == .front)
+                }
+            }
+        }
+
+        /// Portrait-only app: the preview and the captured
+        /// photo are both upright, and the front camera
+        /// mirrors like a mirror — what you frame is what
+        /// lands in the slot.
+        private func applyOrientation(_ connection: AVCaptureConnection?, mirrored: Bool) {
+            guard let connection else { return }
+            if connection.isVideoRotationAngleSupported(90) {
+                connection.videoRotationAngle = 90
+            }
+            if connection.isVideoMirroringSupported {
+                connection.automaticallyAdjustsVideoMirroring = false
+                connection.isVideoMirrored = mirrored
+            }
+        }
+
+        private func focus(at layerPoint: CGPoint, in view: ProgressPreviewView) {
+            guard let device, let previewLayer = view.previewLayer else { return }
+            let devicePoint = previewLayer.captureDevicePointConverted(fromLayerPoint: layerPoint)
+            do {
+                try device.lockForConfiguration()
+                if device.isFocusPointOfInterestSupported,
+                   device.isFocusModeSupported(.autoFocus) {
+                    device.focusPointOfInterest = devicePoint
+                    device.focusMode = .autoFocus
+                }
+                if device.isExposurePointOfInterestSupported,
+                   device.isExposureModeSupported(.continuousAutoExposure) {
+                    device.exposurePointOfInterest = devicePoint
+                    device.exposureMode = .continuousAutoExposure
+                }
+                device.unlockForConfiguration()
+            } catch {
+                // Focus is best-effort; a lock failure must
+                // never take the camera down.
+            }
+        }
+
+        private func capturePhoto() {
+            guard let photoOutput else {
+                reportError()
+                return
+            }
+            // The session takes a beat to start (the black
+            // first frame in Michael's video); a shutter
+            // tap in that window waits for it instead of
+            // failing.
+            sessionQueue.async { [weak self] in
+                guard let self, !cancelled else { return }
+                if session?.isRunning != true {
+                    session?.startRunning()
+                }
+                guard session?.isRunning == true else {
+                    reportError()
+                    return
+                }
+                let settings = AVCapturePhotoSettings()
+                settings.flashMode = photoOutput.supportedFlashModes.contains(.auto) ? .auto : .off
+                photoOutput.capturePhoto(with: settings, delegate: self)
+            }
+        }
+
+        func photoOutput(
+            _ output: AVCapturePhotoOutput,
+            didFinishProcessingPhoto photo: AVCapturePhoto,
+            error: Error?
+        ) {
+            guard !cancelled else { return }
+            guard error == nil,
+                  let data = photo.fileDataRepresentation(),
+                  let image = UIImage(data: data) else {
+                reportError()
+                return
+            }
+            DispatchQueue.main.async { [weak self] in
+                guard let self, !cancelled else { return }
+                onPhoto(image)
+            }
+        }
+
+        private func reportError() {
+            DispatchQueue.main.async { [weak self] in
+                guard let self, !cancelled else { return }
+                onError()
+            }
+        }
+
+        private func reportDenied(_ message: String) {
+            DispatchQueue.main.async { [weak self] in
+                guard let self, !cancelled else { return }
+                onDenied(message)
+            }
         }
     }
+}
+
+private final class ProgressPreviewView: UIView {
+    override class var layerClass: AnyClass { AVCaptureVideoPreviewLayer.self }
+    var previewLayer: AVCaptureVideoPreviewLayer? { layer as? AVCaptureVideoPreviewLayer }
 }
 
 
