@@ -599,7 +599,13 @@ struct HydrationView: View {
             ? PlatonColor.amber
             : PlatonColor.muted
         let totalText: String = hydrationOzDisplayText(snap.totalOz)
+        // Patch 488 (mockup A): the bottle + stats group is
+        // centered in the card — equal spacers either side —
+        // instead of pinned left with the empty space all on
+        // the right. Bottle size, stats, card height and the
+        // Drinks position below are unchanged.
         return HStack(spacing: 24) {
+            Spacer()
             HydrationBottleView(
                 fraction: fraction,
                 fillColor: fillColor
@@ -630,7 +636,6 @@ struct HydrationView: View {
             }
             Spacer()
         }
-        .padding(.leading, 8)
         // Patch 485.2: fixed and range sizing are separate
         // `frame` overloads — one call cannot mix
         // `maxWidth` with `height` (Xcode: extra argument
