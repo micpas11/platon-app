@@ -560,6 +560,12 @@ struct ProgressView: View {
                             }
                         }
                         .buttonStyle(.plain)
+                        // Patch 471 (user, Dec 23, 2026): Body
+                        // measurements, mockup A — always open
+                        // below Progress photos. AnyView boundary
+                        // keeps the root body shallow (100.8).
+                        AnyView(BodyMeasurementsSection(
+                            photoSets: photoSets, profile: profile))
                         // Patch 392 (user, Dec 20, 2026): Daily
                         // check-ins and Check-ins are Bonus
                         // tracking rows now — collapsed pills/
@@ -3760,6 +3766,17 @@ private struct ProgressEntriesListView: View {
                             if let hip = tapeAverageText(set, site: "Hip") {
                                 measurementRow(label: "Hip measurement", value: hip)
                             }
+                            // Patch 471: body-measurement sites
+                            // beyond the estimator's four show
+                            // here too, so a saved measurement
+                            // is never invisible in history.
+                            ForEach(set.tapeMeasurements.filter {
+                                !["Waist", "Neck", "Height", "Hip"].contains($0.site)
+                            }) { tape in
+                                measurementRow(
+                                    label: "\(tape.site) measurement",
+                                    value: "\(((tape.first + tape.second) / 2).cleanNumber) \(tape.unit)")
+                            }
                         }
                     }
                 }
@@ -3928,13 +3945,13 @@ private struct ProgressEntryFormView: View {
     /// each source keeps its own presentation.
     @State private var showPhotoSourceDialog = false
     @State private var showCamera = false
-    /// Patch 412: the camera pick waits here and lands in
-    /// its slot only after the camera sheet has dismissed.
-    /// Dec 21 video: "Use Photo" twice left every slot
-    /// empty with no error — the slot write raced the
-    /// sheet dismissal and was dropped. Applying on
-    /// dismiss removes the race entirely.
-    @State private var pendingCameraPick: (slot: Int, image: UIImage, data: Data)?
+    /// Patch 471: no pending-pick/onDismiss hand-off. Patch
+    /// 412 held the camera pick and applied it in the
+    /// sheet's onDismiss; Michael's Dec 23, 2026 video
+    /// showed the identical failure (Use Photo three
+    /// times, slots still empty, Save still disabled), so
+    /// the pick now writes its slot directly in onPick and
+    /// the parent owns dismissal via showCamera.
     @State private var showDeleteConfirm = false
 
     /// Patch 105: keyboard lift state, mirroring Patch 104.3's
@@ -4195,16 +4212,18 @@ private struct ProgressEntryFormView: View {
             Button("Choose from library") { showPicker = true }
             Button("Cancel", role: .cancel) { }
         }
-        .sheet(isPresented: $showCamera, onDismiss: {
-            // Patch 412: land the pick now that dismissal is
-            // finished (see pendingCameraPick).
-            if let pick = pendingCameraPick {
-                pendingCameraPick = nil
-                slotImages[pick.slot] = pick.image
-                slotNewData[pick.slot] = pick.data
-            }
-        }) {
-            ProgressCameraPicker { image in
+        .sheet(isPresented: $showCamera) {
+            ProgressCameraPicker(onPick: { image in
+                // Patch 471: one dismissal owner — the parent
+                // binding. The pick writes its slot first,
+                // then the sheet closes; nothing waits on
+                // onDismiss, and no instant-transition
+                // modifier sits on this presentation.
+                showCamera = false
+                guard let image else {
+                    saveError = "That photo couldn't be prepared, so it wasn't added. Try taking it again."
+                    return
+                }
                 // Patch 295 (P1): a nil jpegData used to place
                 // the image in the slot with no data behind
                 // it — Save then silently kept the old photo
@@ -4213,10 +4232,10 @@ private struct ProgressEntryFormView: View {
                     saveError = "That photo couldn't be prepared, so it wasn't added. Try taking it again."
                     return
                 }
-                pendingCameraPick = (slot: pickerSlot, image: image, data: data)
-            }
+                slotImages[pickerSlot] = image
+                slotNewData[pickerSlot] = data
+            }, onCancel: { showCamera = false })
         }
-        .platonInstantTransition(value: showCamera) // Patch 324
         .onChange(of: pickerItem) { _, item in
             guard let item else { return }
             let slot = pickerSlot
@@ -4612,9 +4631,12 @@ private struct ProgressEntryFormView: View {
 /// the device has a camera (`isSourceTypeAvailable`), so the
 /// Simulator keeps the library-only flow.
 private struct ProgressCameraPicker: UIViewControllerRepresentable {
-    var onPick: (UIImage) -> Void
-
-    @Environment(\.presentationMode) private var presentationMode
+    /// Patch 471: nil means the picker returned no usable
+    /// image (or was cancelled) — the parent says so
+    /// plainly for a pick, and closes the sheet either
+    /// way through its own binding.
+    var onPick: (UIImage?) -> Void
+    var onCancel: () -> Void
 
     func makeUIViewController(context: Context) -> UIImagePickerController {
         let picker = UIImagePickerController()
@@ -4624,31 +4646,456 @@ private struct ProgressCameraPicker: UIViewControllerRepresentable {
         return picker
     }
 
-    func updateUIViewController(_ uiViewController: UIImagePickerController, context: Context) {}
+    func updateUIViewController(_ uiViewController: UIImagePickerController, context: Context) {
+        // Patch 471: refresh the coordinator's parent so
+        // onPick is never the stale closure captured at
+        // first creation.
+        context.coordinator.parent = self
+    }
 
     func makeCoordinator() -> Coordinator {
         Coordinator(self)
     }
 
     final class Coordinator: NSObject, UIImagePickerControllerDelegate, UINavigationControllerDelegate {
-        private let parent: ProgressCameraPicker
+        var parent: ProgressCameraPicker
 
         init(_ parent: ProgressCameraPicker) {
             self.parent = parent
         }
 
         func imagePickerController(_ picker: UIImagePickerController, didFinishPickingMediaWithInfo info: [UIImagePickerController.InfoKey: Any]) {
-            if let image = info[.originalImage] as? UIImage {
-                parent.onPick(image)
-            }
-            parent.presentationMode.wrappedValue.dismiss()
+            // Patch 471: always report back, image or nil —
+            // a silent no-image return was indistinguishable
+            // from the dropped-pick bug. The parent closes
+            // the sheet; the coordinator never dismisses.
+            parent.onPick(info[.originalImage] as? UIImage)
         }
 
         func imagePickerControllerDidCancel(_ picker: UIImagePickerController) {
-            parent.presentationMode.wrappedValue.dismiss()
+            parent.onCancel()
         }
     }
 }
+
+
+/// Patch 471 (user, Dec 23, 2026): Body measurements —
+/// mockup A, always open below Progress photos. General /
+/// Favorites tabs, measurement cards flanking the
+/// character, Waist-Hip Ratio underneath. Values are the
+/// latest reading per site across progress entries (sites
+/// can come from different dates, like the reference);
+/// stored tape values stay inches, display follows the
+/// profile's length preference. Tapping a card opens the
+/// ruler sheet to add or change that measurement. A
+/// separate struct, never inline in the tab body:
+/// view-type depth (Patch 100.8).
+private struct BodyMeasurementsSection: View {
+    var photoSets: [ProgressPhotoSet]
+    var profile: Profile?
+
+    @Environment(\.modelContext) private var modelContext
+    @State private var tab = "General"
+    @State private var editingSite: String?
+    /// Favorite sites, comma-joined (site names contain no
+    /// commas), persisted like the selected micros.
+    @AppStorage("progress.favoriteMeasurements")
+    private var favoritesRaw = "Waist,Shoulder,Chest"
+
+    /// Left column, top to bottom (reference layout).
+    private static let leftSites = ["Neck", "L-Bicep", "Chest", "Abdomen", "L-Thigh", "L-Calf"]
+    /// Right column, top to bottom (reference layout).
+    private static let rightSites = ["Shoulder", "R-Bicep", "Waist", "Hip", "R-Thigh", "R-Calf"]
+    private static let forearmSites = ["L-Forearm", "R-Forearm"]
+    static let allSites = leftSites + rightSites + forearmSites
+
+    private var useMetricLength: Bool { profile?.unitsLength == .centimeters }
+    private var unitLabel: String { useMetricLength ? "cm" : "inch" }
+
+    private var favorites: [String] {
+        favoritesRaw.split(separator: ",").map(String.init)
+            .filter { Self.allSites.contains($0) }
+    }
+
+    /// Latest reading for a site, in inches, with its date.
+    /// photoSets arrive newest-first; a stored "cm" value
+    /// (CSV import) converts to inches, never double-counted.
+    private func latest(_ site: String) -> (inches: Double, date: Date)? {
+        for set in photoSets {
+            if let tape = set.tapeMeasurements.first(where: { $0.site == site }) {
+                let average = (tape.first + tape.second) / 2
+                let inches = tape.unit == "cm" ? cmToInches(average) : average
+                if inches > 0 { return (inches, set.date) }
+            }
+        }
+        return nil
+    }
+
+    private func displayText(_ site: String) -> String {
+        guard let reading = latest(site) else { return "—" }
+        let shown = useMetricLength ? inchesToCm(reading.inches) : reading.inches
+        return String(format: "%.2f", shown)
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: PlatonLayout.gap) {
+            VStack(alignment: .leading, spacing: 1) {
+                Text("Body measurements")
+                    .font(.system(size: PlatonType.body, weight: .bold))
+                Text("See how your measurements change over time")
+                    .font(.system(size: PlatonType.sub, weight: .medium))
+                    .foregroundStyle(PlatonColor.muted)
+            }
+            PlatonCard {
+                VStack(spacing: PlatonLayout.gap) {
+                    PlatonSegmentControl(
+                        options: ["General", "Favorites"],
+                        selection: $tab, fillsWidth: true)
+                    if tab == "General" {
+                        generalLayout
+                    } else {
+                        favoritesLayout
+                    }
+                    waistHipCard
+                }
+            }
+        }
+        .sheet(item: Binding(
+            get: { editingSite.map { MeasurementSiteChoice(site: $0) } },
+            set: { editingSite = $0?.site }
+        )) { choice in
+            MeasurementEditSheet(
+                site: choice.site,
+                currentInches: latest(choice.site)?.inches,
+                currentDate: latest(choice.site)?.date,
+                useMetricLength: useMetricLength,
+                isFavorite: favorites.contains(choice.site),
+                onSave: { inches, date, favorite in
+                    save(site: choice.site, inches: inches,
+                         date: date, favorite: favorite)
+                })
+        }
+    }
+
+    private var generalLayout: some View {
+        VStack(spacing: PlatonLayout.gapRow) {
+            HStack(alignment: .top, spacing: PlatonLayout.gapRow) {
+                VStack(spacing: PlatonLayout.gapRow) {
+                    ForEach(Self.leftSites, id: \.self) { site in
+                        measurementCard(site)
+                    }
+                }
+                Image("character-figure-front")
+                    .resizable()
+                    .scaledToFit()
+                    .frame(maxWidth: .infinity)
+                    .accessibilityHidden(true)
+                VStack(spacing: PlatonLayout.gapRow) {
+                    ForEach(Self.rightSites, id: \.self) { site in
+                        measurementCard(site)
+                    }
+                }
+            }
+            HStack(spacing: PlatonLayout.gapRow) {
+                ForEach(Self.forearmSites, id: \.self) { site in
+                    measurementCard(site)
+                }
+            }
+        }
+    }
+
+    private var favoritesLayout: some View {
+        VStack(spacing: PlatonLayout.gapRow) {
+            if favorites.isEmpty {
+                Text("No favorites yet. Tap a measurement and turn on Favorite to pin it here.")
+                    .font(.system(size: PlatonType.sub, weight: .medium))
+                    .foregroundStyle(PlatonColor.muted)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            } else {
+                // Two cards per row, in favorite order.
+                ForEach(Array(stride(from: 0, to: favorites.count, by: 2)), id: \.self) { start in
+                    HStack(spacing: PlatonLayout.gapRow) {
+                        measurementCard(favorites[start])
+                        if start + 1 < favorites.count {
+                            measurementCard(favorites[start + 1])
+                        } else {
+                            Spacer().frame(maxWidth: .infinity)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private func measurementCard(_ site: String) -> some View {
+        Button { editingSite = site } label: {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(site)
+                    .font(.system(size: PlatonType.sub, weight: .semibold))
+                    .foregroundStyle(PlatonColor.muted)
+                    .lineLimit(1)
+                HStack(alignment: .firstTextBaseline, spacing: 3) {
+                    Text(displayText(site))
+                        .font(.system(size: PlatonType.title3, weight: .bold))
+                        .foregroundStyle(PlatonColor.text)
+                        .monospacedDigit()
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
+                    Text(unitLabel)
+                        .font(.system(size: PlatonType.sub, weight: .medium))
+                        .foregroundStyle(PlatonColor.muted)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.vertical, PlatonLayout.cardPadV)
+            .padding(.horizontal, 11)
+            .frame(minHeight: 58)
+            .background(PlatonColor.surfaceSecondary)
+            .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusM, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: PlatonLayout.radiusM, style: .continuous)
+                    .stroke(PlatonColor.glassLine, lineWidth: 1)
+            )
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("\(site), \(displayText(site)) \(unitLabel). Tap to change.")
+    }
+
+    /// Waist ÷ hip from the latest readings, with the
+    /// sex-specific lower-risk line (under 0.90 men,
+    /// under 0.85 women) marked on the bar — not the
+    /// reference's bands, which did not match its own
+    /// number. V-taper (shoulder ÷ waist) rides below
+    /// when both readings exist.
+    @ViewBuilder
+    private var waistHipCard: some View {
+        let waist = latest("Waist")?.inches
+        let hip = latest("Hip")?.inches
+        let shoulder = latest("Shoulder")?.inches
+        VStack(spacing: 6) {
+            Text("Waist-Hip Ratio")
+                .font(.system(size: PlatonType.body, weight: .bold))
+            if let waist, let hip, hip > 0 {
+                let ratio = waist / hip
+                let threshold = profile?.sex == .female ? 0.85 : 0.90
+                Text(String(format: "%.2f", ratio))
+                    .font(.system(size: PlatonType.hero, weight: .bold))
+                    .foregroundStyle(PlatonColor.accent)
+                    .monospacedDigit()
+                ratioBar(ratio: ratio, threshold: threshold)
+                Text(ratio < threshold
+                     ? "Under \(String(format: "%.2f", threshold)) is the lower-risk range"
+                     : "Lower-risk range is under \(String(format: "%.2f", threshold))")
+                    .font(.system(size: PlatonType.sub, weight: .medium))
+                    .foregroundStyle(PlatonColor.muted)
+            } else {
+                Text("Add Waist and Hip to see your ratio")
+                    .font(.system(size: PlatonType.sub, weight: .medium))
+                    .foregroundStyle(PlatonColor.muted)
+            }
+            if let waist, let shoulder, waist > 0 {
+                Text("V-taper \(String(format: "%.2f", shoulder / waist))")
+                    .font(.system(size: PlatonType.sub, weight: .semibold))
+                    .foregroundStyle(PlatonColor.muted)
+            }
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, PlatonLayout.cardPadV)
+        .background(PlatonColor.surfaceSecondary)
+        .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusM, style: .continuous))
+    }
+
+    /// Bar spanning 0.70–1.10: volt under the threshold,
+    /// amber at/over it, marker at the ratio.
+    private func ratioBar(ratio: Double, threshold: Double) -> some View {
+        let low = 0.70
+        let high = 1.10
+        let thresholdFraction = (threshold - low) / (high - low)
+        let markerFraction = min(max((ratio - low) / (high - low), 0), 1)
+        return GeometryReader { geometry in
+            ZStack(alignment: .leading) {
+                HStack(spacing: 0) {
+                    Capsule().fill(PlatonColor.volt)
+                        .frame(width: geometry.size.width * CGFloat(thresholdFraction))
+                    Capsule().fill(PlatonColor.amber)
+                }
+                .frame(height: 8)
+                Circle()
+                    .fill(PlatonColor.surface)
+                    .overlay(Circle().stroke(PlatonColor.accent, lineWidth: 2))
+                    .frame(width: 16, height: 16)
+                    .offset(x: geometry.size.width * CGFloat(markerFraction) - 8)
+            }
+        }
+        .frame(height: 16)
+        .padding(.horizontal, 8)
+    }
+
+    /// Writes one measurement onto the progress entry for
+    /// that date (creating a measurements-only entry when
+    /// none exists), replacing that site's reading there.
+    /// Checked save; the sheet closes either way and a
+    /// failure surfaces through the shared save alert.
+    private func save(site: String, inches: Double?, date: Date, favorite: Bool) {
+        var names = favorites
+        if favorite, !names.contains(site) { names.append(site) }
+        if !favorite { names.removeAll { $0 == site } }
+        favoritesRaw = names.joined(separator: ",")
+
+        let day = date.dayStart
+        let set = photoSets.first { $0.date.dayStart == day }
+            ?? ProgressPhotoSet(date: day)
+        if set.modelContext == nil { modelContext.insert(set) }
+        var tapes = set.tapeMeasurements
+        tapes.removeAll { $0.site == site }
+        if let inches, inches > 0 {
+            tapes.append(TapeMeasurement(
+                site: site, first: inches, second: inches, unit: "in"))
+        }
+        set.tapeMeasurements = tapes
+        // A brand-new entry left with nothing in it (the
+        // measurement was cleared) does not stay behind.
+        if set.photoFilenames.isEmpty, tapes.isEmpty, set.bodyFatPct == nil {
+            modelContext.delete(set)
+        }
+        _ = modelContext.platonSaveChecked()
+    }
+}
+
+/// Identifiable wrapper so the edit sheet can use
+/// `sheet(item:)` with a plain site name.
+private struct MeasurementSiteChoice: Identifiable {
+    var site: String
+    var id: String { site }
+}
+
+/// Patch 471: tap-a-card measurement entry — the
+/// reference's ruler sheet in Platón style. Big value,
+/// ruler slider in the profile's length unit, date, and
+/// Confirm. Favorite pins the site to the Favorites tab.
+private struct MeasurementEditSheet: View {
+    var site: String
+    var currentInches: Double?
+    var currentDate: Date?
+    var useMetricLength: Bool
+    var isFavorite: Bool
+    /// (inches or nil to clear, date, favorite)
+    var onSave: (Double?, Date, Bool) -> Void
+
+    @Environment(\.dismiss) private var dismiss
+    @State private var value: Double
+    @State private var date: Date
+    @State private var favorite: Bool
+
+    init(site: String, currentInches: Double?, currentDate: Date?,
+         useMetricLength: Bool,
+         isFavorite: Bool, onSave: @escaping (Double?, Date, Bool) -> Void) {
+        self.site = site
+        self.currentInches = currentInches
+        self.currentDate = currentDate
+        // Start on the latest reading's date so Clear
+        // removes that reading, not an empty entry today.
+        _date = State(initialValue: currentDate ?? Date())
+        self.useMetricLength = useMetricLength
+        self.isFavorite = isFavorite
+        self.onSave = onSave
+        let range = Self.inchRange(for: site)
+        let startInches = currentInches ?? (range.lowerBound + range.upperBound) / 2
+        _value = State(initialValue: useMetricLength
+            ? inchesToCm(startInches) : startInches)
+        _favorite = State(initialValue: isFavorite)
+    }
+
+    /// Plausible tape range per site, in inches. The
+    /// slider works in display units; these bounds
+    /// convert with the value.
+    private static func inchRange(for site: String) -> ClosedRange<Double> {
+        switch site {
+        case "Neck": return 8...24
+        case "Shoulder": return 30...70
+        case "L-Bicep", "R-Bicep": return 6...30
+        case "Chest": return 24...70
+        case "Abdomen", "Waist", "Hip": return 18...80
+        case "L-Thigh", "R-Thigh": return 10...45
+        case "L-Calf", "R-Calf": return 6...30
+        case "L-Forearm", "R-Forearm": return 5...20
+        default: return 5...80
+        }
+    }
+
+    private var displayRange: ClosedRange<Double> {
+        let inches = Self.inchRange(for: site)
+        return useMetricLength
+            ? inchesToCm(inches.lowerBound)...inchesToCm(inches.upperBound)
+            : inches
+    }
+
+    private var unitLabel: String { useMetricLength ? "cm" : "inch" }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: PlatonLayout.gap) {
+            Text(site)
+                .font(.system(size: PlatonType.title2, weight: .bold))
+            Text(currentInches == nil
+                 ? "Slide to your measurement, then confirm."
+                 : "Slide to change it, then confirm.")
+                .font(.system(size: PlatonType.sub, weight: .medium))
+                .foregroundStyle(PlatonColor.muted)
+            HStack(alignment: .firstTextBaseline, spacing: 4) {
+                Text(String(format: "%.2f", value))
+                    .font(.system(size: PlatonType.hero, weight: .bold))
+                    .monospacedDigit()
+                Text(unitLabel)
+                    .font(.system(size: PlatonType.body, weight: .medium))
+                    .foregroundStyle(PlatonColor.muted)
+                Spacer()
+                Button {
+                    favorite.toggle()
+                } label: {
+                    Image(systemName: favorite ? "star.fill" : "star")
+                        .font(.system(size: PlatonType.title3))
+                        .foregroundStyle(favorite ? PlatonColor.accent : PlatonColor.muted)
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(favorite ? "Remove from favorites" : "Add to favorites")
+            }
+            Slider(value: $value, in: displayRange, step: 0.01)
+                .tint(PlatonColor.accent)
+                .accessibilityLabel("\(site) measurement")
+            HStack {
+                Text(String(format: "%.0f", displayRange.lowerBound))
+                Spacer()
+                Text(String(format: "%.0f", displayRange.upperBound))
+            }
+            .font(.system(size: PlatonType.sub, weight: .medium))
+            .foregroundStyle(PlatonColor.muted)
+            .monospacedDigit()
+            HStack(spacing: PlatonLayout.gap) {
+                PlatonDateField(date: $date, range: Date.distantPast...Date())
+                Button("Confirm") {
+                    let inches = useMetricLength ? cmToInches(value) : value
+                    onSave(inches, date, favorite)
+                    dismiss()
+                }
+                .platonPrimary()
+            }
+            if currentInches != nil {
+                Button("Clear this measurement", role: .destructive) {
+                    onSave(nil, date, favorite)
+                    dismiss()
+                }
+                .font(.system(size: PlatonType.body, weight: .semibold))
+                .frame(maxWidth: .infinity, minHeight: 44)
+            }
+        }
+        .padding(PlatonLayout.margin)
+        .presentationDetents([.medium, .large])
+        .background(PlatonField())
+    }
+}
+
 
 // MARK: - Daily check-in trend (Patch 275)
 
