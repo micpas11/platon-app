@@ -749,6 +749,19 @@ final class Profile {
     var injuryAreasRaw: String = ""
     var ageRecordedAt: Date? = nil
     var restSecondsPreference: Int = 90
+    /// Phase transition (Patch 462), all optional/defaulted so
+    /// existing stores migrate. `goalChangedAt` stamps when the
+    /// current goal was accepted, so the NEXT change knows how
+    /// long this phase actually ran; nil on profiles predating
+    /// the patch (callers fall back to app/weigh-in history).
+    /// The transition fields describe an in-progress move into
+    /// maintenance: which phase it came from, when it started,
+    /// and the estimated maintenance centre the 100-Cal weekly
+    /// steps move toward. All three nil = no transition.
+    var goalChangedAt: Date? = nil
+    var transitionOriginGoalRaw: String? = nil
+    var transitionStartedAt: Date? = nil
+    var transitionDestinationCentre: Double? = nil
 
     /// Age today: recorded age plus whole years since it was
     /// recorded (profile creation as the fallback anchor for
@@ -787,7 +800,10 @@ final class Profile {
          pelotonEnabled: Bool = false, pelotonAccountEmail: String? = nil,
          pelotonLastSyncAt: Date? = nil, dailyStepGoal: Int = 9000,
          equipmentProfileTags: String = "", injuryAreasRaw: String = "",
-         ageRecordedAt: Date? = nil, restSecondsPreference: Int = 90) {
+         ageRecordedAt: Date? = nil, restSecondsPreference: Int = 90,
+         goalChangedAt: Date? = nil, transitionOriginGoalRaw: String? = nil,
+         transitionStartedAt: Date? = nil,
+         transitionDestinationCentre: Double? = nil) {
         self.firstName = firstName
         self.sex = sex
         self.ageYears = ageYears
@@ -831,6 +847,10 @@ final class Profile {
         self.injuryAreasRaw = injuryAreasRaw
         self.ageRecordedAt = ageRecordedAt
         self.restSecondsPreference = restSecondsPreference
+        self.goalChangedAt = goalChangedAt
+        self.transitionOriginGoalRaw = transitionOriginGoalRaw
+        self.transitionStartedAt = transitionStartedAt
+        self.transitionDestinationCentre = transitionDestinationCentre
     }
 }
 

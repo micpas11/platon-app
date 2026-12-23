@@ -350,6 +350,143 @@ public func calorieTargetCenter(
     return max(recommendedCalorieFloor(sex: sex), Int((adjusted / 10).rounded()) * 10)
 }
 
+// MARK: - Phase transition (Patch 462)
+//
+// Where the user is coming from matters when a phase ends.
+// Coming off a cut into maintenance is a reverse transition:
+// calories come UP in 100-Cal weekly steps instead of jumping
+// straight from a deficit to the full maintenance estimate.
+// Coming down from a bulk into maintenance is the mirror:
+// calories come DOWN in 100-Cal weekly steps instead of
+// dropping the whole surplus in one day. This is an adherence
+// and trend-reading choice, not a claim that slow steps
+// "repair" metabolism — the weekly check-in still guards each
+// step with the actual weight trend (see
+// `goalTransitionNextCentre`), so a trend already moving the
+// wrong way holds the step instead of marching on blindly.
+//
+// Only established phases transition: the caller supplies how
+// long the origin phase / app history has run, and under
+// `goalTransitionMinimumHistoryDays` the new goal prices
+// directly, exactly as before. A gap of 100 Cal or less also
+// prices directly — one step is not a transition.
+
+public let goalTransitionWeeklyStepKcal = 100
+public let goalTransitionMinimumHistoryDays = 28
+
+public struct GoalTransitionPlan: Equatable {
+    public let origin: Goal
+    public let destination: Goal
+    /// Centre the user is leaving (rounded to 10).
+    public let currentCentre: Int
+    /// Estimated maintenance centre the steps move toward.
+    /// An estimate only: the trend guard can hold a step, and
+    /// calibration at check-in can reprice the destination.
+    public let destinationCentre: Int
+    /// Centre that applies immediately on accepting the goal:
+    /// one 100-Cal step from current toward destination.
+    public let firstCentre: Int
+    /// Signed weekly step (+100 reverse, -100 coming down).
+    public let weeklyStep: Int
+    /// Steps to cover the gap at 100/week, first step included.
+    public let estimatedWeeks: Int
+}
+
+/// The transition plan for a goal change, or nil when the new
+/// goal should price directly: not a move into maintenance
+/// from a cut/bulk, not enough history behind the origin
+/// phase, centres missing/insane, the gap is one step or
+/// less, or the destination sits on the wrong side of current
+/// (the estimate already disagrees with the phase story, so
+/// nothing is forced).
+public func goalTransitionPlan(
+    origin: Goal,
+    destination: Goal,
+    currentCentre: Double?,
+    destinationCentre: Double?,
+    historyDays: Int
+) -> GoalTransitionPlan? {
+    guard destination == .maintain,
+          origin == .loseFat || origin == .leanBulk,
+          historyDays >= goalTransitionMinimumHistoryDays,
+          let currentCentre, currentCentre.isFinite,
+          let destinationCentre, destinationCentre.isFinite,
+          (800...8000).contains(currentCentre),
+          (800...8000).contains(destinationCentre)
+    else { return nil }
+    let current = Int((currentCentre / 10).rounded()) * 10
+    let target = Int((destinationCentre / 10).rounded()) * 10
+    let gap = target - current
+    // Direction must match the phase story: a cut ends below
+    // maintenance, a bulk ends above it.
+    switch origin {
+    case .loseFat:
+        guard gap > goalTransitionWeeklyStepKcal else { return nil }
+    case .leanBulk:
+        guard gap < -goalTransitionWeeklyStepKcal else { return nil }
+    case .maintain:
+        return nil
+    }
+    let step = gap > 0 ? goalTransitionWeeklyStepKcal : -goalTransitionWeeklyStepKcal
+    let weeks = Int((Double(abs(gap)) / Double(goalTransitionWeeklyStepKcal)).rounded(.up))
+    return GoalTransitionPlan(
+        origin: origin,
+        destination: destination,
+        currentCentre: current,
+        destinationCentre: target,
+        firstCentre: current + step,
+        weeklyStep: step,
+        estimatedWeeks: weeks
+    )
+}
+
+/// One weekly transition step at check-in. Returns the next
+/// centre and whether the transition completes there, or nil
+/// when no step should be proposed (no trend rate to guard
+/// with, or the centres do not describe this transition).
+///
+/// Trend guard: reversing up, a trend already climbing faster
+/// than the check-in keep band holds the step — the calories
+/// already added are doing their job, and another +100 would
+/// chase water/surplus. Coming down, a trend already falling
+/// faster than the band holds the step for the mirror reason.
+/// A held step returns the current centre, not nil, so the
+/// check-in can say "hold" instead of going silent.
+public func goalTransitionNextCentre(
+    origin: Goal,
+    currentCentre: Double,
+    destinationCentre: Double,
+    ratePerWeek: Double?,
+    keepBandLbsPerWeek: Double
+) -> (centre: Int, completes: Bool)? {
+    guard origin == .loseFat || origin == .leanBulk,
+          currentCentre.isFinite, destinationCentre.isFinite,
+          (800...8000).contains(currentCentre),
+          (800...8000).contains(destinationCentre),
+          let ratePerWeek, ratePerWeek.isFinite,
+          keepBandLbsPerWeek.isFinite, keepBandLbsPerWeek > 0
+    else { return nil }
+    let current = Int((currentCentre / 10).rounded()) * 10
+    let target = Int((destinationCentre / 10).rounded()) * 10
+    let gap = target - current
+    switch origin {
+    case .loseFat:
+        // Already at/past the destination estimate: done,
+        // wherever the centre sits.
+        if gap <= 0 { return (current, true) }
+        if ratePerWeek > keepBandLbsPerWeek { return (current, false) }
+        let next = min(current + goalTransitionWeeklyStepKcal, target)
+        return (next, next >= target)
+    case .leanBulk:
+        if gap >= 0 { return (current, true) }
+        if ratePerWeek < -keepBandLbsPerWeek { return (current, false) }
+        let next = max(current - goalTransitionWeeklyStepKcal, target)
+        return (next, next <= target)
+    case .maintain:
+        return nil
+    }
+}
+
 /// Daily macro target ranges for a calorie centre and a body weight.
 ///
 /// ASSUMPTION (flagged per contract): this formula is a documented

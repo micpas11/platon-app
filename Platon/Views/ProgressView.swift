@@ -1791,7 +1791,11 @@ private struct GoalPickerPage: View {
     private var suggestionWhy: String {
         switch warning {
         case .leanLoseFat:
-            return "Your DEXA on file reads \(bodyFatText ?? "lean") body fat. Cutting from here usually means more hunger, lower energy, and harder training for very little visible change. Maintaining lets you train hard and hold what you built — and you can still lose fat if you want to."
+            let base = "Your DEXA on file reads \(bodyFatText ?? "lean") body fat. Cutting from here usually means more hunger, lower energy, and harder training for very little visible change. Maintaining lets you train hard and hold what you built — and you can still lose fat if you want to."
+            // Patch 462: maintaining after a cut reverses up
+            // gradually; say so before the preview.
+            if let transitionExplainer { return "\(base) \(transitionExplainer)" }
+            return base
         case .highBuildMuscle:
             return "Your DEXA on file reads \(bodyFatText ?? "high") body fat. A surplus now adds fat faster than muscle. Losing first, then building from a leaner start, usually lands better — and you can still build now if you want to."
         case nil:
@@ -1807,6 +1811,8 @@ private struct GoalPickerPage: View {
                 }
                 return "A steady deficit, set by the pace step. The weekly check-in corrects the target from your weight trend as you go."
             case .maintain:
+                // Patch 462: name where they are coming from.
+                if let transitionExplainer { return transitionExplainer }
                 return "Eating at your burn holds your weight while training keeps progressing. The weekly check-in still watches the trend and flags drift."
             }
         }
@@ -1855,9 +1861,9 @@ private struct GoalPickerPage: View {
     }
 
     private var draftMacros: (protein: Int, carbs: Int, fat: Int)? {
-        guard let draftCenter, let weight = calculationWeight else { return nil }
+        guard let previewCenter, let weight = calculationWeight else { return nil }
         return recommendedMacroTargets(
-            calorieCenter: cappedInt(draftCenter),
+            calorieCenter: cappedInt(previewCenter),
             weightLbs: weight,
             goal: goal
         )
@@ -1865,6 +1871,116 @@ private struct GoalPickerPage: View {
 
     private var currentCenter: Double? {
         PlatonTargets.calorieCenter(profile: profile, weightLbs: calculationWeight)
+    }
+
+    // MARK: Phase transition (Patch 462)
+    //
+    // Where the user is coming from: an established cut ending
+    // in maintenance reverses up 100 Cal/week; an established
+    // bulk ending in maintenance steps down 100 Cal/week. The
+    // preview prices the FIRST step, not the full jump, and
+    // Accept stores the plan so each weekly check-in proposes
+    // the next step (trend-guarded in Logic).
+
+    /// How long the current phase has run. Patch 462 stamps
+    /// `goalChangedAt` on every accepted change, so from now
+    /// on this is the phase's real age. Profiles predating the
+    /// stamp fall back to app history (profile age / weigh-in
+    /// span) — "been using the app for a while" is the best
+    /// evidence those stores carry, and a gradual step is the
+    /// low-harm read either way.
+    private var originHistoryDays: Int {
+        let calendar = Calendar(identifier: .gregorian)
+        if let changedAt = profile.goalChangedAt {
+            return max(0, calendar.dateComponents([.day], from: changedAt, to: Date()).day ?? 0)
+        }
+        let profileDays = max(0, calendar.dateComponents([.day], from: profile.createdAt, to: Date()).day ?? 0)
+        var weighInDays = 0
+        if let first = weighIns.first, let last = weighIns.last {
+            weighInDays = max(0, calendar.dateComponents([.day], from: first.date, to: last.date).day ?? 0)
+        }
+        return max(profileDays, weighInDays)
+    }
+
+    /// Estimated maintenance centre from the draft inputs,
+    /// independent of the draft goal — the destination the
+    /// transition steps move toward.
+    private var maintenanceCenter: Double? {
+        guard let draftTDEE else { return nil }
+        return Double(calorieTargetCenter(
+            tdee: draftTDEE,
+            goal: .maintain,
+            paceLbsPerWeek: 0,
+            weightLbs: calculationWeight,
+            sex: profile.sex
+        ))
+    }
+
+    /// Which phase this change is coming FROM. Normally the
+    /// stored goal. Patch 462 legacy case: a user who already
+    /// switched to Maintain before transitions existed (the
+    /// reverse they are running by hand) has no stored origin,
+    /// so re-accepting Maintain may infer it from the trend —
+    /// 2+ lbs lost/gained against the trend 28 days ago, with
+    /// the centre on the matching side of estimated
+    /// maintenance. Inference only ever feeds the preview;
+    /// nothing starts without Accept.
+    private var transitionOriginGoal: Goal {
+        guard profile.goal == .maintain else { return profile.goal }
+        guard let currentCenter, let maintenanceCenter,
+              let nowWeight = calculationWeight,
+              let pastDate = Calendar(identifier: .gregorian)
+                  .date(byAdding: .day, value: -28, to: Date()),
+              let pastWeight = Platon.tdeeWeight(
+                  weighIns: weighIns.map { (date: $0.date, weightLbs: $0.weightLbs) },
+                  endDate: pastDate
+              )
+        else { return .maintain }
+        if maintenanceCenter > currentCenter + 100, pastWeight - nowWeight >= 2 {
+            return .loseFat
+        }
+        if maintenanceCenter < currentCenter - 100, nowWeight - pastWeight >= 2 {
+            return .leanBulk
+        }
+        return .maintain
+    }
+
+    /// The transition this change would start, if any. Before
+    /// the preview step the destination is the suggested goal
+    /// (so the suggestion can explain the reverse); on the
+    /// preview it is the chosen goal. An already-active
+    /// transition never restarts here — re-accepting Maintain
+    /// mid-reverse must not skip a weekly step.
+    private var transitionPlan: GoalTransitionPlan? {
+        guard profile.transitionOriginGoalRaw == nil else { return nil }
+        return goalTransitionPlan(
+            origin: transitionOriginGoal,
+            destination: step == 3 ? goal : suggestedGoal,
+            currentCentre: currentCenter,
+            destinationCentre: maintenanceCenter,
+            historyDays: originHistoryDays
+        )
+    }
+
+    /// Centre the preview actually prices: the first
+    /// transition step when a transition starts, else the
+    /// draft centre as before.
+    private var previewCenter: Double? {
+        if let transitionPlan { return Double(transitionPlan.firstCentre) }
+        return draftCenter
+    }
+
+    private var transitionExplainer: String? {
+        guard let plan = transitionPlan else { return nil }
+        let destination = rangeText(Double(plan.destinationCentre))
+        switch plan.origin {
+        case .loseFat:
+            return "You're coming off a cut, so maintenance starts as a reverse: +100 Cal this week, then +100 at each weekly check-in toward about \(destination) — roughly \(plan.estimatedWeeks) weeks. If your trend is already climbing, the check-in holds the step instead of adding more."
+        case .leanBulk:
+            return "You're coming down from a bulk, so maintenance steps down gradually: -100 Cal this week, then -100 at each weekly check-in toward about \(destination) — roughly \(plan.estimatedWeeks) weeks. If your trend is already falling, the check-in holds the step instead of cutting more."
+        case .maintain:
+            return nil
+        }
     }
 
     private func rangeText(_ center: Double) -> String {
@@ -1913,12 +2029,40 @@ private struct GoalPickerPage: View {
         // Patch 374: goal/pace changes preserve a custom /
         // check-in target (disclosed on the preview step);
         // deleting it here silently jumped the target.
+        // Patch 462 exception, disclosed on the preview: a
+        // phase transition replaces the centre with its first
+        // 100-Cal step and stores the plan for check-ins.
+        let origin = profile.goal
+        let plan = transitionPlan
         profile.goal = goal
         profile.activityLevel = activityLevel
         if goal == .maintain {
             profile.paceLbsPerWeek = 0
         } else if let paceLbsValue, paceLbsValue > 0, !paceOverCap, !paceTooSmall {
             profile.paceLbsPerWeek = paceLbsValue
+        }
+        if goal != origin {
+            // Patch 462: stamp the phase start so the next
+            // change knows how long this phase ran, and cancel
+            // any transition the old phase was carrying.
+            profile.goalChangedAt = Date()
+            profile.transitionOriginGoalRaw = nil
+            profile.transitionStartedAt = nil
+            profile.transitionDestinationCentre = nil
+        }
+        if let plan, let weight = calculationWeight {
+            let macros = recommendedMacroTargets(
+                calorieCenter: plan.firstCentre,
+                weightLbs: weight,
+                goal: .maintain
+            )
+            profile.customCalorieCenter = Double(plan.firstCentre)
+            profile.customProteinTop = Double(macros.protein)
+            profile.customCarbsTop = Double(macros.carbs)
+            profile.customFatTop = Double(macros.fat)
+            profile.transitionOriginGoalRaw = plan.origin.rawValue
+            profile.transitionStartedAt = Date()
+            profile.transitionDestinationCentre = Double(plan.destinationCentre)
         }
         // Patch 295: stay on the page when the save fails
         // (draft intact, alert visible).
@@ -2205,14 +2349,28 @@ private struct GoalPickerPage: View {
                     .font(.system(size: PlatonType.sub, weight: .medium))
                     .foregroundStyle(PlatonColor.muted)
             }
+            if let transitionExplainer {
+                // Patch 462: the transition is the headline of
+                // this preview — first step now, weekly steps
+                // after, trend-guarded.
+                Text(transitionExplainer)
+                    .font(.system(size: PlatonType.sub, weight: .semibold))
+                    .foregroundStyle(PlatonColor.accent)
+            }
             if let customTarget {
                 // Patch 393 disclosure, kept verbatim in
-                // meaning: the custom target survives.
-                Text("Custom target active: \(cappedInt(customTarget)) Cal. Accepting updates the recommendation and check-in pace, but your custom target stays until you change it in Nutrition targets or accept a check-in adjustment.")
+                // meaning: the custom target survives — except
+                // a Patch 462 transition, which replaces it
+                // with the first step (said plainly here).
+                Text(transitionPlan == nil
+                    ? "Custom target active: \(cappedInt(customTarget)) Cal. Accepting updates the recommendation and check-in pace, but your custom target stays until you change it in Nutrition targets or accept a check-in adjustment."
+                    : "Custom target active: \(cappedInt(customTarget)) Cal. Accepting starts the transition from there — your target becomes the first step above, then moves 100 Cal at each weekly check-in.")
                     .font(.system(size: PlatonType.sub, weight: .semibold))
                     .foregroundStyle(PlatonColor.amber)
             }
-            Text("Workouts stay as they are. The weekly check-in follows the new pace from here.")
+            Text(transitionPlan == nil
+                ? "Workouts stay as they are. The weekly check-in follows the new pace from here."
+                : "Workouts stay as they are. Each weekly check-in proposes the next 100-Cal step — nothing moves without your accept.")
                 .font(.system(size: PlatonType.sub, weight: .medium))
                 .foregroundStyle(PlatonColor.muted)
             Button("Accept new goal") { acceptGoal() }
@@ -2231,12 +2389,24 @@ private struct GoalPickerPage: View {
                         ? goalDisplayName(goal)
                         : "\(goalDisplayName(goal)) · \(displayPace(paceLbsValue ?? 0).cleanNumber) \(paceUnit)/week"
                 )
-                if let draftCenter {
+                if let previewCenter {
                     previewRow(
                         label: "Calories",
-                        value: currentCenter.map { "\(rangeText($0)) → \(rangeText(draftCenter))\(customTarget == nil ? "" : " (recommended)")" }
-                            ?? rangeText(draftCenter)
+                        value: currentCenter.map { "\(rangeText($0)) → \(rangeText(previewCenter))\(customTarget == nil || transitionPlan != nil ? "" : " (recommended)")" }
+                            ?? rangeText(previewCenter)
                     )
+                    if let plan = transitionPlan {
+                        previewRow(
+                            label: "Transition",
+                            value: plan.origin == .loseFat
+                                ? "Reverse · +100 Cal/week"
+                                : "Step down · -100 Cal/week"
+                        )
+                        previewRow(
+                            label: "Toward",
+                            value: "\(rangeText(Double(plan.destinationCentre))) · ~\(plan.estimatedWeeks) weeks"
+                        )
+                    }
                     if let draftMacros {
                         previewRow(label: "Protein", value: "\(draftMacros.protein)g")
                         previewRow(label: "Carbs · Fat", value: "\(draftMacros.carbs)g · \(draftMacros.fat)g")

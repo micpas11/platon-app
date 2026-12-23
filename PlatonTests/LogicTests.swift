@@ -2322,3 +2322,80 @@ final class Patch420ScienceTests: XCTestCase {
         XCTAssertEqual(overloadIncrement(kind: .dumbbell, weight: 50), 2.5)
     }
 }
+
+// Patch 462 phase transition / reverse.
+final class Patch462TransitionTests: XCTestCase {
+    func testCutToMaintainReversesUp100() throws {
+        let plan = try XCTUnwrap(goalTransitionPlan(
+            origin: .loseFat, destination: .maintain,
+            currentCentre: 1800, destinationCentre: 1950,
+            historyDays: 90))
+        XCTAssertEqual(plan.firstCentre, 1900)
+        XCTAssertEqual(plan.weeklyStep, 100)
+        XCTAssertEqual(plan.estimatedWeeks, 2)
+    }
+    func testBulkToMaintainStepsDown100() throws {
+        let plan = try XCTUnwrap(goalTransitionPlan(
+            origin: .leanBulk, destination: .maintain,
+            currentCentre: 2800, destinationCentre: 2550,
+            historyDays: 60))
+        XCTAssertEqual(plan.firstCentre, 2700)
+        XCTAssertEqual(plan.weeklyStep, -100)
+        XCTAssertEqual(plan.estimatedWeeks, 3)
+    }
+    func testShortHistoryAndSmallGapPriceDirectly() {
+        XCTAssertNil(goalTransitionPlan(
+            origin: .loseFat, destination: .maintain,
+            currentCentre: 1800, destinationCentre: 2100,
+            historyDays: 27))
+        XCTAssertNil(goalTransitionPlan(
+            origin: .loseFat, destination: .maintain,
+            currentCentre: 1900, destinationCentre: 2000,
+            historyDays: 90))
+        // Wrong-side destination: estimate disagrees with the
+        // phase story, nothing forced.
+        XCTAssertNil(goalTransitionPlan(
+            origin: .loseFat, destination: .maintain,
+            currentCentre: 2100, destinationCentre: 1900,
+            historyDays: 90))
+        XCTAssertNil(goalTransitionPlan(
+            origin: .maintain, destination: .maintain,
+            currentCentre: 1800, destinationCentre: 2100,
+            historyDays: 90))
+    }
+    func testTrendGuardHoldsSteps() throws {
+        // Reverse: already climbing past the band holds.
+        let heldUp = try XCTUnwrap(goalTransitionNextCentre(
+            origin: .loseFat, currentCentre: 1900,
+            destinationCentre: 2100, ratePerWeek: 0.5,
+            keepBandLbsPerWeek: 0.35))
+        XCTAssertEqual(heldUp.centre, 1900)
+        XCTAssertFalse(heldUp.completes)
+        // Flat trend steps up.
+        let stepped = try XCTUnwrap(goalTransitionNextCentre(
+            origin: .loseFat, currentCentre: 1900,
+            destinationCentre: 2100, ratePerWeek: 0.1,
+            keepBandLbsPerWeek: 0.35))
+        XCTAssertEqual(stepped.centre, 2000)
+        XCTAssertFalse(stepped.completes)
+        // Final partial step lands on destination.
+        let landed = try XCTUnwrap(goalTransitionNextCentre(
+            origin: .loseFat, currentCentre: 2000,
+            destinationCentre: 2050, ratePerWeek: -0.2,
+            keepBandLbsPerWeek: 0.35))
+        XCTAssertEqual(landed.centre, 2050)
+        XCTAssertTrue(landed.completes)
+        // Step down: already falling past the band holds.
+        let heldDown = try XCTUnwrap(goalTransitionNextCentre(
+            origin: .leanBulk, currentCentre: 2700,
+            destinationCentre: 2500, ratePerWeek: -0.6,
+            keepBandLbsPerWeek: 0.35))
+        XCTAssertEqual(heldDown.centre, 2700)
+        XCTAssertFalse(heldDown.completes)
+        // No rate, no step proposal.
+        XCTAssertNil(goalTransitionNextCentre(
+            origin: .loseFat, currentCentre: 1900,
+            destinationCentre: 2100, ratePerWeek: nil,
+            keepBandLbsPerWeek: 0.35))
+    }
+}

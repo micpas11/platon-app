@@ -311,6 +311,15 @@ struct CheckInFlowView: View {
     }
 
     private var verdictText: String? {
+        // Patch 462: transition steps name themselves in
+        // history, so a +100 reverse step never reads as a
+        // generic verdict move.
+        if transitionStep != nil, let origin = transitionOrigin {
+            let label = origin == .loseFat ? "reverse transition" : "step-down transition"
+            if appliedDelta > 0 { return "Increase calories by \(appliedDelta) Cal/day (\(label) step)." }
+            if appliedDelta < 0 { return "Decrease calories by \(-appliedDelta) Cal/day (\(label) step)." }
+            return "Keep calories as they are (\(label) held)."
+        }
         // Patch 343: guidance wording wins over the raw verdict.
         if guidance == .adherenceHold {
             return "Keep calories as they are — average intake is already past the target, so adherence is the lever this week."
@@ -429,6 +438,11 @@ struct CheckInFlowView: View {
             // logged calories, not measured expenditure.
             text += " Calibrated logged TDEE ~\(cappedInt(calibration.calibratedTDEE)) Cal from \(calibration.eligibleDays) complete food-log days over 28 days (average logged intake \(cappedInt(calibration.averageIntake)) Cal/day)."
         }
+        // Patch 462: the transition explains itself beside
+        // the trend evidence it was guarded by.
+        if let transitionText {
+            text += " \(transitionText)"
+        }
         // Patch 420 mesocycle/cycle-aware annotation: peak
         // and deload weeks shift glycogen/water, and luteal
         // retention (~0.4 kg) can read as fat change in a
@@ -468,12 +482,95 @@ struct CheckInFlowView: View {
         Int((value / 10).rounded()) * 10
     }
 
+    // MARK: - Phase transition step (Patch 462)
+    //
+    // An in-progress move into maintenance (reverse up from a
+    // cut, step down from a bulk) proposes its next 100-Cal
+    // step here, ahead of calibration/verdict centres: the
+    // transition IS the plan the user accepted at goal change.
+    // Gates: maintain goal, stored origin/destination, 4+
+    // complete food-log days, a trend rate to guard with, and
+    // actual intake near the current step (a step the user is
+    // not eating near yet is adherence, not transition).
+    // Calibration reprices the destination when it exists —
+    // logged maintenance beats the formula estimate the plan
+    // started from.
+    private var transitionOrigin: Goal? {
+        guard let profile, profile.goal == .maintain,
+              let raw = profile.transitionOriginGoalRaw,
+              let origin = Goal(rawValue: raw),
+              origin == .loseFat || origin == .leanBulk,
+              profile.transitionDestinationCentre != nil
+        else { return nil }
+        return origin
+    }
+
+    private var transitionStep: (centre: Int, completes: Bool)? {
+        guard let profile, let origin = transitionOrigin,
+              let current = currentCalorieCenter,
+              let storedDestination = profile.transitionDestinationCentre,
+              snapshot.completeFoodDayCount >= 4,
+              let intake = averageIntake
+        else { return nil }
+        switch origin {
+        case .loseFat:
+            guard intake >= current - 150 else { return nil }
+        case .leanBulk:
+            guard intake <= current + 150 else { return nil }
+        case .maintain:
+            return nil
+        }
+        let destination = calibration?.calibratedTDEE ?? storedDestination
+        let days = min(windows.current.loggedDays, windows.prior.loggedDays)
+        return goalTransitionNextCentre(
+            origin: origin,
+            currentCentre: current,
+            destinationCentre: destination,
+            ratePerWeek: evaluation.ratePerWeek ?? calibration?.ratePerWeek,
+            keepBandLbsPerWeek: checkInKeepBand(weighInDaysPerWindow: days)
+        )
+    }
+
+    private var transitionText: String? {
+        guard let origin = transitionOrigin, let step = transitionStep,
+              let current = currentCentreInt else { return nil }
+        let delta = step.centre - current
+        switch origin {
+        case .loseFat:
+            if delta > 0 {
+                return step.completes
+                    ? "Reverse transition: final +\(delta) Cal step reaches your estimated maintenance. Accepting ends the transition; normal check-ins take over."
+                    : "Reverse transition: +\(delta) Cal this week, continuing up from your cut toward estimated maintenance. Your trend is not climbing too fast, so the next step is on."
+            }
+            return step.completes
+                ? "Reverse transition complete: your target is already at estimated maintenance, so no step is needed."
+                : "Reverse transition held: your trend is already climbing, so calories stay here this week instead of adding another 100."
+        case .leanBulk:
+            if delta < 0 {
+                return step.completes
+                    ? "Step-down transition: final \(delta) Cal step reaches your estimated maintenance. Accepting ends the transition; normal check-ins take over."
+                    : "Step-down transition: \(delta) Cal this week, continuing down from your bulk toward estimated maintenance. Your trend is not falling too fast, so the next step is on."
+            }
+            return step.completes
+                ? "Step-down transition complete: your target is already at estimated maintenance, so no step is needed."
+                : "Step-down transition held: your trend is already falling, so calories stay here this week instead of cutting another 100."
+        case .maintain:
+            return nil
+        }
+    }
+
     /// The proposed new centre: the current centre moved by
     /// the computed advisory step (Patch 255, rec 4), rounded
     /// to the nearest 10 like `calorieTargetCenter`. Nil when
     /// there is no verdict or no current centre to move from.
     private var newCentre: Int? {
         guard let current = currentCalorieCenter else { return nil }
+        // Patch 462: an active phase transition's next step
+        // wins over calibration/verdict centres (floored/capped
+        // like every recommendation).
+        if let transitionStep {
+            return min(max(transitionStep.centre, recommendedCalorieFloor(sex: profile?.sex)), 8000)
+        }
         // Patch 420: calibration is no longer discarded when
         // the weekly verdict lacks data — 28 good days stand
         // on their own (the food gate below still applies).
@@ -537,6 +634,12 @@ struct CheckInFlowView: View {
         // measurement); a current-week food-log collapse
         // still blocks — old data must not override it.
         if calibration != nil, base == .adherenceHold {
+            return .proceed
+        }
+        // Patch 462: a transition step already passed its own
+        // intake-near-current gate; the adherence hold would
+        // only double-block the accepted plan.
+        if transitionStep != nil, base == .adherenceHold {
             return .proceed
         }
         return base
@@ -1057,7 +1160,7 @@ struct CheckInFlowView: View {
             HStack(spacing: 6) {
                 Image(systemName: "checkmark.circle.fill")
                     .font(.system(size: PlatonType.sub, weight: .semibold))
-                Text(guidance == .adherenceHold ? "Keep the target — adherence is the lever." : "On pace — no change suggested.")
+                Text(transitionStep != nil ? "Transition held — no step this week." : guidance == .adherenceHold ? "Keep the target — adherence is the lever." : "On pace — no change suggested.")
                     .font(.system(size: PlatonType.sub, weight: .semibold))
             }
             .foregroundStyle(PlatonColor.volt)
@@ -1067,6 +1170,12 @@ struct CheckInFlowView: View {
     }
 
     private var recommendationExplainer: String {
+        // Patch 462: transition wording replaces the generic
+        // pace explainer — where they came from is the reason.
+        if let transitionText,
+           recommendationState == .adjustment || recommendationState == .keep {
+            return transitionText
+        }
         switch recommendationState {
         case .adjustment:
             return "Based on your energy intake and weight trends, we're adjusting your daily calorie target to keep you on pace with your goal."
@@ -1178,6 +1287,11 @@ struct CheckInFlowView: View {
     /// (Patch 343: a failed save previously left the mutated
     /// target in the context for a later save to persist).
     private func applyCentreAndRecord(centre: Int, appliedChange: Int?) {
+        // Patch 462: accepting the final transition step ends
+        // the transition in the same save; a failed save rolls
+        // the plan back with the target fields.
+        let completesTransition = transitionStep?.completes == true
+            && centre == newCentre
         // Patch 374: keeping the centre an existing override
         // already holds records only — Keep must not silently
         // rewrite a hand-set macro split to recommendation
@@ -1188,7 +1302,24 @@ struct CheckInFlowView: View {
            profile.customProteinTop != nil,
            profile.customCarbsTop != nil,
            profile.customFatTop != nil {
-            recordAndDismiss(appliedChange: appliedChange)
+            if completesTransition {
+                let priorTransition = (profile.transitionOriginGoalRaw,
+                                       profile.transitionStartedAt,
+                                       profile.transitionDestinationCentre)
+                profile.transitionOriginGoalRaw = nil
+                profile.transitionStartedAt = nil
+                profile.transitionDestinationCentre = nil
+                if recordCheckIn(appliedChange: appliedChange, accepted: appliedChange != nil) {
+                    dismiss()
+                } else {
+                    profile.transitionOriginGoalRaw = priorTransition.0
+                    profile.transitionStartedAt = priorTransition.1
+                    profile.transitionDestinationCentre = priorTransition.2
+                    showSaveFailed = true
+                }
+            } else {
+                recordAndDismiss(appliedChange: appliedChange)
+            }
             return
         }
         guard let profile, let macros = recommendedMacros(centre: centre) else {
@@ -1200,10 +1331,18 @@ struct CheckInFlowView: View {
         }
         let prior = (profile.customCalorieCenter, profile.customProteinTop,
                      profile.customCarbsTop, profile.customFatTop)
+        let priorTransition = (profile.transitionOriginGoalRaw,
+                               profile.transitionStartedAt,
+                               profile.transitionDestinationCentre)
         profile.customCalorieCenter = Double(centre)
         profile.customProteinTop = Double(macros.protein)
         profile.customCarbsTop = Double(macros.carbs)
         profile.customFatTop = Double(macros.fat)
+        if completesTransition {
+            profile.transitionOriginGoalRaw = nil
+            profile.transitionStartedAt = nil
+            profile.transitionDestinationCentre = nil
+        }
         if recordCheckIn(appliedChange: appliedChange, accepted: appliedChange != nil) {
             dismiss()
         } else {
@@ -1211,6 +1350,9 @@ struct CheckInFlowView: View {
             profile.customProteinTop = prior.1
             profile.customCarbsTop = prior.2
             profile.customFatTop = prior.3
+            profile.transitionOriginGoalRaw = priorTransition.0
+            profile.transitionStartedAt = priorTransition.1
+            profile.transitionDestinationCentre = priorTransition.2
             showSaveFailed = true
         }
     }
@@ -1256,11 +1398,23 @@ struct CheckInFlowView: View {
         // the copy promises nothing is recorded and the row
         // stays due until the data exists.
         guard recommendationState == .adjustment || recommendationState == .keep else { return }
+        // Patch 462: a manual target takes over from any
+        // transition plan — the plan must not fight a centre
+        // the user just set by hand next week.
+        let priorTransition = (profile?.transitionOriginGoalRaw,
+                               profile?.transitionStartedAt,
+                               profile?.transitionDestinationCentre)
+        profile?.transitionOriginGoalRaw = nil
+        profile?.transitionStartedAt = nil
+        profile?.transitionDestinationCentre = nil
         // Patch 331: a failed record must say so, not dismiss
         // as if recorded.
         if recordCheckIn(appliedChange: nil, manual: true) {
             manualRecorded = true
         } else {
+            profile?.transitionOriginGoalRaw = priorTransition.0
+            profile?.transitionStartedAt = priorTransition.1
+            profile?.transitionDestinationCentre = priorTransition.2
             manualTargetsSaved = false
             showSaveFailed = true
         }
