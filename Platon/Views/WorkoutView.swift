@@ -560,6 +560,11 @@ struct WorkoutView: View {
                 // the pre-206 value; the other tab roots keep
                 // the margin (their content fits / clears).
                 .padding(.bottom, PlatonLayout.bottomClearance)
+                // Patch 479: expanding/collapsing a day is an
+                // instant cut, never an implicit animation —
+                // no cross-fade ghost of the collapsed card
+                // over the expanded one (or the reverse).
+                .animation(nil, value: expandedDay)
             }
             .background(PlatonField())
             // No toolbar menu: the overflow menu lives in the
@@ -12348,8 +12353,13 @@ private struct MuscleArtTile: View {
         // offset math assumes a centred child.
         .overlay(alignment: .bottomLeading) {
             if let deltoidBadge {
+                // Patch 479: "FRONT" wrapped to "FRO / NT" on
+                // the 44pt tile in Michael's video — the badge
+                // keeps one line at its natural width.
                 Text(deltoidBadge)
                     .font(.system(size: PlatonType.micro, weight: .bold))
+                    .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
                     .foregroundStyle(.white)
                     .padding(.horizontal, 5)
                     .padding(.vertical, 2)
@@ -12417,10 +12427,17 @@ struct DayTargetMuscleChip: View {
                 // scale factor is a safety valve so long names
                 // (e.g. Rhomboids) fit the 120pt card instead of
                 // clipping.
+                // Patch 479 (Michael's Dec 23 video): the fixed
+                // 120pt card left ~50pt for the name, so
+                // "pectoralis major" read "pec ma…" and
+                // "anterior deltoid" read "anterio…". The name
+                // now takes its full width and the card grows
+                // to fit it (the row scrolls sideways) — no
+                // truncation, no shrink-to-fit.
                 Text(name)
                     .font(.system(size: PlatonType.sub, weight: .semibold))
                     .lineLimit(1)
-                    .minimumScaleFactor(0.85)
+                    .fixedSize(horizontal: true, vertical: false)
                 Text("\(percent)%")
                     .font(.system(size: PlatonType.micro, weight: .medium))
                     .monospacedDigit()
@@ -12429,10 +12446,12 @@ struct DayTargetMuscleChip: View {
             }
         }
         // Patch 132 (F64): reference-measured card geometry —
-        // 120pt wide, 9/9/9/8 padding, 10pt corner radius
-        // (measured ~9pt arc; radiusS 18 was far rounder).
+        // 9/9/9/8 padding, 10pt corner radius (measured ~9pt
+        // arc; radiusS 18 was far rounder). Patch 479: 120pt
+        // is the MINIMUM width now, not fixed — a long muscle
+        // name widens its own card instead of truncating.
         .padding(EdgeInsets(top: 9, leading: 9, bottom: 9, trailing: 8))
-        .frame(width: 120)
+        .frame(minWidth: 120, alignment: .leading)
         // Patch 352: opaque card background only, no material.
         .background(PlatonCardBackground())
         .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusXS, style: .continuous))

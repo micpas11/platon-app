@@ -153,7 +153,19 @@ struct WorkoutPreviewView: View {
     private var isOutsideOnlyCompleted: Bool { hasOutsideFullWorkout && !hasRecordedExercises }
 
     private var displayName: String {
-        let name = session?.workoutName ?? plan.workoutName
+        // Patch 479 (Michael's Dec 23 video): Wednesday's card
+        // read "Push" with Push exercises inside, but the
+        // preview titled it "Lower A (Lower, Back, Abs)" — an
+        // empty session left on that date from an earlier
+        // schedule carried its old name, and it won over the
+        // plan. Only a session that actually recorded
+        // exercises names the preview (a completed day keeps
+        // its recorded name); an empty session is not a
+        // workout and never overrides the scheduled plan —
+        // the same rule the schedule card and Start already
+        // follow.
+        let recordedName = hasRecordedExercises ? (session?.workoutName ?? "") : ""
+        let name = recordedName.isEmpty ? plan.workoutName : recordedName
         return name.isEmpty ? "Workout" : name
     }
 
