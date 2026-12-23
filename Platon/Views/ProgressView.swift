@@ -5798,11 +5798,20 @@ private struct MeasurementEditSheet: View {
             .frame(height: 6)
             .accessibilityHidden(true)
             Text(nextSite == nil
-                 ? "Last one. Slide to your measurement, then confirm."
-                 : "Slide to your measurement. Confirm saves just this one; Next keeps measuring.")
+                 ? "Last one. Slide the tape to your measurement, then confirm."
+                 : "Slide the tape to your measurement. Confirm saves just this one; Next keeps measuring.")
                 .font(.system(size: PlatonType.sub, weight: .medium))
                 .foregroundStyle(PlatonColor.muted)
+            // Patch 477 (user, Dec 23, 2026): the tape
+            // look from his reference — "What happened
+            // to the tape measurement look lol". Patch
+            // 471 shipped a plain slider; the number now
+            // sits centered over a draggable tape with
+            // tick marks and a fixed center needle, so
+            // you slide the tape under the needle like
+            // reading a real tape measure.
             HStack(alignment: .firstTextBaseline, spacing: 4) {
+                Spacer()
                 Text(String(format: "%.2f", value))
                     .font(.system(size: PlatonType.hero, weight: .bold))
                     .monospacedDigit()
@@ -5811,17 +5820,11 @@ private struct MeasurementEditSheet: View {
                     .foregroundStyle(PlatonColor.muted)
                 Spacer()
             }
-            Slider(value: $value, in: displayRange, step: 0.01)
-                .tint(PlatonColor.accent)
-                .accessibilityLabel("\(site) measurement")
-            HStack {
-                Text(String(format: "%.0f", displayRange.lowerBound))
-                Spacer()
-                Text(String(format: "%.0f", displayRange.upperBound))
-            }
-            .font(.system(size: PlatonType.sub, weight: .medium))
-            .foregroundStyle(PlatonColor.muted)
-            .monospacedDigit()
+            MeasurementTapeRuler(
+                value: $value,
+                range: displayRange,
+                useMetricLength: useMetricLength,
+                site: site)
             HStack(spacing: PlatonLayout.gap) {
                 PlatonDateField(date: $date, range: Date.distantPast...Date())
                 if nextSite != nil {
@@ -5858,8 +5861,145 @@ private struct MeasurementEditSheet: View {
             }
         }
         .padding(PlatonLayout.margin)
-        .presentationDetents([.medium, .large])
+        // Patch 477: content pinned to the top of a
+        // fixed-height sheet — the medium detent left
+        // the form floating mid-sheet with blank space
+        // above and below it in his screenshot.
+        .frame(maxWidth: .infinity, maxHeight: .infinity,
+               alignment: .topLeading)
+        .presentationDetents([.height(460), .large])
         .background(PlatonField())
+    }
+}
+
+/// Patch 477 (user, Dec 23, 2026): the tape measure
+/// itself. Tick marks slide under a fixed accent
+/// needle at the center; dragging left raises the
+/// reading, dragging right lowers it, like pulling a
+/// tape. Minor ticks every 0.1 inch (0.5 cm), taller
+/// at the half (whole cm), tallest and numbered at
+/// every inch (5 cm). The value still snaps to 0.01
+/// and clamps to the site's range, exactly as the
+/// Patch 471 slider did — only the look and the hand
+/// motion changed. A light selection tick fires as
+/// each minor mark passes the needle. Separate named
+/// struct, never inline in the sheet body: view-type
+/// depth (Patch 100.8).
+private struct MeasurementTapeRuler: View {
+    @Binding var value: Double
+    var range: ClosedRange<Double>
+    var useMetricLength: Bool
+    var site: String
+
+    /// Reading when the current drag began, so the
+    /// tape tracks the finger from where it grabbed.
+    @State private var dragStartValue: Double?
+
+    /// Points per display unit. Centimetres scale by
+    /// the same 2.54, so the tape moves the same
+    /// physical distance per inch either way.
+    private var pointsPerUnit: Double { useMetricLength ? 16 : 40 }
+    /// Smallest tick spacing, in display units.
+    private var minorStep: Double { useMetricLength ? 0.5 : 0.1 }
+    /// Minor ticks per numbered major tick.
+    private var minorsPerMajor: Int { 10 }
+    /// Minor ticks per taller medium tick.
+    private var minorsPerMedium: Int { useMetricLength ? 2 : 5 }
+    /// Which minor tick the needle is on, for the
+    /// selection haptic as marks pass.
+    private var tickIndex: Int {
+        Int((value / minorStep).rounded())
+    }
+
+    private func clamped(_ raw: Double) -> Double {
+        let snapped = (raw * 100).rounded() / 100
+        return min(max(snapped, range.lowerBound), range.upperBound)
+    }
+
+    var body: some View {
+        GeometryReader { geometry in
+            let width = geometry.size.width
+            let halfUnits = Double(width / 2) / pointsPerUnit
+            let firstTick = Int(((value - halfUnits) / minorStep).rounded(.down))
+            let lastTick = Int(((value + halfUnits) / minorStep).rounded(.up))
+            ZStack {
+                ForEach(Array(firstTick...lastTick), id: \.self) { tick in
+                    tickMark(tick, width: width)
+                }
+                needle(width: width)
+            }
+        }
+        .frame(height: 104)
+        .background(PlatonColor.surfaceSecondary)
+        .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusM, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: PlatonLayout.radiusM, style: .continuous)
+                .stroke(PlatonColor.glassLine, lineWidth: 1)
+        )
+        .contentShape(Rectangle())
+        .gesture(
+            DragGesture(minimumDistance: 0)
+                .onChanged { drag in
+                    if dragStartValue == nil { dragStartValue = value }
+                    let start = dragStartValue ?? value
+                    value = clamped(
+                        start - Double(drag.translation.width) / pointsPerUnit)
+                }
+                .onEnded { _ in dragStartValue = nil }
+        )
+        .sensoryFeedback(.selection, trigger: tickIndex)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(site) measurement")
+        .accessibilityValue(
+            "\(String(format: "%.2f", value)) \(useMetricLength ? "centimeters" : "inches")")
+        .accessibilityAdjustableAction { direction in
+            switch direction {
+            case .increment: value = clamped(value + minorStep)
+            case .decrement: value = clamped(value - minorStep)
+            @unknown default: break
+            }
+        }
+    }
+
+    /// One tick: minor short, medium taller, major
+    /// tallest with its number underneath, all rising
+    /// from the same baseline like a printed tape.
+    @ViewBuilder
+    private func tickMark(_ tick: Int, width: CGFloat) -> some View {
+        let tickValue = Double(tick) * minorStep
+        let x = width / 2 + CGFloat((tickValue - value) * pointsPerUnit)
+        let isMajor = tick % minorsPerMajor == 0
+        let isMedium = tick % minorsPerMedium == 0
+        let height: CGFloat = isMajor ? 36 : (isMedium ? 25 : 14)
+        let baseline: CGFloat = 58
+        Rectangle()
+            .fill(isMajor ? PlatonColor.text : PlatonColor.muted)
+            .frame(width: isMajor ? 2 : 1, height: height)
+            .position(x: x, y: baseline - height / 2)
+        if isMajor {
+            Text(String(format: "%.0f", tickValue))
+                .font(.system(size: PlatonType.sub, weight: .semibold))
+                .foregroundStyle(PlatonColor.muted)
+                .monospacedDigit()
+                .position(x: x, y: baseline + 14)
+        }
+    }
+
+    /// Fixed center needle: accent line down to the
+    /// baseline with a small triangle under it, so the
+    /// reading is whatever mark sits under the line.
+    private func needle(width: CGFloat) -> some View {
+        ZStack {
+            Rectangle()
+                .fill(PlatonColor.accent)
+                .frame(width: 2.5, height: 48)
+                .position(x: width / 2, y: 34)
+            Image(systemName: "arrowtriangle.up.fill")
+                .font(.system(size: 10, weight: .bold))
+                .foregroundStyle(PlatonColor.accent)
+                .position(x: width / 2, y: 90)
+        }
+        .accessibilityHidden(true)
     }
 }
 
