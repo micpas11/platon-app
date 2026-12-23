@@ -349,6 +349,16 @@
   "peak": "snatch-peak.jpg",
   "start": "snatch-start.jpg"
  },
+ "barbell-sumo-squat": {
+  "muscle": "Quadriceps",
+  "peak": "sumo-squat-peak.jpg",
+  "start": "sumo-squat-start.jpg"
+ },
+ "barbell-thruster": {
+  "muscle": "Quadriceps",
+  "peak": "thruster-peak.jpg",
+  "start": "thruster-start.jpg"
+ },
  "barbell-wrist-curl-palms-up": {
   "muscle": "Forearm Flexors",
   "peak": "barbell-wrist-curl-peak.jpg",
@@ -1003,6 +1013,11 @@
   "muscle": "Glutes",
   "peak": "dumbbell-hip-thrust-peak.jpg",
   "start": "dumbbell-hip-thrust-start.jpg"
+ },
+ "dumbbell-kickback": {
+  "muscle": "Triceps",
+  "peak": "tricep-kickback-peak.jpg",
+  "start": "tricep-kickback-start.jpg"
  },
  "dumbbell-lateral-raise": {
   "muscle": "Lateral Deltoid",
@@ -1734,6 +1749,11 @@
   "peak": "lying-tricep-extension-peak.jpg",
   "start": "lying-tricep-extension-start.jpg"
  },
+ "lying-windshield-wipers": {
+  "muscle": "Obliques",
+  "peak": "supine-windshield-wipers-peak.jpg",
+  "start": "supine-windshield-wipers-start.jpg"
+ },
  "machine-assisted-chin-ups": {
   "muscle": "Lats",
   "peak": "assisted-pull-ups-peak.jpg",
@@ -1993,6 +2013,11 @@
   "muscle": "Pec Major",
   "peak": "plate-pullover-peak.jpg",
   "start": "plate-pullover-start.jpg"
+ },
+ "plate-svend-press": {
+  "muscle": "Anterior Deltoid",
+  "peak": "svend-press-peak.jpg",
+  "start": "svend-press-start.jpg"
  },
  "plow-pose": {
   "muscle": "Flexibility",
@@ -2684,6 +2709,11 @@
   "peak": "straight-bar-dips-peak.jpg",
   "start": "straight-bar-dips-start.jpg"
  },
+ "straight-bar-pushdown": {
+  "muscle": "Triceps",
+  "peak": "tricep-pushdown-peak.jpg",
+  "start": "tricep-pushdown-start.jpg"
+ },
  "strict-curl": {
   "muscle": "Biceps",
   "peak": "strict-curl-peak.jpg",
@@ -2694,20 +2724,120 @@
   "peak": "suitcase-carry-main.jpg",
   "start": null
  },
+ "sumo-deadlift-barbell": {
+  "muscle": "Glutes",
+  "peak": "sumo-deadlift-peak.jpg",
+  "start": "sumo-deadlift-start.jpg"
+ },
+ "superman": {
+  "muscle": "Spinal Erectors",
+  "peak": "superman-peak.jpg",
+  "start": "superman-start.jpg"
+ },
+ "supine-spinal-twist": {
+  "muscle": "Flexibility",
+  "peak": "supine-spinal-twist-main.jpg",
+  "start": null
+ },
+ "supported-shoulderstand": {
+  "muscle": "Flexibility",
+  "peak": "supported-shoulderstand-main.jpg",
+  "start": null
+ },
+ "supported-single-leg-stand": {
+  "muscle": "Gluteus Medius",
+  "peak": "supported-single-leg-stand-main.jpg",
+  "start": null
+ },
  "swiss-ball-leg-curls": {
   "muscle": "Hamstrings",
   "peak": "ball-leg-curl-peak.jpg",
   "start": "ball-leg-curl-start.jpg"
+ },
+ "t-bar-row": {
+  "muscle": "Lats",
+  "peak": "t-bar-row-peak.jpg",
+  "start": "t-bar-row-start.jpg"
+ },
+ "tandem-stance": {
+  "muscle": "Gluteus Medius",
+  "peak": "tandem-stance-main.jpg",
+  "start": null
+ },
+ "thoracic-bridge": {
+  "muscle": "Flexibility",
+  "peak": "thoracic-bridge-main.jpg",
+  "start": null
+ },
+ "thread-the-needle": {
+  "muscle": "Flexibility",
+  "peak": "thread-the-needle-main.jpg",
+  "start": null
+ },
+ "thread-the-needle-flow": {
+  "muscle": "Flexibility",
+  "peak": "thread-the-needle-flow-peak.jpg",
+  "start": "thread-the-needle-flow-start.jpg"
+ },
+ "three-legged-dog": {
+  "muscle": "Flexibility",
+  "peak": "three-legged-dog-main.jpg",
+  "start": null
+ },
+ "toes-to-bar": {
+  "muscle": "Rectus Abdominis",
+  "peak": "toes-to-bar-peak.jpg",
+  "start": "toes-to-bar-start.jpg"
+ },
+ "torso-twists": {
+  "muscle": "Obliques",
+  "peak": "torso-twists-main.jpg",
+  "start": null
  },
  "trap-bar-deadlift": {
   "muscle": "Glutes",
   "peak": "hex-bar-deadlift-peak.jpg",
   "start": "hex-bar-deadlift-start.jpg"
  },
+ "treadmill-running-jogging": {
+  "muscle": "Quadriceps",
+  "peak": "treadmill-running-main.jpg",
+  "start": null
+ },
  "treadmill-walking-flat-incline": {
   "muscle": "Quadriceps",
   "peak": "incline-treadmill-walk-main.jpg",
   "start": null
+ },
+ "tree-pose": {
+  "muscle": "Flexibility",
+  "peak": "tree-pose-main.jpg",
+  "start": null
+ },
+ "triangle-pose": {
+  "muscle": "Flexibility",
+  "peak": "triangle-pose-main.jpg",
+  "start": null
+ },
+ "triceps-dip-hold-bars": {
+  "muscle": "Triceps",
+  "peak": "triceps-dip-hold-bars-main.jpg",
+  "start": null
+ },
+ "triceps-dip-hold-bench": {
+  "muscle": "Triceps",
+  "peak": "triceps-dip-hold-bench-main.jpg",
+  "start": null
+ },
+ "trx-bicep-curl": {
+  "muscle": "Biceps",
+  "peak": "trx-bicep-curl-peak.jpg",
+  "start": "trx-bicep-curl-start.jpg"
+ },
+ "trx-chest-press": {
+  "muscle": "Pec Major",
+  "peak": "trx-chest-press-peak.jpg",
+  "start": "trx-chest-press-start.jpg"
  },
  "turkish-get-up": {
   "muscle": "Core",

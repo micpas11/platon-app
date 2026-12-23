@@ -16274,5 +16274,383 @@
    "Squeeze the glutes, then lower slowly."
   ],
   "repRange": null
+ },
+ {
+  "id": "barbell-sumo-squat",
+  "name": "Barbell Sumo Squat",
+  "group": "QUADRICEPS",
+  "primaryMuscles": [
+   "quadriceps",
+   "glutes",
+   "adductors"
+  ],
+  "secondaryMuscles": [
+   "hamstrings",
+   "core",
+   "grip"
+  ],
+  "equipment": "Barbell, Weight plate",
+  "instructions": [
+   "Stand wide with toes turned out, holding the barbell between your legs with a narrow grip.",
+   "Squat down, knees tracking out over the toes, chest tall.",
+   "Drive through the whole foot to stand, squeezing the glutes at the top."
+  ],
+  "repRange": null
+ },
+ {
+  "id": "plate-svend-press",
+  "name": "Plate Svend Press",
+  "group": "SHOULDERS",
+  "primaryMuscles": [
+   "anterior deltoid",
+   "pec major"
+  ],
+  "secondaryMuscles": [
+   "lateral deltoid",
+   "triceps",
+   "core"
+  ],
+  "equipment": "Weight plate",
+  "instructions": [
+   "Press two plates together between your palms at chest height.",
+   "Push the plates straight out in front, keeping them squeezed together.",
+   "Pull back to the chest slowly, keeping constant pressure on the plates."
+  ],
+  "repRange": null
+ },
+ {
+  "id": "superman",
+  "name": "Superman",
+  "group": "BACK",
+  "primaryMuscles": [
+   "spinal erectors",
+   "glutes"
+  ],
+  "secondaryMuscles": [
+   "hamstrings",
+   "upper back"
+  ],
+  "equipment": "Bodyweight, Mat",
+  "instructions": [
+   "Lie face down with arms extended overhead.",
+   "Lift the arms, chest and legs off the floor together.",
+   "Squeeze the glutes and back, then lower slowly."
+  ],
+  "repRange": null
+ },
+ {
+  "id": "supine-spinal-twist",
+  "name": "Supine Spinal Twist",
+  "group": "RECOVERY",
+  "primaryMuscles": [
+   "flexibility"
+  ],
+  "secondaryMuscles": [
+   "obliques"
+  ],
+  "equipment": "Bodyweight, Mat",
+  "instructions": [
+   "Lie on your back and draw one knee across the body.",
+   "Keep both shoulders down and breathe into the stretch.",
+   "Hold, then switch sides."
+  ],
+  "repRange": null
+ },
+ {
+  "id": "supported-shoulderstand",
+  "name": "Supported Shoulderstand",
+  "group": "RECOVERY",
+  "primaryMuscles": [
+   "flexibility"
+  ],
+  "secondaryMuscles": [
+   "core",
+   "shoulders"
+  ],
+  "equipment": "Bodyweight, Mat",
+  "instructions": [
+   "Lie on your back and lift the hips, supporting the lower back with your hands.",
+   "Stack the legs over the shoulders, weight through the upper arms, not the neck.",
+   "Hold still, then roll down slowly."
+  ],
+  "repRange": null
+ },
+ {
+  "id": "supported-single-leg-stand",
+  "name": "Supported Single-Leg Stand",
+  "group": "FUNCTIONAL",
+  "primaryMuscles": [
+   "gluteus medius"
+  ],
+  "secondaryMuscles": [
+   "core",
+   "calves",
+   "coordination"
+  ],
+  "equipment": "Bodyweight",
+  "instructions": [
+   "Stand tall holding a support lightly for balance.",
+   "Lift one foot and balance on the standing leg, hips level.",
+   "Hold, then switch sides."
+  ],
+  "repRange": null
+ },
+ {
+  "id": "tandem-stance",
+  "name": "Tandem Stance",
+  "group": "FUNCTIONAL",
+  "primaryMuscles": [
+   "gluteus medius"
+  ],
+  "secondaryMuscles": [
+   "core",
+   "calves",
+   "coordination"
+  ],
+  "equipment": "Bodyweight",
+  "instructions": [
+   "Stand heel-to-toe in a straight line, as if on a tightrope.",
+   "Keep the hips level and eyes forward.",
+   "Hold the balance, then switch the front foot."
+  ],
+  "repRange": null
+ },
+ {
+  "id": "thoracic-bridge",
+  "name": "Thoracic Bridge",
+  "group": "RECOVERY",
+  "primaryMuscles": [
+   "flexibility"
+  ],
+  "secondaryMuscles": [
+   "shoulders",
+   "glutes",
+   "core"
+  ],
+  "equipment": "Bodyweight, Mat",
+  "instructions": [
+   "From a seated or kneeling start, reach one arm back and lift the hips.",
+   "Open the chest toward the ceiling, keeping the supporting arm straight.",
+   "Hold the stretch, then switch sides."
+  ],
+  "repRange": null
+ },
+ {
+  "id": "thread-the-needle",
+  "name": "Thread the Needle",
+  "group": "RECOVERY",
+  "primaryMuscles": [
+   "flexibility"
+  ],
+  "secondaryMuscles": [
+   "upper back",
+   "shoulders"
+  ],
+  "equipment": "Bodyweight, Mat",
+  "instructions": [
+   "Start on hands and knees.",
+   "Slide one arm under the other, lowering that shoulder toward the floor.",
+   "Hold the rotation, then switch sides."
+  ],
+  "repRange": null
+ },
+ {
+  "id": "thread-the-needle-flow",
+  "name": "Thread the Needle Flow",
+  "group": "RECOVERY",
+  "primaryMuscles": [
+   "flexibility"
+  ],
+  "secondaryMuscles": [
+   "upper back",
+   "shoulders"
+  ],
+  "equipment": "Bodyweight, Mat",
+  "instructions": [
+   "Start on hands and knees.",
+   "Thread one arm under the other, then open it up toward the ceiling.",
+   "Flow between the two positions, then switch sides."
+  ],
+  "repRange": null
+ },
+ {
+  "id": "three-legged-dog",
+  "name": "Three-Legged Dog",
+  "group": "RECOVERY",
+  "primaryMuscles": [
+   "flexibility"
+  ],
+  "secondaryMuscles": [
+   "glutes",
+   "hamstrings",
+   "shoulders"
+  ],
+  "equipment": "Bodyweight, Mat",
+  "instructions": [
+   "From downward dog, lift one leg toward the ceiling.",
+   "Keep the hips square and press through the hands.",
+   "Hold, then switch legs."
+  ],
+  "repRange": null
+ },
+ {
+  "id": "barbell-thruster",
+  "name": "Barbell Thruster",
+  "group": "FUNCTIONAL",
+  "primaryMuscles": [
+   "quadriceps",
+   "glutes",
+   "shoulders"
+  ],
+  "secondaryMuscles": [
+   "triceps",
+   "core",
+   "hamstrings"
+  ],
+  "equipment": "Barbell, Weight plate",
+  "instructions": [
+   "Hold the barbell at the shoulders and squat down.",
+   "Drive up hard and use the momentum to press the bar overhead.",
+   "Lower the bar back to the shoulders and repeat."
+  ],
+  "repRange": null
+ },
+ {
+  "id": "torso-twists",
+  "name": "Torso Twists",
+  "group": "ABS / CORE",
+  "primaryMuscles": [
+   "obliques"
+  ],
+  "secondaryMuscles": [
+   "rectus abdominis",
+   "core"
+  ],
+  "equipment": "Bodyweight",
+  "instructions": [
+   "Stand tall with feet shoulder-width apart, arms relaxed.",
+   "Rotate the torso side to side, letting the arms swing with the turn.",
+   "Keep the hips facing forward and move smoothly."
+  ],
+  "repRange": null
+ },
+ {
+  "id": "tree-pose",
+  "name": "Tree Pose",
+  "group": "RECOVERY",
+  "primaryMuscles": [
+   "flexibility"
+  ],
+  "secondaryMuscles": [
+   "gluteus medius",
+   "coordination"
+  ],
+  "equipment": "Bodyweight, Mat",
+  "instructions": [
+   "Stand on one leg and place the other foot against the inner thigh or calf.",
+   "Bring the palms together at the chest and fix your gaze.",
+   "Hold the balance, then switch sides."
+  ],
+  "repRange": null
+ },
+ {
+  "id": "triangle-pose",
+  "name": "Triangle Pose",
+  "group": "RECOVERY",
+  "primaryMuscles": [
+   "flexibility"
+  ],
+  "secondaryMuscles": [
+   "obliques",
+   "hamstrings",
+   "adductors"
+  ],
+  "equipment": "Bodyweight, Mat",
+  "instructions": [
+   "Stand wide and turn one foot out.",
+   "Hinge sideways over the front leg, reaching one hand down and the other up.",
+   "Hold the stretch, then switch sides."
+  ],
+  "repRange": null
+ },
+ {
+  "id": "triceps-dip-hold-bars",
+  "name": "Triceps Dip Hold (bars)",
+  "group": "TRICEPS",
+  "primaryMuscles": [
+   "triceps"
+  ],
+  "secondaryMuscles": [
+   "pec major",
+   "anterior deltoid",
+   "core"
+  ],
+  "equipment": "Dip station",
+  "instructions": [
+   "Support yourself on the dip bars with arms straight.",
+   "Hold the top position, shoulders down away from the ears.",
+   "Keep the body still for the whole hold."
+  ],
+  "repRange": null
+ },
+ {
+  "id": "triceps-dip-hold-bench",
+  "name": "Triceps Dip Hold (bench)",
+  "group": "TRICEPS",
+  "primaryMuscles": [
+   "triceps"
+  ],
+  "secondaryMuscles": [
+   "pec major",
+   "anterior deltoid",
+   "core"
+  ],
+  "equipment": "Flat bench",
+  "instructions": [
+   "Place your hands on the bench behind you, arms straight.",
+   "Hold the top position with the chest tall.",
+   "Keep the body still for the whole hold."
+  ],
+  "repRange": null
+ },
+ {
+  "id": "trx-bicep-curl",
+  "name": "TRX Bicep Curl",
+  "group": "BICEPS",
+  "primaryMuscles": [
+   "biceps"
+  ],
+  "secondaryMuscles": [
+   "brachialis",
+   "forearms",
+   "core"
+  ],
+  "equipment": "Suspension trainer",
+  "instructions": [
+   "Hold the straps and lean back with arms straight.",
+   "Curl the body up by bending the elbows, hands toward the forehead.",
+   "Lower slowly to straight arms, body in one line."
+  ],
+  "repRange": null
+ },
+ {
+  "id": "trx-chest-press",
+  "name": "TRX Chest Press",
+  "group": "CHEST",
+  "primaryMuscles": [
+   "pec major"
+  ],
+  "secondaryMuscles": [
+   "triceps",
+   "anterior deltoid",
+   "core"
+  ],
+  "equipment": "Suspension trainer",
+  "instructions": [
+   "Hold the straps and lean forward with arms straight.",
+   "Lower the chest between the hands, body in one line.",
+   "Press back up to straight arms."
+  ],
+  "repRange": null
  }
 ]
