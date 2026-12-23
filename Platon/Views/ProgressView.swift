@@ -1539,16 +1539,15 @@ enum MacroChartMetric: String, CaseIterable, Hashable {
 
 /// Volume-row metric (D21). Labels are assistant-chosen; the
 /// reference quotes `.pg-metric` geometry only.
+/// (Patch 457: Exercises segment removed at Michael's call.)
 enum MuscleMetric: String, CaseIterable, Hashable {
     case volume
     case sessions
-    case exercises
 
     var label: String {
         switch self {
         case .volume: return "Volume"
         case .sessions: return "Sessions"
-        case .exercises: return "Exercises"
         }
     }
 }

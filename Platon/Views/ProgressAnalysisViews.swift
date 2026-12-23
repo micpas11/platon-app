@@ -3552,7 +3552,7 @@ struct MuscleFigureBlockView: View {
         return (rows, counts, pct)
     }
 
-    private var metricRows: [(workoutName: String, latestDate: Date, latestVolume: Double, sessionCount: Int, exerciseCount: Int)] {
+    private var metricRows: [(workoutName: String, latestDate: Date, latestVolume: Double, sessionCount: Int)] {
         var grouped: [String: [WorkoutSession]] = [:]
         for session in sessions where !session.exercises.isEmpty && session.date.dayStart <= Date().dayStart {
             grouped[session.workoutName, default: []].append(session)
@@ -3563,13 +3563,12 @@ struct MuscleFigureBlockView: View {
                 workoutName: name,
                 latestDate: latest.date,
                 latestVolume: latest.workingVolume,
-                sessionCount: group.count,
-                exerciseCount: latest.exercises.count
+                sessionCount: group.count
             )
         }.sorted { $0.latestDate > $1.latestDate }
     }
 
-    private func metricValue(for row: (workoutName: String, latestDate: Date, latestVolume: Double, sessionCount: Int, exerciseCount: Int)) -> String {
+    private func metricValue(for row: (workoutName: String, latestDate: Date, latestVolume: Double, sessionCount: Int)) -> String {
         switch muscleMetric {
         case .volume:
             // Patch 152 (W4-16): the volume in the preference
@@ -3577,7 +3576,6 @@ struct MuscleFigureBlockView: View {
             let display = isMetric ? lbsToKg(row.latestVolume) : row.latestVolume
             return "\(display.cleanNumber) \(isMetric ? "kg" : "lbs")·reps"
         case .sessions: return "\(row.sessionCount) session\(row.sessionCount == 1 ? "" : "s")"
-        case .exercises: return "\(row.exerciseCount) exercise\(row.exerciseCount == 1 ? "" : "s")"
         }
     }
 
