@@ -100,9 +100,10 @@ struct ProgressView: View {
     @State private var checkInRecordToDelete: CheckInRecord?
     /// Patch 301: check-in history rows are collapsed summary
     /// rows (date + verdict) — the evidence snapshot only shows
-    /// on the tapped row. Patch 391 (user, Dec 20, 2026): only
-    /// the most recent check-in shows; prior ones are discarded
-    /// from this display. Resets on tab return (onAppear).
+    /// on the tapped row. Patch 487 (user, Dec 23, 2026): the
+    /// Check-ins page lists every prior weekly check-in,
+    /// newest first (superseding Patch 391's most-recent-only
+    /// display). Resets on tab return (onAppear).
     @State private var expandedCheckInIDs: Set<PersistentIdentifier> = []
     /// Reports pushed-ness to MainTabView (Patch 93.3): the
     /// floating tab bar hides on any pushed page. Defaults to
@@ -647,8 +648,8 @@ struct ProgressView: View {
                         .platonSheetTopChrome(title: "Micro consumption")
                 case .checkIns:
                     // Patch 486: combined Check-ins page —
-                    // daily chart on top, weekly verdict
-                    // below (mockup A), in its own window.
+                    // daily chart on top, weekly check-in
+                    // list below (mockup A), in its own window.
                     // AnyView boundary keeps the destination
                     // switch shallow (Patch 100.8).
                     AnyView(combinedCheckInsPage)
@@ -703,8 +704,9 @@ struct ProgressView: View {
 
     /// Patch 486 (user, Dec 23, 2026, mockup A): the
     /// combined Check-ins page. Daily soreness/sleep chart
-    /// on top, weekly check-in verdict below under its
-    /// eyebrow — the same cards the two Bonus tracking
+    /// on top, the running list of weekly check-ins below
+    /// under its eyebrow (Patch 487) — the same cards the
+    /// two Bonus tracking
     /// rows used to expand in place, now in their own
     /// window behind one "Check-ins" pill. The delete
     /// confirmation lives here, not on the tab root: the
@@ -717,14 +719,22 @@ struct ProgressView: View {
         VStack(alignment: .leading, spacing: PlatonLayout.gap) {
             AnyView(DailyCheckInTrendCard(
                 entries: dailyCheckInHistory(from: dailyCheckInHistoryRaw)))
-            Text("WEEKLY CHECK-IN")
+            Text("WEEKLY CHECK-INS")
                 .platonEyebrow()
             if checkIns.isEmpty {
                 PlatonEmptyState(message: "No check-ins yet. Weekly check-ins start from the Dashboard row when one is due.", compact: true, showsIcon: false)
-            } else if let latest = checkIns.first {
-                // Patch 391: most recent only; prior ones
-                // discarded from display, records untouched.
-                checkInHistoryRow(latest)
+            } else {
+                // Patch 487 (user, Dec 23, 2026): now that
+                // check-ins have their own window, keep a
+                // running list of prior weekly check-ins —
+                // every record, newest first (the @Query
+                // already sorts weekStartDate reverse),
+                // superseding Patch 391's most-recent-only
+                // display. Each row keeps its own expand /
+                // evidence / pencil / trash.
+                ForEach(checkIns, id: \.persistentModelID) { record in
+                    checkInHistoryRow(record)
+                }
             }
         }
         .confirmationDialog("Delete this check-in?", isPresented: Binding(
