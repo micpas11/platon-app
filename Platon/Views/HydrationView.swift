@@ -631,8 +631,12 @@ struct HydrationView: View {
             Spacer()
         }
         .padding(.leading, 8)
+        // Patch 485.2: fixed and range sizing are separate
+        // `frame` overloads — one call cannot mix
+        // `maxWidth` with `height` (Xcode: extra argument
+        // 'height'). Chained, same 187.5pt area.
+        .frame(maxWidth: .infinity)
         .frame(
-            maxWidth: .infinity,
             height: PlatonLayout.tabHeroCardHeight
                 - PlatonLayout.cardPadV * 2
                 - PlatonLayout.hitTarget
