@@ -310,10 +310,39 @@ public enum ExerciseLibrary {
         combined().entries
     }
 
+    /// Patch 498: duplicate entries merged into one canonical
+    /// exercise (same movement and implement, different
+    /// wording only — Michael, Dec 23: "I don't want
+    /// repetitive exercises, same exercise worded differently
+    /// counts as a new exercise"). The merged ids stay
+    /// resolvable here so logged history, programs and
+    /// day-only rows that reference them keep working; the
+    /// library, search and pickers list the canonical entry
+    /// once, with the old name kept as a search alias.
+    /// Variants that differ by implement, angle or focus
+    /// (Preacher Curl EZ-bar vs barbell, Bulgarian Split
+    /// Squat glute vs quad focused) are real variants and
+    /// stay separate.
+    public static let mergedExerciseIds: [String: String] = [
+        "ez-bar-lying-tricep-extension": "skull-crusher-lying-ez-bar-triceps-extension",
+        "russian-twist-medicine-ball-dumbbell": "russian-twist",
+        "side-lying-leg-raise": "side-lying-hip-abduction",
+        "side-lying-hip-raise": "side-lying-hip-abduction",
+        "walking-lunges-quad-focused": "walking-lunge-dumbbell",
+    ]
+
+    /// Canonical id for `id`: itself, unless Patch 498 merged
+    /// it into another exercise.
+    public static func canonicalExerciseId(_ id: String) -> String {
+        mergedExerciseIds[id] ?? id
+    }
+
     /// Patch 377: O(1) first-match lookup (same result as
     /// `loadAll().first { $0.id == id }`, customs included).
+    /// Patch 498: a merged duplicate id resolves to its
+    /// canonical entry, so history never blanks.
     public static func entry(forId id: String) -> ExerciseEntry? {
-        combined().byId[id]
+        combined().byId[canonicalExerciseId(id)]
     }
 
     // MARK: - Custom exercises (Patch 283, QA W13)

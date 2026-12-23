@@ -53,14 +53,19 @@ public enum ThumbnailMap {
     }()
 
     /// Supplied start/peak artwork for `id`, or `nil` when the
-    /// exercise has no frame yet (plain glyph fallback).
+    /// exercise has no frame yet. Patch 498: a merged
+    /// duplicate id resolves to the canonical exercise's
+    /// artwork, and isometric/hold variants reuse their
+    /// sibling's peak frame as a single hold frame in the
+    /// map itself (same pose and implement; the detail card
+    /// then shows one frame instead of a blank).
     public static func artwork(forExerciseId id: String) -> Artwork? {
-        cachedMap[id]
+        cachedMap[ExerciseLibrary.canonicalExerciseId(id)]
     }
 
     /// Peak (or single) frame filename for `id`, or `nil`.
     public static func imageName(forExerciseId id: String) -> String? {
-        cachedMap[id]?.peak
+        artwork(forExerciseId: id)?.peak
     }
 
     /// Patch 407: equipment-thumbnail filename for an exercise

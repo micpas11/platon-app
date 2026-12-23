@@ -1644,7 +1644,10 @@
    "Extend without upper arms drifting.",
    "Tip: behind-head lowering increases long-head stretch; stop for elbow pain/tingling."
   ],
-  "repRange": null
+  "repRange": null,
+  "aliases": [
+   "EZ-Bar Lying Tricep Extension"
+  ]
  },
  {
   "id": "dumbbell-kickback",
@@ -1964,7 +1967,10 @@
    "Torso upright, alternate legs.",
    "Tip: place foot down from above rather than sliding low — stresses front knee."
   ],
-  "repRange": null
+  "repRange": null,
+  "aliases": [
+   "Walking Lunges (quad focused)"
+  ]
  },
  {
   "id": "dumbbell-step-up-box",
@@ -2841,29 +2847,6 @@
    "Pause at bottom.",
    "Return slowly, same path; finish side, switch.",
    "Tip: arms guide — trunk/hips do the work, arms nearly straight."
-  ],
-  "repRange": null
- },
- {
-  "id": "russian-twist-medicine-ball-dumbbell",
-  "name": "Russian Twist (medicine ball/dumbbell)",
-  "group": "ABS / CORE",
-  "primaryMuscles": [
-   "obliques"
-  ],
-  "secondaryMuscles": [
-   "rectus abdominis",
-   "hip flexors",
-   "spinal erectors"
-  ],
-  "equipment": "Dumbbell, Medicine ball, Mat",
-  "instructions": [
-   "Knees bent, torso back ~45°, long straight back, ball/dumbbell at chest.",
-   "Brace, rotate torso to one side, weight beside hip.",
-   "Return through centre under control.",
-   "Rotate to other side.",
-   "Alternate, knees still, chest lifted.",
-   "Tip: rotate ribs/torso — don't just swing arms."
   ],
   "repRange": null
  },
@@ -6405,27 +6388,6 @@
   "repRange": null
  },
  {
-  "id": "walking-lunges-quad-focused",
-  "name": "Walking Lunges (quad focused)",
-  "group": "QUADRICEPS",
-  "primaryMuscles": [
-   "quadriceps"
-  ],
-  "secondaryMuscles": [
-   "glutes",
-   "hamstrings"
-  ],
-  "equipment": "Dumbbell",
-  "instructions": [
-   "Stand tall holding dumbbells at the sides, core braced.",
-   "Step forward into a lunge, dropping straight down with the torso upright.",
-   "Keep the front knee tracking over the toes and the back knee near the floor.",
-   "Drive through the front foot into the next step without pausing.",
-   "Tip: short steps and an upright torso keep the work on the quads."
-  ],
-  "repRange": null
- },
- {
   "id": "reverse-lunges",
   "name": "Reverse Lunges",
   "group": "QUADRICEPS",
@@ -7027,46 +6989,6 @@
    "Drive through the standing heel to return to the start, squeezing the glute.",
    "Finish the side, then switch.",
    "Tip: the standing leg does all the work; the tapping foot only touches down."
-  ],
-  "repRange": null
- },
- {
-  "id": "side-lying-hip-raise",
-  "name": "Side Lying Hip Raise",
-  "group": "GLUTES",
-  "primaryMuscles": [
-   "gluteus medius"
-  ],
-  "secondaryMuscles": [
-   "obliques"
-  ],
-  "equipment": "Bodyweight",
-  "instructions": [
-   "Lie on one side with legs straight, head resting on the lower arm.",
-   "Brace the core and keep the pelvis stacked.",
-   "Lift the top leg to about 45 degrees, leading with the heel, foot flexed.",
-   "Hold briefly at the top, then lower with control.",
-   "Finish the side, then switch.",
-   "Tip: keep the top leg in line with the body; letting it drift forward shifts the work."
-  ],
-  "repRange": null
- },
- {
-  "id": "side-lying-leg-raise",
-  "name": "Side Lying Leg Raise",
-  "group": "GLUTES",
-  "primaryMuscles": [
-   "gluteus medius"
-  ],
-  "secondaryMuscles": [],
-  "equipment": "Bodyweight",
-  "instructions": [
-   "Lie on one side with legs straight and stacked, head resting on the lower arm.",
-   "Brace the core and keep the pelvis stacked and still.",
-   "Raise the top leg slowly to about 45 degrees, toe pointing forward.",
-   "Lower with control to the start.",
-   "Finish the side, then switch.",
-   "Tip: the pelvis must not roll back; the range stays small and controlled."
   ],
   "repRange": null
  },
@@ -14955,13 +14877,19 @@
    "hip flexors",
    "core"
   ],
-  "equipment": "Bodyweight, Mat",
+  "equipment": "Dumbbell, Medicine ball, Mat",
   "instructions": [
-   "Sit on the mat with knees bent and heels down, leaning back slightly with a tall chest, hands clasped.",
-   "Rotate the torso to one side, turning from the ribs, as pictured, then rotate to the other side.",
-   "Keep the hips still and move slowly; stop when the rotation comes from the arms instead of the trunk."
+   "Knees bent, torso back ~45°, long straight back, ball/dumbbell at chest.",
+   "Brace, rotate torso to one side, weight beside hip.",
+   "Return through centre under control.",
+   "Rotate to other side.",
+   "Alternate, knees still, chest lifted.",
+   "Tip: rotate ribs/torso — don't just swing arms."
   ],
-  "repRange": null
+  "repRange": null,
+  "aliases": [
+   "Russian Twist (medicine ball/dumbbell)"
+  ]
  },
  {
   "id": "sandbag-carry",
@@ -15243,11 +15171,18 @@
   ],
   "equipment": "Bodyweight, Mat",
   "instructions": [
-   "Lie on your side, legs straight and stacked, bottom arm supporting the head.",
-   "Lift the top leg up, leading with the heel, toes pointing forward.",
-   "Lower with control without letting the hips roll back."
+   "Lie on one side with legs straight and stacked, head resting on the lower arm.",
+   "Brace the core and keep the pelvis stacked and still.",
+   "Raise the top leg slowly to about 45 degrees, toe pointing forward.",
+   "Lower with control to the start.",
+   "Finish the side, then switch.",
+   "Tip: the pelvis must not roll back; the range stays small and controlled."
   ],
-  "repRange": null
+  "repRange": null,
+  "aliases": [
+   "Side Lying Leg Raise",
+   "Side Lying Hip Raise"
+  ]
  },
  {
   "id": "side-lying-hip-adduction-hold",
@@ -17276,24 +17211,6 @@
    "Lie chest-supported on the bench under the Smith bar, arms hanging straight.",
    "Row the bar toward the lower ribs, elbows back and shoulder blades together.",
    "Lower slowly to straight arms without lifting the chest off the bench."
-  ],
-  "repRange": null
- },
- {
-  "id": "ez-bar-lying-tricep-extension",
-  "name": "EZ-Bar Lying Tricep Extension",
-  "group": "TRICEPS",
-  "primaryMuscles": [
-   "triceps"
-  ],
-  "secondaryMuscles": [
-   "anterior deltoid"
-  ],
-  "equipment": "EZ bar, Flat bench",
-  "instructions": [
-   "Lie on the bench holding the EZ bar over the chest, upper arms still.",
-   "Bend only at the elbows, lowering the bar toward the forehead.",
-   "Extend back to straight arms without moving the upper arms."
   ],
   "repRange": null
  },

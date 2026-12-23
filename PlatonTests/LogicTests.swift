@@ -1955,7 +1955,9 @@ final class CombinedEndToEndTests: XCTestCase {
     /// spelling settled.
     func testCanonicalExerciseVocabulary() {
         let entries = ExerciseLibrary.loadAll()
-        XCTAssertEqual(entries.count, 797)
+        // Patch 498: 797 -> 792, five true duplicates merged
+        // into canonical entries (aliases below).
+        XCTAssertEqual(entries.count, 792)
         XCTAssertEqual(Set(entries.map(\.id)).count, entries.count)
         XCTAssertEqual(Set(entries.map(\.name)).count, entries.count)
         for entry in entries {
@@ -1971,6 +1973,20 @@ final class CombinedEndToEndTests: XCTestCase {
         }
         XCTAssertTrue(entries.contains { $0.name.hasPrefix("Palloff Press") })
         XCTAssertFalse(entries.contains { $0.name.hasPrefix("Pallof Press") })
+        // Patch 498: merged duplicate ids resolve to the
+        // canonical entry (history-safe), list once, and the
+        // old names still find the exercise in search.
+        XCTAssertEqual(
+            ExerciseLibrary.entry(forId: "ez-bar-lying-tricep-extension")?.id,
+            "skull-crusher-lying-ez-bar-triceps-extension")
+        XCTAssertEqual(
+            ExerciseLibrary.entry(forId: "side-lying-leg-raise")?.id,
+            "side-lying-hip-abduction")
+        XCTAssertFalse(entries.contains { $0.id == "ez-bar-lying-tricep-extension" })
+        XCTAssertTrue(ExerciseLibrary.search("EZ-Bar Lying Tricep Extension")
+            .contains { $0.id == "skull-crusher-lying-ez-bar-triceps-extension" })
+        XCTAssertNotNil(ThumbnailMap.artwork(forExerciseId: "ez-bar-lying-tricep-extension"))
+        XCTAssertNotNil(ThumbnailMap.artwork(forExerciseId: "pushdown-isometric"))
     }
 
     /// Patch 260: swap ranking — progressing same-equipment

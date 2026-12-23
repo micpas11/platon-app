@@ -13756,6 +13756,26 @@ struct ExerciseThumbnailView: View {
             loadFrame(fileName: equipment, requestedId: requestedId, subdirectory: "EquipmentThumbnails")
             return
         }
+        // Patch 498: no character frame and no distinctive
+        // machine picture — show the exercise's primary-muscle
+        // card instead of the plain glyph, so every library
+        // row carries a designed card (Michael, Dec 23: clean
+        // database, all cards). The muscle art reads as muscle
+        // art, never as the exercise pose (Patch 409/411
+        // lesson); character frames and equipment pictures
+        // above still win. Neck/recovery have no muscle card
+        // yet: the character figure shows. Custom exercises
+        // get the same treatment from their primary muscle.
+        if let entry = ExerciseLibrary.entry(forId: requestedId),
+           let primary = entry.primaryMuscles.first {
+            let assetName = muscleTileAssetName(for: primary)
+                ?? "character-figure-front"
+            if let muscleImage = UIImage(named: assetName) {
+                imageIsEquipment = true
+                image = muscleImage
+                return
+            }
+        }
         imageIsEquipment = false
         image = nil
     }

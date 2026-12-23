@@ -1134,11 +1134,6 @@
   "peak": "ez-bar-front-raise-peak.jpg",
   "start": "ez-bar-front-raise-start.jpg"
  },
- "ez-bar-lying-tricep-extension": {
-  "muscle": "Triceps",
-  "peak": "ez-bar-lying-tricep-extension-peak.jpg",
-  "start": "ez-bar-lying-tricep-extension-start.jpg"
- },
  "ez-bar-overhead-extension": {
   "muscle": "Core",
   "peak": "ez-bar-overhead-extension-peak.jpg",
@@ -3078,5 +3073,95 @@
   "muscle": "Biceps",
   "peak": "zottman-curl-peak.jpg",
   "start": "zottman-curl-start.jpg"
+ },
+ "light-overhead-press-isometric": {
+  "muscle": "Anterior Deltoid",
+  "peak": "ohp-peak.jpg",
+  "start": null
+ },
+ "towel-overhead-press-isometric": {
+  "muscle": "Anterior Deltoid",
+  "peak": "ohp-peak.jpg",
+  "start": null
+ },
+ "half-way-push-up-isometric": {
+  "muscle": "Pec Major",
+  "peak": "clap-push-ups-peak.jpg",
+  "start": null
+ },
+ "wall-push-isometric": {
+  "muscle": "Pec Major",
+  "peak": "clap-push-ups-peak.jpg",
+  "start": null
+ },
+ "leg-extensions-isometric": {
+  "muscle": "Quadriceps",
+  "peak": "leg-extension-peak.jpg",
+  "start": null
+ },
+ "pulldowns-isometric": {
+  "muscle": "Lats",
+  "peak": "lat-pulldown-peak.jpg",
+  "start": null
+ },
+ "preacher-curl-isometric": {
+  "muscle": "Biceps",
+  "peak": "preacher-curl-peak.jpg",
+  "start": null
+ },
+ "cable-curl-isometric": {
+  "muscle": "Biceps",
+  "peak": "cable-curl-peak.jpg",
+  "start": null
+ },
+ "light-bench-press-isometric": {
+  "muscle": "Pec Major",
+  "peak": "bench-press-peak.jpg",
+  "start": null
+ },
+ "heavy-bench-press-isometric": {
+  "muscle": "Pec Major",
+  "peak": "bench-press-peak.jpg",
+  "start": null
+ },
+ "overhead-extensions-isometric": {
+  "muscle": "Triceps",
+  "peak": "cable-overhead-tricep-extension-peak.jpg",
+  "start": null
+ },
+ "towel-overhead-extensions-isometric": {
+  "muscle": "Triceps",
+  "peak": "cable-overhead-tricep-extension-peak.jpg",
+  "start": null
+ },
+ "light-lateral-raise-isometric": {
+  "muscle": "Lateral Deltoid",
+  "peak": "lateral-raise-peak.jpg",
+  "start": null
+ },
+ "towel-lateral-raise-isometric": {
+  "muscle": "Lateral Deltoid",
+  "peak": "lateral-raise-peak.jpg",
+  "start": null
+ },
+ "lateral-raise-wall-push-isometric": {
+  "muscle": "Lateral Deltoid",
+  "peak": "lateral-raise-peak.jpg",
+  "start": null
+ },
+ "pull-ups-isometric": {
+  "muscle": "Lats",
+  "peak": "pull-up-peak.jpg",
+  "start": null
+ },
+ "pushdown-isometric": {
+  "muscle": "Triceps",
+  "peak": "tricep-pushdown-peak.jpg",
+  "start": null
+ },
+ "heavy-chest-machine-isometric": {
+  "muscle": "Pec Major",
+  "peak": "chest-press-machine-peak.jpg",
+  "start": null
  }
 }
