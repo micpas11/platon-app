@@ -1537,21 +1537,6 @@ enum MacroChartMetric: String, CaseIterable, Hashable {
     }
 }
 
-/// Volume-row metric (D21). Labels are assistant-chosen; the
-/// reference quotes `.pg-metric` geometry only.
-/// (Patch 457: Exercises segment removed at Michael's call.)
-enum MuscleMetric: String, CaseIterable, Hashable {
-    case volume
-    case sessions
-
-    var label: String {
-        switch self {
-        case .volume: return "Volume"
-        case .sessions: return "Sessions"
-        }
-    }
-}
-
 /// Day-starts with any logged activity under the uniform
 /// active-day rule (SM-5, Patch 31, assistant-decided uniform
 /// rule, identical in all Patch 31 workers' briefs): a day

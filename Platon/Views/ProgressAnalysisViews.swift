@@ -3465,23 +3465,15 @@ struct ExerciseProgressSectionView: View {
 /// card (Patch 59): weeknav, coverage pill, per-muscle set rows
 /// + pips, the character figure (Patch 430: shirtless, shorts
 /// kept, from Michael's character sheet; coverage glow masked
-/// to the artwork), the metric selector, and the
-/// per-workout metric rows. Own week/metric state, passed in as
-/// bindings from the destination page.
+/// to the artwork). Own week state, passed in as bindings
+/// from the destination page. (Patch 463: the Volume/
+/// Sessions selector and per-workout list below the figure
+/// removed whole at Michael's call.)
 struct MuscleFigureBlockView: View {
     var sessions: [WorkoutSession]
     var weekStart: WeekStart
     @Binding var weekOffset: Int
     @Binding var showBackFigure: Bool
-    @Binding var muscleMetric: MuscleMetric
-    /// Patch 306: per-workout metric rows cap at four.
-    @State private var showAllMetricRows = false
-
-    /// Patch 152 (W4-16): the unit preference for the volume
-    /// metric row; stored volumes stay lbs.
-    @Query private var profiles: [Profile]
-    private var isMetric: Bool { profiles.first?.unitsWeight == .kilograms }
-
     /// Patch 206 (F198): weighted coverage — primary muscle
     /// counts 1.0 per set, secondary 0.5 (the decided W-27
     /// weights), mapped through the canonical muscle names into
@@ -3563,33 +3555,6 @@ struct MuscleFigureBlockView: View {
         }
         let pct = Int((covered / Double(muscles.count) * 100).rounded())
         return (rows, counts, pct)
-    }
-
-    private var metricRows: [(workoutName: String, latestDate: Date, latestVolume: Double, sessionCount: Int)] {
-        var grouped: [String: [WorkoutSession]] = [:]
-        for session in sessions where !session.exercises.isEmpty && session.date.dayStart <= Date().dayStart {
-            grouped[session.workoutName, default: []].append(session)
-        }
-        return grouped.compactMap { name, group in
-            guard let latest = group.max(by: { $0.date < $1.date }) else { return nil }
-            return (
-                workoutName: name,
-                latestDate: latest.date,
-                latestVolume: latest.workingVolume,
-                sessionCount: group.count
-            )
-        }.sorted { $0.latestDate > $1.latestDate }
-    }
-
-    private func metricValue(for row: (workoutName: String, latestDate: Date, latestVolume: Double, sessionCount: Int)) -> String {
-        switch muscleMetric {
-        case .volume:
-            // Patch 152 (W4-16): the volume in the preference
-            // unit, via the existing `lbsToKg` helper.
-            let display = isMetric ? lbsToKg(row.latestVolume) : row.latestVolume
-            return "\(display.cleanNumber) \(isMetric ? "kg" : "lbs")·reps"
-        case .sessions: return "\(row.sessionCount) session\(row.sessionCount == 1 ? "" : "s")"
-        }
     }
 
     /// Patch 429/430: one soft glow per coverage bucket on
@@ -3780,40 +3745,6 @@ struct MuscleFigureBlockView: View {
                 .frame(maxWidth: .infinity)
             }
             .padding(.top, 6)
-            PlatonSegmentControl(
-                options: MuscleMetric.allCases,
-                selection: $muscleMetric,
-                fillsWidth: true
-                ) { $0.label }
-            .padding(.top, 12)
-            // Patch 306: newest four workouts until Show all.
-            ForEach(showAllMetricRows ? metricRows : Array(metricRows.prefix(4)), id: \.workoutName) { row in
-                VStack(alignment: .leading, spacing: 2) {
-                    HStack(alignment: .firstTextBaseline, spacing: 10) {
-                        Text(row.workoutName)
-                            .font(.system(size: PlatonType.body, weight: .semibold))
-                        Spacer()
-                        Text(metricValue(for: row))
-                            .font(.system(size: PlatonType.sub, weight: .semibold))
-                            .monospacedDigit()
-                            .foregroundStyle(PlatonColor.muted)
-                    }
-                    Text("Latest · \(row.latestDate, style: .date)")
-                        .font(.system(size: PlatonType.footnote, weight: .medium))
-                        .foregroundStyle(PlatonColor.muted)
-                }
-                .padding(.vertical, PlatonLayout.gap)
-                .overlay(alignment: .top) {
-                    Rectangle()
-                        .fill(PlatonColor.line)
-                        .frame(height: 1)
-                }
-            }
-            if metricRows.count > 4 {
-                AnalysisShowAllButton(isShowingAll: showAllMetricRows, totalCount: metricRows.count) {
-                    showAllMetricRows.toggle()
-                }
-            }
         }
     }
 }
@@ -3912,7 +3843,6 @@ struct WorkoutsAnalysisView: View {
 
     @State private var muscleWeekOffset = 0
     @State private var showBackFigure = false
-    @State private var muscleMetric: MuscleMetric = .volume
     @State private var historyExpanded = true
     @State private var recordsExpanded = true
     @State private var muscleExpanded = false
@@ -3975,8 +3905,7 @@ struct WorkoutsAnalysisView: View {
                         sessions: finished,
                         weekStart: profile?.weekStart ?? .monday,
                         weekOffset: $muscleWeekOffset,
-                        showBackFigure: $showBackFigure,
-                        muscleMetric: $muscleMetric
+                        showBackFigure: $showBackFigure
                     ))
                 ))
             }
