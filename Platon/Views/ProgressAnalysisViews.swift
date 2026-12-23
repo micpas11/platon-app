@@ -3627,30 +3627,30 @@ struct MuscleFigureBlockView: View {
         // fractions of the figure; bilateral muscles list both
         // sides under one bucket.
         let front: [(String, CGFloat, CGFloat, CGFloat, CGFloat)] = [
-            ("Shoulders", 0.220, 0.215, 0.150, 0.080),
-            ("Shoulders", 0.780, 0.215, 0.150, 0.080),
+            ("Shoulders", 0.235, 0.225, 0.150, 0.080),
+            ("Shoulders", 0.765, 0.225, 0.150, 0.080),
             ("Chest", 0.387, 0.259, 0.170, 0.076),
             ("Chest", 0.613, 0.259, 0.170, 0.076),
-            ("Biceps", 0.213, 0.318, 0.090, 0.130),
-            ("Biceps", 0.787, 0.318, 0.090, 0.130),
+            ("Biceps", 0.225, 0.325, 0.090, 0.130),
+            ("Biceps", 0.775, 0.325, 0.090, 0.130),
             ("Abs", 0.500, 0.377, 0.150, 0.140),
-            ("Quadriceps", 0.394, 0.661, 0.140, 0.150),
-            ("Quadriceps", 0.606, 0.661, 0.140, 0.150)
+            ("Quadriceps", 0.394, 0.685, 0.140, 0.150),
+            ("Quadriceps", 0.606, 0.685, 0.140, 0.150)
         ]
         let back: [(String, CGFloat, CGFloat, CGFloat, CGFloat)] = [
-            ("Shoulders", 0.220, 0.215, 0.150, 0.080),
-            ("Shoulders", 0.780, 0.215, 0.150, 0.080),
+            ("Shoulders", 0.235, 0.225, 0.150, 0.080),
+            ("Shoulders", 0.765, 0.225, 0.150, 0.080),
             ("Back", 0.500, 0.205, 0.200, 0.080),
             ("Back", 0.387, 0.333, 0.170, 0.190),
             ("Back", 0.613, 0.333, 0.170, 0.190),
-            ("Triceps", 0.213, 0.318, 0.090, 0.130),
-            ("Triceps", 0.787, 0.318, 0.090, 0.130),
+            ("Triceps", 0.225, 0.325, 0.090, 0.130),
+            ("Triceps", 0.775, 0.325, 0.090, 0.130),
             ("Glutes", 0.402, 0.524, 0.150, 0.105),
             ("Glutes", 0.598, 0.524, 0.150, 0.105),
-            ("Hamstrings", 0.402, 0.661, 0.140, 0.150),
-            ("Hamstrings", 0.598, 0.661, 0.140, 0.150),
-            ("Calves", 0.409, 0.813, 0.120, 0.150),
-            ("Calves", 0.591, 0.813, 0.120, 0.150)
+            ("Hamstrings", 0.402, 0.690, 0.140, 0.150),
+            ("Hamstrings", 0.598, 0.690, 0.140, 0.150),
+            ("Calves", 0.395, 0.800, 0.120, 0.150),
+            ("Calves", 0.605, 0.800, 0.120, 0.150)
         ]
         return (showBackFigure ? back : front).enumerated().compactMap { index, spot in
             let count = counts[spot.0] ?? 0
