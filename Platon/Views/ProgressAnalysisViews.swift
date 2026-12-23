@@ -3580,7 +3580,9 @@ struct MuscleFigureBlockView: View {
     }
 
     /// Patch 429/430: one soft glow per coverage bucket on
-    /// the visible figure side, in the 92x192 figure space.
+    /// the visible figure side. Patch 458: spots scale to
+    /// the figure's actual size (the 50/50 column), keeping
+    /// the same fractional centres on the artwork.
     /// Centres sit on the character artwork's muscles (the
     /// figure occupies x 0.122...0.878 of the canvas).
     /// Strength follows the bar but stays translucent over
@@ -3588,7 +3590,7 @@ struct MuscleFigureBlockView: View {
     /// target, volt once the target is met (matching
     /// `MuscleCoverageRowView`). Buckets with no sets draw
     /// nothing — the gap is the message.
-    private func coverageHeatSpots(counts: [String: Double]) -> [CoverageHeatSpot] {
+    private func coverageHeatSpots(counts: [String: Double], width: CGFloat, height: CGFloat) -> [CoverageHeatSpot] {
         // (bucket, centre x, centre y, width, height) as
         // fractions of the figure; bilateral muscles list both
         // sides under one bucket.
@@ -3624,10 +3626,10 @@ struct MuscleFigureBlockView: View {
             let fraction = min(1, count / 10)
             return CoverageHeatSpot(
                 id: index,
-                x: spot.1 * 92,
-                y: spot.2 * 192,
-                width: spot.3 * 92,
-                height: spot.4 * 192,
+                x: spot.1 * width,
+                y: spot.2 * height,
+                width: spot.3 * width,
+                height: spot.4 * height,
                 strength: 0.12 + 0.38 * fraction,
                 color: count >= 10 ? PlatonColor.volt : PlatonColor.accent
             )
@@ -3680,7 +3682,13 @@ struct MuscleFigureBlockView: View {
                 .font(.system(size: PlatonType.footnote, weight: .medium))
                 .foregroundStyle(PlatonColor.muted)
                 .padding(.top, PlatonLayout.gapRow)
-            HStack(alignment: .top, spacing: 6) {
+            // Patch 458 (mockup C, Michael's pick Dec 22,
+            // 2026): 50/50 split — bars take the left half,
+            // the character fills the right half at the
+            // artwork's own aspect ratio. Bars, numbers,
+            // glow and flip are unchanged; only the figure
+            // size/placement moved.
+            HStack(alignment: .top, spacing: PlatonLayout.margin) {
                 VStack(alignment: .leading, spacing: 0) {
                     if blockCoverage.rows.isEmpty {
                         Text("No sets logged this week — finish workouts and coverage builds from them.")
@@ -3693,7 +3701,8 @@ struct MuscleFigureBlockView: View {
                         }
                     }
                 }
-                VStack(spacing: 2) {
+                .frame(maxWidth: .infinity, alignment: .leading)
+                VStack(alignment: .trailing, spacing: 2) {
                     // Patch 429/430: the figure carries the
                     // coverage itself — each muscle bucket
                     // glows on the character at the strength
@@ -3712,15 +3721,21 @@ struct MuscleFigureBlockView: View {
                               : "character-figure-front")
                             .resizable()
                             .scaledToFit()
-                        ZStack {
-                            ForEach(coverageHeatSpots(counts: blockCoverage.counts), id: \.id) { spot in
-                                Ellipse()
-                                    .fill(spot.color.opacity(spot.strength))
-                                    .frame(width: spot.width, height: spot.height)
-                                    .position(x: spot.x, y: spot.y)
+                        GeometryReader { geo in
+                            ZStack {
+                                ForEach(coverageHeatSpots(counts: blockCoverage.counts, width: geo.size.width, height: geo.size.height), id: \.id) { spot in
+                                    Ellipse()
+                                        .fill(spot.color.opacity(spot.strength))
+                                        .frame(width: spot.width, height: spot.height)
+                                        .position(x: spot.x, y: spot.y)
+                                }
                             }
+                            .frame(width: geo.size.width, height: geo.size.height)
+                            // Blur scales with the figure so
+                            // the glow stays as soft as it was
+                            // at 92pt wide (radius 3 there).
+                            .blur(radius: geo.size.width / 92 * 3)
                         }
-                        .blur(radius: 3)
                         .mask(
                             Image(showBackFigure
                                   ? "character-figure-back"
@@ -3729,7 +3744,8 @@ struct MuscleFigureBlockView: View {
                                 .scaledToFit()
                         )
                     }
-                    .frame(width: 92, height: 192)
+                    .aspectRatio(92.0 / 192.0, contentMode: .fit)
+                    .frame(maxWidth: .infinity)
                     HStack(spacing: 6) {
                         Text(showBackFigure ? "BACK" : "FRONT")
                             .font(.system(size: PlatonType.micro, weight: .bold))
@@ -3752,7 +3768,7 @@ struct MuscleFigureBlockView: View {
                         .accessibilityLabel(showBackFigure ? "Show front figure" : "Show back figure")
                     }
                 }
-                .frame(width: 92)
+                .frame(maxWidth: .infinity)
             }
             .padding(.top, 6)
             PlatonSegmentControl(
@@ -3823,6 +3839,7 @@ private struct MuscleCoverageRowView: View {
                 Text(name)
                     .font(.system(size: PlatonType.body, weight: .semibold))
                     .lineLimit(1)
+                    .minimumScaleFactor(0.85)
                 Spacer(minLength: 0)
                 if targetMet {
                     Image(systemName: "checkmark.circle.fill")
