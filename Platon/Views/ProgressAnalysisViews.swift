@@ -716,37 +716,52 @@ struct AnalysisShowAllButton: View {
 /// when open, so the page opens calm instead of showing
 /// every chart, figure, and list at once. Content is an
 /// `AnyView` section boundary (stack-depth rule).
+/// Patch 466 (Michael, Dec 22, 2026): `alwaysExpanded`
+/// sections keep the same header with no chevron and no
+/// tap — the content is simply always there (Muscle
+/// Coverage; he should not have to open it every time).
 struct AnalysisSectionDisclosure: View {
     var title: String
     var summary: String
     @Binding var isExpanded: Bool
+    var alwaysExpanded: Bool = false
     var content: AnyView
+
+    private func header(showChevron: Bool) -> some View {
+        HStack(spacing: PlatonLayout.gapRow) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
+                    .platonEyebrow()
+                Text(summary)
+                    .font(.system(size: PlatonType.sub, weight: .medium))
+                    .foregroundStyle(PlatonColor.muted)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            if showChevron {
+                Image(systemName: "chevron.down")
+                    .font(.system(size: PlatonLayout.glyphChevron, weight: .semibold))
+                    .foregroundStyle(PlatonColor.faint)
+                    .rotationEffect(.degrees(isExpanded ? 180 : 0))
+            }
+        }
+        .frame(minHeight: PlatonLayout.hitTarget)
+        .contentShape(Rectangle())
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: PlatonLayout.gap) {
-            Button { isExpanded.toggle() } label: {
-                HStack(spacing: PlatonLayout.gapRow) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(title)
-                            .platonEyebrow()
-                        Text(summary)
-                            .font(.system(size: PlatonType.sub, weight: .medium))
-                            .foregroundStyle(PlatonColor.muted)
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.8)
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    Image(systemName: "chevron.down")
-                        .font(.system(size: PlatonLayout.glyphChevron, weight: .semibold))
-                        .foregroundStyle(PlatonColor.faint)
-                        .rotationEffect(.degrees(isExpanded ? 180 : 0))
+            if alwaysExpanded {
+                header(showChevron: false)
+            } else {
+                Button { isExpanded.toggle() } label: {
+                    header(showChevron: true)
                 }
-                .frame(minHeight: PlatonLayout.hitTarget)
-                .contentShape(Rectangle())
+                .buttonStyle(.plain)
+                .accessibilityValue(isExpanded ? "Expanded" : "Collapsed")
             }
-            .buttonStyle(.plain)
-            .accessibilityValue(isExpanded ? "Expanded" : "Collapsed")
-            if isExpanded {
+            if alwaysExpanded || isExpanded {
                 content
             }
         }
@@ -3461,6 +3476,24 @@ struct ExerciseProgressSectionView: View {
 
 // MARK: - Muscle coverage (MUSCLE COVERAGE)
 
+/// Patch 466 (Michael, Dec 22, 2026): Muscle Coverage
+/// counts from Monday, always — "it should come from the
+/// start of the week. so monday, it might be pulling from
+/// last week." The window no longer follows the profile
+/// week-start setting or the locale calendar's week
+/// numbering: plain weekday arithmetic back to Monday
+/// (weekday 2), then whole weeks back for `weekOffset`.
+/// Tue Dec 22, 2026 counts Mon Dec 21 – Sun Dec 27;
+/// nothing from the week before can leak in.
+private func muscleCoverageWeekStart(weekOffset: Int, today: Date = Date()) -> Date {
+    let calendar = Calendar.current
+    let dayStart = calendar.startOfDay(for: today)
+    let weekday = calendar.component(.weekday, from: dayStart) // 1 = Sunday ... 7 = Saturday
+    let daysBackToMonday = (weekday + 5) % 7
+    let monday = calendar.date(byAdding: .day, value: -daysBackToMonday, to: dayStart) ?? dayStart
+    return calendar.date(byAdding: .day, value: -weekOffset * 7, to: monday) ?? monday
+}
+
 /// The muscle figure block, moved verbatim from the expanded
 /// card (Patch 59): weeknav, coverage pill, per-muscle set rows
 /// + pips, the character figure (Patch 430: shirtless, shorts
@@ -3471,7 +3504,6 @@ struct ExerciseProgressSectionView: View {
 /// removed whole at Michael's call.)
 struct MuscleFigureBlockView: View {
     var sessions: [WorkoutSession]
-    var weekStart: WeekStart
     @Binding var weekOffset: Int
     @Binding var showBackFigure: Bool
     /// Patch 206 (F198): weighted coverage — primary muscle
@@ -3506,9 +3538,8 @@ struct MuscleFigureBlockView: View {
     private var coverage: (rows: [(name: String, count: Double)], counts: [String: Double], pct: Int) {
         let muscles = ["Chest", "Back", "Shoulders", "Biceps", "Triceps", "Quadriceps", "Hamstrings", "Glutes", "Calves", "Abs"]
         var counts: [String: Double] = Dictionary(uniqueKeysWithValues: muscles.map { ($0, 0.0) })
-        let weekStartDate = Calendar.current.startOfWeek(for: Date(), weekStart: weekStart)
-        guard let start = Calendar.current.date(byAdding: .day, value: -weekOffset * 7, to: weekStartDate),
-              let end = Calendar.current.date(byAdding: .day, value: 7, to: start) else { return ([], [:], 0) }
+        let start = muscleCoverageWeekStart(weekOffset: weekOffset)
+        guard let end = Calendar.current.date(byAdding: .day, value: 7, to: start) else { return ([], [:], 0) }
         for session in sessions where session.date >= start && session.date < end
             && session.date.dayStart <= Date().dayStart {
             for exercise in session.exercises {
@@ -3517,17 +3548,37 @@ struct MuscleFigureBlockView: View {
                     $0.isComplete && ($0.type == .working || $0.type == .drop)
                 }.count)
                 guard sets > 0 else { continue }
+                // Patch 466: one set counts once per muscle
+                // group. Several canonical names land in the
+                // same bucket — a shoulder press lists
+                // anterior + lateral deltoid as primaries and
+                // both are "Shoulders", so the old loop paid
+                // the full set count twice (a lateral raise
+                // paid ½ + ½ from its two secondary delt
+                // heads). That is how Shoulders read 19.5
+                // sets on a Tuesday. Shares are gathered per
+                // bucket first, then capped at the best
+                // weight the exercise gives that bucket:
+                // primary 1, else secondary ½ — exactly what
+                // the "Weighted sets" label promises. A slash
+                // composite across two buckets still splits.
+                var bucketShares: [String: Double] = [:]
+                var bucketBestWeight: [String: Double] = [:]
                 for (names, weight) in [(entry.primaryMuscles, 1.0), (entry.secondaryMuscles, 0.5)] {
                     for raw in names {
                         let canonical = canonicalMuscleNames(for: raw)
                         guard !canonical.isEmpty else { continue }
-                        let each = sets * weight / Double(canonical.count)
+                        let each = weight / Double(canonical.count)
                         for name in canonical {
                             if let bucket = coverageBucket(forCanonical: name) {
-                                counts[bucket, default: 0] += each
+                                bucketShares[bucket, default: 0] += each
+                                bucketBestWeight[bucket] = max(bucketBestWeight[bucket] ?? 0, weight)
                             }
                         }
                     }
+                }
+                for (bucket, share) in bucketShares {
+                    counts[bucket, default: 0] += sets * min(share, bucketBestWeight[bucket] ?? share)
                 }
             }
         }
@@ -3867,14 +3918,14 @@ private struct MuscleCoverageRowView: View {
 
 /// Patch 306: collapsible summary sections instead of
 /// everything expanded at once ("too much going on").
-/// History and Personal Records open by default; Muscle
-/// Coverage starts as one summary row and opens on tap.
+/// History and Personal Records open by default. Patch 466
+/// (Michael, Dec 22, 2026): Muscle Coverage is always
+/// expanded — no tap to open it.
 /// Order: HISTORY, PERSONAL RECORDS, MUSCLE COVERAGE.
 /// (Patch 456: Volume Trend removed at Michael's call.)
 /// Each section is an AnyView boundary (stack-depth rule).
 struct WorkoutsAnalysisView: View {
     @Query(sort: \WorkoutSession.date, order: .reverse) private var sessions: [WorkoutSession]
-    @Query private var profiles: [Profile]
 
     var onOpenExerciseHistory: (String, String) -> Void
 
@@ -3882,9 +3933,19 @@ struct WorkoutsAnalysisView: View {
     @State private var showBackFigure = false
     @State private var historyExpanded = true
     @State private var recordsExpanded = true
-    @State private var muscleExpanded = false
 
-    private var profile: Profile? { profiles.first }
+    /// Patch 466: the exact Monday–Sunday window the
+    /// coverage counts, named in the section summary so
+    /// "this week" is never a guess ("Mon, Dec 21 – Sun,
+    /// Dec 27 · target 10 sets per muscle").
+    private var muscleWeekSummary: String {
+        let start = muscleCoverageWeekStart(weekOffset: muscleWeekOffset)
+        let end = Calendar.current.date(byAdding: .day, value: 6, to: start) ?? start
+        let label = { (date: Date) in
+            date.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day())
+        }
+        return "\(label(start)) – \(label(end)) · target 10 sets per muscle"
+    }
 
     private var finishedSessions: [WorkoutSession] {
         // Patch 206 (F156/F192): empty and future-dated sessions
@@ -3936,11 +3997,11 @@ struct WorkoutsAnalysisView: View {
                 ))
                 AnyView(AnalysisSectionDisclosure(
                     title: "MUSCLE COVERAGE",
-                    summary: "\(muscleWeekOffset == 0 ? "This week" : "Last week") · target 10 sets per muscle",
-                    isExpanded: $muscleExpanded,
+                    summary: muscleWeekSummary,
+                    isExpanded: .constant(true),
+                    alwaysExpanded: true,
                     content: AnyView(MuscleFigureBlockView(
                         sessions: finished,
-                        weekStart: profile?.weekStart ?? .monday,
                         weekOffset: $muscleWeekOffset,
                         showBackFigure: $showBackFigure
                     ))
