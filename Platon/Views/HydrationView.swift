@@ -2,6 +2,137 @@ import SwiftUI
 import SwiftData
 import UIKit
 
+/// Patch 485 (mockup A): the Hydration hero bottle. The
+/// water rises with the day's total toward the goal, with a
+/// wave at the surface; aqua under goal, volt at goal (the
+/// caller picks the colour). Drawn, no asset — cap, neck,
+/// shoulders and body are one outline shape, the water is
+/// clipped inside it.
+private struct HydrationBottleView: View {
+    /// 0...1 of the goal, clamped by the caller.
+    var fraction: Double
+    var fillColor: Color
+
+    var body: some View {
+        GeometryReader { geo in
+            let w = geo.size.width
+            let h = geo.size.height
+            ZStack(alignment: .top) {
+                // Bottle glass.
+                HydrationBottleShape()
+                    .fill(PlatonColor.remainder)
+                // Water, clipped to the glass.
+                ZStack {
+                    HydrationWaterShape(fraction: fraction)
+                        .fill(fillColor)
+                    if fraction > 0.04 {
+                        Circle()
+                            .fill(Color.white.opacity(0.75))
+                            .frame(width: 6, height: 6)
+                            .position(x: w * 0.36, y: h - 12)
+                        Circle()
+                            .fill(Color.white.opacity(0.75))
+                            .frame(width: 4, height: 4)
+                            .position(x: w * 0.58, y: h - 20)
+                    }
+                }
+                .clipShape(HydrationBottleShape())
+                // Glass highlight down the left side.
+                Capsule()
+                    .fill(Color.white.opacity(0.35))
+                    .frame(width: 7, height: h * 0.52)
+                    .position(x: w * 0.20, y: h * 0.56)
+                // Cap with ridges.
+                ZStack {
+                    RoundedRectangle(cornerRadius: 5)
+                        .fill(PlatonColor.accent)
+                    HStack(spacing: 5) {
+                        ForEach(0..<5, id: \.self) { _ in
+                            Capsule()
+                                .fill(Color.white.opacity(0.55))
+                                .frame(width: 2.5, height: 11)
+                        }
+                    }
+                }
+                .frame(width: 40, height: 18)
+            }
+        }
+    }
+}
+
+/// Bottle outline: neck under the cap, shoulders flaring to
+/// the body, rounded bottom corners. Proportions of the
+/// frame, so any size draws the same bottle.
+private struct HydrationBottleShape: Shape {
+    func path(in rect: CGRect) -> Path {
+        let w = rect.width
+        let h = rect.height
+        var path = Path()
+        // Neck left, under the cap.
+        path.move(to: CGPoint(x: w * 0.36, y: h * 0.09))
+        // Left shoulder out to the body.
+        path.addQuadCurve(
+            to: CGPoint(x: w * 0.05, y: h * 0.27),
+            control: CGPoint(x: w * 0.34, y: h * 0.20)
+        )
+        // Left side down to the bottom corner.
+        path.addLine(to: CGPoint(x: w * 0.05, y: h - 16))
+        path.addQuadCurve(
+            to: CGPoint(x: w * 0.05 + 16, y: h),
+            control: CGPoint(x: w * 0.05, y: h)
+        )
+        // Bottom, then the right corner up.
+        path.addLine(to: CGPoint(x: w * 0.95 - 16, y: h))
+        path.addQuadCurve(
+            to: CGPoint(x: w * 0.95, y: h - 16),
+            control: CGPoint(x: w * 0.95, y: h)
+        )
+        // Right side and shoulder back to the neck.
+        path.addLine(to: CGPoint(x: w * 0.95, y: h * 0.27))
+        path.addQuadCurve(
+            to: CGPoint(x: w * 0.64, y: h * 0.09),
+            control: CGPoint(x: w * 0.66, y: h * 0.20)
+        )
+        path.closeSubpath()
+        return path
+    }
+}
+
+/// The water inside the bottle: a sine wave surface at the
+/// height the fraction earns. Full (fraction 1) reaches the
+/// neck under the cap; empty draws nothing visible.
+private struct HydrationWaterShape: Shape {
+    var fraction: Double
+
+    var animatableData: Double {
+        get { fraction }
+        set { fraction = newValue }
+    }
+
+    func path(in rect: CGRect) -> Path {
+        let w = rect.width
+        let h = rect.height
+        let clamped = min(1, max(0, fraction))
+        // The cap and neck stay dry: water tops out just
+        // under the cap at the goal.
+        let topLimit = h * 0.10
+        let surfaceY = topLimit + (1 - clamped) * (h - topLimit)
+        var path = Path()
+        path.move(to: CGPoint(x: 0, y: surfaceY))
+        let steps = 24
+        for step in 1...steps {
+            let x = w * CGFloat(step) / CGFloat(steps)
+            let wave = CGFloat(sin(Double(step) / Double(steps) * Double.pi * 2)) * 2.5
+            path.addLine(to: CGPoint(x: x, y: surfaceY + wave))
+        }
+        path.addLine(to: CGPoint(x: w, y: h))
+        path.addLine(to: CGPoint(x: 0, y: h))
+        path.closeSubpath()
+        return path
+    }
+}
+
+
 /// One entry of the bundled drink catalogue. Patch 115: the
 /// catalogue itself lives in the SQLite database
 /// (`foods.sqlite`, `drinks` table) and loads through
@@ -550,34 +681,24 @@ struct HydrationView: View {
                                 }
                                 .buttonStyle(.plain)
                             }
-                            // Patch 481 (mockup 9A): big
-                            // progress ring fills the hero —
-                            // total and caption inside it.
+                            // Patch 485 (mockup A, his pick):
+                            // a water bottle that fills up
+                            // replaces the Patch 481/484 ring —
+                            // bottle left, stats right (total,
+                            // oz to go, % of goal). Same hero
+                            // area height, so the card still
+                            // matches Nutrition and Drinks
+                            // still starts where Meals starts.
                             // Aqua under goal, volt at goal,
-                            // same fill rule as the old bar.
-                            // Patch 484 (mockup A): ring 190 ->
-                            // 172 so it fits Nutrition's card
-                            // height (the 16pt stroke draws
-                            // 8pt outside the frame, so the
-                            // visible ring is 188), centred in
-                            // the space under the 44pt header
-                            // row — equal room above and below
-                            // instead of sitting low in the
-                            // card. Area height is the shared
-                            // hero height minus card padding
-                            // and the header row.
-                            ZStack {
-                                Circle()
-                                    .stroke(PlatonColor.remainder, lineWidth: 16)
-                                Circle()
-                                    .trim(from: 0, to: snap.goalOz > 0 ? min(1, snap.totalOz / snap.goalOz) : 0)
-                                    .stroke(
-                                        snap.totalOz >= snap.goalOz ? PlatonColor.volt : PlatonColor.aqua,
-                                        style: StrokeStyle(lineWidth: 16, lineCap: .round)
-                                    )
-                                    .rotationEffect(.degrees(-90))
-                                    .animation(PlatonMotion.spring, value: snap.totalOz)
-                                VStack(spacing: 2) {
+                            // same fill rule as the ring.
+                            HStack(spacing: 24) {
+                                HydrationBottleView(
+                                    fraction: snap.goalOz > 0 ? min(1, snap.totalOz / snap.goalOz) : 0,
+                                    fillColor: snap.totalOz >= snap.goalOz ? PlatonColor.volt : PlatonColor.aqua
+                                )
+                                .frame(width: 96, height: 180)
+                                .animation(PlatonMotion.spring, value: snap.totalOz)
+                                VStack(alignment: .leading, spacing: 6) {
                                     HStack(alignment: .lastTextBaseline, spacing: 4) {
                                         Text("\(hydrationOzDisplayText(snap.totalOz))")
                                             .font(.system(size: PlatonType.hero, weight: .bold).monospacedDigit())
@@ -591,11 +712,17 @@ struct HydrationView: View {
                                             .foregroundStyle(PlatonColor.muted)
                                     }
                                     Text(snap.goalCaption)
-                                        .font(.system(size: PlatonType.caption, weight: .semibold))
+                                        .font(.system(size: PlatonType.body, weight: .semibold))
                                         .foregroundStyle(snap.ozOverRounded > 0 ? PlatonColor.amber : PlatonColor.muted)
+                                    PlatonChip(
+                                        text: "\(snap.goalOz > 0 ? Int((snap.totalOz / snap.goalOz * 100).rounded()) : 0)% of goal",
+                                        color: snap.totalOz >= snap.goalOz ? PlatonColor.volt : PlatonColor.accent,
+                                        background: PlatonColor.linkSoft
+                                    )
                                 }
+                                Spacer()
                             }
-                            .frame(width: 172, height: 172)
+                            .padding(.leading, 8)
                             .frame(
                                 maxWidth: .infinity,
                                 height: PlatonLayout.tabHeroCardHeight
