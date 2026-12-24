@@ -9060,7 +9060,10 @@ struct LiveWorkoutView: View {
         previous: [LoggedSet], previousDate: Date?
     ) -> (label: String, target: Int)? {
         guard let profile, let range = defaultRepRange(for: entry) else { return nil }
-        let phase = currentMesoPhase()
+        // Patch 501.1: named mesoPhase, not phase — a local
+        // `phase` shadows the global phase(startDate:today:)
+        // function called below (compile error Dec 24, 2026).
+        let mesoPhase = currentMesoPhase()
         // Patch 500: demonstrated performance caps the
         // scaled target downward (see
         // `mesocycleRampTargetAdjusted`). Previous best is
@@ -9081,7 +9084,7 @@ struct LiveWorkoutView: View {
             return previousDay >= Calendar.current.startOfDay(for: weekStart)
                 && previousDay <= Calendar.current.startOfDay(for: date)
         }()
-        if phase == .deload {
+        if mesoPhase == .deload {
             let raw = singleRepTarget(
                 baselineBestReps: scaledBaselineBestReps, repRange: range,
                 repsPct: profile.mesocycleDeloadRepsPct)
@@ -9090,7 +9093,7 @@ struct LiveWorkoutView: View {
                 demonstratedBestReps: demonstratedBestReps,
                 demonstratedInSameWeek: demonstratedInSameWeek))
         }
-        if let rampPct = mesocycleRampPct(profile: profile, phase: phase) {
+        if let rampPct = mesocycleRampPct(profile: profile, phase: mesoPhase) {
             // Patch 420: ramp-end/peak target = baseline + 1
             // rep overload term, so following targets
             // progresses cycle to cycle.
