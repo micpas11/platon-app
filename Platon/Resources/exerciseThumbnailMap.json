@@ -1264,6 +1264,11 @@
   "peak": "dumbbell-push-press-peak.jpg",
   "start": "dumbbell-push-press-start.jpg"
  },
+ "dumbbell-reverse-lunge": {
+  "muscle": "Quadriceps",
+  "peak": "reverse-lunge-peak.jpg",
+  "start": "reverse-lunge-start.jpg"
+ },
  "dumbbell-reverse-wrist-curl": {
   "muscle": "Forearms",
   "peak": "db-reverse-wrist-curl-peak.jpg",
@@ -2379,6 +2384,46 @@
   "peak": "pendlay-row-peak.jpg",
   "start": "pendlay-row-start.jpg"
  },
+ "pigeon-stretch": {
+  "muscle": "Flexibility",
+  "peak": "pigeon-stretch-main.jpg",
+  "start": null
+ },
+ "pike-push-up": {
+  "muscle": "Anterior Deltoid",
+  "peak": "pike-push-ups-peak.jpg",
+  "start": "pike-push-ups-start.jpg"
+ },
+ "pilates-kneeling-side-kick": {
+  "muscle": "Obliques",
+  "peak": "pilates-kneeling-side-kick-peak.jpg",
+  "start": "pilates-kneeling-side-kick-start.jpg"
+ },
+ "pilates-leg-pull-back": {
+  "muscle": "Core",
+  "peak": "pilates-leg-pull-back-peak.jpg",
+  "start": "pilates-leg-pull-back-start.jpg"
+ },
+ "pilates-leg-pull-front": {
+  "muscle": "Core",
+  "peak": "pilates-leg-pull-front-peak.jpg",
+  "start": "pilates-leg-pull-front-start.jpg"
+ },
+ "pilates-roll-down": {
+  "muscle": "Rectus Abdominis",
+  "peak": "pilates-roll-down-peak.jpg",
+  "start": "pilates-roll-down-start.jpg"
+ },
+ "pilates-roll-over": {
+  "muscle": "Rectus Abdominis",
+  "peak": "pilates-roll-over-peak.jpg",
+  "start": "pilates-roll-over-start.jpg"
+ },
+ "pilates-saw": {
+  "muscle": "Obliques",
+  "peak": "pilates-saw-peak.jpg",
+  "start": "pilates-saw-start.jpg"
+ },
  "pilates-side-bend": {
   "muscle": "Obliques",
   "peak": "pilates-side-bend-peak.jpg",
@@ -2459,6 +2504,11 @@
   "peak": "plyo-push-up-peak.jpg",
   "start": "plyo-push-up-start.jpg"
  },
+ "pogo-jump": {
+  "muscle": "Calves",
+  "peak": "pogo-jump-main.jpg",
+  "start": null
+ },
  "preacher-curl-barbell": {
   "muscle": "Biceps",
   "peak": "barbell-preacher-curl-peak.jpg",
@@ -2504,20 +2554,70 @@
   "peak": "lat-pulldown-peak.jpg",
   "start": null
  },
+ "puppy-pose": {
+  "muscle": "Flexibility",
+  "peak": "puppy-pose-main.jpg",
+  "start": null
+ },
+ "push-jerk": {
+  "muscle": "Anterior Deltoid",
+  "peak": "push-jerk-peak.jpg",
+  "start": "push-jerk-start.jpg"
+ },
+ "push-press-barbell": {
+  "muscle": "Anterior Deltoid",
+  "peak": "push-press-peak.jpg",
+  "start": "push-press-start.jpg"
+ },
  "push-up-bodyweight": {
   "muscle": "Pec Major",
-  "peak": "clap-push-ups-peak.jpg",
-  "start": "clap-push-ups-start.jpg"
+  "peak": "push-up-peak.jpg",
+  "start": "push-up-start.jpg"
  },
  "pushdown-isometric": {
   "muscle": "Triceps",
   "peak": "tricep-pushdown-peak.jpg",
   "start": null
  },
+ "pyramid-pose": {
+  "muscle": "Flexibility",
+  "peak": "pyramid-pose-main.jpg",
+  "start": null
+ },
+ "rack-pull-barbell": {
+  "muscle": "Spinal Erectors",
+  "peak": "rack-pull-peak.jpg",
+  "start": "rack-pull-start.jpg"
+ },
+ "rear-delt-fly": {
+  "muscle": "Posterior Deltoid",
+  "peak": "rear-delt-fly-peak.jpg",
+  "start": "rear-delt-fly-start.jpg"
+ },
+ "reclined-butterfly": {
+  "muscle": "Flexibility",
+  "peak": "reclined-butterfly-main.jpg",
+  "start": null
+ },
+ "renegade-row": {
+  "muscle": "Lats",
+  "peak": "renegade-row-peak.jpg",
+  "start": "renegade-row-start.jpg"
+ },
  "resistance-band-pull-apart": {
   "muscle": "Posterior Deltoid",
   "peak": "band-pull-apart-peak.jpg",
   "start": "band-pull-apart-start.jpg"
+ },
+ "reverse-crunch-bodyweight": {
+  "muscle": "Rectus Abdominis",
+  "peak": "reverse-crunches-peak.jpg",
+  "start": "reverse-crunches-start.jpg"
+ },
+ "reverse-curl-barbell": {
+  "muscle": "Brachioradialis",
+  "peak": "reverse-curl-peak.jpg",
+  "start": "reverse-curl-start.jpg"
  },
  "reverse-curl-ez-bar": {
   "muscle": "Brachioradialis",
@@ -2529,10 +2629,30 @@
   "peak": "db-reverse-curl-peak.jpg",
   "start": "db-reverse-curl-start.jpg"
  },
+ "reverse-grip-bent-over-row": {
+  "muscle": "Lats",
+  "peak": "reverse-grip-bent-over-row-peak.jpg",
+  "start": "reverse-grip-bent-over-row-start.jpg"
+ },
+ "reverse-grip-lat-pulldown": {
+  "muscle": "Lats",
+  "peak": "reverse-grip-lat-pulldown-peak.jpg",
+  "start": "reverse-grip-lat-pulldown-start.jpg"
+ },
+ "reverse-hyperextension": {
+  "muscle": "Glutes",
+  "peak": "reverse-hyperextension-peak.jpg",
+  "start": "reverse-hyperextension-start.jpg"
+ },
  "reverse-lunges": {
   "muscle": "Quadriceps",
   "peak": "bodyweight-reverse-lunge-peak.jpg",
   "start": "bodyweight-reverse-lunge-start.jpg"
+ },
+ "reverse-nordic-curl": {
+  "muscle": "Quadriceps",
+  "peak": "reverse-nordic-curl-peak.jpg",
+  "start": "reverse-nordic-curl-start.jpg"
  },
  "reverse-pec-deck-fly-machine": {
   "muscle": "Posterior Deltoid",
@@ -2542,6 +2662,11 @@
  "reverse-plank": {
   "muscle": "Core",
   "peak": "reverse-plank-main.jpg",
+  "start": null
+ },
+ "reverse-plank-dips": {
+  "muscle": "Core",
+  "peak": "reverse-plank-dips-peak.jpg",
   "start": null
  },
  "reverse-tabletop-hip-pulses": {

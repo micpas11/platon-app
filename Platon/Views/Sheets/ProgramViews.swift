@@ -2784,7 +2784,9 @@ struct ProgramDayEditorView: View {
                         exerciseKebabButton(index: index)
                         Button("+ Note") {
                             withAnimation(PlatonMotion.spring) {
-                                expandedNoteIds.insert(exercise.id)
+                                // formUnion returns Void; insert's
+                                // result was unused (Patch 507).
+                                expandedNoteIds.formUnion([exercise.id])
                             }
                         }
                         .font(.system(size: PlatonType.sub, weight: .semibold))

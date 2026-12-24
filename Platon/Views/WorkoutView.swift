@@ -6102,7 +6102,7 @@ struct LiveWorkoutView: View {
         let futureLinks = ExerciseReorder.relinkedAfterRemoval(
             linkedWithNext: exercises.map(\.isSupersetWithNext),
             keptIndices: futureExercises.map(\.index))
-        var newRows: [ProgramExercise] = futureExercises.enumerated().map { position, pair in
+        let newRows: [ProgramExercise] = futureExercises.enumerated().map { position, pair in
             let live = pair.live
             let claim = oldRows.indices.first {
                 !claimed.contains($0) && oldRows[$0].exerciseId == live.exerciseId

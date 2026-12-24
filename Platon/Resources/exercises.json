@@ -18236,5 +18236,416 @@
    "Return slowly to the start position and repeat."
   ],
   "repRange": null
+ },
+ {
+  "id": "pigeon-stretch",
+  "name": "Pigeon Stretch",
+  "group": "RECOVERY",
+  "primaryMuscles": [
+   "flexibility"
+  ],
+  "secondaryMuscles": [
+   "glutes",
+   "hip flexors"
+  ],
+  "equipment": "Bodyweight, Mat",
+  "instructions": [
+   "Move into the pigeon stretch as pictured, easing in without forcing the range.",
+   "Hold where a gentle stretch is felt, breathing steadily.",
+   "Come out slowly and repeat on the other side if needed."
+  ],
+  "repRange": null
+ },
+ {
+  "id": "pilates-kneeling-side-kick",
+  "name": "Pilates Kneeling Side Kick",
+  "group": "ABS / CORE",
+  "primaryMuscles": [
+   "obliques"
+  ],
+  "secondaryMuscles": [
+   "gluteus medius",
+   "core"
+  ],
+  "equipment": "Bodyweight, Mat",
+  "instructions": [
+   "Set up for the pilates kneeling side kick as pictured, braced through the trunk.",
+   "Move through the full range shown under control, without swinging.",
+   "Return slowly to the start position and repeat."
+  ],
+  "repRange": null
+ },
+ {
+  "id": "pilates-leg-pull-back",
+  "name": "Pilates Leg Pull Back",
+  "group": "ABS / CORE",
+  "primaryMuscles": [
+   "core"
+  ],
+  "secondaryMuscles": [
+   "glutes",
+   "hamstrings",
+   "shoulders"
+  ],
+  "equipment": "Bodyweight, Mat",
+  "instructions": [
+   "Set up for the pilates leg pull back as pictured, braced through the trunk.",
+   "Move through the full range shown under control, without swinging.",
+   "Return slowly to the start position and repeat."
+  ],
+  "repRange": null
+ },
+ {
+  "id": "pilates-leg-pull-front",
+  "name": "Pilates Leg Pull Front",
+  "group": "ABS / CORE",
+  "primaryMuscles": [
+   "core"
+  ],
+  "secondaryMuscles": [
+   "hip flexors",
+   "quadriceps",
+   "shoulders"
+  ],
+  "equipment": "Bodyweight, Mat",
+  "instructions": [
+   "Set up for the pilates leg pull front as pictured, braced through the trunk.",
+   "Move through the full range shown under control, without swinging.",
+   "Return slowly to the start position and repeat."
+  ],
+  "repRange": null
+ },
+ {
+  "id": "pilates-roll-down",
+  "name": "Pilates Roll Down",
+  "group": "ABS / CORE",
+  "primaryMuscles": [
+   "rectus abdominis"
+  ],
+  "secondaryMuscles": [
+   "core",
+   "flexibility"
+  ],
+  "equipment": "Bodyweight, Mat",
+  "instructions": [
+   "Set up for the pilates roll down as pictured, braced through the trunk.",
+   "Move through the full range shown under control, without swinging.",
+   "Return slowly to the start position and repeat."
+  ],
+  "repRange": null
+ },
+ {
+  "id": "pilates-roll-over",
+  "name": "Pilates Roll Over",
+  "group": "ABS / CORE",
+  "primaryMuscles": [
+   "rectus abdominis"
+  ],
+  "secondaryMuscles": [
+   "core",
+   "hip flexors"
+  ],
+  "equipment": "Bodyweight, Mat",
+  "instructions": [
+   "Set up for the pilates roll over as pictured, braced through the trunk.",
+   "Move through the full range shown under control, without swinging.",
+   "Return slowly to the start position and repeat."
+  ],
+  "repRange": null
+ },
+ {
+  "id": "pilates-saw",
+  "name": "Pilates Saw",
+  "group": "ABS / CORE",
+  "primaryMuscles": [
+   "obliques"
+  ],
+  "secondaryMuscles": [
+   "core",
+   "flexibility"
+  ],
+  "equipment": "Bodyweight, Mat",
+  "instructions": [
+   "Set up for the pilates saw as pictured, braced through the trunk.",
+   "Move through the full range shown under control, without swinging.",
+   "Return slowly to the start position and repeat."
+  ],
+  "repRange": null
+ },
+ {
+  "id": "pogo-jump",
+  "name": "Pogo Jump",
+  "group": "FUNCTIONAL",
+  "primaryMuscles": [
+   "calves"
+  ],
+  "secondaryMuscles": [
+   "quadriceps",
+   "glutes",
+   "coordination"
+  ],
+  "equipment": "Bodyweight",
+  "instructions": [
+   "Set up for the pogo jump as pictured, braced through the trunk.",
+   "Move through the full range shown under control, without swinging.",
+   "Return slowly to the start position and repeat."
+  ],
+  "repRange": null
+ },
+ {
+  "id": "puppy-pose",
+  "name": "Puppy Pose",
+  "group": "RECOVERY",
+  "primaryMuscles": [
+   "flexibility"
+  ],
+  "secondaryMuscles": [
+   "lats",
+   "shoulders"
+  ],
+  "equipment": "Bodyweight, Mat",
+  "instructions": [
+   "Move into the puppy pose as pictured, easing in without forcing the range.",
+   "Hold where a gentle stretch is felt, breathing steadily.",
+   "Come out slowly and repeat on the other side if needed."
+  ],
+  "repRange": null
+ },
+ {
+  "id": "push-jerk",
+  "name": "Push Jerk",
+  "group": "SHOULDERS",
+  "primaryMuscles": [
+   "anterior deltoid",
+   "lateral deltoid",
+   "triceps"
+  ],
+  "secondaryMuscles": [
+   "quadriceps",
+   "glutes",
+   "core",
+   "traps"
+  ],
+  "equipment": "Barbell, Weight plate",
+  "instructions": [
+   "Set up for the push jerk as pictured, braced through the trunk.",
+   "Move through the full range shown under control, without swinging.",
+   "Return slowly to the start position and repeat."
+  ],
+  "repRange": null
+ },
+ {
+  "id": "pyramid-pose",
+  "name": "Pyramid Pose",
+  "group": "RECOVERY",
+  "primaryMuscles": [
+   "flexibility"
+  ],
+  "secondaryMuscles": [
+   "hamstrings",
+   "calves"
+  ],
+  "equipment": "Bodyweight, Mat",
+  "instructions": [
+   "Move into the pyramid pose as pictured, easing in without forcing the range.",
+   "Hold where a gentle stretch is felt, breathing steadily.",
+   "Come out slowly and repeat on the other side if needed."
+  ],
+  "repRange": null
+ },
+ {
+  "id": "rear-delt-fly",
+  "name": "Rear Delt Fly",
+  "group": "SHOULDERS",
+  "primaryMuscles": [
+   "posterior deltoid"
+  ],
+  "secondaryMuscles": [
+   "rhomboids",
+   "traps"
+  ],
+  "equipment": "Dumbbell",
+  "instructions": [
+   "Set up for the rear delt fly as pictured, braced through the trunk.",
+   "Move through the full range shown under control, without swinging.",
+   "Return slowly to the start position and repeat."
+  ],
+  "repRange": null
+ },
+ {
+  "id": "reclined-butterfly",
+  "name": "Reclined Butterfly",
+  "group": "RECOVERY",
+  "primaryMuscles": [
+   "flexibility"
+  ],
+  "secondaryMuscles": [
+   "adductors",
+   "hip flexors"
+  ],
+  "equipment": "Bodyweight, Mat",
+  "instructions": [
+   "Move into the reclined butterfly as pictured, easing in without forcing the range.",
+   "Hold where a gentle stretch is felt, breathing steadily.",
+   "Come out slowly and repeat on the other side if needed."
+  ],
+  "repRange": null
+ },
+ {
+  "id": "renegade-row",
+  "name": "Renegade Row",
+  "group": "BACK",
+  "primaryMuscles": [
+   "lats",
+   "upper back"
+  ],
+  "secondaryMuscles": [
+   "biceps",
+   "core",
+   "shoulders"
+  ],
+  "equipment": "Dumbbell, Mat",
+  "instructions": [
+   "Set up for the renegade row as pictured, braced through the trunk.",
+   "Move through the full range shown under control, without swinging.",
+   "Return slowly to the start position and repeat."
+  ],
+  "repRange": null
+ },
+ {
+  "id": "reverse-curl-barbell",
+  "name": "Reverse Curl (barbell)",
+  "group": "BICEPS",
+  "primaryMuscles": [
+   "brachioradialis"
+  ],
+  "secondaryMuscles": [
+   "biceps",
+   "forearms"
+  ],
+  "equipment": "Barbell, Weight plate",
+  "instructions": [
+   "Set up for the reverse curl (barbell) as pictured, braced through the trunk.",
+   "Move through the full range shown under control, without swinging.",
+   "Return slowly to the start position and repeat."
+  ],
+  "repRange": null
+ },
+ {
+  "id": "reverse-grip-bent-over-row",
+  "name": "Reverse-Grip Bent-Over Row",
+  "group": "BACK",
+  "primaryMuscles": [
+   "lats",
+   "upper back"
+  ],
+  "secondaryMuscles": [
+   "biceps",
+   "spinal erectors"
+  ],
+  "equipment": "Barbell, Weight plate",
+  "instructions": [
+   "Set up for the reverse-grip bent-over row as pictured, braced through the trunk.",
+   "Move through the full range shown under control, without swinging.",
+   "Return slowly to the start position and repeat."
+  ],
+  "repRange": null
+ },
+ {
+  "id": "reverse-grip-lat-pulldown",
+  "name": "Reverse-Grip Lat Pulldown",
+  "group": "BACK",
+  "primaryMuscles": [
+   "lats"
+  ],
+  "secondaryMuscles": [
+   "biceps",
+   "rhomboids"
+  ],
+  "equipment": "Lat pulldown machine",
+  "instructions": [
+   "Set up for the reverse-grip lat pulldown as pictured, braced through the trunk.",
+   "Move through the full range shown under control, without swinging.",
+   "Return slowly to the start position and repeat."
+  ],
+  "repRange": null
+ },
+ {
+  "id": "reverse-hyperextension",
+  "name": "Reverse Hyperextension",
+  "group": "GLUTES",
+  "primaryMuscles": [
+   "glutes",
+   "hamstrings"
+  ],
+  "secondaryMuscles": [
+   "spinal erectors"
+  ],
+  "equipment": "Back extension bench, Weight plate",
+  "instructions": [
+   "Set up for the reverse hyperextension as pictured, braced through the trunk.",
+   "Move through the full range shown under control, without swinging.",
+   "Return slowly to the start position and repeat."
+  ],
+  "repRange": null
+ },
+ {
+  "id": "dumbbell-reverse-lunge",
+  "name": "Dumbbell Reverse Lunge",
+  "group": "QUADRICEPS",
+  "primaryMuscles": [
+   "quadriceps",
+   "glutes"
+  ],
+  "secondaryMuscles": [
+   "hamstrings",
+   "core"
+  ],
+  "equipment": "Dumbbell",
+  "instructions": [
+   "Set up for the dumbbell reverse lunge as pictured, braced through the trunk.",
+   "Move through the full range shown under control, without swinging.",
+   "Return slowly to the start position and repeat."
+  ],
+  "repRange": null
+ },
+ {
+  "id": "reverse-nordic-curl",
+  "name": "Reverse Nordic Curl",
+  "group": "QUADRICEPS",
+  "primaryMuscles": [
+   "quadriceps"
+  ],
+  "secondaryMuscles": [
+   "hip flexors",
+   "core"
+  ],
+  "equipment": "Bodyweight, Mat",
+  "instructions": [
+   "Set up for the reverse nordic curl as pictured, braced through the trunk.",
+   "Move through the full range shown under control, without swinging.",
+   "Return slowly to the start position and repeat."
+  ],
+  "repRange": null
+ },
+ {
+  "id": "reverse-plank-dips",
+  "name": "Reverse Plank Dips",
+  "group": "ABS / CORE",
+  "primaryMuscles": [
+   "core"
+  ],
+  "secondaryMuscles": [
+   "glutes",
+   "triceps",
+   "shoulders"
+  ],
+  "equipment": "Bodyweight, Mat",
+  "instructions": [
+   "Set up for the reverse plank dips as pictured, braced through the trunk.",
+   "Move through the full range shown under control, without swinging.",
+   "Return slowly to the start position and repeat."
+  ],
+  "repRange": null
  }
 ]
