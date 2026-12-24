@@ -9261,16 +9261,22 @@ struct LiveWorkoutView: View {
             // no keyboard). Fillable only while the set
             // is incomplete and a field is still blank;
             // typed values are never overwritten.
+            // Patch 501: the tap copies the Previous
+            // numbers exactly (user Dec 23, 2026: tapping
+            // 95 x 8 put the 11-rep ramp target in, not
+            // the 8 he tapped). The ramp target still
+            // shows as the reps ghost and on the target
+            // line; it just no longer rides this tap.
             previousSetCell(
                 previousSet, timed: isHold,
                 canFill: canFillFromPrevious(
                     exerciseIndex: exerciseIndex, setIndex: setIndex,
-                    previousSet: previousSet, ghostReps: ghostReps,
+                    previousSet: previousSet,
                     timed: isHold, isTiming: isTimingThisRow),
                 onFill: {
                     fillFromPrevious(
                         exerciseIndex: exerciseIndex, setIndex: setIndex,
-                        previousSet: previousSet, ghostReps: ghostReps,
+                        previousSet: previousSet,
                         timed: isHold)
                 })
                 .padding(.leading, isHold ? 10 : 0)
@@ -9533,7 +9539,7 @@ struct LiveWorkoutView: View {
     /// anything — the set is incomplete and at least one
     /// field it can fill is still blank. A running hold
     /// timer owns its row, so Previous never fills under it.
-    private func canFillFromPrevious(exerciseIndex: Int, setIndex: Int, previousSet: LoggedSet?, ghostReps: Int?, timed: Bool, isTiming: Bool) -> Bool {
+    private func canFillFromPrevious(exerciseIndex: Int, setIndex: Int, previousSet: LoggedSet?, timed: Bool, isTiming: Bool) -> Bool {
         guard let previousSet, !isTiming,
               exerciseIndex < exercises.count,
               setIndex < exercises[exerciseIndex].sets.count
@@ -9544,22 +9550,31 @@ struct LiveWorkoutView: View {
             return (set.seconds ?? 0) == 0 && (previousSet.seconds ?? 0) > 0
         }
         let weightFillable = set.weight == 0 && previousSet.weight > 0
-        let repsFillable = set.reps == 0 && (ghostReps ?? previousSet.reps) > 0
+        // Patch 501: exact previous reps only — a ramp
+        // target alone (no previous reps) does not make
+        // the Previous cell tappable.
+        let repsFillable = set.reps == 0 && previousSet.reps > 0
         return weightFillable || repsFillable
     }
 
     /// Patch 426: one tap on Previous fills only the blank
-    /// fields, with the exact values ticking the effort
-    /// circle would accept (Patch 277/386/420): deload
-    /// weight % on the load, the weekly ramp/deload reps
-    /// target over last session's reps. Typed values are
-    /// never overwritten, completion and effort are
-    /// untouched (rating effort still completes the set),
-    /// and the keyboard closes — the tap's whole point is
-    /// not typing. A timed hold takes the previous time
-    /// without completing, matching the edit-time sheet's
+    /// fields. Patch 501 (user Dec 23, 2026): it copies
+    /// the Previous numbers exactly — last session's
+    /// weight and reps as shown in the cell he tapped.
+    /// Patch 426 filled the ramp/deload target instead
+    /// (95 x 8 tapped, 11 landed), which read as the tap
+    /// ignoring the last session. The weekly target
+    /// still shows as the reps ghost, the target line,
+    /// and what ticking effort on a blank set accepts;
+    /// only this tap is an exact copy, deload weight %
+    /// included. Typed values are never overwritten,
+    /// completion and effort are untouched (rating
+    /// effort still completes the set), and the keyboard
+    /// closes — the tap's whole point is not typing. A
+    /// timed hold takes the previous time without
+    /// completing, matching the edit-time sheet's
     /// prefill. Light haptic confirms the fill landed.
-    private func fillFromPrevious(exerciseIndex: Int, setIndex: Int, previousSet: LoggedSet?, ghostReps: Int?, timed: Bool) {
+    private func fillFromPrevious(exerciseIndex: Int, setIndex: Int, previousSet: LoggedSet?, timed: Bool) {
         guard let previousSet,
               exerciseIndex < exercises.count,
               setIndex < exercises[exerciseIndex].sets.count,
@@ -9574,14 +9589,11 @@ struct LiveWorkoutView: View {
             }
         } else {
             if exercises[exerciseIndex].sets[setIndex].weight == 0, previousSet.weight > 0 {
-                exercises[exerciseIndex].sets[setIndex].weight = currentMesoPhase() == .deload
-                    ? previousSet.weight * (profile?.mesocycleDeloadWeightPct ?? 1)
-                    : previousSet.weight
+                exercises[exerciseIndex].sets[setIndex].weight = previousSet.weight
                 filled = true
             }
-            let targetReps = ghostReps ?? previousSet.reps
-            if exercises[exerciseIndex].sets[setIndex].reps == 0, targetReps > 0 {
-                exercises[exerciseIndex].sets[setIndex].reps = targetReps
+            if exercises[exerciseIndex].sets[setIndex].reps == 0, previousSet.reps > 0 {
+                exercises[exerciseIndex].sets[setIndex].reps = previousSet.reps
                 filled = true
             }
         }
