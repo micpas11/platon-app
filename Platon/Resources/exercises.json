@@ -18647,5 +18647,209 @@
    "Return slowly to the start position and repeat."
   ],
   "repRange": null
+ },
+ {
+  "id": "v-squat-machine",
+  "name": "V-Squat (machine)",
+  "group": "QUADRICEPS",
+  "primaryMuscles": [
+   "quadriceps"
+  ],
+  "secondaryMuscles": [
+   "glutes",
+   "hamstrings",
+   "adductors"
+  ],
+  "equipment": "Hack squat machine, Weight plate",
+  "instructions": [
+   "Set up for the v-squat (machine) as pictured, braced through the trunk.",
+   "Move through the full range shown under control, without swinging.",
+   "Return slowly to the start position and repeat."
+  ],
+  "repRange": null
+ },
+ {
+  "id": "standing-broad-jump",
+  "name": "Standing Broad Jump",
+  "group": "FUNCTIONAL",
+  "primaryMuscles": [
+   "quadriceps",
+   "glutes",
+   "calves"
+  ],
+  "secondaryMuscles": [
+   "hamstrings",
+   "core"
+  ],
+  "equipment": "Bodyweight",
+  "instructions": [
+   "Set up for the standing broad jump as pictured, braced through the trunk.",
+   "Move through the full range shown under control, without swinging.",
+   "Return slowly to the start position and repeat."
+  ],
+  "repRange": null
+ },
+ {
+  "id": "smith-machine-shrug",
+  "name": "Smith Machine Shrug",
+  "group": "BACK",
+  "primaryMuscles": [
+   "traps"
+  ],
+  "secondaryMuscles": [
+   "rhomboids",
+   "grip"
+  ],
+  "equipment": "Smith machine",
+  "instructions": [
+   "Set up for the smith machine shrug as pictured, braced through the trunk.",
+   "Move through the full range shown under control, without swinging.",
+   "Return slowly to the start position and repeat."
+  ],
+  "repRange": null
+ },
+ {
+  "id": "smith-machine-reverse-lunge",
+  "name": "Smith Machine Reverse Lunge",
+  "group": "QUADRICEPS",
+  "primaryMuscles": [
+   "quadriceps",
+   "glutes"
+  ],
+  "secondaryMuscles": [
+   "hamstrings",
+   "adductors",
+   "core"
+  ],
+  "equipment": "Smith machine",
+  "instructions": [
+   "Set up for the smith machine reverse lunge as pictured, braced through the trunk.",
+   "Move through the full range shown under control, without swinging.",
+   "Return slowly to the start position and repeat."
+  ],
+  "repRange": null
+ },
+ {
+  "id": "smith-machine-reverse-grip-bent-over-row",
+  "name": "Smith Machine Reverse-Grip Bent-Over Row",
+  "group": "BACK",
+  "primaryMuscles": [
+   "lats",
+   "upper back"
+  ],
+  "secondaryMuscles": [
+   "biceps",
+   "spinal erectors"
+  ],
+  "equipment": "Smith machine",
+  "instructions": [
+   "Set up for the smith machine reverse-grip bent-over row as pictured, braced through the trunk.",
+   "Move through the full range shown under control, without swinging.",
+   "Return slowly to the start position and repeat."
+  ],
+  "repRange": null
+ },
+ {
+  "id": "smith-machine-romanian-deadlift",
+  "name": "Smith Machine Romanian Deadlift",
+  "group": "HAMSTRINGS",
+  "primaryMuscles": [
+   "hamstrings",
+   "glutes"
+  ],
+  "secondaryMuscles": [
+   "spinal erectors",
+   "core"
+  ],
+  "equipment": "Smith machine",
+  "instructions": [
+   "Set up for the smith machine romanian deadlift as pictured, braced through the trunk.",
+   "Move through the full range shown under control, without swinging.",
+   "Return slowly to the start position and repeat."
+  ],
+  "repRange": null
+ },
+ {
+  "id": "smith-machine-good-morning",
+  "name": "Smith Machine Good Morning",
+  "group": "HAMSTRINGS",
+  "primaryMuscles": [
+   "hamstrings",
+   "spinal erectors"
+  ],
+  "secondaryMuscles": [
+   "glutes"
+  ],
+  "equipment": "Smith machine",
+  "instructions": [
+   "Set up for the smith machine good morning as pictured, braced through the trunk.",
+   "Move through the full range shown under control, without swinging.",
+   "Return slowly to the start position and repeat."
+  ],
+  "repRange": null
+ },
+ {
+  "id": "smith-machine-front-squat",
+  "name": "Smith Machine Front Squat",
+  "group": "QUADRICEPS",
+  "primaryMuscles": [
+   "quadriceps",
+   "glutes"
+  ],
+  "secondaryMuscles": [
+   "upper back",
+   "core",
+   "hamstrings",
+   "adductors"
+  ],
+  "equipment": "Smith machine",
+  "instructions": [
+   "Set up for the smith machine front squat as pictured, braced through the trunk.",
+   "Move through the full range shown under control, without swinging.",
+   "Return slowly to the start position and repeat."
+  ],
+  "repRange": null
+ },
+ {
+  "id": "skater-jump",
+  "name": "Skater Jump",
+  "group": "FUNCTIONAL",
+  "primaryMuscles": [
+   "quadriceps",
+   "glutes",
+   "calves"
+  ],
+  "secondaryMuscles": [
+   "hamstrings",
+   "core",
+   "coordination"
+  ],
+  "equipment": "Bodyweight",
+  "instructions": [
+   "Set up for the skater jump as pictured, braced through the trunk.",
+   "Move through the full range shown under control, without swinging.",
+   "Return slowly to the start position and repeat."
+  ],
+  "repRange": null
+ },
+ {
+  "id": "single-leg-pogo-jump",
+  "name": "Single-Leg Pogo Jump",
+  "group": "FUNCTIONAL",
+  "primaryMuscles": [
+   "calves"
+  ],
+  "secondaryMuscles": [
+   "quadriceps",
+   "glutes",
+   "coordination"
+  ],
+  "equipment": "Bodyweight",
+  "instructions": [
+   "Set up for the single-leg pogo jump as pictured, braced through the trunk.",
+   "Move through the full range shown under control, without swinging.",
+   "Return slowly to the start position and repeat."
+  ],
+  "repRange": null
  }
 ]
