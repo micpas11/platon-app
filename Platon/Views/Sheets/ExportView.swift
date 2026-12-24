@@ -565,7 +565,9 @@ struct ExportView: View {
     /// visible-rows list, so a male/unset profile's merged
     /// file silently omitted cycle-starts.csv.
     private var allExportSections: [ExportSection] {
-        let sections: [ExportSection] = [
+        // Patch 514.1: two typed halves so the compiler
+        // checks each separately (same order as before).
+        let firstSections: [ExportSection] = [
             ExportSection(name: "Weigh-ins", filename: "weigh-ins.csv", rowCount: weighIns.count) {
                 CSVExportService.weighInsCSV(weighIns)
             },
@@ -596,6 +598,8 @@ struct ExportView: View {
             ExportSection(name: "Profile & targets", filename: "profile-targets.csv", rowCount: profiles.count) {
                 CSVExportService.profileCSV(profiles, weighIns: weighIns)
             },
+        ]
+        let restSections: [ExportSection] = [
             ExportSection(name: "Custom foods", filename: "custom-foods.csv", rowCount: customFoods.count) {
                 CSVExportService.customFoodsCSV(customFoods)
             },
@@ -635,7 +639,7 @@ struct ExportView: View {
                 CSVExportService.userDefaultsCSV()
             },
         ]
-        return sections
+        return firstSections + restSections
     }
 
     /// The rows shown for selection. Patch 376: the Cycle
@@ -668,15 +672,22 @@ struct ExportView: View {
     /// is up cannot happen (the page is the top surface;
     /// imports refresh explicitly after applying).
     private var rowCountSignature: String {
-        [weighIns.count, foodEntries.count, sessions.count,
-         hydrationEntries.count, photoSets.count, activities.count,
-         checkIns.count, cycleStates.count, profiles.count,
-         customFoods.count, savedMeals.count, trainingPrograms.count,
-         favoriteFoods.count, customDrinks.count, recipes.count,
-         dexaResults.count, stepEntries.count,
-         dayPlanAdditions.count, dayPlanNames.count]
-            .map(String.init).joined(separator: "|")
-            + "#" + dailyCheckInHistoryRaw
+        // Patch 514.1: explicit sub-expressions — the single
+        // 19-element literal with `map(String.init)` timed
+        // out the type checker (ExportView.swift:671).
+        let firstCounts: [Int] = [weighIns.count, foodEntries.count,
+                                  sessions.count, hydrationEntries.count,
+                                  photoSets.count, activities.count,
+                                  checkIns.count, cycleStates.count,
+                                  profiles.count, customFoods.count]
+        let restCounts: [Int] = [savedMeals.count, trainingPrograms.count,
+                                 favoriteFoods.count, customDrinks.count,
+                                 recipes.count, dexaResults.count,
+                                 stepEntries.count, dayPlanAdditions.count,
+                                 dayPlanNames.count]
+        let counts: [Int] = firstCounts + restCounts
+        let joined: String = counts.map { String($0) }.joined(separator: "|")
+        return joined + "#" + dailyCheckInHistoryRaw
     }
 
     /// Patch 514: recompute every derived row count once
