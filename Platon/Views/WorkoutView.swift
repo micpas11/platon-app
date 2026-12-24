@@ -5455,6 +5455,12 @@ final class LiveHistoryCache {
         /// deload percentage scales (nil outside scaled
         /// weeks or when no session qualifies).
         var scaledBaselineBestReps: Int? = nil
+        /// Patch 500: date of the session `previous` came
+        /// from, so a scaled target can tell whether the
+        /// demonstrated performance sits in the same
+        /// mesocycle week (cap) or an earlier week of this
+        /// cycle (re-anchor a midpoint guess).
+        var previousDate: Date? = nil
     }
 
     var fingerprint: Int?
@@ -8738,7 +8744,8 @@ struct LiveWorkoutView: View {
                   let entry = LiveExerciseLookup.byId[exercises[exerciseIndex].exerciseId]
             else { return nil }
             return scaledRepTarget(
-                entry: entry, scaledBaselineBestReps: history.scaledBaselineBestReps)?.target
+                entry: entry, scaledBaselineBestReps: history.scaledBaselineBestReps,
+                previous: previous, previousDate: history.previousDate)?.target
         }()
 
         // Overload suggestion: this set's previous-session reps
@@ -8834,7 +8841,8 @@ struct LiveWorkoutView: View {
         let isDone = isExerciseDone(exercise)
         let targetSubline = repRangeSubline(
             for: exercise, entry: entry, previous: previous,
-            scaledBaselineBestReps: history.scaledBaselineBestReps)
+            scaledBaselineBestReps: history.scaledBaselineBestReps,
+            previousDate: history.previousDate)
         // Patch 379: an expanded superset member keeps its
         // ramp/deload/target line after completion. Before,
         // DONE replaced that line, so the target disappeared
@@ -9047,21 +9055,76 @@ struct LiveWorkoutView: View {
     /// the same target both days. Monday's performance
     /// cannot raise, lower, or re-scale Thursday's. With
     /// no qualifying baseline the range midpoint scales.
-    private func scaledRepTarget(entry: ExerciseEntry, scaledBaselineBestReps: Int?) -> (label: String, target: Int)? {
+    private func scaledRepTarget(
+        entry: ExerciseEntry, scaledBaselineBestReps: Int?,
+        previous: [LoggedSet], previousDate: Date?
+    ) -> (label: String, target: Int)? {
         guard let profile, let range = defaultRepRange(for: entry) else { return nil }
         let phase = currentMesoPhase()
+        // Patch 500: demonstrated performance caps the
+        // scaled target downward (see
+        // `mesocycleRampTargetAdjusted`). Previous best is
+        // completed working/drop sets only, the same bar
+        // the ordinary target reads.
+        let demonstratedBestReps = previous
+            .filter { $0.isComplete && ($0.type == .working || $0.type == .drop) && $0.reps > 0 }
+            .map(\.reps).max()
+        let demonstratedInSameWeek: Bool = {
+            guard let previousDate, let start = profile.mesocycleStartDate,
+                  let weekStart = mesocycleCurrentWeekStartDate(
+                    startDate: start, today: date,
+                    hardWeeks: profile.mesocycleHardWeeks,
+                    deloadWeeks: profile.mesocycleDeloadWeeks,
+                    extraDeloadWeeks: profile.mesocycleDeloadExtensionWeeks ?? 0)
+            else { return false }
+            let previousDay = Calendar.current.startOfDay(for: previousDate)
+            return previousDay >= Calendar.current.startOfDay(for: weekStart)
+                && previousDay <= Calendar.current.startOfDay(for: date)
+        }()
         if phase == .deload {
-            return ("Deload", singleRepTarget(
+            let raw = singleRepTarget(
                 baselineBestReps: scaledBaselineBestReps, repRange: range,
-                repsPct: profile.mesocycleDeloadRepsPct))
+                repsPct: profile.mesocycleDeloadRepsPct)
+            return ("Deload", mesocycleDeloadTargetAdjusted(
+                rawTarget: raw,
+                demonstratedBestReps: demonstratedBestReps,
+                demonstratedInSameWeek: demonstratedInSameWeek))
         }
         if let rampPct = mesocycleRampPct(profile: profile, phase: phase) {
             // Patch 420: ramp-end/peak target = baseline + 1
             // rep overload term, so following targets
             // progresses cycle to cycle.
-            return ("Ramp", singleRepTarget(
+            let raw = singleRepTarget(
                 baselineBestReps: scaledBaselineBestReps, repRange: range, repsPct: rampPct,
-                overloadReps: rampPct >= 0.999 ? 1 : 0))
+                overloadReps: rampPct >= 0.999 ? 1 : 0)
+            // Patch 500: the ramp % in force when the
+            // demonstrated session happened, but only inside
+            // the current cycle — a prior cycle's session
+            // must not re-anchor this cycle's guess.
+            let demonstratedRepsPct: Double? = {
+                guard let previousDate, let start = profile.mesocycleStartDate,
+                      let cycleStart = mesocycleCurrentCycleStartDate(
+                        startDate: start, today: date,
+                        hardWeeks: profile.mesocycleHardWeeks,
+                        deloadWeeks: profile.mesocycleDeloadWeeks,
+                        extraDeloadWeeks: profile.mesocycleDeloadExtensionWeeks ?? 0),
+                      Calendar.current.startOfDay(for: previousDate)
+                        >= Calendar.current.startOfDay(for: cycleStart)
+                else { return nil }
+                let demonstratedPhase = phase(
+                    startDate: start, today: previousDate,
+                    hardWeeks: profile.mesocycleHardWeeks,
+                    deloadWeeks: profile.mesocycleDeloadWeeks,
+                    extraDeloadWeeks: profile.mesocycleDeloadExtensionWeeks ?? 0)
+                return mesocycleRampPct(profile: profile, phase: demonstratedPhase)
+            }()
+            return ("Ramp", mesocycleRampTargetAdjusted(
+                rawTarget: raw,
+                baselineBestReps: scaledBaselineBestReps,
+                demonstratedBestReps: demonstratedBestReps,
+                demonstratedRepsPct: demonstratedRepsPct,
+                currentRepsPct: rampPct,
+                demonstratedInSameWeek: demonstratedInSameWeek))
         }
         return nil
     }
@@ -9073,10 +9136,11 @@ struct LiveWorkoutView: View {
     /// completed working set last time (midpoint without
     /// history). Nil for exercises with no rep range
     /// (timed holds, cardio, functional, recovery).
-    private func repRangeSubline(for exercise: LoggedExercise, entry: ExerciseEntry?, previous: [LoggedSet], scaledBaselineBestReps: Int?) -> String? {
+    private func repRangeSubline(for exercise: LoggedExercise, entry: ExerciseEntry?, previous: [LoggedSet], scaledBaselineBestReps: Int?, previousDate: Date?) -> String? {
         guard let entry, let range = defaultRepRange(for: entry) else { return nil }
         if let scaled = scaledRepTarget(
-            entry: entry, scaledBaselineBestReps: scaledBaselineBestReps) {
+            entry: entry, scaledBaselineBestReps: scaledBaselineBestReps,
+            previous: previous, previousDate: previousDate) {
             // Patch 268.2 (user Dec 16, 2026): no trailing
             // weight/% clause — it truncated to "· 100..."
             // on the card. The strip above already states
@@ -10199,8 +10263,10 @@ struct LiveWorkoutView: View {
         // Patch 276 two tiers per result: same workout name
         // wins; any-name is only a fallback for renamed days.
         var previous: [LoggedSet]?
+        var previousDate: Date?
         var previousFeedback: ExerciseFeedback?
         var fallbackPrevious: [LoggedSet]?
+        var fallbackPreviousDate: Date?
         var fallbackFeedback: ExerciseFeedback?
         var note: (date: Date, note: String)?
         var fallbackNote: (date: Date, note: String)?
@@ -10289,9 +10355,11 @@ struct LiveWorkoutView: View {
             if !completed.isEmpty {
                 if sameName, previous == nil {
                     previous = completed
+                    previousDate = session.date
                     previousFeedback = match.feedback
                 } else if !sameName, fallbackPrevious == nil {
                     fallbackPrevious = completed
+                    fallbackPreviousDate = session.date
                     fallbackFeedback = match.feedback
                 }
             }
@@ -10307,7 +10375,8 @@ struct LiveWorkoutView: View {
             previous: previous ?? fallbackPrevious ?? [],
             note: note ?? fallbackNote,
             feedback: previous != nil ? previousFeedback : fallbackFeedback,
-            scaledBaselineBestReps: scaledBaselineBestReps)
+            scaledBaselineBestReps: scaledBaselineBestReps,
+            previousDate: previous != nil ? previousDate : fallbackPreviousDate)
         historyCache.entries[exercise.exerciseId] = entry
         return entry
     }

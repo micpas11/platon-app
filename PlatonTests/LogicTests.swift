@@ -808,6 +808,78 @@ final class MesocycleTests: XCTestCase {
         XCTAssertEqual(singleRepTarget(baselineBestReps: 2, repRange: 8...12, repsPct: 0.1), 1)
     }
 
+    // Patch 500: Michael, Dec 23, 2026 — Pec Deck Fly
+    // Monday 95 x 8, Wednesday same ramp week read target
+    // 11. No pre-cycle baseline qualified, so the range
+    // midpoint fallback invented it: Pec Deck range
+    // 12...20, midpoint 16, week 1 at 70% = 11. A scaled
+    // target now caps at demonstrated reps in the same
+    // week, and a midpoint guess re-anchors to demonstrated
+    // performance in later weeks instead of jumping back.
+    func testMesocycleRampTargetCapsAtDemonstrated() {
+        // The reported case, raw target reproduced first.
+        let raw = singleRepTarget(
+            baselineBestReps: nil, repRange: 12...20, repsPct: 0.70)
+        XCTAssertEqual(raw, 11)
+        // Wednesday, same week as Monday's 8: cap at 8.
+        XCTAssertEqual(mesocycleRampTargetAdjusted(
+            rawTarget: raw, baselineBestReps: nil,
+            demonstratedBestReps: 8, demonstratedRepsPct: 0.70,
+            currentRepsPct: 0.70, demonstratedInSameWeek: true), 8)
+        // Same-week cap holds even with a real baseline:
+        // Monday demonstrated 8, Wednesday never asks 11.
+        XCTAssertEqual(mesocycleRampTargetAdjusted(
+            rawTarget: 11, baselineBestReps: 16,
+            demonstratedBestReps: 8, demonstratedRepsPct: 0.70,
+            currentRepsPct: 0.70, demonstratedInSameWeek: true), 8)
+        // Later weeks, no baseline: implied usual 8 / 0.70,
+        // scaled by the week — 9 at 80%, 10 at 90%,
+        // 11 + 1 overload at peak. Never back to midpoint.
+        XCTAssertEqual(mesocycleRampTargetAdjusted(
+            rawTarget: singleRepTarget(
+                baselineBestReps: nil, repRange: 12...20, repsPct: 0.80),
+            baselineBestReps: nil,
+            demonstratedBestReps: 8, demonstratedRepsPct: 0.70,
+            currentRepsPct: 0.80, demonstratedInSameWeek: false), 9)
+        XCTAssertEqual(mesocycleRampTargetAdjusted(
+            rawTarget: singleRepTarget(
+                baselineBestReps: nil, repRange: 12...20, repsPct: 1.0,
+                overloadReps: 1),
+            baselineBestReps: nil,
+            demonstratedBestReps: 8, demonstratedRepsPct: 0.70,
+            currentRepsPct: 1.0, demonstratedInSameWeek: false), 12)
+        // Hitting the target exactly still progresses:
+        // 11 at 70% implies usual ~16, week 2 reads 13.
+        XCTAssertEqual(mesocycleRampTargetAdjusted(
+            rawTarget: singleRepTarget(
+                baselineBestReps: nil, repRange: 12...20, repsPct: 0.80),
+            baselineBestReps: nil,
+            demonstratedBestReps: 11, demonstratedRepsPct: 0.70,
+            currentRepsPct: 0.80, demonstratedInSameWeek: false), 13)
+        // A real baseline in an earlier week is untouched.
+        XCTAssertEqual(mesocycleRampTargetAdjusted(
+            rawTarget: 13, baselineBestReps: 16,
+            demonstratedBestReps: 8, demonstratedRepsPct: 0.70,
+            currentRepsPct: 0.80, demonstratedInSameWeek: false), 13)
+        // No demonstrated performance: raw target stands.
+        XCTAssertEqual(mesocycleRampTargetAdjusted(
+            rawTarget: 11, baselineBestReps: nil,
+            demonstratedBestReps: nil, demonstratedRepsPct: nil,
+            currentRepsPct: 0.70, demonstratedInSameWeek: false), 11)
+        // Demonstrated above target never raises it.
+        XCTAssertEqual(mesocycleRampTargetAdjusted(
+            rawTarget: 11, baselineBestReps: nil,
+            demonstratedBestReps: 14, demonstratedRepsPct: 0.70,
+            currentRepsPct: 0.70, demonstratedInSameWeek: true), 11)
+        // Deload twin: same-week cap, otherwise raw.
+        XCTAssertEqual(mesocycleDeloadTargetAdjusted(
+            rawTarget: 7, demonstratedBestReps: 5,
+            demonstratedInSameWeek: true), 5)
+        XCTAssertEqual(mesocycleDeloadTargetAdjusted(
+            rawTarget: 7, demonstratedBestReps: 5,
+            demonstratedInSameWeek: false), 7)
+    }
+
     // Patch 383: ramp baseline is the pre-deload usual, not
     // the deload performance scaled a second time. Michael's
     // case: pushdown best 10 before the deload, 7 during it,

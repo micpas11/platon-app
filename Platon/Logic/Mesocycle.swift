@@ -290,6 +290,74 @@ public func singleRepTarget(
     return max(1, Int((base * pct).rounded()) + max(0, overloadReps))
 }
 
+/// Patch 500: a scaled target must never ask for reps the
+/// lifter has not demonstrated this week. Michael, Dec 23,
+/// 2026: Pec Deck Fly Monday 95 x 8, Wednesday of the same
+/// ramp week read "Ramp target: 11 reps" with a 95 x 11
+/// ghost. The 11 came from the rep-range midpoint fallback
+/// (Pec Deck range 12...20, midpoint 16, ramp week 1 at
+/// 70% = 11) because no pre-cycle baseline qualified — a
+/// range guess outranked Monday's actual performance and
+/// asked for +3 reps three days later.
+///
+/// Rules, downward only (this never raises a target):
+/// - Demonstrated earlier in the SAME mesocycle week: cap
+///   at the demonstrated best. Monday's 8 caps Wednesday
+///   at 8, whatever the baseline or midpoint said. The
+///   weekly target still cannot be raised by Monday
+///   (Patch 386); it can only be corrected down to what
+///   was actually done.
+/// - No pre-cycle baseline, demonstrated in an earlier
+///   week of this cycle: the midpoint guess re-anchors to
+///   the demonstrated performance. Implied usual =
+///   demonstrated / that week's ramp %, scaled by the
+///   current week's %, so 8 at 70% reads 8 this week,
+///   9 at 80% next week, 11 at 100% peak (+1 overload
+///   term = 12) — progression by about a rep a week, not
+///   a jump back to the midpoint number. Hitting the
+///   target exactly implies a usual that reproduces the
+///   raw target, so a met target still progresses.
+/// - A real pre-cycle baseline in an earlier week is left
+///   alone: the baseline is measured usual performance,
+///   and one under-target session does not rewrite it.
+public func mesocycleRampTargetAdjusted(
+    rawTarget: Int,
+    baselineBestReps: Int?,
+    demonstratedBestReps: Int?,
+    demonstratedRepsPct: Double?,
+    currentRepsPct: Double,
+    demonstratedInSameWeek: Bool
+) -> Int {
+    guard let demonstratedBestReps, demonstratedBestReps > 0 else {
+        return rawTarget
+    }
+    if demonstratedInSameWeek {
+        return max(1, min(rawTarget, demonstratedBestReps))
+    }
+    guard baselineBestReps == nil,
+          let demonstratedRepsPct,
+          demonstratedRepsPct > 0, demonstratedRepsPct <= 1
+    else { return rawTarget }
+    let impliedUsual = Double(demonstratedBestReps) / demonstratedRepsPct
+    let overload = currentRepsPct >= 0.999 ? 1 : 0
+    let adjusted = Int((impliedUsual * currentRepsPct).rounded()) + overload
+    return max(1, min(rawTarget, adjusted))
+}
+
+/// Patch 500: the deload twin of the same-week cap above —
+/// a deload target demonstrated earlier in the same deload
+/// week caps the rest of that week, downward only.
+public func mesocycleDeloadTargetAdjusted(
+    rawTarget: Int,
+    demonstratedBestReps: Int?,
+    demonstratedInSameWeek: Bool
+) -> Int {
+    guard demonstratedInSameWeek,
+          let demonstratedBestReps, demonstratedBestReps > 0
+    else { return rawTarget }
+    return max(1, min(rawTarget, demonstratedBestReps))
+}
+
 /// Patch 420: weekly volume audit — direct sets count 1,
 /// indirect (secondary muscle) sets count 1/2 (Pelland
 /// 2025 fractional counting). Returns muscles outside the
