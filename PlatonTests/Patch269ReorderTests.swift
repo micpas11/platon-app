@@ -184,4 +184,94 @@ final class Patch269ReorderTests: XCTestCase {
                 programIds: ["x", "x", "y"], liveIds: ["y", "x", "x", "z"]),
             [2, 0, 1, nil])
     }
+
+    // Patch 505: superset creation saving audit.
+
+    func testRelinkedAfterRemovalReLinksSurvivingGroupMates() {
+        // A-B-C superset, D single; B dropped (blank on
+        // finish / day-only skipped for future sessions):
+        // A-C stay grouped, C never links into D.
+        XCTAssertEqual(
+            ExerciseReorder.relinkedAfterRemoval(
+                linkedWithNext: [true, true, false, false],
+                keptIndices: [0, 2, 3]),
+            [true, false, false])
+    }
+
+    func testRelinkedAfterRemovalNeverLinksIntoNextSingle() {
+        // A-B superset, C single; B dropped: A is a single
+        // now, not grouped with C.
+        XCTAssertEqual(
+            ExerciseReorder.relinkedAfterRemoval(
+                linkedWithNext: [true, false, false],
+                keptIndices: [0, 2]),
+            [false, false])
+        XCTAssertEqual(
+            ExerciseReorder.relinkedAfterRemoval(
+                linkedWithNext: [true, false], keptIndices: [0]),
+            [false])
+        XCTAssertEqual(
+            ExerciseReorder.relinkedAfterRemoval(
+                linkedWithNext: [], keptIndices: []),
+            [])
+    }
+
+    func testSessionLinksMatchingPlanGroupsCompletedDay() {
+        // Plan groups B-C; the recorded session was
+        // ungrouped. Mirroring links B-C on the recorded
+        // rows so the completed preview shows the group.
+        XCTAssertEqual(
+            ExerciseReorder.sessionLinksMatchingPlan(
+                planIds: ["a", "b", "c"],
+                planLinked: [false, true, false],
+                sessionIds: ["a", "b", "c"],
+                sessionLinked: [false, false, false]),
+            [false, true, false])
+        // Ungrouping the plan clears the recorded link.
+        XCTAssertEqual(
+            ExerciseReorder.sessionLinksMatchingPlan(
+                planIds: ["a", "b", "c"],
+                planLinked: [false, false, false],
+                sessionIds: ["a", "b", "c"],
+                sessionLinked: [false, true, false]),
+            [false, false, false])
+    }
+
+    func testSessionLinksMatchingPlanKeepsUnclaimedRows() {
+        // X was added live (no plan row) and grouped with
+        // C in the session; its link stands, and B never
+        // links into X even though the plan groups B-C
+        // (they are not neighbours in the recording).
+        XCTAssertEqual(
+            ExerciseReorder.sessionLinksMatchingPlan(
+                planIds: ["a", "b", "c"],
+                planLinked: [false, true, false],
+                sessionIds: ["a", "b", "x", "c"],
+                sessionLinked: [false, false, true, false]),
+            [false, false, true, false])
+    }
+
+    func testProgramDayMatchesDayOnlyNameOverride() {
+        // Thursday's program day is named for its muscles;
+        // a day-only name renames the workout "Pull B".
+        // Without the originating weekday the name guard
+        // misses (the old silent no-save); with it the
+        // day matches. A rest day never matches.
+        XCTAssertFalse(ExerciseReorder.programDayMatches(
+            dayWeekday: 5, dayName: "Back, Shoulder & Biceps",
+            isRest: false, workoutName: "Pull B",
+            originatingWeekday: nil))
+        XCTAssertTrue(ExerciseReorder.programDayMatches(
+            dayWeekday: 5, dayName: "Back, Shoulder & Biceps",
+            isRest: false, workoutName: "Pull B",
+            originatingWeekday: 5))
+        XCTAssertFalse(ExerciseReorder.programDayMatches(
+            dayWeekday: 5, dayName: "Back, Shoulder & Biceps",
+            isRest: true, workoutName: "Pull B",
+            originatingWeekday: 5))
+        XCTAssertTrue(ExerciseReorder.programDayMatches(
+            dayWeekday: 5, dayName: "",
+            isRest: false, workoutName: "Workout",
+            originatingWeekday: nil))
+    }
 }

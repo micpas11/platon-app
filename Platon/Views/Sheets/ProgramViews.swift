@@ -3127,7 +3127,14 @@ struct ProgramDayEditorView: View {
     @discardableResult
     private func persist(exercisesOverride: [ProgramExercise]? = nil) -> Bool {
         guard loaded else { return true }
-        let currentExercises = exercisesOverride ?? exercises
+        var currentExercises = exercisesOverride ?? exercises
+        // Patch 505: the last row never links forward —
+        // a dangling link (imported, or its partner
+        // deleted elsewhere) would group it with the
+        // next exercise added to the day.
+        if !currentExercises.isEmpty {
+            currentExercises[currentExercises.count - 1].isSupersetWithNext = false
+        }
         var days = program.days
         let existing = days.first { $0.weekday == weekday }
         // Patch 144 (F86): an empty training-day name falls
@@ -3854,7 +3861,19 @@ struct AddWorkoutMenuView: View {
         let name = day.workoutName.trimmingCharacters(in: .whitespacesAndNewlines)
         modelContext.insert(DayPlanName(date: dayStart, name: name.isEmpty ? "Workout" : name))
         var orderIndex = (existingDayOnly.map(\.orderIndex).max() ?? -1) + 1
-        for exercise in day.exercises where !existingIds.contains(exercise.exerciseId) {
+        // Patch 505: decide copies first — a copied row
+        // keeps its superset link only when the next
+        // source exercise is copied too. A deduped group
+        // mate used to leave the link pointing at
+        // whatever copied exercise followed.
+        var willCopy: [Bool] = []
+        var seenIds = existingIds
+        for exercise in day.exercises {
+            let copy = !seenIds.contains(exercise.exerciseId)
+            willCopy.append(copy)
+            if copy { seenIds.insert(exercise.exerciseId) }
+        }
+        for (index, exercise) in day.exercises.enumerated() where willCopy[index] {
             modelContext.insert(DayPlanAddition(
                 date: dayStart,
                 exerciseId: exercise.exerciseId,
@@ -3862,7 +3881,9 @@ struct AddWorkoutMenuView: View {
                 repRangeLower: exercise.repRangeLower,
                 repRangeUpper: exercise.repRangeUpper,
                 note: exercise.note,
-                isSupersetWithNext: exercise.isSupersetWithNext,
+                isSupersetWithNext: exercise.isSupersetWithNext
+                    && index + 1 < day.exercises.count
+                    && willCopy[index + 1],
                 orderIndex: orderIndex
             ))
             orderIndex += 1
@@ -4022,7 +4043,15 @@ struct AddWorkoutBuilderView: View {
                             .foregroundStyle(PlatonColor.muted)
                         Spacer()
                         if !exercises.isEmpty {
-                            Button("Undo") { exercises.removeLast() }
+                            Button("Undo") {
+                                exercises.removeLast()
+                                // Patch 505: never leave a
+                                // forward link on the new
+                                // last row.
+                                if !exercises.isEmpty {
+                                    exercises[exercises.count - 1].isSupersetWithNext = false
+                                }
+                            }
                                 .font(.system(size: PlatonType.sub, weight: .bold))
                                 .foregroundStyle(PlatonColor.accent)
                                 .frame(minHeight: 44)
@@ -4163,6 +4192,13 @@ struct AddWorkoutBuilderView: View {
                 }
                 Spacer()
                 Button(role: .destructive) {
+                    // Patch 505: deleting a group's last
+                    // member clears the link into it, or
+                    // the previous exercise groups with
+                    // whatever follows.
+                    if !exercises[index].isSupersetWithNext, index > 0 {
+                        exercises[index - 1].isSupersetWithNext = false
+                    }
                     exercises.remove(at: index)
                 } label: {
                     Text("×")
@@ -4218,7 +4254,11 @@ struct AddWorkoutBuilderView: View {
                 repRangeLower: exercise.repRangeLower,
                 repRangeUpper: exercise.repRangeUpper,
                 note: exercise.note,
-                isSupersetWithNext: exercise.isSupersetWithNext,
+                // Patch 505: the last row never links
+                // forward (a dangling link groups it with
+                // the next exercise added to the day).
+                isSupersetWithNext: exercise.isSupersetWithNext
+                    && offset + 1 < exercises.count,
                 orderIndex: offset
             ))
         }
@@ -5457,7 +5497,17 @@ struct AccessoryRoutineEditorView: View {
                     }
             }
             Button {
-                items.removeAll { $0.id == item.wrappedValue.id }
+                // Patch 505: deleting a group's last member
+                // clears the link into it — the previous
+                // exercise must not group with whatever
+                // follows (this editor preserves links on
+                // save, so the phantom persisted).
+                if let index = items.firstIndex(where: { $0.id == item.wrappedValue.id }) {
+                    if !items[index].isSupersetWithNext, index > 0 {
+                        items[index - 1].isSupersetWithNext = false
+                    }
+                    items.remove(at: index)
+                }
             } label: {
                 Text("×")
                     .font(.system(size: PlatonLayout.glyphChevron))
@@ -5530,11 +5580,15 @@ struct AccessoryRoutineEditorView: View {
         }
         let saved = AccessoryRoutine(
             name: trimmed,
-            exercises: drafts.map {
+            exercises: drafts.enumerated().map { index, draft in
                 ProgramExercise(
-                    exerciseId: $0.exerciseId, sets: $0.sets,
-                    repRangeLower: $0.repLower, repRangeUpper: $0.repUpper,
-                    note: $0.note, isSupersetWithNext: $0.isSupersetWithNext
+                    exerciseId: draft.exerciseId, sets: draft.sets,
+                    repRangeLower: draft.repLower, repRangeUpper: draft.repUpper,
+                    note: draft.note,
+                    // Patch 505: the last row never links
+                    // forward (see builder persist).
+                    isSupersetWithNext: draft.isSupersetWithNext
+                        && index + 1 < drafts.count
                 )
             }
         )

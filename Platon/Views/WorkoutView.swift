@@ -83,15 +83,19 @@ func supersetSyncedProgramExercises(
 /// silent.
 func persistSupersetGroupingToProgram(
     _ program: TrainingProgram?, date: Date, workoutName: String,
-    live: [LoggedExercise], context: ModelContext
+    live: [LoggedExercise], context: ModelContext,
+    originatingWeekday: Int? = nil
 ) {
     guard let program else { return }
-    let weekday = Calendar.current.component(.weekday, from: date)
+    let weekday = originatingWeekday
+        ?? Calendar.current.component(.weekday, from: date)
     var days = program.days
     guard let index = days.firstIndex(where: {
-        $0.weekday == weekday && !$0.isRest
-            && ($0.workoutName == workoutName
-                || ($0.workoutName.isEmpty && workoutName == "Workout"))
+        $0.weekday == weekday
+            && ExerciseReorder.programDayMatches(
+                dayWeekday: $0.weekday, dayName: $0.workoutName,
+                isRest: $0.isRest, workoutName: workoutName,
+                originatingWeekday: originatingWeekday)
     }) else { return }
     let synced = supersetSyncedProgramExercises(days[index].exercises, live: live)
     guard synced != days[index].exercises else { return }
@@ -123,7 +127,7 @@ func persistSupersetGroupingToAccessoryRoutine(
 func persistSupersetUngroupToProgram(
     _ program: TrainingProgram?, date: Date, workoutName: String,
     live: [LoggedExercise], liveIndex: Int, isAccessory: Bool,
-    context: ModelContext
+    context: ModelContext, originatingWeekday: Int? = nil
 ) {
     guard let program, live.indices.contains(liveIndex) else { return }
     func ungrouped(_ rows: [ProgramExercise]) -> [ProgramExercise]? {
@@ -144,12 +148,15 @@ func persistSupersetUngroupToProgram(
         context.platonSaveChecked()
         return
     }
-    let weekday = Calendar.current.component(.weekday, from: date)
+    let weekday = originatingWeekday
+        ?? Calendar.current.component(.weekday, from: date)
     var days = program.days
     guard let index = days.firstIndex(where: {
-        $0.weekday == weekday && !$0.isRest
-            && ($0.workoutName == workoutName
-                || ($0.workoutName.isEmpty && workoutName == "Workout"))
+        $0.weekday == weekday
+            && ExerciseReorder.programDayMatches(
+                dayWeekday: $0.weekday, dayName: $0.workoutName,
+                isRest: $0.isRest, workoutName: workoutName,
+                originatingWeekday: originatingWeekday)
     }), let synced = ungrouped(days[index].exercises) else { return }
     days[index].exercises = synced
     program.days = days
@@ -202,6 +209,12 @@ struct WorkoutView: View {
     @State private var qoPendingStartDate: Date?
     @State private var liveWorkoutName = ""
     @State private var liveIsAccessory = false
+    /// Patch 505: the program weekday the live template was
+    /// built from (nil for accessory / unknown origin), so
+    /// superset grouping can save for future sessions even
+    /// when a day-only name renames the workout for one
+    /// date and the name no longer matches the program day.
+    @State private var liveProgramWeekday: Int?
     @State private var liveWorkoutDate: Date = Date()
     @State private var liveWorkoutTemplate: [LoggedExercise] = []
     @State private var liveSessionToReview: WorkoutSession?
@@ -215,7 +228,7 @@ struct WorkoutView: View {
     /// Nil = no start is pending. The stored snapshot is
     /// read live from `inProgressSnapshot` when the dialog
     /// acts, so no snapshot is duplicated here.
-    @State private var pendingOverwriteWorkout: (name: String, date: Date, template: [LoggedExercise], isAccessory: Bool)?
+    @State private var pendingOverwriteWorkout: (name: String, date: Date, template: [LoggedExercise], isAccessory: Bool, programWeekday: Int?)?
     /// Patch 183.3 (F124): whether the overwrite warning is
     /// up. Cleared, with the pending open, on every dismiss
     /// path (Resume / Discard / Cancel / scrim / X).
@@ -653,6 +666,7 @@ struct WorkoutView: View {
                     let library = ExerciseLibrary.loadAll()
                     liveWorkoutName = routine.name.isEmpty ? "Accessory workout" : routine.name
                     liveIsAccessory = true
+                    liveProgramWeekday = nil
                     liveWorkoutDate = Date()
                     liveWorkoutTemplate = routine.exercises.map { item in
                         LoggedExercise(
@@ -671,7 +685,8 @@ struct WorkoutView: View {
                         pendingOverwriteWorkout = (name: liveWorkoutName,
                                                    date: liveWorkoutDate,
                                                    template: liveWorkoutTemplate,
-                                                   isAccessory: true)
+                                                   isAccessory: true,
+                                                   programWeekday: nil)
                         showOverwriteWarning = true
                     } else {
                         liveResumeSnapshot = nil
@@ -775,7 +790,7 @@ struct WorkoutView: View {
                 if !isShowing { expandedDay = nil; editingActivity = nil }
             }
             .fullScreenCover(isPresented: $showLiveWorkout) {
-                LiveWorkoutView(workoutName: liveWorkoutName, date: liveWorkoutDate, existingSession: nil, profile: profile, templateExercises: liveWorkoutTemplate, resumeSnapshot: liveResumeSnapshot, isAccessory: liveIsAccessory)
+                LiveWorkoutView(workoutName: liveWorkoutName, date: liveWorkoutDate, existingSession: nil, profile: profile, templateExercises: liveWorkoutTemplate, resumeSnapshot: liveResumeSnapshot, isAccessory: liveIsAccessory, programWeekday: liveProgramWeekday)
                     // Patch 271: opaque presentation background so
                     // nothing behind the cover can show through
                     // during the slide (ghost round 2).
@@ -794,7 +809,7 @@ struct WorkoutView: View {
             // fresh cover's `onChange` handler).
             .fullScreenCover(isPresented: reviewDestinationBinding) {
                 if let session = liveSessionToReview {
-                    LiveWorkoutView(workoutName: session.workoutName, date: session.date, existingSession: session, profile: profile, templateExercises: liveWorkoutTemplate, resumeSnapshot: liveResumeSnapshot)
+                    LiveWorkoutView(workoutName: session.workoutName, date: session.date, existingSession: session, profile: profile, templateExercises: liveWorkoutTemplate, resumeSnapshot: liveResumeSnapshot, programWeekday: liveProgramWeekday)
                         .presentationBackground(PlatonColor.sheetBg)
                 }
             }
@@ -1099,6 +1114,7 @@ struct WorkoutView: View {
                                 liveWorkoutDate = pending.date
                                 liveWorkoutTemplate = pending.template
                                 liveIsAccessory = pending.isAccessory
+                                liveProgramWeekday = pending.programWeekday
                                 showLiveWorkout = true
                             }
                             .platonPopStart()
@@ -1210,17 +1226,42 @@ struct WorkoutView: View {
             // insertion order. Positioned rows insert in
             // ascending plan order, which reconstructs the
             // exact plan they were synced from.
-            func mergedPlan(template: [ProgramExercise]) -> [ProgramExercise] {
+            func mergedPlan(
+                template: [ProgramExercise],
+                storedTemplateIds: Set<UUID> = []
+            ) -> [ProgramExercise] {
                 var result = template
-                let positioned = dayOnlyPairs
+                // Patch 505: a record whose row id is a
+                // template row's id is a date-scoped link
+                // override, not an extra exercise — it
+                // carries the template row's superset link
+                // for THIS date when it differs from the
+                // repeating template (a group spanning
+                // template + day-only rows). Without it,
+                // `savePlanEdits` cleared that link in the
+                // template and the rebuild broke the group
+                // the moment it was created.
+                let additions = dayOnlyPairs.filter {
+                    !storedTemplateIds.contains($0.row.id)
+                }
+                let positioned = additions
                     .filter { $0.planIndex != nil }
                     .sorted { ($0.planIndex ?? 0) < ($1.planIndex ?? 0) }
                 for pair in positioned {
                     let index = min(max(pair.planIndex ?? 0, 0), result.count)
                     result.insert(pair.row, at: index)
                 }
-                for pair in dayOnlyPairs where pair.planIndex == nil {
+                for pair in additions where pair.planIndex == nil {
                     result.append(pair.row)
+                }
+                for pair in dayOnlyPairs
+                where storedTemplateIds.contains(pair.row.id) {
+                    if let index = result.firstIndex(where: {
+                        $0.id == pair.row.id && !$0.isDayOnly
+                    }) {
+                        result[index].isSupersetWithNext =
+                            pair.row.isSupersetWithNext
+                    }
                 }
                 return result
             }
@@ -1239,7 +1280,9 @@ struct WorkoutView: View {
                     // are hidden template rows — merging them
                     // leaked them into day-only workouts and
                     // the rest card's count.
-                    exercises: mergedPlan(template: day.isRest ? [] : day.exercises)
+                    exercises: mergedPlan(
+                        template: day.isRest ? [] : day.exercises,
+                        storedTemplateIds: Set(day.exercises.map(\.id)))
                 )
             }
             return WeekDayPlan(date: date, workoutName: dayOnlyName ?? session?.workoutName ?? "", isRest: dayOnlyName == nil && session == nil && weekday == 1, exercises: mergedPlan(template: []))
@@ -1284,6 +1327,34 @@ struct WorkoutView: View {
                     // dragged day-only row where it landed.
                     planIndex: offset
                 ))
+            }
+            // Patch 505: date-scoped link overrides (see
+            // `mergedPlan`) — a template row whose plan
+            // link differs from the stored template link
+            // (grouped with a day-only row, or ungrouped
+            // for this date only) records that link under
+            // its own row id, so the rebuild restores the
+            // group instead of breaking it.
+            let weekday = calendar.component(.weekday, from: plan.date)
+            if let stored = activeProgram?.day(forWeekday: weekday)?.exercises {
+                for (offset, row) in plan.exercises.enumerated()
+                where !row.isDayOnly {
+                    guard let storedRow = stored.first(where: { $0.id == row.id }),
+                          storedRow.isSupersetWithNext != row.isSupersetWithNext
+                    else { continue }
+                    modelContext.insert(DayPlanAddition(
+                        date: dayStart,
+                        rowId: row.id,
+                        exerciseId: row.exerciseId,
+                        sets: row.sets,
+                        repRangeLower: row.repRangeLower,
+                        repRangeUpper: row.repRangeUpper,
+                        note: row.note,
+                        isSupersetWithNext: row.isSupersetWithNext,
+                        orderIndex: offset,
+                        planIndex: offset
+                    ))
+                }
             }
         }
         return modelContext.platonSaveChecked()
@@ -1332,16 +1403,25 @@ struct WorkoutView: View {
             // reachable mid-plan by dragging the group as a
             // unit) must not leave a template link pointing
             // at the next template row, which was never in
-            // the group. A template row keeps its link only
-            // when the next plan row is also a template row.
+            // the group.
+            // Patch 505: template links re-derive over the
+            // template survivors of each plan group. A
+            // weekly group with a day-only row between its
+            // members keeps its weekly link (any unrelated
+            // plan edit used to clear it), while a group
+            // whose other member is day-only only clears —
+            // that date's link rides the override record
+            // `syncDayOnlyAdditions` writes instead.
+            let templateIndices = plan.exercises.indices.filter {
+                !plan.exercises[$0].isDayOnly
+            }
+            let templateLinks = ExerciseReorder.relinkedAfterRemoval(
+                linkedWithNext: plan.exercises.map(\.isSupersetWithNext),
+                keptIndices: templateIndices)
             var templateRows: [ProgramExercise] = []
-            for (rowIndex, row) in plan.exercises.enumerated() where !row.isDayOnly {
-                var templateRow = row
-                let nextIsTemplate = rowIndex + 1 < plan.exercises.count
-                    && !plan.exercises[rowIndex + 1].isDayOnly
-                if !nextIsTemplate {
-                    templateRow.isSupersetWithNext = false
-                }
+            for (position, rowIndex) in templateIndices.enumerated() {
+                var templateRow = plan.exercises[rowIndex]
+                templateRow.isSupersetWithNext = templateLinks[position]
                 templateRows.append(templateRow)
             }
             // Patch 206 (F150): a date carrying a day-only name
@@ -1572,7 +1652,49 @@ struct WorkoutView: View {
         if index > 0 {
             weekPlans[planIndex].exercises[index - 1].isSupersetWithNext = false
         }
-        persistPlanMutation(before: beforePlans)
+        if persistPlanMutation(before: beforePlans) {
+            syncRecordedLinksToPlan(date: date)
+        }
+    }
+
+    /// Patch 505: a completed day's preview rows render
+    /// the RECORDED links, while its menu edits the plan
+    /// — grouping there saved next week's plan but the
+    /// card on screen never grouped, so it read as not
+    /// saving. Mirror the plan grouping onto the
+    /// recorded rows that claim plan rows (adjacent
+    /// neighbours only, recorded order and sets
+    /// untouched; see `sessionLinksMatchingPlan`).
+    private func syncRecordedLinksToPlan(date: Date) {
+        guard let plan = weekPlans.first(where: { $0.date.isSameDay(as: date) }),
+              let session = session(for: date),
+              !session.exercises.isEmpty else { return }
+        var exercises = session.exercises
+        let links = ExerciseReorder.sessionLinksMatchingPlan(
+            planIds: plan.exercises.map(\.exerciseId),
+            planLinked: plan.exercises.map(\.isSupersetWithNext),
+            sessionIds: exercises.map(\.exerciseId),
+            sessionLinked: exercises.map(\.isSupersetWithNext))
+        guard links != exercises.map(\.isSupersetWithNext) else { return }
+        for index in exercises.indices {
+            exercises[index].isSupersetWithNext = links[index]
+        }
+        session.exercises = exercises
+        modelContext.platonSaveChecked()
+    }
+
+    /// Patch 505: the originating program weekday for a
+    /// recorded session, when the day's plan carries the
+    /// session's name (a day-only name override renames
+    /// both) — the program day itself may be named
+    /// differently, and the name guard then silently
+    /// skipped the program copy of the grouping.
+    private func originatingWeekday(forSession session: WorkoutSession, date: Date) -> Int? {
+        guard let plan = weekPlans.first(where: { $0.date.isSameDay(as: date) }),
+              plan.workoutName == session.workoutName
+                || (plan.workoutName.isEmpty && session.workoutName == "Workout")
+        else { return nil }
+        return Calendar.current.component(.weekday, from: date)
     }
 
     /// Merges the source exercise's group with the partner
@@ -1632,7 +1754,9 @@ struct WorkoutView: View {
         if !inserted { result.append(contentsOf: merged) }
         exercises = result
         weekPlans[planIndex].exercises = exercises
-        persistPlanMutation(before: beforePlans)
+        if persistPlanMutation(before: beforePlans) {
+            syncRecordedLinksToPlan(date: date)
+        }
     }
 
     // MARK: - Recorded-session menu actions (Patch 99.10)
@@ -1740,7 +1864,8 @@ struct WorkoutView: View {
         persistSupersetUngroupToProgram(
             activeProgram, date: date, workoutName: session.workoutName,
             live: exercises, liveIndex: index, isAccessory: false,
-            context: modelContext)
+            context: modelContext,
+            originatingWeekday: originatingWeekday(forSession: session, date: date))
     }
 
     /// Groups two ADJACENT recorded exercises (menu
@@ -1763,7 +1888,8 @@ struct WorkoutView: View {
         // day, so next week's workout opens supersetted.
         persistSupersetGroupingToProgram(
             activeProgram, date: date, workoutName: session.workoutName,
-            live: exercises, context: modelContext)
+            live: exercises, context: modelContext,
+            originatingWeekday: originatingWeekday(forSession: session, date: date))
     }
 
     // MARK: - Exercise reorder (Patch 269)
@@ -2068,12 +2194,16 @@ struct WorkoutView: View {
         if let plan = weekPlans.first(where: { $0.date.isSameDay(as: snapshot.date) }) {
             liveWorkoutDate = plan.date
             liveWorkoutTemplate = templateExercises(for: plan)
+            liveProgramWeekday = snapshot.isAccessory
+                ? nil
+                : Calendar.current.component(.weekday, from: plan.date)
         } else {
             // The day's plan is gone (program changed): the
             // snapshot still restores, with an empty baseline
             // so backing out keeps the marker.
             liveWorkoutDate = snapshot.date
             liveWorkoutTemplate = []
+            liveProgramWeekday = nil
         }
         liveWorkoutName = snapshot.workoutName
         liveIsAccessory = snapshot.isAccessory
@@ -2128,8 +2258,10 @@ struct WorkoutView: View {
             // empty template keeps the seed session-only.
             if let plan = weekPlans.first(where: { $0.date.isSameDay(as: date) }) {
                 liveWorkoutTemplate = templateExercises(for: plan)
+                liveProgramWeekday = Calendar.current.component(.weekday, from: plan.date)
             } else {
                 liveWorkoutTemplate = []
+                liveProgramWeekday = nil
             }
             // Patch 183.1 (F125): resolve the saved in-progress
             // snapshot for this Review, the same snapshot the
@@ -2160,6 +2292,7 @@ struct WorkoutView: View {
         let pendingName: String
         let pendingDate: Date
         let pendingTemplate: [LoggedExercise]
+        let pendingProgramWeekday: Int?
         if let plan = weekPlans.first(where: { $0.date.isSameDay(as: date) }) {
             // Patch 84 (W-56): QO gate at START. The Review
             // early-return above stays ungated (reference
@@ -2186,10 +2319,12 @@ struct WorkoutView: View {
             pendingName = plan.workoutName.isEmpty ? "Workout" : plan.workoutName
             pendingDate = plan.date
             pendingTemplate = templateExercises(for: plan)
+            pendingProgramWeekday = Calendar.current.component(.weekday, from: plan.date)
         } else {
             pendingName = "Workout"
             pendingDate = date
             pendingTemplate = []
+            pendingProgramWeekday = nil
         }
         // Patch 183.3 (F124): warn before overwriting. The
         // single-slot snapshot is destroyed by the first edit
@@ -2208,12 +2343,13 @@ struct WorkoutView: View {
         // are untouched.
         if let snapshot = inProgressSnapshot,
            !(snapshot.date.isSameDay(as: date) && snapshot.workoutName == pendingName) {
-            pendingOverwriteWorkout = (name: pendingName, date: pendingDate, template: pendingTemplate, isAccessory: false)
+            pendingOverwriteWorkout = (name: pendingName, date: pendingDate, template: pendingTemplate, isAccessory: false, programWeekday: pendingProgramWeekday)
             showOverwriteWarning = true
             return
         }
         liveWorkoutName = pendingName
         liveIsAccessory = false
+        liveProgramWeekday = pendingProgramWeekday
         liveWorkoutDate = pendingDate
         liveWorkoutTemplate = pendingTemplate
         // Patch 206 (F148): a snapshot matching this workout
@@ -5525,6 +5661,14 @@ struct LiveWorkoutView: View {
     /// the template when it matches this workout's day + name.
     var resumeSnapshot: InProgressWorkoutSnapshot? = nil
     var isAccessory: Bool = false
+    /// Patch 505: the program weekday this workout's
+    /// template came from, when the caller knows it. A
+    /// day-only name override renames the workout for one
+    /// date, so matching the program day by name alone
+    /// failed and the save-scope ask never appeared —
+    /// a superset created live silently never saved for
+    /// future sessions. Nil keeps the name guard.
+    var programWeekday: Int? = nil
 
     /// Patch 355: a matching resume snapshot seeds exercises /
     /// start time / rest duration in `init`, so the FIRST
@@ -5542,7 +5686,8 @@ struct LiveWorkoutView: View {
         profile: Profile?,
         templateExercises: [LoggedExercise] = [],
         resumeSnapshot: InProgressWorkoutSnapshot? = nil,
-        isAccessory: Bool = false
+        isAccessory: Bool = false,
+        programWeekday: Int? = nil
     ) {
         self.workoutName = workoutName
         self.date = date
@@ -5551,6 +5696,7 @@ struct LiveWorkoutView: View {
         self.templateExercises = templateExercises
         self.resumeSnapshot = resumeSnapshot
         self.isAccessory = isAccessory
+        self.programWeekday = programWeekday
         if let snapshot = resumeSnapshot,
            snapshot.date.isSameDay(as: date),
            snapshot.workoutName == workoutName {
@@ -5877,13 +6023,23 @@ struct LiveWorkoutView: View {
     private var programRowsForSaveScope: [ProgramExercise]? {
         guard let program = activeProgram else { return nil }
         if isAccessory {
-            return program.accessoryRoutines.first { $0.name == workoutName }?.exercises
+            // Patch 505: an unnamed routine launches as
+            // "Accessory workout", which never matched its
+            // stored empty name — grouping there could not
+            // save for future sessions either.
+            return program.accessoryRoutines.first {
+                $0.name == workoutName
+                    || ($0.name.isEmpty && workoutName == "Accessory workout")
+            }?.exercises
         }
-        let weekday = Calendar.current.component(.weekday, from: date)
+        let weekday = programWeekday
+            ?? Calendar.current.component(.weekday, from: date)
         return program.days.first {
-            $0.weekday == weekday && !$0.isRest
-                && ($0.workoutName == workoutName
-                    || ($0.workoutName.isEmpty && workoutName == "Workout"))
+            $0.weekday == weekday
+                && ExerciseReorder.programDayMatches(
+                    dayWeekday: $0.weekday, dayName: $0.workoutName,
+                    isRest: $0.isRest, workoutName: workoutName,
+                    originatingWeekday: programWeekday)
         }?.exercises
     }
 
@@ -5931,15 +6087,23 @@ struct LiveWorkoutView: View {
                 }
             }
         }
-        var futureExercises: [LoggedExercise] = []
-        for live in exercises {
+        var futureExercises: [(index: Int, live: LoggedExercise)] = []
+        for (index, live) in exercises.enumerated() {
             if let skip = dayOnlySkip[live.exerciseId], skip > 0 {
                 dayOnlySkip[live.exerciseId] = skip - 1
                 continue
             }
-            futureExercises.append(live)
+            futureExercises.append((index, live))
         }
-        let newRows: [ProgramExercise] = futureExercises.enumerated().map { position, live in
+        // Patch 505: links re-derive over the survivors —
+        // a skipped day-only member must not leave its
+        // partner linked into the next future exercise,
+        // and surviving group mates stay grouped.
+        let futureLinks = ExerciseReorder.relinkedAfterRemoval(
+            linkedWithNext: exercises.map(\.isSupersetWithNext),
+            keptIndices: futureExercises.map(\.index))
+        var newRows: [ProgramExercise] = futureExercises.enumerated().map { position, pair in
+            let live = pair.live
             let claim = oldRows.indices.first {
                 !claimed.contains($0) && oldRows[$0].exerciseId == live.exerciseId
             }
@@ -5956,20 +6120,26 @@ struct LiveWorkoutView: View {
                 repRangeUpper: range.upperBound,
                 // Patch 443: a note edited live wins over the donor's.
                 note: live.note ?? donor?.note,
-                isSupersetWithNext: live.isSupersetWithNext)
+                isSupersetWithNext: futureLinks[position])
         }
         if isAccessory {
             var routines = program.accessoryRoutines
-            guard let index = routines.firstIndex(where: { $0.name == workoutName }) else { return false }
+            guard let index = routines.firstIndex(where: {
+                $0.name == workoutName
+                    || ($0.name.isEmpty && workoutName == "Accessory workout")
+            }) else { return false }
             routines[index].exercises = newRows
             program.accessoryRoutines = routines
         } else {
             var days = program.days
-            let weekday = Calendar.current.component(.weekday, from: date)
+            let weekday = programWeekday
+                ?? Calendar.current.component(.weekday, from: date)
             guard let index = days.firstIndex(where: {
-                $0.weekday == weekday && !$0.isRest
-                    && ($0.workoutName == workoutName
-                        || ($0.workoutName.isEmpty && workoutName == "Workout"))
+                $0.weekday == weekday
+                    && ExerciseReorder.programDayMatches(
+                        dayWeekday: $0.weekday, dayName: $0.workoutName,
+                        isRest: $0.isRest, workoutName: workoutName,
+                        originatingWeekday: programWeekday)
             }) else { return false }
             days[index].exercises = newRows
             program.days = days
@@ -10519,7 +10689,20 @@ struct LiveWorkoutView: View {
         // state before the save meant a failed finish lost the
         // blank template rows on retry/resume.
         let exercisesBeforeFinish = exercises
-        exercises = exercises.filter { !exerciseIsBlankOnFinish($0) }
+        // Patch 505: a blank superset member dropped here
+        // must not leave its partner linked into the next
+        // saved exercise; surviving group mates re-link.
+        let keptIndices = exercises.indices.filter {
+            !exerciseIsBlankOnFinish(exercises[$0])
+        }
+        let keptLinks = ExerciseReorder.relinkedAfterRemoval(
+            linkedWithNext: exercises.map(\.isSupersetWithNext),
+            keptIndices: keptIndices)
+        exercises = keptIndices.enumerated().map { position, index in
+            var kept = exercises[index]
+            kept.isSupersetWithNext = keptLinks[position]
+            return kept
+        }
         // A review keeps its recorded duration; a new session gets
         // the minutes since this view opened.
         // Patch 443: clamp — a restored start days old or

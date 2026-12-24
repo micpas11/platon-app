@@ -193,6 +193,91 @@ enum ExerciseReorder {
         return (order, linked, groupPositions)
     }
 
+    /// Patch 505: links for the survivors of a removal.
+    /// `keptIndices` lists the original indices that stay,
+    /// in order. Two survivors stay linked only when they
+    /// shared a group before AND no survivor from another
+    /// group sits between them — so dropping a blank or
+    /// day-only middle member re-links its group mates
+    /// (A-B-C minus B stays A-C), while a survivor whose
+    /// group mates all left never links forward into the
+    /// next exercise (the phantom superset nobody made).
+    static func relinkedAfterRemoval(
+        linkedWithNext: [Bool], keptIndices: [Int]
+    ) -> [Bool] {
+        let allGroups = groups(linkedWithNext: linkedWithNext)
+        var groupOf: [Int: Int] = [:]
+        for (groupIndex, group) in allGroups.enumerated() {
+            for index in group { groupOf[index] = groupIndex }
+        }
+        return keptIndices.indices.map { position in
+            guard position + 1 < keptIndices.count,
+                  let group = groupOf[keptIndices[position]],
+                  allGroups[group].count > 1 else { return false }
+            return groupOf[keptIndices[position + 1]] == group
+        }
+    }
+
+    /// Patch 505: recorded-session links that mirror a
+    /// plan grouping, without moving recorded order. A
+    /// session row claims the first unclaimed plan row
+    /// with the same exercise id (the preview's claiming
+    /// rule); two neighbouring session rows link only
+    /// when their claimed plan rows share a plan group.
+    /// A session row with no plan claim keeps its stored
+    /// link, and a claimed row never links into an
+    /// unclaimed neighbour — grouping in the preview of
+    /// a completed day now shows on that day instead of
+    /// only landing in next week's plan, while recorded
+    /// order and sets are untouched.
+    static func sessionLinksMatchingPlan(
+        planIds: [String], planLinked: [Bool],
+        sessionIds: [String], sessionLinked: [Bool]
+    ) -> [Bool] {
+        let claims = claimedProgramIndices(
+            programIds: planIds, liveIds: sessionIds)
+        let planGroups = groups(linkedWithNext: planLinked)
+        var groupOf: [Int: Int] = [:]
+        for (groupIndex, group) in planGroups.enumerated() {
+            for index in group { groupOf[index] = groupIndex }
+        }
+        return sessionIds.indices.map { index in
+            guard index + 1 < sessionIds.count else { return false }
+            guard let claim = claims[index] else {
+                return sessionLinked.indices.contains(index)
+                    ? sessionLinked[index] : false
+            }
+            guard let nextClaim = claims[index + 1],
+                  let group = groupOf[claim],
+                  planGroups[group].count > 1 else { return false }
+            return groupOf[nextClaim] == group
+        }
+    }
+
+    /// Patch 505: whether a program day is the day a live
+    /// or recorded workout came from. The name guard
+    /// (Patch 385) keeps a one-off workout from writing
+    /// into the repeating day, but a day-only name
+    /// override renames the plan for one date while its
+    /// exercises still come from that weekday's template
+    /// — the name then never matches and superset
+    /// grouping silently never saved for future sessions.
+    /// When the caller knows the originating weekday
+    /// (the template was built from that day's plan),
+    /// the weekday alone identifies the day; without it
+    /// the name must still match.
+    static func programDayMatches(
+        dayWeekday: Int, dayName: String, isRest: Bool,
+        workoutName: String, originatingWeekday: Int?
+    ) -> Bool {
+        guard !isRest else { return false }
+        if let originatingWeekday {
+            return dayWeekday == originatingWeekday
+        }
+        return dayName == workoutName
+            || (dayName.isEmpty && workoutName == "Workout")
+    }
+
     /// Links for a permuted order: neighbours stay linked
     /// only when they shared a group before the move.
     private static func relinked(order: [Int], groups: [[Int]]) -> [Bool] {

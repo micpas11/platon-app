@@ -333,7 +333,14 @@ struct MainTabView: View {
                     profile: profiles.first,
                     templateExercises: snapshot.exercises,
                     resumeSnapshot: snapshot,
-                    isAccessory: snapshot.isAccessory
+                    isAccessory: snapshot.isAccessory,
+                    // Patch 505: the snapshot's weekday is
+                    // its originating program day, so the
+                    // save-scope ask appears on resume even
+                    // under a day-only name override.
+                    programWeekday: snapshot.isAccessory
+                        ? nil
+                        : Calendar.current.component(.weekday, from: snapshot.date)
                 )
                 .presentationBackground(PlatonColor.sheetBg)
             }
