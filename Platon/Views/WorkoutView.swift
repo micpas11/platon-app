@@ -10184,12 +10184,14 @@ struct LiveWorkoutView: View {
         }
     }
 
-    /// The previous session's sets for one exercise, preferring
-    /// the SAME workout name and falling back to the most recent
-    /// session under ANY workout name (Patch 276: "Push (+ Abs)"
-    /// on Mon vs "Push" on Thu left PREVIOUS blank even though
-    /// the exercise was done days earlier — a renamed or
-    /// differently-labelled day must not erase last time).
+    /// The previous session's sets for one exercise: the
+    /// last time the exercise was done, under ANY workout
+    /// name (Patch 503, Michael Dec 24: Cable Lateral Raise
+    /// done yesterday in a different workout at 12.5 x 8
+    /// must show as Previous, not an older same-name Pull B
+    /// session at 12.5 x 7 — recency wins, the workout
+    /// name never outranks a newer session; this replaces
+    /// Patch 276's same-name-first tiers).
     /// Sessions dated on or before the current session's day
     /// (day granularity: the app dates sessions by day),
     /// excluding the session under review. Only COMPLETED sets:
@@ -10248,17 +10250,13 @@ struct LiveWorkoutView: View {
     /// per fingerprint instead of once per card per render
     /// (the header, the body, and the notes row each walked
     /// and decoded history on every keystroke and every
-    /// rest tick). The walk preserves both original
-    /// rules, independently, each in two tiers (Patch 276):
-    /// previous = first qualifying session (on/before this
-    /// day, not the reviewed session, date-descending) whose
-    /// match has completed sets, preferring the same workout
-    /// name and falling back to any workout name; note = same
-    /// tiers for a non-empty note, completed sets not
-    /// required. The two may come from different sessions;
-    /// the walk stops once both same-name tiers are found
-    /// (a fallback can still be beaten by an older same-name
-    /// session, so it never stops the walk early). Patch
+    /// rest tick). Patch 503: previous = first qualifying
+    /// session (on/before this day, not the reviewed
+    /// session, date-descending) whose match has completed
+    /// sets, whatever the workout was called — the last
+    /// time the exercise was done; note = first non-empty
+    /// note the same way, completed sets not required.
+    /// The two may come from different sessions. Patch
     /// 383/386: in a scaled week (ramp or deload) the same
     /// walk also collects the weekly baseline (most recent
     /// qualifying session before the cutoff, any workout
@@ -10277,16 +10275,12 @@ struct LiveWorkoutView: View {
             return cached
         }
         let currentDay = Calendar.current.startOfDay(for: date)
-        // Patch 276 two tiers per result: same workout name
-        // wins; any-name is only a fallback for renamed days.
+        // Patch 503: one tier per result — most recent
+        // qualifying session under any workout name.
         var previous: [LoggedSet]?
         var previousDate: Date?
         var previousFeedback: ExerciseFeedback?
-        var fallbackPrevious: [LoggedSet]?
-        var fallbackPreviousDate: Date?
-        var fallbackFeedback: ExerciseFeedback?
         var note: (date: Date, note: String)?
-        var fallbackNote: (date: Date, note: String)?
         // Patch 386: scaled baseline context, only in a
         // ramp or deload week. The target runs by WEEK,
         // not by last session (Michael, Dec 20: incline
@@ -10338,15 +10332,6 @@ struct LiveWorkoutView: View {
             if previous != nil, note != nil,
                scaledBaselineContext == nil || scaledBaselineSettled { break }
             guard Calendar.current.startOfDay(for: session.date) <= currentDay else { continue }
-            let sameName = session.workoutName == workoutName
-            // A tier already settled needs no more candidates:
-            // same-name results end the walk above; once both
-            // fallbacks exist only same-name sessions can
-            // still improve the result. Patch 383/386: the
-            // scaled baseline takes any workout name, so
-            // this skip waits until the baseline settles.
-            if !sameName, fallbackPrevious != nil, fallbackNote != nil,
-               scaledBaselineContext == nil || scaledBaselineSettled { continue }
             guard let match = session.exercises.first(where: { $0.exerciseId == exercise.exerciseId }) else { continue }
             let completed = match.sets.filter(\.isComplete)
             // Patch 383/386: scaled baseline candidate —
@@ -10392,39 +10377,29 @@ struct LiveWorkoutView: View {
             // A session with no completed sets for this
             // exercise must not hide an older session's
             // real sets: keep looking (original rule).
-            if !completed.isEmpty {
-                if sameName, previous == nil {
-                    previous = completed
-                    previousDate = session.date
-                    previousFeedback = match.feedback
-                } else if !sameName, fallbackPrevious == nil {
-                    fallbackPrevious = completed
-                    fallbackPreviousDate = session.date
-                    fallbackFeedback = match.feedback
-                }
+            if !completed.isEmpty, previous == nil {
+                previous = completed
+                previousDate = session.date
+                previousFeedback = match.feedback
             }
-            if let matchNote = match.note, !matchNote.isEmpty {
-                if sameName, note == nil {
-                    note = (session.date, matchNote)
-                } else if !sameName, fallbackNote == nil {
-                    fallbackNote = (session.date, matchNote)
-                }
+            if note == nil, let matchNote = match.note, !matchNote.isEmpty {
+                note = (session.date, matchNote)
             }
         }
         let entry = LiveHistoryCache.Entry(
-            previous: previous ?? fallbackPrevious ?? [],
-            note: note ?? fallbackNote,
-            feedback: previous != nil ? previousFeedback : fallbackFeedback,
+            previous: previous ?? [],
+            note: note,
+            feedback: previousFeedback,
             scaledBaselineBestReps: scaledBaselineBestReps,
-            previousDate: previous != nil ? previousDate : fallbackPreviousDate)
+            previousDate: previousDate)
         historyCache.entries[exercise.exerciseId] = entry
         return entry
     }
 
     /// The most recent recorded note for one exercise, scoped
-    /// the same way as `previousSets` (same workout name
-    /// preferred, any name as fallback, on or
-    /// before the current session's day, excluding the session
+    /// the same way as `previousSets` (any workout name,
+    /// Patch 503; on or before the current session's day,
+    /// excluding the session
     /// under review) except that completed sets are not
     /// required: a note is a note even if no set was ticked.
     /// Sessions are date-descending, so the first match wins.
