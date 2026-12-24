@@ -386,17 +386,24 @@ public func weeklyVolumeAudit(
 /// session considered as the scaled-target baseline — the
 /// "usual" performance ramp and deload percentages scale.
 /// `phase` is the session's mesocycle phase (see
-/// `mesocycleBaselinePhase`); deload sessions never
-/// qualify, because their reps were already scaled down.
+/// `mesocycleBaselinePhase`) and `scalePct` is the rep
+/// percentage that session was performed under (Patch
+/// 502): 1 for an unscaled session, the ramp % for a
+/// build/peak week, the deload reps % for a deload week.
+/// A scaled session's reps are un-scaled before they can
+/// stand for "usual" — raw deload or ramp reps never do,
+/// because scaling them again compounds the reduction.
 public struct MesocycleScaledBaselineCandidate: Equatable {
     public var date: Date
     public var bestReps: Int
     public var phase: CyclePhase
+    public var scalePct: Double
 
-    public init(date: Date, bestReps: Int, phase: CyclePhase) {
+    public init(date: Date, bestReps: Int, phase: CyclePhase, scalePct: Double = 1) {
         self.date = date
         self.bestReps = bestReps
         self.phase = phase
+        self.scalePct = scalePct
     }
 }
 
@@ -442,31 +449,57 @@ public func mesocycleBaselinePhase(
 
 /// Patch 383, generalised in Patch 386: the scaled-target
 /// baseline best reps — the most recent qualifying session
-/// strictly before `cutoff`, skipping deload sessions.
-/// The caller sets the cutoff that makes the target run
-/// by week rather than by last session: ramp weeks anchor
-/// before the current cycle started (every ramp week
-/// scales the same usual performance, and Monday cannot
-/// move Thursday), while a deload anchors before the
-/// current deload week started (normally peak week, so
-/// Monday's reduced deload reps are not scaled again on
-/// Thursday). Nil when no session qualifies, so the
-/// caller falls back to the rep-range midpoint instead of
-/// compounding a reduced number.
+/// strictly before `cutoff`. The caller sets the cutoff
+/// that makes the target run by week rather than by last
+/// session: ramp weeks anchor before the current cycle
+/// started (every ramp week scales the same usual
+/// performance, and Monday cannot move Thursday), while a
+/// deload anchors before the current deload week started
+/// (normally peak week, so Monday's reduced deload reps
+/// are not scaled again on Thursday).
+///
+/// Patch 502: a candidate performed under a scaled week
+/// is un-scaled to the usual performance it implies
+/// (bestReps / scalePct) instead of being read raw or
+/// thrown away. Michael, Dec 24, 2026: Pull-Up deload
+/// best 5 last week, ramp week 1 at 70% read 6 — the
+/// right number (5 at the 60% deload implies usual 8,
+/// and 70% of 8 is 6; Cable Lateral Raise deload 7
+/// implies usual 12, 70% is 8), but the old rule only
+/// reached it through a pre-deload peak session or the
+/// rep-range midpoint guess (Pull-Up range 6...12,
+/// midpoint 9, 70% is also 6 by coincidence). A missing
+/// peak session fell back to that invented midpoint, and
+/// a build-week session from the previous cycle was read
+/// raw and scaled a second time. Now demonstrated
+/// performance anchors the target in both cases:
+/// non-deload sessions first (most recent wins, un-scaled
+/// by their ramp %), and only when none qualifies does
+/// the most recent deload session stand in, un-scaled by
+/// the deload reps %. Nil when no session qualifies at
+/// all, so the caller falls back to the midpoint only
+/// with no demonstrated performance to anchor to.
 public func mesocycleScaledBaselineBestReps(
     candidates: [MesocycleScaledBaselineCandidate], before cutoff: Date
 ) -> Int? {
     let start = mesocycleCalendar.startOfDay(for: cutoff)
-    return candidates
-        .filter {
-            $0.bestReps > 0 && $0.phase != .deload
-                && mesocycleCalendar.startOfDay(for: $0.date) < start
-        }
-        .sorted {
+    let eligible = candidates.filter {
+        $0.bestReps > 0
+            && mesocycleCalendar.startOfDay(for: $0.date) < start
+    }
+    func impliedUsual(_ candidate: MesocycleScaledBaselineCandidate) -> Int {
+        let pct = min(1, max(0.1, candidate.scalePct))
+        return max(candidate.bestReps, Int((Double(candidate.bestReps) / pct).rounded()))
+    }
+    func mostRecent(_ pool: [MesocycleScaledBaselineCandidate]) -> Int? {
+        pool.sorted {
             if $0.date != $1.date { return $0.date > $1.date }
-            return $0.bestReps > $1.bestReps
+            return impliedUsual($0) > impliedUsual($1)
         }
-        .first?.bestReps
+        .first.map(impliedUsual)
+    }
+    return mostRecent(eligible.filter { $0.phase != .deload })
+        ?? mostRecent(eligible.filter { $0.phase == .deload })
 }
 
 /// Ramp chip options on the detail page (Patch 268).

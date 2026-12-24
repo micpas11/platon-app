@@ -10261,11 +10261,13 @@ struct LiveWorkoutView: View {
     /// session, so it never stops the walk early). Patch
     /// 383/386: in a scaled week (ramp or deload) the same
     /// walk also collects the weekly baseline (most recent
-    /// qualifying non-deload session before the cutoff,
-    /// any workout name — it is the exercise's usual
-    /// performance, not a same-day-name result), so the
-    /// walk continues past settled previous/note tiers
-    /// until the baseline is found or history runs out.
+    /// qualifying session before the cutoff, any workout
+    /// name — it is the exercise's usual performance, not
+    /// a same-day-name result; Patch 502 un-scales scaled
+    /// sessions and keeps a deload session only as the
+    /// fallback), so the walk continues past settled
+    /// previous/note tiers until a non-deload baseline is
+    /// found or history runs out.
     private func historyEntry(for exercise: LoggedExercise, fingerprint: Int) -> LiveHistoryCache.Entry {
         if historyCache.fingerprint != fingerprint {
             historyCache.fingerprint = fingerprint
@@ -10326,9 +10328,15 @@ struct LiveWorkoutView: View {
         }()
         var baselineCandidates: [MesocycleScaledBaselineCandidate] = []
         var scaledBaselineBestReps: Int?
+        // Patch 502: the baseline settles only on a
+        // non-deload candidate. A deload candidate alone
+        // already yields an un-scaled fallback value, but
+        // an older peak/build session outranks it, so the
+        // walk must not stop at the deload.
+        var scaledBaselineSettled = false
         for session in sessions where session.id != existingSession?.id {
             if previous != nil, note != nil,
-               scaledBaselineContext == nil || scaledBaselineBestReps != nil { break }
+               scaledBaselineContext == nil || scaledBaselineSettled { break }
             guard Calendar.current.startOfDay(for: session.date) <= currentDay else { continue }
             let sameName = session.workoutName == workoutName
             // A tier already settled needs no more candidates:
@@ -10338,29 +10346,46 @@ struct LiveWorkoutView: View {
             // scaled baseline takes any workout name, so
             // this skip waits until the baseline settles.
             if !sameName, fallbackPrevious != nil, fallbackNote != nil,
-               scaledBaselineContext == nil || scaledBaselineBestReps != nil { continue }
+               scaledBaselineContext == nil || scaledBaselineSettled { continue }
             guard let match = session.exercises.first(where: { $0.exerciseId == exercise.exerciseId }) else { continue }
             let completed = match.sets.filter(\.isComplete)
             // Patch 383/386: scaled baseline candidate —
             // completed working/drop sets from a session
             // before the weekly cutoff. Sessions are
-            // date-descending, so the first candidate the
-            // pure rule accepts (non-deload) settles the
-            // baseline; deload
-            // candidates are collected and skipped by it.
-            if let context = scaledBaselineContext, scaledBaselineBestReps == nil,
+            // date-descending, so the first non-deload
+            // candidate settles the baseline. Patch 502:
+            // each candidate carries the rep % it was
+            // performed under (ramp % for build/peak, the
+            // deload reps % for a deload, 1 when unscaled)
+            // so the pure rule can un-scale it to the
+            // usual performance it implies; a deload
+            // candidate is kept as the fallback when no
+            // non-deload session qualifies, instead of
+            // falling back to the rep-range midpoint.
+            if let context = scaledBaselineContext, !scaledBaselineSettled,
                Calendar.current.startOfDay(for: session.date)
                 < Calendar.current.startOfDay(for: context.cutoff),
                let bestReps = completed
                 .filter({ ($0.type == .working || $0.type == .drop) && $0.reps > 0 })
                 .map(\.reps).max() {
+                let candidatePhase = mesocycleBaselinePhase(
+                    startDate: context.start, date: session.date,
+                    hardWeeks: context.hardWeeks,
+                    deloadWeeks: context.deloadWeeks,
+                    extraDeloadWeeks: context.extraDeloadWeeks)
+                let candidateScalePct: Double = {
+                    guard let profile else { return 1 }
+                    if candidatePhase == .deload {
+                        return profile.mesocycleDeloadRepsPct
+                    }
+                    return mesocycleRampPct(profile: profile, phase: candidatePhase) ?? 1
+                }()
                 baselineCandidates.append(MesocycleScaledBaselineCandidate(
                     date: session.date, bestReps: bestReps,
-                    phase: mesocycleBaselinePhase(
-                        startDate: context.start, date: session.date,
-                        hardWeeks: context.hardWeeks,
-                        deloadWeeks: context.deloadWeeks,
-                        extraDeloadWeeks: context.extraDeloadWeeks)))
+                    phase: candidatePhase, scalePct: candidateScalePct))
+                if candidatePhase != .deload {
+                    scaledBaselineSettled = true
+                }
                 scaledBaselineBestReps = mesocycleScaledBaselineBestReps(
                     candidates: baselineCandidates, before: context.cutoff)
             }

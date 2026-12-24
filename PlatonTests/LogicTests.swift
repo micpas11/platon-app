@@ -930,10 +930,12 @@ final class MesocycleTests: XCTestCase {
             MesocycleScaledBaselineCandidate(
                 date: try makeTestDate(year: 2026, month: 12, day: 21),
                 bestReps: 12, phase: .build(week: 1)),
-            // Deload: already scaled down, skipped.
+            // Deload: already scaled down, so it never
+            // outranks the peak session below (Patch 502
+            // keeps it only as an un-scaled fallback).
             MesocycleScaledBaselineCandidate(
                 date: try makeTestDate(year: 2026, month: 12, day: 13),
-                bestReps: 7, phase: .deload),
+                bestReps: 7, phase: .deload, scalePct: 0.60),
             // Pre-deload peak: the usual performance.
             MesocycleScaledBaselineCandidate(
                 date: try makeTestDate(year: 2026, month: 12, day: 6),
@@ -949,13 +951,77 @@ final class MesocycleTests: XCTestCase {
             singleRepTarget(baselineBestReps: baseline, repRange: 8...12, repsPct: 0.70), 7)
         XCTAssertEqual(
             singleRepTarget(baselineBestReps: baseline, repRange: 8...12, repsPct: 0.60), 6)
-        // Deload-only history has no baseline: the ramp
-        // falls back to the range midpoint, not 70% of 7.
+        // Patch 502 supersedes the old deload-only rule:
+        // the deload session un-scales to the usual it
+        // implies (7 at 60% -> 12) instead of the ramp
+        // falling back to the range midpoint — and never
+        // 70% of the raw 7.
         let deloadOnly = mesocycleScaledBaselineBestReps(
             candidates: [candidates[1]], before: resetStart)
-        XCTAssertNil(deloadOnly)
+        XCTAssertEqual(deloadOnly, 12)
         XCTAssertEqual(
-            singleRepTarget(baselineBestReps: deloadOnly, repRange: 8...12, repsPct: 0.70), 7)
+            singleRepTarget(baselineBestReps: deloadOnly, repRange: 8...12, repsPct: 0.70), 8)
+    }
+
+    // Patch 502: Michael, Dec 24, 2026 — Pull-Up previous
+    // 0 x 5 from last week's deload, ramp week 1 at 70%
+    // read target 6, and Cable Lateral Raise previous
+    // 12.5 x 7 read 8. Both numbers are right: 5 at the
+    // 60% deload implies usual 8 and 70% of 8 is 6; 7
+    // implies usual 12 and 70% of 12 is 8. The audit bug
+    // was the route, not the result: with no pre-deload
+    // peak session the old rule discarded the deload
+    // performance and guessed from the rep-range midpoint
+    // (Pull-Up 6...12 midpoint 9 also gives 6, by
+    // coincidence; Cable Lateral 12...20 midpoint 16
+    // would give 11, not 8), and a previous-cycle build
+    // session was read raw and scaled a second time.
+    func testMesocycleBaselineUnscalesScaledSessions() throws {
+        let cycleStart = try makeTestDate(year: 2026, month: 12, day: 20)
+        let deloadDay = try makeTestDate(year: 2026, month: 12, day: 17)
+        // Pull-Up: deload-only history anchors at usual 8.
+        let pullUpBaseline = mesocycleScaledBaselineBestReps(
+            candidates: [MesocycleScaledBaselineCandidate(
+                date: deloadDay, bestReps: 5, phase: .deload, scalePct: 0.60)],
+            before: cycleStart)
+        XCTAssertEqual(pullUpBaseline, 8)
+        XCTAssertEqual(
+            singleRepTarget(baselineBestReps: pullUpBaseline, repRange: 6...12, repsPct: 0.70), 6)
+        // Cable Lateral Raise: deload-only anchors at 12,
+        // never the midpoint guess of 11.
+        let lateralBaseline = mesocycleScaledBaselineBestReps(
+            candidates: [MesocycleScaledBaselineCandidate(
+                date: deloadDay, bestReps: 7, phase: .deload, scalePct: 0.60)],
+            before: cycleStart)
+        XCTAssertEqual(lateralBaseline, 12)
+        XCTAssertEqual(
+            singleRepTarget(baselineBestReps: lateralBaseline, repRange: 12...20, repsPct: 0.70), 8)
+        // A real peak session still outranks the deload
+        // fallback, even when the deload implies more.
+        let peakBaseline = mesocycleScaledBaselineBestReps(
+            candidates: [
+                MesocycleScaledBaselineCandidate(
+                    date: deloadDay, bestReps: 5, phase: .deload, scalePct: 0.60),
+                MesocycleScaledBaselineCandidate(
+                    date: try makeTestDate(year: 2026, month: 12, day: 10),
+                    bestReps: 8, phase: .peak),
+            ],
+            before: cycleStart)
+        XCTAssertEqual(peakBaseline, 8)
+        // A previous-cycle build session un-scales by its
+        // ramp %: 8 done at 70% implies usual 11, so the
+        // new week 1 asks 8 again, not 70% of 8 = 6.
+        let buildBaseline = mesocycleScaledBaselineBestReps(
+            candidates: [MesocycleScaledBaselineCandidate(
+                date: try makeTestDate(year: 2026, month: 11, day: 23),
+                bestReps: 8, phase: .build(week: 1), scalePct: 0.70)],
+            before: cycleStart)
+        XCTAssertEqual(buildBaseline, 11)
+        XCTAssertEqual(
+            singleRepTarget(baselineBestReps: buildBaseline, repRange: 8...12, repsPct: 0.70), 8)
+        // No demonstrated performance at all: still nil,
+        // midpoint fallback unchanged.
+        XCTAssertNil(mesocycleScaledBaselineBestReps(candidates: [], before: cycleStart))
     }
 
     // Patch 386: scaled targets run by WEEK, not by last
