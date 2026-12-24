@@ -12354,28 +12354,49 @@ func dayTargetMuscleShares(exerciseIds: [String]) -> [(name: String, percent: In
 /// workout (user decision, Nov 30, 2026).
 struct DayTargetMusclesRow: View {
     var targets: [(name: String, percent: Int, exerciseId: String)]
+    /// Patch 504 (Edit day mockup A, Michael's pick): the
+    /// editing windows render every target card on screen at
+    /// equal width — full name wrapping under the tile, no
+    /// sideways scroll cutting the last card off. The workout
+    /// preview keeps the scrolling row it already had.
+    var fitsOnScreen: Bool = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text("Target muscles")
-                .font(.system(size: PlatonType.title3, weight: .bold))
-                .tracking(PlatonType.trackingSection)
-                .padding(.top, 13)
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 10) {
+            if fitsOnScreen {
+                Text("TARGET MUSCLES")
+                    .font(.system(size: PlatonType.footnote, weight: .bold))
+                    .tracking(PlatonType.trackingEyebrow)
+                    .foregroundStyle(PlatonColor.muted)
+                    .padding(.top, 13)
+                HStack(alignment: .top, spacing: 8) {
                     ForEach(targets, id: \.name) { target in
-                        DayTargetMuscleChip(name: target.name, percent: target.percent)
+                        DayTargetMuscleChip(name: target.name, percent: target.percent, compact: true)
+                            .frame(maxWidth: .infinity, alignment: .leading)
                     }
                 }
-                .scrollTargetLayout()
-                // Patch 132.1 (F64): equal 8/8 vertical scroll-content
-                // padding so the pills sit centered in the row band
-                // (was 4/12 — the pills sat high, more space below).
-                .padding(EdgeInsets(top: 8, leading: 2, bottom: 8, trailing: 2))
+                .padding(.top, 8)
+            } else {
+                Text("Target muscles")
+                    .font(.system(size: PlatonType.title3, weight: .bold))
+                    .tracking(PlatonType.trackingSection)
+                    .padding(.top, 13)
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 10) {
+                        ForEach(targets, id: \.name) { target in
+                            DayTargetMuscleChip(name: target.name, percent: target.percent)
+                        }
+                    }
+                    .scrollTargetLayout()
+                    // Patch 132.1 (F64): equal 8/8 vertical scroll-content
+                    // padding so the pills sit centered in the row band
+                    // (was 4/12 — the pills sat high, more space below).
+                    .padding(EdgeInsets(top: 8, leading: 2, bottom: 8, trailing: 2))
+                }
+                .scrollTargetBehavior(.viewAligned)
+                .padding(.top, 11)
+                .padding(.horizontal, -2)
             }
-            .scrollTargetBehavior(.viewAligned)
-            .padding(.top, 11)
-            .padding(.horizontal, -2)
         }
     }
 }
@@ -12482,8 +12503,45 @@ private struct MuscleArtTile: View {
 struct DayTargetMuscleChip: View {
     var name: String
     var percent: Int
+    /// Patch 504 (Edit day mockup A): equal-width card that
+    /// fits on screen — tile + blue percent on top, the full
+    /// muscle name wrapping underneath ("Posterior / deltoid"),
+    /// never cut off at the screen edge.
+    var compact: Bool = false
+
+    /// Sentence case for the compact card ("lats" → "Lats",
+    /// "posterior deltoid" → "Posterior deltoid"); the
+    /// scrolling chip keeps the raw name (W-27, below).
+    private var compactName: String {
+        name.prefix(1).uppercased() + name.dropFirst()
+    }
 
     var body: some View {
+        if compact {
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(spacing: 8) {
+                    MuscleArtTile(muscleName: name, size: 36)
+                    Text("\(percent)%")
+                        .font(.system(size: PlatonType.body, weight: .bold))
+                        .monospacedDigit()
+                        .foregroundStyle(PlatonColor.accent)
+                }
+                Text(compactName)
+                    .font(.system(size: PlatonType.sub, weight: .semibold))
+                    .foregroundStyle(PlatonColor.text)
+                    .lineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .padding(EdgeInsets(top: 9, leading: 9, bottom: 9, trailing: 8))
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(PlatonCardBackground())
+            .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusXS, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: PlatonLayout.radiusXS, style: .continuous)
+                    .stroke(PlatonColor.glassLine, lineWidth: 1)
+            )
+            .platonShadow(.card)
+        } else {
         HStack(spacing: 9) {
             MuscleArtTile(muscleName: name)
             VStack(alignment: .leading, spacing: 0) {
@@ -12529,6 +12587,7 @@ struct DayTargetMuscleChip: View {
                 .stroke(PlatonColor.glassLine, lineWidth: 1)
         )
         .platonShadow(.card)
+        }
     }
 }
 

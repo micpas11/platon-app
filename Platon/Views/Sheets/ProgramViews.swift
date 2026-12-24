@@ -2252,6 +2252,70 @@ struct TemplateWorkoutPickerView: View {
 
 // MARK: - Day editor
 
+/// Patch 504 (Edit day mockup A layout, mockup C pill
+/// colors — Michael's pick, Dec 24, 2026): one compact
+/// stepper pill — eyebrow label over a light-blue
+/// (`linkSoft`) capsule holding −, the blue number, +. Three
+/// of these sit in one row (Sets / Reps from / Reps to)
+/// where three stacked grey system steppers used to be.
+/// Shared by the day editor and the +New builder so both
+/// editing windows keep one card look. The caller owns
+/// clamping/persisting in `onChange`, exactly as the old
+/// stepper bindings did; the pill only bounds its own taps
+/// to `range` and dims the dead end.
+private struct EditDayStepperPill: View {
+    var label: String
+    var value: Int
+    var range: ClosedRange<Int>
+    var onChange: (Int) -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(label.uppercased())
+                .font(.system(size: PlatonType.footnote, weight: .semibold))
+                .tracking(PlatonType.trackingEyebrow)
+                .foregroundStyle(PlatonColor.muted)
+                .lineLimit(1)
+            HStack(spacing: 0) {
+                Button {
+                    onChange(max(range.lowerBound, value - 1))
+                } label: {
+                    Image(systemName: "minus")
+                        .font(.system(size: PlatonType.sub, weight: .bold))
+                        .foregroundStyle(PlatonColor.accent)
+                        .frame(width: 36, height: PlatonLayout.hitTarget)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .disabled(value <= range.lowerBound)
+                .opacity(value <= range.lowerBound ? PlatonOpacity.disabled : 1)
+                .accessibilityLabel("Decrease \(label.lowercased())")
+                Text("\(value)")
+                    .font(.system(size: PlatonType.body, weight: .bold))
+                    .monospacedDigit()
+                    .foregroundStyle(PlatonColor.accent)
+                    .frame(maxWidth: .infinity)
+                Button {
+                    onChange(min(range.upperBound, value + 1))
+                } label: {
+                    Image(systemName: "plus")
+                        .font(.system(size: PlatonType.sub, weight: .bold))
+                        .foregroundStyle(PlatonColor.accent)
+                        .frame(width: 36, height: PlatonLayout.hitTarget)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .disabled(value >= range.upperBound)
+                .opacity(value >= range.upperBound ? PlatonOpacity.disabled : 1)
+                .accessibilityLabel("Increase \(label.lowercased())")
+            }
+            .background(PlatonColor.linkSoft)
+            .clipShape(Capsule())
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
 /// Edits one program day: name, rest toggle, and the exercise list
 /// (add from the library, set counts, rep ranges, remove). Edits
 /// save IMMEDIATELY (Patch 84, W-50: the reference editor has no
@@ -2315,6 +2379,11 @@ struct ProgramDayEditorView: View {
     /// Patch 269: the exercise header a drag is hovering
     /// (drop highlight), by exercise row id.
     @State private var dragTargetExerciseID: UUID?
+    /// Patch 504 (Edit day mockup A): rows whose note field
+    /// was opened with the small "+ Note" tap. A row with a
+    /// saved note always shows its field; an empty note stays
+    /// collapsed to "+ Note" instead of the giant empty box.
+    @State private var expandedNoteIds: Set<UUID> = []
 
     private var library: [ExerciseEntry] { ExerciseLibrary.loadAll() }
 
@@ -2368,8 +2437,13 @@ struct ProgramDayEditorView: View {
                     // stays available from the week editor (day
                     // kebab → Delete Workout).
                     HStack {
-                        Text(Calendar.current.weekdaySymbols[weekday - 1])
-                            .font(.system(size: PlatonType.title3, weight: .bold))
+                        // Patch 504 (mockup A): the weekday is a
+                        // small eyebrow over the name field, not
+                        // a second title.
+                        Text(Calendar.current.weekdaySymbols[weekday - 1].uppercased())
+                            .font(.system(size: PlatonType.footnote, weight: .bold))
+                            .tracking(PlatonType.trackingEyebrow)
+                            .foregroundStyle(PlatonColor.muted)
                         Spacer()
                         if isRest {
                             // Patch 206 (F228): shared chip in
@@ -2399,17 +2473,20 @@ struct ProgramDayEditorView: View {
                         // card at 0 exercises, so the empty
                         // state needs no separate line).
                         if targets.isEmpty {
-                            Text("Target muscles")
-                                .font(.system(size: PlatonType.title3, weight: .bold))
-                                .tracking(PlatonType.trackingCardTitle)
-                                .foregroundStyle(PlatonColor.text)
+                            // Patch 504: eyebrow heading, same
+                            // as the filled row (mockup A).
+                            Text("TARGET MUSCLES")
+                                .font(.system(size: PlatonType.footnote, weight: .bold))
+                                .tracking(PlatonType.trackingEyebrow)
+                                .foregroundStyle(PlatonColor.muted)
+                                .padding(.top, 13)
                             PlatonCard(density: .flat, flatFill: PlatonColor.surface) {
                                 Text("Add an exercise to see the muscles this workout targets.")
                                     .font(.system(size: PlatonType.sub, weight: .medium))
                                     .foregroundStyle(PlatonColor.muted)
                             }
                         } else {
-                            DayTargetMusclesRow(targets: targets)
+                            DayTargetMusclesRow(targets: targets, fitsOnScreen: true)
                         }
                         // Patch 100.10: reorder mode header —
                         // Done exits back to the kebabs.
@@ -2656,13 +2733,12 @@ struct ProgramDayEditorView: View {
     /// exists — see the flag on the picker), the ⋯ kebab
     /// (Patch 100.10) holding Reorder / Swap / Delete in an
     /// anchored popover — the × delete circle is gone, Delete
-    /// lives in the kebab — thumb-to-text gap 13. The
-    /// steppers are RETAINED verbatim (labels, bindings,
-    /// ranges 1...8 / 1...30, clamping, UM-26 vertical full-width
-    /// layout): the editor must keep editing, and the
-    /// `.pgm-edrow` number-input pattern applies to the
-    /// accessory editor, not here. Every stepper/delete change
-    /// persists immediately (see `persist()`).
+    /// lives in the kebab — thumb-to-text gap 13. Patch 504
+    /// (mockup A/C): sets/reps edit in one row of compact
+    /// pills (same ranges 1...8 / 1...30 and clamping the
+    /// stacked steppers had) and an empty note collapses to
+    /// "+ Note". Every pill/delete change persists
+    /// immediately (see `persist()`).
     private func exerciseRow(index: Int) -> some View {
         let exercise = exercises[index]
         let name = library.first { $0.id == exercise.exerciseId }?.name ?? exercise.exerciseId
@@ -2700,8 +2776,25 @@ struct ProgramDayEditorView: View {
                 // Delete) replaces the × delete circle; in
                 // reorder mode the kebab gives way to the
                 // up/down arrows.
+                // Patch 504 (mockup A): an empty note collapses
+                // to a small "+ Note" under the kebab; tapping
+                // it opens the note field below the header.
                 if isReordering {
                     reorderArrows(index: index)
+                } else if (exercise.note ?? "").isEmpty, !expandedNoteIds.contains(exercise.id) {
+                    VStack(alignment: .trailing, spacing: 0) {
+                        exerciseKebabButton(index: index)
+                        Button("+ Note") {
+                            withAnimation(PlatonMotion.spring) {
+                                expandedNoteIds.insert(exercise.id)
+                            }
+                        }
+                        .font(.system(size: PlatonType.sub, weight: .semibold))
+                        .foregroundStyle(PlatonColor.accent)
+                        .frame(minHeight: 32)
+                        .padding(.horizontal, 6)
+                        .contentShape(Rectangle())
+                    }
                 } else {
                     exerciseKebabButton(index: index)
                 }
@@ -2757,48 +2850,43 @@ struct ProgramDayEditorView: View {
             // read-only text with no way to change or clear
             // it). Empty clears it; saves on submit and on
             // leaving, like the workout name.
-            PlatonTextInput(placeholder: "Note (optional)", text: Binding(
-                get: { exercises.indices.contains(index) ? (exercises[index].note ?? "") : "" },
-                set: { newValue in
-                    guard exercises.indices.contains(index) else { return }
-                    let trimmed = newValue.trimmingCharacters(in: .whitespacesAndNewlines)
-                    exercises[index].note = trimmed.isEmpty ? nil : newValue
-                }
-            ))
-            .onSubmit { persist() }
-            Stepper("Sets: \(exercise.sets)", value: Binding(
-                get: { exercises[index].sets },
-                set: { newValue in
+            // Patch 504 (mockup A): the field only renders
+            // when a note exists or "+ Note" opened it — no
+            // giant empty box on every card.
+            if !(exercise.note ?? "").isEmpty || expandedNoteIds.contains(exercise.id) {
+                PlatonTextInput(placeholder: "Note (optional)", text: Binding(
+                    get: { exercises.indices.contains(index) ? (exercises[index].note ?? "") : "" },
+                    set: { newValue in
+                        guard exercises.indices.contains(index) else { return }
+                        let trimmed = newValue.trimmingCharacters(in: .whitespacesAndNewlines)
+                        exercises[index].note = trimmed.isEmpty ? nil : newValue
+                    }
+                ))
+                .onSubmit { persist() }
+            }
+            // Patch 504 (mockup A layout, mockup C pill
+            // colors): Sets / Reps from / Reps to in ONE row
+            // of light-blue pills with blue numbers, instead
+            // of three stacked grey stepper rows. Same
+            // ranges, clamping and persist-or-rollback as
+            // the steppers they replace.
+            HStack(alignment: .top, spacing: 8) {
+                EditDayStepperPill(label: "Sets", value: exercise.sets, range: 1...8) { newValue in
                     let before = exercises
                     exercises[index].sets = newValue
                     if !persist() { exercises = before }
                 }
-            ), in: 1...8)
-            .font(.system(size: PlatonType.body, weight: .semibold))
-            // Vertical full-width stepper rows (UM-26):
-            // side-by-side steppers truncated each other's
-            // labels/buttons at larger Dynamic Type.
-            VStack(spacing: 4) {
-                Stepper("From: \(exercise.repRangeLower)", value: Binding(
-                    get: { exercises[index].repRangeLower },
-                    set: { newValue in
-                        let before = exercises
-                        exercises[index].repRangeLower = min(newValue, exercises[index].repRangeUpper)
-                        if !persist() { exercises = before }
-                    }
-                ), in: 1...30)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                Stepper("To: \(exercise.repRangeUpper)", value: Binding(
-                    get: { exercises[index].repRangeUpper },
-                    set: { newValue in
-                        let before = exercises
-                        exercises[index].repRangeUpper = max(newValue, exercises[index].repRangeLower)
-                        if !persist() { exercises = before }
-                    }
-                ), in: 1...30)
-                .frame(maxWidth: .infinity, alignment: .leading)
+                EditDayStepperPill(label: "Reps from", value: exercise.repRangeLower, range: 1...30) { newValue in
+                    let before = exercises
+                    exercises[index].repRangeLower = min(newValue, exercises[index].repRangeUpper)
+                    if !persist() { exercises = before }
+                }
+                EditDayStepperPill(label: "Reps to", value: exercise.repRangeUpper, range: 1...30) { newValue in
+                    let before = exercises
+                    exercises[index].repRangeUpper = max(newValue, exercises[index].repRangeLower)
+                    if !persist() { exercises = before }
+                }
             }
-            .font(.system(size: PlatonType.body, weight: .semibold))
         }
         }
     }
@@ -3908,10 +3996,12 @@ struct AddWorkoutBuilderView: View {
                     // state: the placeholder card, with no
                     // muscles claimed.
                     if targets.isEmpty {
-                        Text("Target muscles")
-                            .font(.system(size: PlatonType.title3, weight: .bold))
-                            .tracking(PlatonType.trackingCardTitle)
-                            .foregroundStyle(PlatonColor.text)
+                        // Patch 504: eyebrow heading, same as
+                        // Edit day (mockup A).
+                        Text("TARGET MUSCLES")
+                            .font(.system(size: PlatonType.footnote, weight: .bold))
+                            .tracking(PlatonType.trackingEyebrow)
+                            .foregroundStyle(PlatonColor.muted)
                             .padding(.top, PlatonLayout.gap)
                         PlatonCard(density: .flat, flatFill: PlatonColor.surface) {
                             Text("Add an exercise to see the muscles this workout targets.")
@@ -3920,7 +4010,7 @@ struct AddWorkoutBuilderView: View {
                         }
                             .padding(.top, PlatonLayout.gap)
                     } else {
-                        DayTargetMusclesRow(targets: targets)
+                        DayTargetMusclesRow(targets: targets, fitsOnScreen: true)
                     }
                     // Exercise count + Undo (reference: "1
                     // exercise  +  Undo" top-right). Undo
@@ -4085,26 +4175,21 @@ struct AddWorkoutBuilderView: View {
                 .buttonStyle(.plain)
                 .frame(width: 44, height: 44)
             }
-            Stepper("Sets: \(exercise.sets)", value: Binding(
-                get: { exercises[index].sets },
-                set: { exercises[index].sets = $0 }
-            ), in: 1...8)
-            .font(.system(size: PlatonType.body, weight: .semibold))
-            .monospacedDigit()
-            VStack(spacing: 4) {
-                Stepper("From: \(exercise.repRangeLower)", value: Binding(
-                    get: { exercises[index].repRangeLower },
-                    set: { exercises[index].repRangeLower = min($0, exercises[index].repRangeUpper) }
-                ), in: 1...30)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                Stepper("To: \(exercise.repRangeUpper)", value: Binding(
-                    get: { exercises[index].repRangeUpper },
-                    set: { exercises[index].repRangeUpper = max($0, exercises[index].repRangeLower) }
-                ), in: 1...30)
-                .frame(maxWidth: .infinity, alignment: .leading)
+            // Patch 504: same one-row pills as Edit day
+            // (mockup A layout, mockup C colors) — the two
+            // editing windows share one card look. Draft-only
+            // until Save/Start, as before.
+            HStack(alignment: .top, spacing: 8) {
+                EditDayStepperPill(label: "Sets", value: exercise.sets, range: 1...8) { newValue in
+                    exercises[index].sets = newValue
+                }
+                EditDayStepperPill(label: "Reps from", value: exercise.repRangeLower, range: 1...30) { newValue in
+                    exercises[index].repRangeLower = min(newValue, exercises[index].repRangeUpper)
+                }
+                EditDayStepperPill(label: "Reps to", value: exercise.repRangeUpper, range: 1...30) { newValue in
+                    exercises[index].repRangeUpper = max(newValue, exercises[index].repRangeLower)
+                }
             }
-            .font(.system(size: PlatonType.body, weight: .semibold))
-            .monospacedDigit()
         }
         }
     }
