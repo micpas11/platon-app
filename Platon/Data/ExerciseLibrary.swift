@@ -292,10 +292,13 @@ public enum ExerciseLibrary {
         if let combinedCache, combinedCache.version == version {
             return (combinedCache.entries, combinedCache.byId, combinedCache.alphabetical)
         }
-        let entries = cachedEntries + customEntriesLocked()
+        let allEntries = cachedEntries + customEntriesLocked()
+        // Patch 510: removed (unpictured) exercises leave the
+        // listed library but stay in `byId` for history.
+        let entries = allEntries.filter { !removedExerciseIds.contains($0.id) }
         var byId: [String: ExerciseEntry] = [:]
-        byId.reserveCapacity(entries.count)
-        for entry in entries where byId[entry.id] == nil { byId[entry.id] = entry }
+        byId.reserveCapacity(allEntries.count)
+        for entry in allEntries where byId[entry.id] == nil { byId[entry.id] = entry }
         let alphabetical = entries
             .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
             .map { entry in
@@ -329,6 +332,153 @@ public enum ExerciseLibrary {
         "side-lying-leg-raise": "side-lying-hip-abduction",
         "side-lying-hip-raise": "side-lying-hip-abduction",
         "walking-lunges-quad-focused": "walking-lunge-dumbbell",
+        // Patch 510: duplicate of the pictured Smith incline
+        // press (bench ~30 degrees in its instructions).
+        "low-incline-smith-machine-press": "smith-machine-incline-bench-press",
+    ]
+
+    /// Patch 510 (Dec 24, 2026): the 125 exercises with no
+    /// character card, removed from the library, search,
+    /// pickers and count so every listed row carries the
+    /// uniform character card (Michael: mixed card types are
+    /// sloppy; "we need to remove them"). History-safe like
+    /// Patch 498: the entries stay in `exercises.json` and
+    /// `entry(forId:)` still resolves them, so logged
+    /// sessions, programs and day-only rows referencing a
+    /// removed id keep their name, muscles and detail
+    /// instead of blanking or showing the raw id. Re-adding
+    /// one later is deleting its line here once its picture
+    /// is wired. The 126th unpictured entry, Low Incline
+    /// Smith Machine Press, was a duplicate of the pictured
+    /// Smith Machine Incline Bench Press (its instructions
+    /// already set the bench ~30 degrees) and merged into
+    /// it above instead.
+    public static let removedExerciseIds: Set<String> = [
+        "3-point-dumbbell-row",
+        "ab-coaster",
+        "ab-mat-crunch",
+        "ab-mat-reverse-crunches",
+        "aerobic-step-30-minute-express-circuit-step-station",
+        "agility-ladder-drills",
+        "arc-trainer",
+        "assisted-lat-pulldown-crunch",
+        "banded-bent-over-row",
+        "banded-bicep-curls",
+        "banded-deadlift",
+        "banded-donkey-kicks",
+        "banded-face-pulls",
+        "banded-goblet-squat",
+        "banded-kneeling-one-arm-row",
+        "banded-kneeling-rear-delt-row",
+        "banded-lateral-raises",
+        "banded-single-arm-lat-pulldown",
+        "banded-single-arm-overhead-extensions",
+        "banded-split-squat-glute-focused",
+        "banded-split-squat-quad-focused",
+        "banded-standing-reverse-flyes",
+        "banded-standing-underhand-fly",
+        "banded-straight-arm-pulldown",
+        "banded-tricep-pushdown",
+        "barbell-back-squat-progression",
+        "barbell-hip-thrust-progression",
+        "bayesian-curl-cable",
+        "belt-squat-machine",
+        "bench-reverse-hyperextensions",
+        "bicycle-crunch-bodyweight",
+        "bodyweight-assisted-single-leg-lunge",
+        "bodyweight-bicycle-kicks",
+        "bodyweight-butterfly-kicks",
+        "bodyweight-compressions",
+        "bodyweight-leg-extension-isometric",
+        "bodyweight-pushdown-isometric",
+        "bodyweight-sliding-hamstring-curls",
+        "bodyweight-sliding-reverse-lunges",
+        "cable-crossover-high-to-low",
+        "cable-internal-rotation",
+        "cable-shrugs",
+        "cable-woodchop-high-to-low",
+        "chest-supported-dumbbell-rear-delt-row",
+        "chest-to-bar-pull-ups",
+        "chest-to-wall-handstand",
+        "cross-cable-tricep-extensions",
+        "cuban-press",
+        "curtsy-lunge-dumbbell",
+        "decline-dumbbell-press",
+        "dumbbell-curl",
+        "dumbbell-curl-isometric",
+        "dumbbell-lying-leg-curls",
+        "dumbbell-single-arm-rear-delt-row",
+        "dumbbell-stiff-leg-deadlift",
+        "fixed-barbell-curl-straight-fixed-bar",
+        "foam-rolling-self-myofascial-release",
+        "forearm-push-ups",
+        "front-foot-elevated-reverse-lunges",
+        "garhammer-hold",
+        "garhammer-raise",
+        "glute-focused-step-downs",
+        "half-kneeling-cable-row",
+        "half-kneeling-landmine-press",
+        "heel-elevated-goblet-squat",
+        "heel-elevated-split-squat",
+        "high-pulls",
+        "incline-dumbbell-overhead-extensions",
+        "incline-hammer-preacher-curl",
+        "indoor-cycle-spin-bike-matrix",
+        "kneeling-cable-crunch-facing-away",
+        "kneeling-lat-pulldowns",
+        "kneeling-one-arm-lat-pulldown",
+        "landmine-reverse-lunge",
+        "landmine-row",
+        "landmine-squat",
+        "lat-focused-cable-row",
+        "lat-pulldown-cable-crunch-facing-away",
+        "lat-pulldown-cable-crunch-facing-machine",
+        "lateral-neck-flexion-plate-dumbbell",
+        "lean-in-lateral-raise",
+        "low-incline-barbell-press",
+        "low-incline-cable-press",
+        "low-incline-dumbbell-press",
+        "lu-raises",
+        "lying-dumbbell-curls",
+        "meadows-row",
+        "neutral-grip-dumbbell-press",
+        "overhead-rope-triceps-extension",
+        "pendulum-squat",
+        "plate-loaded-incline-press",
+        "plate-loaded-supine-bench-press",
+        "prone-arm-circles",
+        "quad-focused-leg-press",
+        "rear-delt-cable-row",
+        "recumbent-stationary-bike",
+        "recumbent-stepper",
+        "reverse-barbell-wrist-curl-palms-down",
+        "reverse-curls-cables",
+        "rkc-plank",
+        "seated-leg-press-selectorized",
+        "seated-mid-chest-cable-fly",
+        "seated-neutral-grip-dumbbell-shoulder-press",
+        "serratus-punch",
+        "single-arm-cable-row-standing",
+        "single-arm-overhead-rope-extensions",
+        "single-leg-dumbbell-calf-raise",
+        "stability-ball-crunch",
+        "standing-cable-crunch-facing-away",
+        "standing-underhand-dumbbell-fly",
+        "t-raise",
+        "tibialis-raise",
+        "toes-elevated-smith-machine-calf-raises",
+        "towel-curl-isometric",
+        "trx-push-up",
+        "unassisted-lat-pulldown-crunch",
+        "upper-body-ergometer-arm-bike",
+        "walking-lunge-dumbbell",
+        "weakpoint-pause-bench-press",
+        "weighted-crunches",
+        "weighted-neck-extension-plate-lying",
+        "weighted-neck-flexion-plate-lying",
+        "wrist-extension-dumbbell",
+        "wrist-extensions-cables",
+        "y-raise",
     ]
 
     /// Canonical id for `id`: itself, unless Patch 498 merged
@@ -446,7 +596,9 @@ public enum ExerciseLibrary {
         guard !key.isEmpty else { return nil }
         let customs = defaults === UserDefaults.standard
             ? customEntries() : decodeCustomEntries(from: defaults)
-        return (cachedEntries + customs).first {
+        // Patch 510: a removed name is free to reuse as a
+        // custom exercise; it is no longer in the library.
+        return (cachedEntries.filter { !removedExerciseIds.contains($0.id) } + customs).first {
             $0.id != excludingId && normalizedExerciseName($0.name) == key
         }
     }
@@ -697,6 +849,7 @@ public enum ExerciseLibrary {
                             "instructions"]
         return objects.filter { object in
             requiredKeys.allSatisfy { object[$0] != nil }
+                && !removedExerciseIds.contains(object["id"] as? String ?? "")
         }.count
     }()
 

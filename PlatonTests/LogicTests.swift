@@ -2093,9 +2093,13 @@ final class CombinedEndToEndTests: XCTestCase {
     /// spelling settled.
     func testCanonicalExerciseVocabulary() {
         let entries = ExerciseLibrary.loadAll()
-        // Patch 509: 865 -> 875, final thumbnail batch pictured
-        // entries added (Patch 498 merges below still hold).
-        XCTAssertEqual(entries.count, 875)
+        // Patch 510: 875 -> 749 listed. The 125 exercises
+        // with no character card are removed from the library
+        // (every listed row pictured); Low Incline Smith
+        // Machine Press merged into the pictured Smith
+        // Machine Incline Bench Press. Removed ids still
+        // resolve for history (assertions below).
+        XCTAssertEqual(entries.count, 749)
         XCTAssertEqual(Set(entries.map(\.id)).count, entries.count)
         XCTAssertEqual(Set(entries.map(\.name)).count, entries.count)
         for entry in entries {
@@ -2125,6 +2129,26 @@ final class CombinedEndToEndTests: XCTestCase {
             .contains { $0.id == "skull-crusher-lying-ez-bar-triceps-extension" })
         XCTAssertNotNil(ThumbnailMap.artwork(forExerciseId: "ez-bar-lying-tricep-extension"))
         XCTAssertNotNil(ThumbnailMap.artwork(forExerciseId: "pushdown-isometric"))
+        // Patch 510: every listed exercise carries character
+        // artwork; removed exercises are unlisted and
+        // unsearchable but still resolve by id for history,
+        // and the merged Low Incline Smith id resolves to
+        // the pictured canonical entry and its artwork.
+        for entry in entries {
+            XCTAssertNotNil(ThumbnailMap.artwork(forExerciseId: entry.id), entry.id)
+        }
+        XCTAssertFalse(entries.contains { $0.id == "dumbbell-curl" })
+        XCTAssertFalse(ExerciseLibrary.search("Dumbbell Curl")
+            .contains { $0.id == "dumbbell-curl" })
+        XCTAssertEqual(ExerciseLibrary.entry(forId: "dumbbell-curl")?.name,
+                       "Dumbbell Curl")
+        XCTAssertEqual(
+            ExerciseLibrary.entry(forId: "low-incline-smith-machine-press")?.id,
+            "smith-machine-incline-bench-press")
+        XCTAssertTrue(ExerciseLibrary.search("Low Incline Smith Machine Press")
+            .contains { $0.id == "smith-machine-incline-bench-press" })
+        XCTAssertNotNil(ThumbnailMap.artwork(
+            forExerciseId: "low-incline-smith-machine-press"))
     }
 
     /// Patch 260: swap ranking — progressing same-equipment

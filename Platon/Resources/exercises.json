@@ -3709,7 +3709,10 @@
   "level": "beginner",
   "mechanic": "compound",
   "force": "push",
-  "category": "strength"
+  "category": "strength",
+  "aliases": [
+   "Low Incline Smith Machine Press"
+  ]
  },
  {
   "id": "smith-machine-shoulder-press",
@@ -4774,27 +4777,6 @@
    "Lower to the upper chest with elbows about 45 degrees from the torso.",
    "Press up and slightly back to the start.",
    "Tip: keep a slight upper-back arch and drive the feet into the floor."
-  ],
-  "repRange": null
- },
- {
-  "id": "low-incline-smith-machine-press",
-  "name": "Low Incline Smith Machine Press",
-  "group": "CHEST",
-  "primaryMuscles": [
-   "pec major"
-  ],
-  "secondaryMuscles": [
-   "anterior deltoid",
-   "triceps"
-  ],
-  "equipment": "Smith machine, Incline bench",
-  "instructions": [
-   "Set the bench to a low incline under the bar, feet flat, shoulder blades back and down.",
-   "Grip slightly wider than shoulders and unrack the bar over the upper chest.",
-   "Lower with control to the upper chest, elbows about 45 degrees from the torso.",
-   "Press up to near lockout without letting the shoulders shrug.",
-   "Tip: the fixed path is not an excuse to bounce; keep every rep controlled."
   ],
   "repRange": null
  },
