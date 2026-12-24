@@ -2271,10 +2271,12 @@ private struct EditDayStepperPill: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
+            // Patch 504.1: the shared eyebrow style (footnote
+            // bold, trackingEyebrow, muted) — the pill label
+            // was semibold, the one eyebrow in the app that
+            // did not match the eyebrow role.
             Text(label.uppercased())
-                .font(.system(size: PlatonType.footnote, weight: .semibold))
-                .tracking(PlatonType.trackingEyebrow)
-                .foregroundStyle(PlatonColor.muted)
+                .platonEyebrow()
                 .lineLimit(1)
             HStack(spacing: 0) {
                 Button {
@@ -2441,9 +2443,7 @@ struct ProgramDayEditorView: View {
                         // small eyebrow over the name field, not
                         // a second title.
                         Text(Calendar.current.weekdaySymbols[weekday - 1].uppercased())
-                            .font(.system(size: PlatonType.footnote, weight: .bold))
-                            .tracking(PlatonType.trackingEyebrow)
-                            .foregroundStyle(PlatonColor.muted)
+                            .platonEyebrow()
                         Spacer()
                         if isRest {
                             // Patch 206 (F228): shared chip in
@@ -2476,9 +2476,7 @@ struct ProgramDayEditorView: View {
                             // Patch 504: eyebrow heading, same
                             // as the filled row (mockup A).
                             Text("TARGET MUSCLES")
-                                .font(.system(size: PlatonType.footnote, weight: .bold))
-                                .tracking(PlatonType.trackingEyebrow)
-                                .foregroundStyle(PlatonColor.muted)
+                                .platonEyebrow()
                                 .padding(.top, 13)
                             PlatonCard(density: .flat, flatFill: PlatonColor.surface) {
                                 Text("Add an exercise to see the muscles this workout targets.")
@@ -2822,6 +2820,7 @@ struct ProgramDayEditorView: View {
             } preview: {
                 Text(name)
                     .font(.system(size: PlatonType.body, weight: .semibold))
+                    .tracking(PlatonType.trackingRow)
                     .foregroundStyle(PlatonColor.text)
                     .lineLimit(1)
                     .padding(10)
@@ -2981,7 +2980,7 @@ struct ProgramDayEditorView: View {
                 moveExercise(at: index, by: -1)
             } label: {
                 Image(systemName: "chevron.up")
-                    .font(.system(size: PlatonLayout.glyphChevron))
+                    .font(.system(size: PlatonLayout.glyphChevron, weight: .semibold))
                     .foregroundStyle(PlatonColor.muted)
                     .frame(width: PlatonLayout.iconButtonSize, height: PlatonLayout.iconButtonSize)
                     .background(PlatonColor.surface2)
@@ -2996,7 +2995,7 @@ struct ProgramDayEditorView: View {
                 moveExercise(at: index, by: 1)
             } label: {
                 Image(systemName: "chevron.down")
-                    .font(.system(size: PlatonLayout.glyphChevron))
+                    .font(.system(size: PlatonLayout.glyphChevron, weight: .semibold))
                     .foregroundStyle(PlatonColor.muted)
                     .frame(width: PlatonLayout.iconButtonSize, height: PlatonLayout.iconButtonSize)
                     .background(PlatonColor.surface2)
@@ -3999,9 +3998,11 @@ struct AddWorkoutBuilderView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
                     // Day kicker (reference create screen).
-                    Text(addWorkoutDayLabel(for: date))
-                        .font(.system(size: PlatonType.sub, weight: .semibold))
-                        .foregroundStyle(PlatonColor.muted)
+                    // Patch 504.1: same eyebrow as Edit day's
+                    // weekday (was sub semibold — the two
+                    // editing windows did not match).
+                    Text(addWorkoutDayLabel(for: date).uppercased())
+                        .platonEyebrow()
                         .padding(.top, PlatonLayout.gap)
                     // Editable workout-name field, full width.
                     PlatonTextInput(placeholder: "Enter workout name", text: $workoutName)
@@ -4020,9 +4021,7 @@ struct AddWorkoutBuilderView: View {
                         // Patch 504: eyebrow heading, same as
                         // Edit day (mockup A).
                         Text("TARGET MUSCLES")
-                            .font(.system(size: PlatonType.footnote, weight: .bold))
-                            .tracking(PlatonType.trackingEyebrow)
-                            .foregroundStyle(PlatonColor.muted)
+                            .platonEyebrow()
                             .padding(.top, PlatonLayout.gap)
                         PlatonCard(density: .flat, flatFill: PlatonColor.surface) {
                             Text("Add an exercise to see the muscles this workout targets.")
@@ -4052,7 +4051,9 @@ struct AddWorkoutBuilderView: View {
                                     exercises[exercises.count - 1].isSupersetWithNext = false
                                 }
                             }
-                                .font(.system(size: PlatonType.sub, weight: .bold))
+                                // Patch 504.1: text-action role
+                                // (sub semibold), like Done/+ Note.
+                                .font(.system(size: PlatonType.sub, weight: .semibold))
                                 .foregroundStyle(PlatonColor.accent)
                                 .frame(minHeight: 44)
                                 .padding(.horizontal, PlatonLayout.margin)
@@ -4202,7 +4203,7 @@ struct AddWorkoutBuilderView: View {
                     exercises.remove(at: index)
                 } label: {
                     Text("×")
-                        .font(.system(size: PlatonLayout.glyphChevron))
+                        .font(.system(size: PlatonLayout.glyphChevron, weight: .semibold))
                         .foregroundStyle(PlatonColor.muted)
                         .frame(width: PlatonLayout.iconButtonSize, height: PlatonLayout.iconButtonSize)
                         .background(PlatonColor.surface2)

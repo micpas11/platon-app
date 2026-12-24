@@ -12548,9 +12548,7 @@ struct DayTargetMusclesRow: View {
         VStack(alignment: .leading, spacing: 0) {
             if fitsOnScreen {
                 Text("TARGET MUSCLES")
-                    .font(.system(size: PlatonType.footnote, weight: .bold))
-                    .tracking(PlatonType.trackingEyebrow)
-                    .foregroundStyle(PlatonColor.muted)
+                    .platonEyebrow()
                     .padding(.top, 13)
                 HStack(alignment: .top, spacing: 8) {
                     ForEach(targets, id: \.name) { target in
@@ -12746,6 +12744,7 @@ struct DayTargetMuscleChip: View {
                 // truncation, no shrink-to-fit.
                 Text(name)
                     .font(.system(size: PlatonType.sub, weight: .semibold))
+                    .foregroundStyle(PlatonColor.text)
                     .lineLimit(1)
                     .fixedSize(horizontal: true, vertical: false)
                 Text("\(percent)%")
