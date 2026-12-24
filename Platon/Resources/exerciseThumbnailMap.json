@@ -674,6 +674,11 @@
   "peak": "cable-side-bend-peak.jpg",
   "start": "cable-side-bend-start.jpg"
  },
+ "cable-woodchop-low-to-high": {
+  "muscle": "Obliques",
+  "peak": "low-to-high-cable-woodchopper-peak.jpg",
+  "start": "low-to-high-cable-woodchopper-start.jpg"
+ },
  "camel-pose": {
   "muscle": "Flexibility",
   "peak": "camel-pose-main.jpg",
@@ -1236,8 +1241,8 @@
  },
  "dumbbell-overhead-tricep-extensions": {
   "muscle": "Triceps",
-  "peak": "dumbbell-tricep-extension-peak.jpg",
-  "start": "dumbbell-tricep-extension-start.jpg"
+  "peak": "overhead-tricep-extension-peak.jpg",
+  "start": "overhead-tricep-extension-start.jpg"
  },
  "dumbbell-pistol-squat": {
   "muscle": "Quadriceps",
@@ -1764,20 +1769,30 @@
   "peak": "kettlebell-deadlift-peak.jpg",
   "start": null
  },
+ "kettlebell-farmers-walk": {
+  "muscle": "Forearms",
+  "peak": "kettlebell-farmers-walk-main.jpg",
+  "start": null
+ },
  "kettlebell-floor-press": {
   "muscle": "Pec Major",
-  "peak": "kettlebell-floor-press-start.jpg",
-  "start": null
+  "peak": "kettlebell-floor-press-peak.jpg",
+  "start": "kettlebell-floor-press-start.jpg"
  },
  "kettlebell-goblet-lunge": {
   "muscle": "Quadriceps",
   "peak": "kettlebell-goblet-lunge-peak.jpg",
   "start": "kettlebell-goblet-lunge-start.jpg"
  },
+ "kettlebell-halo": {
+  "muscle": "Shoulders",
+  "peak": "kettlebell-halo-peak.jpg",
+  "start": "kettlebell-halo-start.jpg"
+ },
  "kettlebell-hammer-curl": {
   "muscle": "Forearms",
-  "peak": "kettlebell-hammer-curl-start.jpg",
-  "start": null
+  "peak": "kettlebell-hammer-curl-peak.jpg",
+  "start": "kettlebell-hammer-curl-start.jpg"
  },
  "kettlebell-hip-thrust": {
   "muscle": "Glutes",
@@ -1984,6 +1999,11 @@
   "peak": "lateral-raise-peak.jpg",
   "start": null
  },
+ "lean-away-cable-lateral-raise": {
+  "muscle": "Lateral Deltoid",
+  "peak": "lean-away-cable-lateral-raise-peak.jpg",
+  "start": "lean-away-cable-lateral-raise-start.jpg"
+ },
  "lean-back-90-90-hold": {
   "muscle": "Flexibility",
   "peak": "lean-back-90-90-hold-main.jpg",
@@ -1998,6 +2018,11 @@
   "muscle": "Quadriceps",
   "peak": "leg-press-peak.jpg",
   "start": "leg-press-start.jpg"
+ },
+ "leg-press-calf-raise-machine": {
+  "muscle": "Calves",
+  "peak": "leg-press-calf-raise-peak.jpg",
+  "start": "leg-press-calf-raise-start.jpg"
  },
  "leg-swing-front-to-back": {
   "muscle": "Flexibility",
@@ -2046,8 +2071,8 @@
  },
  "low-to-high-cable-fly": {
   "muscle": "Pec Major",
-  "peak": "incline-low-to-high-cable-fly-peak.jpg",
-  "start": "incline-low-to-high-cable-fly-start.jpg"
+  "peak": "low-to-high-cable-fly-peak.jpg",
+  "start": "low-to-high-cable-fly-start.jpg"
  },
  "lunge": {
   "muscle": "Quadriceps",
@@ -2104,6 +2129,11 @@
   "peak": "chest-press-machine-peak.jpg",
   "start": "chest-press-machine-start.jpg"
  },
+ "machine-glute-kickback": {
+  "muscle": "Glutes",
+  "peak": "machine-glute-kickback-peak.jpg",
+  "start": "machine-glute-kickback-start.jpg"
+ },
  "machine-hip-thrust": {
   "muscle": "Glutes",
   "peak": "plate-loaded-glute-drive-peak.jpg",
@@ -2119,10 +2149,20 @@
   "peak": "machine-preacher-curl-peak.jpg",
   "start": "machine-preacher-curl-start.jpg"
  },
+ "machine-pullover": {
+  "muscle": "Lats",
+  "peak": "machine-pullover-peak.jpg",
+  "start": "machine-pullover-start.jpg"
+ },
  "machine-shoulder-press": {
   "muscle": "Anterior Deltoid",
   "peak": "machine-shoulder-press-peak.jpg",
   "start": "machine-shoulder-press-start.jpg"
+ },
+ "machine-standing-hip-extension": {
+  "muscle": "Glutes",
+  "peak": "machine-standing-hip-extension-peak.jpg",
+  "start": "machine-standing-hip-extension-start.jpg"
  },
  "machine-triceps-extension": {
   "muscle": "Triceps",
@@ -2269,6 +2309,16 @@
   "peak": "one-arm-single-leg-kettlebell-romanian-deadlift-peak.jpg",
   "start": "one-arm-single-leg-kettlebell-romanian-deadlift-start.jpg"
  },
+ "open-book-stretch": {
+  "muscle": "Flexibility",
+  "peak": "open-book-stretch-peak.jpg",
+  "start": "open-book-stretch-start.jpg"
+ },
+ "overhead-cable-curl": {
+  "muscle": "Biceps",
+  "peak": "overhead-cable-curl-peak.jpg",
+  "start": "overhead-cable-curl-start.jpg"
+ },
  "overhead-extensions-isometric": {
   "muscle": "Triceps",
   "peak": "cable-overhead-tricep-extension-peak.jpg",
@@ -2279,15 +2329,55 @@
   "peak": "overhead-squat-peak.jpg",
   "start": "overhead-squat-start.jpg"
  },
+ "overhead-triceps-stretch": {
+  "muscle": "Flexibility",
+  "peak": "overhead-triceps-stretch-main.jpg",
+  "start": null
+ },
  "pallof-press-cable-band": {
   "muscle": "Transverse Abdominis",
   "peak": "cable-pallof-press-peak.jpg",
   "start": "cable-pallof-press-start.jpg"
  },
+ "pause-deadlift": {
+  "muscle": "Glutes",
+  "peak": "pause-deadlift-peak.jpg",
+  "start": "pause-deadlift-start.jpg"
+ },
+ "pause-pull-up": {
+  "muscle": "Lats",
+  "peak": "pause-pull-up-peak.jpg",
+  "start": "pause-pull-up-start.jpg"
+ },
+ "pause-squat": {
+  "muscle": "Quadriceps",
+  "peak": "pause-squat-peak.jpg",
+  "start": "pause-squat-start.jpg"
+ },
+ "paused-bench-press": {
+  "muscle": "Pec Major",
+  "peak": "paused-bench-press-peak.jpg",
+  "start": "paused-bench-press-start.jpg"
+ },
+ "paused-incline-bench-press": {
+  "muscle": "Pec Major",
+  "peak": "paused-incline-bench-press-peak.jpg",
+  "start": "paused-incline-bench-press-start.jpg"
+ },
+ "paused-overhead-press": {
+  "muscle": "Anterior Deltoid",
+  "peak": "paused-ohp-peak.jpg",
+  "start": "paused-ohp-start.jpg"
+ },
  "pec-deck-fly-machine": {
   "muscle": "Pec Major",
-  "peak": "machine-chest-fly-peak.jpg",
-  "start": "machine-chest-fly-start.jpg"
+  "peak": "pec-deck-peak.jpg",
+  "start": "pec-deck-start.jpg"
+ },
+ "pendlay-row-barbell": {
+  "muscle": "Lats",
+  "peak": "pendlay-row-peak.jpg",
+  "start": "pendlay-row-start.jpg"
  },
  "pilates-side-bend": {
   "muscle": "Obliques",

@@ -2093,9 +2093,9 @@ final class CombinedEndToEndTests: XCTestCase {
     /// spelling settled.
     func testCanonicalExerciseVocabulary() {
         let entries = ExerciseLibrary.loadAll()
-        // Patch 499: 792 -> 830, thumbnail batch pictured
+        // Patch 506: 830 -> 844, thumbnail batch pictured
         // entries added (Patch 498 merges below still hold).
-        XCTAssertEqual(entries.count, 830)
+        XCTAssertEqual(entries.count, 844)
         XCTAssertEqual(Set(entries.map(\.id)).count, entries.count)
         XCTAssertEqual(Set(entries.map(\.name)).count, entries.count)
         for entry in entries {

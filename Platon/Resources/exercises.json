@@ -17957,5 +17957,284 @@
    "Return slowly to the start position and repeat."
   ],
   "repRange": null
+ },
+ {
+  "id": "kettlebell-farmers-walk",
+  "name": "Kettlebell Farmer's Walk",
+  "group": "FOREARMS",
+  "primaryMuscles": [
+   "forearms",
+   "grip",
+   "traps"
+  ],
+  "secondaryMuscles": [
+   "core",
+   "glutes",
+   "quadriceps",
+   "calves"
+  ],
+  "equipment": "Kettlebell",
+  "instructions": [
+   "Set up for the kettlebell farmer's walk as pictured, braced and balanced.",
+   "Hold the position with steady breathing, keeping the shape shown.",
+   "Stop the set when the position can no longer be held cleanly."
+  ],
+  "repRange": null
+ },
+ {
+  "id": "kettlebell-halo",
+  "name": "Kettlebell Halo",
+  "group": "SHOULDERS",
+  "primaryMuscles": [
+   "shoulders"
+  ],
+  "secondaryMuscles": [
+   "rotator cuff",
+   "traps",
+   "core"
+  ],
+  "equipment": "Kettlebell",
+  "instructions": [
+   "Set up for the kettlebell halo as pictured, braced through the trunk.",
+   "Move through the full range shown under control, without swinging.",
+   "Return slowly to the start position and repeat."
+  ],
+  "repRange": null
+ },
+ {
+  "id": "lean-away-cable-lateral-raise",
+  "name": "Lean-Away Cable Lateral Raise",
+  "group": "SHOULDERS",
+  "primaryMuscles": [
+   "lateral deltoid"
+  ],
+  "secondaryMuscles": [
+   "traps",
+   "core"
+  ],
+  "equipment": "Cable machine",
+  "instructions": [
+   "Set up for the lean-away cable lateral raise as pictured, braced through the trunk.",
+   "Move through the full range shown under control, without swinging.",
+   "Return slowly to the start position and repeat."
+  ],
+  "repRange": null
+ },
+ {
+  "id": "machine-pullover",
+  "name": "Machine Pullover",
+  "group": "BACK",
+  "primaryMuscles": [
+   "lats"
+  ],
+  "secondaryMuscles": [
+   "pec major",
+   "triceps",
+   "core"
+  ],
+  "equipment": "Lat pulldown machine, Weight plate",
+  "instructions": [
+   "Set up for the machine pullover as pictured, braced through the trunk.",
+   "Move through the full range shown under control, without swinging.",
+   "Return slowly to the start position and repeat."
+  ],
+  "repRange": null
+ },
+ {
+  "id": "machine-standing-hip-extension",
+  "name": "Machine Standing Hip Extension",
+  "group": "GLUTES",
+  "primaryMuscles": [
+   "glutes"
+  ],
+  "secondaryMuscles": [
+   "hamstrings",
+   "gluteus medius",
+   "core"
+  ],
+  "equipment": "Hip abduction/adduction machine",
+  "instructions": [
+   "Set up for the machine standing hip extension as pictured, braced through the trunk.",
+   "Move through the full range shown under control, without swinging.",
+   "Return slowly to the start position and repeat."
+  ],
+  "repRange": null
+ },
+ {
+  "id": "open-book-stretch",
+  "name": "Open Book Stretch",
+  "group": "RECOVERY",
+  "primaryMuscles": [
+   "flexibility"
+  ],
+  "secondaryMuscles": [
+   "shoulders"
+  ],
+  "equipment": "Bodyweight, Mat",
+  "instructions": [
+   "Set up for the open book stretch as pictured, braced and balanced.",
+   "Hold the position with steady breathing, keeping the shape shown.",
+   "Stop the set when the position can no longer be held cleanly."
+  ],
+  "repRange": null
+ },
+ {
+  "id": "overhead-cable-curl",
+  "name": "Overhead Cable Curl",
+  "group": "BICEPS",
+  "primaryMuscles": [
+   "biceps"
+  ],
+  "secondaryMuscles": [
+   "brachialis",
+   "forearms"
+  ],
+  "equipment": "Cable machine",
+  "instructions": [
+   "Set up for the overhead cable curl as pictured, braced through the trunk.",
+   "Move through the full range shown under control, without swinging.",
+   "Return slowly to the start position and repeat."
+  ],
+  "repRange": null
+ },
+ {
+  "id": "overhead-triceps-stretch",
+  "name": "Overhead Triceps Stretch",
+  "group": "RECOVERY",
+  "primaryMuscles": [
+   "flexibility"
+  ],
+  "secondaryMuscles": [
+   "shoulders"
+  ],
+  "equipment": "Bodyweight",
+  "instructions": [
+   "Set up for the overhead triceps stretch as pictured, braced and balanced.",
+   "Hold the position with steady breathing, keeping the shape shown.",
+   "Stop the set when the position can no longer be held cleanly."
+  ],
+  "repRange": null
+ },
+ {
+  "id": "pause-deadlift",
+  "name": "Pause Deadlift",
+  "group": "GLUTES",
+  "primaryMuscles": [
+   "glutes",
+   "hamstrings"
+  ],
+  "secondaryMuscles": [
+   "spinal erectors",
+   "quadriceps",
+   "traps",
+   "grip"
+  ],
+  "equipment": "Barbell, Weight plate",
+  "instructions": [
+   "Set up for the pause deadlift as pictured, braced through the trunk.",
+   "Move through the full range shown under control, without swinging.",
+   "Return slowly to the start position and repeat."
+  ],
+  "repRange": null
+ },
+ {
+  "id": "pause-pull-up",
+  "name": "Pause Pull-Up",
+  "group": "BACK",
+  "primaryMuscles": [
+   "lats"
+  ],
+  "secondaryMuscles": [
+   "biceps",
+   "upper back",
+   "core"
+  ],
+  "equipment": "Pull-up bar, Bodyweight",
+  "instructions": [
+   "Set up for the pause pull-up as pictured, braced through the trunk.",
+   "Move through the full range shown under control, without swinging.",
+   "Return slowly to the start position and repeat."
+  ],
+  "repRange": null
+ },
+ {
+  "id": "pause-squat",
+  "name": "Pause Squat",
+  "group": "QUADRICEPS",
+  "primaryMuscles": [
+   "quadriceps",
+   "glutes"
+  ],
+  "secondaryMuscles": [
+   "hamstrings",
+   "core",
+   "spinal erectors"
+  ],
+  "equipment": "Barbell, Squat rack, Weight plate",
+  "instructions": [
+   "Set up for the pause squat as pictured, braced through the trunk.",
+   "Move through the full range shown under control, without swinging.",
+   "Return slowly to the start position and repeat."
+  ],
+  "repRange": null
+ },
+ {
+  "id": "paused-bench-press",
+  "name": "Paused Bench Press",
+  "group": "CHEST",
+  "primaryMuscles": [
+   "pec major"
+  ],
+  "secondaryMuscles": [
+   "anterior deltoid",
+   "triceps"
+  ],
+  "equipment": "Barbell, Flat bench, Squat rack, Weight plate",
+  "instructions": [
+   "Set up for the paused bench press as pictured, braced through the trunk.",
+   "Move through the full range shown under control, without swinging.",
+   "Return slowly to the start position and repeat."
+  ],
+  "repRange": null
+ },
+ {
+  "id": "paused-incline-bench-press",
+  "name": "Paused Incline Bench Press",
+  "group": "CHEST",
+  "primaryMuscles": [
+   "pec major"
+  ],
+  "secondaryMuscles": [
+   "anterior deltoid",
+   "triceps"
+  ],
+  "equipment": "Barbell, Incline bench, Squat rack, Weight plate",
+  "instructions": [
+   "Set up for the paused incline bench press as pictured, braced through the trunk.",
+   "Move through the full range shown under control, without swinging.",
+   "Return slowly to the start position and repeat."
+  ],
+  "repRange": null
+ },
+ {
+  "id": "paused-overhead-press",
+  "name": "Paused Overhead Press",
+  "group": "SHOULDERS",
+  "primaryMuscles": [
+   "anterior deltoid",
+   "lateral deltoid"
+  ],
+  "secondaryMuscles": [
+   "triceps",
+   "traps",
+   "core"
+  ],
+  "equipment": "Barbell, Weight plate",
+  "instructions": [
+   "Set up for the paused overhead press as pictured, braced through the trunk.",
+   "Move through the full range shown under control, without swinging.",
+   "Return slowly to the start position and repeat."
+  ],
+  "repRange": null
  }
 ]
