@@ -15,6 +15,14 @@ import SwiftData
 /// Pushed page (PATCH24-MENU): no own NavigationStack — the caller
 /// presents this inside its flow's single NavigationStack.
 struct PhilosopherStubView: View {
+    /// Patch 515: optional live-workout context. The live
+    /// workout header can pass the exercise and target on
+    /// screen so "Why is my target 11 reps?" explains that
+    /// exact lift; both default nil, so existing callers are
+    /// unchanged until that one line is wired.
+    var contextExerciseName: String? = nil
+    var contextTargetReps: Int? = nil
+
     @Query private var profiles: [Profile]
     @Query(sort: \FoodEntry.date, order: .reverse) private var foodEntries: [FoodEntry]
     @Query(sort: \WeighIn.date, order: .reverse) private var weighIns: [WeighIn]
@@ -34,6 +42,10 @@ struct PhilosopherStubView: View {
 
     @State private var question = ""
     @State private var answer: String?
+    /// Patch 515: one-question memory, so "And yesterday?"
+    /// after a protein answer reuses the protein topic. Only
+    /// the previous question text is kept, in memory only.
+    @State private var previousQuestion: String?
 
     /// Example questions that show the data answers. Tapping one
     /// asks it immediately.
@@ -127,7 +139,19 @@ struct PhilosopherStubView: View {
         data.cycleStates = cycleStates
         data.dailyCheckIns = dailyCheckInHistory(from: dailyCheckInHistoryRaw)
         data.exercises = ExerciseLibrary.loadAll()
-        answer = PhilosopherEngine.answer(question: question, data: data, now: Date())
+        data.contextExerciseName = contextExerciseName
+        data.contextTargetReps = contextTargetReps
+        answer = PhilosopherEngine.answer(
+            question: question, data: data, now: Date(),
+            previousQuestion: previousQuestion)
+        // A follow-up keeps the original topic question, so a
+        // chain ("And yesterday?" then "And Monday?") still
+        // resolves against the same topic.
+        let lowered = question.lowercased()
+        if !lowered.hasPrefix("and "), !lowered.hasPrefix("what about"),
+           !lowered.hasPrefix("how about") {
+            previousQuestion = question
+        }
     }
 }
 
@@ -151,6 +175,10 @@ struct PhilosopherData {
     var cycleStates: [CycleState] = []
     var dailyCheckIns: [DailyCheckInEntry] = []
     var exercises: [ExerciseEntry] = []
+    /// Patch 515: live-workout context, when the caller
+    /// passes it (see PhilosopherStubView).
+    var contextExerciseName: String?
+    var contextTargetReps: Int?
 }
 
 /// Patch 341: on-device question answering over PhilosopherData.
@@ -165,18 +193,34 @@ struct PhilosopherData {
 enum PhilosopherEngine {
     // MARK: Entry
 
-    static func answer(question: String, data: PhilosopherData, now: Date) -> String {
-        let words = tokenize(question)
+    static func answer(
+        question: String, data: PhilosopherData, now: Date,
+        previousQuestion: String? = nil
+    ) -> String {
+        let words = normalizedWords(tokenize(question))
         guard !words.isEmpty else {
             return "Ask a question above, or tap an example — for instance “How much did I eat yesterday?”, “What is my weight trend?”, or “What was my last workout?”"
         }
-        let ctx = Context(words: words, raw: question.lowercased(), data: data, now: now)
+        // Patch 515: a follow-up ("And yesterday?", "What
+        // about water?") borrows the previous question's topic
+        // instead of starting from zero. Anything that carries
+        // its own topic is answered as written.
+        let effective = followUpWords(current: words, previous: previousQuestion) ?? words
+        let ctx = Context(
+            words: effective,
+            raw: effective == words ? question.lowercased() : effective.joined(separator: " "),
+            data: data, now: now)
 
-        // Pain first, exactly as before: a pain word gets the
-        // clinician line even inside a data question.
-        if ctx.has(["pain", "hurt", "hurts", "injury", "injured"]) {
-            return "Soreness after hard training is common; sharp or persistent pain is different. Rest, and ask a clinician about pain that does not settle."
-        }
+        // Patch 515: medical gate first, widened past the old
+        // five words. Red-flag symptoms get seek-care wording;
+        // ordinary pain words get the clinician line. Neither
+        // diagnoses anything. "No pain" no longer triggers it.
+        if let reply = medicalAnswer(ctx) { return reply }
+
+        // Patch 515: a date he cannot pin down ("a few days
+        // ago", "last weekend") gets an honest clarification,
+        // never a confident answer for today.
+        if let reply = vagueDateAnswer(ctx) { return reply }
 
         if let reply = dataAnswer(ctx) { return reply }
         if let reply = guidanceAnswer(ctx) { return reply }
@@ -187,6 +231,144 @@ enum PhilosopherEngine {
         text.lowercased()
             .split(whereSeparator: { !$0.isLetter && !$0.isNumber })
             .map(String.init)
+    }
+
+    /// Patch 515: widen his ears a little — common synonyms
+    /// and the typos people actually type, mapped to the
+    /// keyword the router already knows. Question words only;
+    /// exercise names are never rewritten.
+    static func normalizedWords(_ words: [String]) -> [String] {
+        let synonyms: [String: String] = [
+            "protien": "protein", "protiens": "protein", "proteins": "protein",
+            "caloires": "calories", "calorie": "calories", "cals": "calories",
+            "consume": "eat", "consumed": "eat", "consuming": "eat",
+            "intake": "eat", "burnt": "burned",
+            "hydrating": "hydration", "weighin": "weigh", "weighins": "weigh",
+            "checkins": "checkin", "workouts": "workout",
+            "reps": "reps", "rep": "reps",
+        ]
+        return words.map { synonyms[$0] ?? $0 }
+    }
+
+    /// Patch 515: one-question follow-up memory. Returns the
+    /// merged word list when the current question is clearly a
+    /// follow-up — it starts with "and"/"what about", or it
+    /// carries a date but no topic of its own ("Yesterday?").
+    /// A question with its own topic returns nil and is
+    /// answered exactly as written.
+    static func followUpWords(current: [String], previous: String?) -> [String]? {
+        guard let previous else { return nil }
+        let prev = normalizedWords(tokenize(previous))
+        guard !prev.isEmpty else { return nil }
+        let dateWords: Set<String> = [
+            "today", "yesterday", "tomorrow", "tonight", "week", "month",
+            "last", "past", "this", "ago", "night", "monday", "tuesday",
+            "wednesday", "thursday", "friday", "saturday", "sunday",
+        ]
+        let topicWords: Set<String> = [
+            "protein", "calories", "carbs", "fat", "fiber", "sugar",
+            "sodium", "water", "hydration", "weight", "weigh", "trend",
+            "workout", "dexa", "streak", "target", "targets", "goal",
+            "steps", "cardio", "food", "eat", "ate", "sleep", "sore",
+        ]
+        let startsFollowUp = current.first == "and"
+            || Array(current.prefix(2)) == ["what", "about"]
+            || Array(current.prefix(2)) == ["how", "about"]
+        let dateOnly = current.contains { dateWords.contains($0) }
+            && !current.contains { topicWords.contains($0) }
+        // "What about water?" merges; a longer question with
+        // its own topic ("How about my weight trend?") does not.
+        let shortTopicSwap = startsFollowUp && current.count <= 4
+        guard dateOnly || shortTopicSwap else { return nil }
+        let strippedPrev = prev.filter { !dateWords.contains($0) && Int($0) == nil }
+        let strippedCurrent = current.filter { $0 != "and" }
+        guard !strippedPrev.isEmpty else { return nil }
+        return strippedPrev + strippedCurrent
+    }
+
+    /// Patch 515: the medical gate. Red-flag phrases (chest
+    /// pain/tightness, breathlessness, fainting, numbness,
+    /// slurred speech, and friends) get urgent seek-care
+    /// wording; wider pain/injury words get the clinician
+    /// line. No diagnosis, no reassurance that it is nothing.
+    /// Negated mentions ("no pain", "pain free") are stripped
+    /// first so a healthy report still gets its data answer.
+    static func medicalAnswer(_ ctx: Context) -> String? {
+        var raw = " " + ctx.raw + " "
+        for negated in ["no chest pain", "no pain", "pain free", "pain-free",
+                        "without pain", "no injury", "not hurt", "no numbness",
+                        "not dizzy", "no dizziness"] {
+            raw = raw.replacingOccurrences(of: negated, with: " ")
+        }
+        let redFlags = [
+            "chest pain", "chest tightness", "tight chest", "chest pressure",
+            "shortness of breath", "short of breath", "difficulty breathing",
+            "trouble breathing", "can't breathe", "can t breathe",
+            "cannot breathe", "breathless", "passed out", "fainted",
+            "fainting", "slurred speech", "face drooping", "blurred vision",
+            "vision changes", "severe headache", "worst headache",
+            "vomiting blood", "coughing blood", "blood in urine",
+            "blood in stool", "racing heart", "heart palpitations",
+            "palpitations", "seizure", "unconscious",
+        ]
+        if redFlags.contains(where: { raw.contains($0) }) {
+            return "That can be a sign of something that needs urgent medical care, and I cannot diagnose it. Stop training and get medical help now — call emergency services (911 in the US) or go to an emergency department. Do not try to train through it."
+        }
+        let triggers: Set<String> = [
+            "pain", "painful", "hurt", "hurts", "hurting", "injury",
+            "injured", "injuries", "ache", "aches", "aching", "sprain",
+            "sprained", "strain", "strained", "swollen", "swelling",
+            "bleeding", "fever", "vomiting", "dizzy", "dizziness",
+            "lightheaded", "numb", "numbness", "tingling", "faint",
+        ]
+        if tokenize(raw).contains(where: { triggers.contains($0) }) {
+            return "Soreness after hard training is common; sharp or persistent pain is different. Rest, and ask a clinician about pain that does not settle. I am not a medical professional, and this is not medical advice."
+        }
+        return nil
+    }
+
+    /// Patch 515: date phrases he cannot resolve to a real
+    /// day. Answering today instead would be a correct number
+    /// for the wrong day, so he asks for the exact day.
+    static func vagueDateAnswer(_ ctx: Context) -> String? {
+        let raw = ctx.raw
+        let vague = [
+            "a few days ago", "couple of days ago", "couple days ago",
+            "the other day", "last weekend", "this weekend",
+            "a while ago", "some time ago",
+        ]
+        let dateSensitive = ctx.has([
+            "eat", "ate", "food", "protein", "calories", "carbs", "fat",
+            "fiber", "sugar", "sodium", "water", "hydration", "drink",
+            "drank", "steps", "cardio",
+        ])
+        if vague.contains(where: { raw.contains($0) }), dateSensitive {
+            return "I cannot pin that date down exactly, and I will not guess — answering today instead would give you a real number for the wrong day. Ask with an exact day, like “two days ago”, “last Monday”, or “on Dec 20”."
+        }
+        if (raw.contains("recently") || raw.contains("lately")), dateSensitive,
+           !ctx.has(["today", "yesterday", "week", "month", "ago"]) {
+            return "“Recently” is too vague for me to add up honestly. Ask with an exact scope, like “yesterday”, “two days ago”, “this week”, or “the last 7 days”, and I will read that exact period."
+        }
+        // "on the 20th" with no month named.
+        let monthNames: Set<String> = [
+            "january", "february", "march", "april", "may", "june", "july",
+            "august", "september", "october", "november", "december",
+            "jan", "feb", "mar", "apr", "jun", "jul", "aug", "sep",
+            "sept", "oct", "nov", "dec",
+        ]
+        if !ctx.words.contains(where: { monthNames.contains($0) }) {
+            for (index, word) in ctx.words.enumerated() where index >= 1 {
+                let suffixes = ["st", "nd", "rd", "th"]
+                let isOrdinal = suffixes.contains { word.hasSuffix($0) }
+                    && Int(word.dropLast(2)) != nil
+                if isOrdinal, ctx.words[index - 1] == "on"
+                    || (index >= 2 && ctx.words[index - 1] == "the"
+                        && ctx.words[index - 2] == "on") {
+                    return "Which month do you mean? Ask with the full date, like “on Dec 20”, and I will read that exact day instead of guessing."
+                }
+            }
+        }
+        return nil
     }
 
     struct Context {
@@ -231,8 +413,21 @@ enum PhilosopherEngine {
             return Scope(start: start, end: end, label: label, dayCount: days)
         }
 
+        // Patch 515: relative days he used to miss entirely —
+        // each silently answered today before. The label
+        // names the exact date he picked, so a wrong pick is
+        // visible in the answer instead of silent.
+        if ctx.has(["before"]) && ctx.has(["yesterday"]) {
+            let start = cal.date(byAdding: .day, value: -2, to: today) ?? today
+            return day(-2, "the day before yesterday (\(dateLabel(start)))")
+        }
+        if ctx.has(["last"]) && ctx.has(["night"]) {
+            return day(-1, "last night")
+        }
+        if let ago = daysAgoScope(ctx, today: today) { return ago }
+        if let explicit = explicitDateScope(ctx, today: today) { return explicit }
         if ctx.has(["yesterday"]) { return day(-1, "yesterday") }
-        if ctx.has(["today", "tonight"]) { return day(0, "today") }
+        if ctx.has(["today", "tonight", "morning"]) { return day(0, "today") }
         if ctx.has(["tomorrow"]) { return day(1, "tomorrow") }
 
         // "last 7 days" / "past 30 days" / "last two weeks"
@@ -288,8 +483,9 @@ enum PhilosopherEngine {
 
     private static func trailingDays(_ ctx: Context) -> Int? {
         let numberWords: [String: Int] = [
-            "two": 2, "three": 3, "four": 4, "five": 5, "six": 6,
-            "seven": 7, "fourteen": 14, "thirty": 30,
+            "one": 1, "two": 2, "three": 3, "four": 4, "five": 5,
+            "six": 6, "seven": 7, "eight": 8, "nine": 9, "ten": 10,
+            "fourteen": 14, "thirty": 30,
         ]
         for (index, word) in ctx.words.enumerated() {
             guard word == "last" || word == "past" else { continue }
@@ -302,6 +498,99 @@ enum PhilosopherEngine {
                 if unit.hasPrefix("week") { return value * 7 }
                 if unit.hasPrefix("month") { return value * 30 }
             }
+        }
+        return nil
+    }
+
+    /// Patch 515: "two days ago" / "3 days ago" / "a week
+    /// ago" / "2 months ago" — a single exact day, labelled
+    /// with its date. Nil when no number sits before "ago"
+    /// (the vague forms are refused in `vagueDateAnswer`).
+    private static func daysAgoScope(_ ctx: Context, today: Date) -> Scope? {
+        let numberWords: [String: Int] = [
+            "a": 1, "an": 1, "one": 1, "two": 2, "three": 3, "four": 4,
+            "five": 5, "six": 6, "seven": 7, "eight": 8, "nine": 9,
+            "ten": 10, "eleven": 11, "twelve": 12, "fourteen": 14,
+            "fifteen": 15, "twenty": 20, "thirty": 30,
+        ]
+        let cal = ctx.calendar
+        for (index, word) in ctx.words.enumerated() where word == "ago" && index >= 2 {
+            let unit = ctx.words[index - 1]
+            guard let value = Int(ctx.words[index - 2]) ?? numberWords[ctx.words[index - 2]],
+                  value > 0, value <= 366 else { continue }
+            let start: Date?
+            let label: String
+            if unit.hasPrefix("day") {
+                start = cal.date(byAdding: .day, value: -value, to: today)
+                label = value == 1 ? "yesterday" : "\(value) days ago"
+            } else if unit.hasPrefix("week") {
+                start = cal.date(byAdding: .day, value: -7 * value, to: today)
+                label = value == 1 ? "a week ago" : "\(value) weeks ago"
+            } else if unit.hasPrefix("month") {
+                start = cal.date(byAdding: .month, value: -value, to: today)
+                label = value == 1 ? "a month ago" : "\(value) months ago"
+            } else {
+                continue
+            }
+            guard let start else { continue }
+            let end = cal.date(byAdding: .day, value: 1, to: start) ?? start
+            return Scope(
+                start: start, end: end,
+                label: "\(label) (\(dateLabel(start)))", dayCount: 1)
+        }
+        return nil
+    }
+
+    /// Patch 515: an explicit calendar date — "on Dec 20",
+    /// "December 20", "20 December", with an optional year.
+    /// Without a year it means the most recent occurrence, so
+    /// asking in January about "Dec 20" reads last December.
+    /// An impossible date (Feb 30) returns nil rather than
+    /// rolling into March.
+    private static func explicitDateScope(_ ctx: Context, today: Date) -> Scope? {
+        let months: [String: Int] = [
+            "january": 1, "jan": 1, "february": 2, "feb": 2,
+            "march": 3, "mar": 3, "april": 4, "apr": 4, "may": 5,
+            "june": 6, "jun": 6, "july": 7, "jul": 7,
+            "august": 8, "aug": 8, "september": 9, "sep": 9, "sept": 9,
+            "october": 10, "oct": 10, "november": 11, "nov": 11,
+            "december": 12, "dec": 12,
+        ]
+        let cal = ctx.calendar
+        for (index, word) in ctx.words.enumerated() {
+            guard let month = months[word] else { continue }
+            // Day number sits right after ("Dec 20") or right
+            // before ("20 Dec") the month name.
+            var dayNumber: Int?
+            var year: Int?
+            if index + 1 < ctx.words.count, let value = Int(ctx.words[index + 1]),
+               (1...31).contains(value) {
+                dayNumber = value
+                if index + 2 < ctx.words.count, let y = Int(ctx.words[index + 2]),
+                   (2000...2100).contains(y) { year = y }
+            } else if index >= 1, let value = Int(ctx.words[index - 1]),
+                      (1...31).contains(value) {
+                dayNumber = value
+                if index + 1 < ctx.words.count, let y = Int(ctx.words[index + 1]),
+                   (2000...2100).contains(y) { year = y }
+            }
+            guard let dayNumber else { continue }
+            var components = DateComponents()
+            components.year = year ?? cal.component(.year, from: today)
+            components.month = month
+            components.day = dayNumber
+            guard var date = cal.date(from: components) else { continue }
+            // Reject rollovers like Feb 30 becoming Mar 2.
+            let roundTrip = cal.dateComponents([.month, .day], from: date)
+            guard roundTrip.month == month, roundTrip.day == dayNumber else { continue }
+            if year == nil, date > today {
+                date = cal.date(byAdding: .year, value: -1, to: date) ?? date
+            }
+            let start = cal.startOfDay(for: date)
+            let end = cal.date(byAdding: .day, value: 1, to: start) ?? start
+            return Scope(
+                start: start, end: end,
+                label: "on \(dateLabel(start))", dayCount: 1)
         }
         return nil
     }
@@ -342,6 +631,46 @@ extension PhilosopherEngine {
         // Order matters: specific topics before broad ones, so
         // "protein yesterday" is food, "water" is hydration even
         // with "drink", and a named exercise beats "workout".
+        //
+        // Patch 515: the routing traps go first. Each of these
+        // used to be claimed by a broad keyword ("target",
+        // "goal", "scan", "trend") and answered confidently
+        // about the wrong thing.
+        // "Why is my target 11 reps?" is a ramp question, not
+        // a calorie question.
+        if isWhyTargetQuestion(ctx) { return whyTargetAnswer(ctx) }
+        // "How do I scan a barcode?" is scanner help; "scan"
+        // only means DEXA when no scanner word is present.
+        if isScannerQuestion(ctx) { return scannerHelpAnswer(ctx) }
+        // "Calories in a banana?" asks about a food, not about
+        // today's log — answer honestly instead of reading
+        // back what was logged today.
+        if isFoodLookupQuestion(ctx) { return foodLookupAnswer(ctx) }
+        // A plateau question wants the guidance, not a
+        // read-back of the trend numbers.
+        if ctx.has(["plateau", "stuck"]) { return guidanceAnswer(ctx) }
+        let nutrientWords = ["protein", "calories", "carbs", "carb", "fat",
+                             "fiber", "sugar", "sodium", "macro", "macros"]
+        // "Did I hit my protein goal yesterday?" and "protein
+        // trend this month?" are food questions; "goal" and
+        // "trend" must not claim them for targets/weight.
+        if ctx.has(nutrientWords),
+           ctx.has(["goal", "hit", "reached", "met", "trend", "yesterday",
+                    "today", "week", "month", "ago", "eat", "ate", "eaten",
+                    "logged", "left", "remaining", "over"]) {
+            return foodAnswer(ctx)
+        }
+        // "Water goal" and "step goal" belong to their own
+        // answers, which already report the goal.
+        if ctx.has(["water", "hydration", "hydrated"]),
+           ctx.has(["goal", "hit", "reached", "met"]) {
+            return hydrationAnswer(ctx)
+        }
+        if ctx.has(["step", "steps"]), ctx.has(["goal", "hit", "reached", "met"]) {
+            return stepsAnswer(ctx)
+        }
+        // "Calories burned" is cardio, not food eaten.
+        if ctx.has(["burned", "burning"]) { return cardioAnswer(ctx) }
         if ctx.has(["dexa", "scan", "bodyfat"]) || (ctx.has(["body"]) && ctx.has(["fat"])) {
             return dexaAnswer(ctx)
         }
@@ -349,6 +678,16 @@ extension PhilosopherEngine {
         if ctx.has(["target", "targets", "goal", "goals", "tdee", "maintenance"])
             || (ctx.has(["how", "many", "much"]) && ctx.has(["should"]) && ctx.has(["eat", "calories", "protein"])) {
             return targetsAnswer(ctx)
+        }
+        // Sleep guidance ("how much sleep should I get?")
+        // before the check-in route claims the word "sleep";
+        // soreness guidance when he asks why/what to do,
+        // while a plain "am I sore" still reads the check-in.
+        if ctx.has(["sleep"]), ctx.has(["should", "need", "recommend", "enough"]) {
+            return guidanceAnswer(ctx)
+        }
+        if ctx.has(["sore", "soreness"]), ctx.has(["why", "should", "help", "normal"]) {
+            return guidanceAnswer(ctx)
         }
         if ctx.has(["checkin"]) || (ctx.has(["check"]) && ctx.has(["in"]))
             || ctx.has(["soreness", "sore", "readiness", "sleep", "slept"]) {
@@ -383,6 +722,13 @@ extension PhilosopherEngine {
         if let exercise = matchedExercise(ctx) {
             return exerciseAnswer(ctx, exercise: exercise)
         }
+        // Patch 515: a partial name that fits several lifts
+        // with no logged history to break the tie ("bench
+        // press PR?" before any benching is logged) asks which
+        // one, instead of a generic last-workout summary.
+        if let ambiguous = ambiguousExerciseAnswer(ctx) {
+            return ambiguous
+        }
         if ctx.has(["workout", "workouts", "train", "trained", "training", "lift", "lifted", "lifting", "session", "sessions", "exercise", "exercises", "gym", "volume", "pr", "prs", "record", "records"]) {
             return workoutAnswer(ctx)
         }
@@ -400,6 +746,82 @@ extension PhilosopherEngine {
             return summaryAnswer(ctx)
         }
         return nil
+    }
+
+    /// Patch 515: a rep-target question — why/ramp/deload/
+    /// Previous tied to reps or a target. "What are my
+    /// targets?" carries no rep word and stays a calorie
+    /// question, as before.
+    static func isWhyTargetQuestion(_ ctx: Context) -> Bool {
+        let repWords = ["reps", "ramp", "deload", "previous", "overload"]
+        if ctx.has(["why"]), ctx.has(repWords + ["target", "targets"]) {
+            return true
+        }
+        if ctx.has(["target", "targets"]), ctx.has(repWords) {
+            return true
+        }
+        if ctx.has(["ramp", "deload", "previous"]),
+           ctx.has(["target", "targets", "reps", "why"]) {
+            return true
+        }
+        return false
+    }
+
+    /// Patch 515: scanner help. Barcode/label words always
+    /// mean the food scanner; a bare "scan" means DEXA only
+    /// when he is not asking how to scan something.
+    static func isScannerQuestion(_ ctx: Context) -> Bool {
+        if ctx.has(["barcode", "barcodes"]) { return true }
+        if ctx.has(["scan", "scanner", "scanning"]),
+           ctx.has(["how", "label", "meal", "food", "photo", "picture"]) {
+            return true
+        }
+        return false
+    }
+
+    static func scannerHelpAnswer(_ ctx: Context) -> String {
+        if ctx.has(["label"]) {
+            return "To scan a nutrition label: open the Nutrition tab, add food, tap the Scan tile, and choose the label mode. Point the camera at the label, then check every value it read before saving — anything it could not read stays blank for you to fill in."
+        }
+        if ctx.has(["meal", "photo", "picture"]) {
+            return "To scan a meal photo: open the Nutrition tab, add food, tap the Scan tile, and choose the meal mode. It suggests foods from the photo for you to review — treat it as a rough first draft, check each item and portion, and remove anything wrong before logging."
+        }
+        return "To scan a barcode: open the Nutrition tab, add food, tap the Scan tile, and point the camera at the barcode. A found food opens ready for you to confirm the portion — nothing logs until you save it. If it is not found, the app says so plainly and you can search by name or create the food instead."
+    }
+
+    /// Patch 515: "calories in a banana?" — a lookup about a
+    /// food itself, not about the log. Guarded so logged-food
+    /// questions ("what is in my breakfast today?") never
+    /// land here.
+    static func isFoodLookupQuestion(_ ctx: Context) -> Bool {
+        guard !ctx.has(["logged", "today", "yesterday", "week", "month",
+                        "left", "remaining", "ate", "eaten", "my"]) else {
+            return false
+        }
+        let nutrient = ctx.has(["calories", "protein", "carbs", "carb",
+                                "fat", "fiber", "sugar", "sodium",
+                                "nutrition", "nutrients", "macros"])
+        return nutrient && ctx.has(["in", "does", "contain", "contains"])
+    }
+
+    static func foodLookupAnswer(_ ctx: Context) -> String {
+        // A custom food he saved himself can be answered from
+        // his own record; the full food database is not wired
+        // into this surface, and inventing a banana's numbers
+        // from memory would break the never-guess rule.
+        if let inIndex = ctx.words.firstIndex(of: "in") {
+            let foodWords = Array(ctx.words.dropFirst(inIndex + 1)).filter {
+                !["a", "an", "the", "one", "of"].contains($0)
+            }
+            if !foodWords.isEmpty,
+               let custom = ctx.data.customFoods.first(where: { food in
+                   let nameWords = tokenize(food.name)
+                   return foodWords.allSatisfy { nameWords.contains($0) }
+               }) {
+                return "Your saved \(custom.name): \(whole(custom.calories)) Cal, \(whole(custom.protein))g protein, \(whole(custom.carbs))g carbs, \(whole(custom.fat))g fat per \(oneDecimal(custom.servingAmount)) \(custom.servingUnit)."
+            }
+        }
+        return "I cannot look up a single food's nutrition from here yet, and I will not guess it or read back today's log instead. Search the food on the Nutrition tab (or Describe the meal there) and the database row will show its calories and macros before you log anything."
     }
 
     // MARK: Food
@@ -432,17 +854,41 @@ extension PhilosopherEngine {
         let fat = entries.reduce(0) { $0 + $1.fat }
 
         // One named nutrient gets that number first.
-        let nutrient: (name: String, value: Double, unit: String)? =
-            ctx.has(["protein"]) ? ("protein", protein, "g")
-            : ctx.has(["carbs", "carb"]) ? ("carbs", carbs, "g")
-            : ctx.has(["fat"]) && !ctx.has(["body"]) ? ("fat", fat, "g")
-            : ctx.has(["fiber"]) ? ("fiber", entries.reduce(0) { $0 + ($1.fiber ?? 0) }, "g")
-            : ctx.has(["sugar"]) ? ("sugar", entries.reduce(0) { $0 + ($1.sugar ?? 0) }, "g")
-            : ctx.has(["sodium"]) ? ("sodium", entries.reduce(0) { $0 + ($1.sodium ?? 0) }, "mg")
+        // Patch 515: fiber/sugar/sodium are optional on the
+        // record — nil means "not listed", never zero. The
+        // answer says how many foods actually list the
+        // nutrient instead of reporting a confident 0g.
+        func optionalNutrient(
+            _ keyPath: KeyPath<FoodEntry, Double?>
+        ) -> (value: Double, known: Int) {
+            var value = 0.0
+            var known = 0
+            for entry in entries {
+                if let listed = entry[keyPath: keyPath] {
+                    value += listed
+                    known += 1
+                }
+            }
+            return (value, known)
+        }
+        let fiberTotal = optionalNutrient(\.fiber)
+        let sugarTotal = optionalNutrient(\.sugar)
+        let sodiumTotal = optionalNutrient(\.sodium)
+        let nutrient: (name: String, value: Double, unit: String, known: Int)? =
+            ctx.has(["protein"]) ? ("protein", protein, "g", entries.count)
+            : ctx.has(["carbs", "carb"]) ? ("carbs", carbs, "g", entries.count)
+            : ctx.has(["fat"]) && !ctx.has(["body"]) ? ("fat", fat, "g", entries.count)
+            : ctx.has(["fiber"]) ? ("fiber", fiberTotal.value, "g", fiberTotal.known)
+            : ctx.has(["sugar"]) ? ("sugar", sugarTotal.value, "g", sugarTotal.known)
+            : ctx.has(["sodium"]) ? ("sodium", sodiumTotal.value, "mg", sodiumTotal.known)
             : nil
 
         var lines: [String] = []
-        if let nutrient {
+        if let nutrient, nutrient.known == 0 {
+            lines.append("\(whereLabel.philosopherCapitalizedFirst): \(nutrient.name) is not listed for any of the \(countLabel(entries.count, "logged food", "logged foods")), so the total is unknown — not \(whole(0))\(nutrient.unit).")
+        } else if let nutrient, nutrient.known < entries.count {
+            lines.append("\(whereLabel.philosopherCapitalizedFirst): at least \(whole(nutrient.value))\(nutrient.unit) of \(nutrient.name), from the \(nutrient.known) of \(countLabel(entries.count, "logged food", "logged foods")) that list it. The rest do not list \(nutrient.name), so the true total is unknown and higher than that.")
+        } else if let nutrient {
             lines.append("\(whereLabel.philosopherCapitalizedFirst): \(whole(nutrient.value))\(nutrient.unit) of \(nutrient.name), across \(countLabel(entries.count, "logged food", "logged foods")).")
         } else {
             lines.append("\(whereLabel.philosopherCapitalizedFirst) you logged \(whole(calories)) Cal — \(whole(protein))g protein, \(whole(carbs))g carbs, \(whole(fat))g fat, across \(countLabel(entries.count, "food", "foods")).")
@@ -468,11 +914,58 @@ extension PhilosopherEngine {
             }
             lines.append("Logged: \(names.joined(separator: ", "))\(entries.count > 8 ? ", and \(entries.count - 8) more" : "").")
         }
+        // Patch 515: "Did I hit my protein goal yesterday?"
+        // gets a met/not-met verdict against the target, not
+        // just the total. Today already gets the remaining
+        // line below, so the verdict covers past days.
+        if window.dayCount == 1, window.label != "today",
+           ctx.has(["goal", "hit", "reached", "met"]),
+           let verdict = goalVerdictLine(
+               ctx, calories: calories, protein: protein,
+               carbs: carbs, fat: fat) {
+            lines.append(verdict)
+        }
         if window.dayCount == 1, window.label == "today",
            let remaining = remainingLine(ctx, calories: calories, protein: protein, carbs: carbs, fat: fat) {
             lines.append(remaining)
         }
         return lines.joined(separator: " ")
+    }
+
+    /// Patch 515: met/not-met against the same point targets
+    /// the remaining line uses. Nil when targets cannot be
+    /// calculated yet — the total above still stands.
+    static func goalVerdictLine(
+        _ ctx: Context, calories: Double, protein: Double,
+        carbs: Double, fat: Double
+    ) -> String? {
+        guard let profile = ctx.profile else { return nil }
+        let weight = latestWeightLbs(ctx)
+        if let macros = PlatonTargets.macroTargets(profile: profile, weightLbs: weight) {
+            let asked: (name: String, value: Double, target: Double)? =
+                ctx.has(["protein"]) ? ("protein", protein, macros.protein)
+                : ctx.has(["carbs", "carb"]) ? ("carbs", carbs, macros.carbs)
+                : ctx.has(["fat"]) && !ctx.has(["body"]) ? ("fat", fat, macros.fat)
+                : nil
+            if let asked {
+                if asked.value >= asked.target {
+                    return "That meets the \(whole(asked.target))g \(asked.name) target, by \(whole(asked.value - asked.target))g."
+                }
+                return "That is \(whole(asked.target - asked.value))g short of the \(whole(asked.target))g \(asked.name) target."
+            }
+        }
+        if let center = PlatonTargets.calorieCenter(profile: profile, weightLbs: weight) {
+            let low = center - 50
+            let high = center + 50
+            if calories < low {
+                return "That is \(whole(low - calories)) Cal below the \(whole(low))–\(whole(high)) Cal target range."
+            }
+            if calories > high {
+                return "That is \(whole(calories - high)) Cal over the \(whole(low))–\(whole(high)) Cal target range."
+            }
+            return "That is inside the \(whole(low))–\(whole(high)) Cal target range."
+        }
+        return nil
     }
 
     static func remainingLine(_ ctx: Context, calories: Double, protein: Double, carbs: Double, fat: Double) -> String? {
@@ -509,14 +1002,20 @@ extension PhilosopherEngine {
         // the stored setup weight.
         Platon.tdeeWeight(
             weighIns: ctx.data.weighIns.map { (date: $0.date, weightLbs: $0.weightLbs) },
-            endDate: Date()
+            endDate: ctx.now
         )
     }
 
     // MARK: Weight
 
     static func weightAnswer(_ ctx: Context) -> String {
-        let sorted = ctx.data.weighIns.sorted { $0.date < $1.date }
+        // Patch 515: future-dated weigh-ins never speak. The
+        // target math already ignored them; the spoken answer
+        // took the latest row even when it was dated ahead.
+        let tomorrow = ctx.calendar.date(byAdding: .day, value: 1, to: ctx.today) ?? ctx.today
+        let sorted = ctx.data.weighIns
+            .filter { $0.date < tomorrow }
+            .sorted { $0.date < $1.date }
         guard let latest = sorted.last else {
             if let profileWeight = ctx.profile?.weightLbs {
                 return "No weigh-ins are logged yet. Your profile weight is \(weightLabel(profileWeight, ctx)). Log a weigh-in on the Dashboard and I can track the trend."
@@ -524,22 +1023,29 @@ extension PhilosopherEngine {
             return "No weigh-ins are logged yet, so there is no weight to report. Log one on the Dashboard first."
         }
         var lines = ["Latest weigh-in: \(weightLabel(latest.weightLbs, ctx)) on \(dateLabel(latest.date))."]
-        // Trend = median of the last 7 days of weigh-ins vs the
-        // 7 days before that, matching the app's median rule.
+        // Patch 515: the app's trend rule exactly — median of
+        // the last 7 days (today plus the 6 before it), and
+        // only once weigh-ins cover at least 3 distinct days,
+        // the same gate `tdeeWeight` uses. One weigh-in is a
+        // reading, not a trend, and now says so.
         let cal = ctx.calendar
-        let recentStart = cal.date(byAdding: .day, value: -7, to: ctx.today) ?? ctx.today
-        let priorStart = cal.date(byAdding: .day, value: -14, to: ctx.today) ?? ctx.today
-        let recent = sorted.filter { $0.date >= recentStart }.map(\.weightLbs)
+        let recentStart = cal.date(byAdding: .day, value: -6, to: ctx.today) ?? ctx.today
+        let priorStart = cal.date(byAdding: .day, value: -13, to: ctx.today) ?? ctx.today
+        let recentEntries = sorted.filter { $0.date >= recentStart }
+        let recentDays = Set(recentEntries.map { cal.startOfDay(for: $0.date) }).count
         let prior = sorted.filter { $0.date >= priorStart && $0.date < recentStart }.map(\.weightLbs)
-        if let recentMedian = median(recent) {
+        if recentDays >= 3, let recentMedian = median(recentEntries.map(\.weightLbs)) {
             lines.append("Trend (median of the last 7 days): \(weightLabel(recentMedian, ctx)).")
             if let priorMedian = median(prior) {
                 let change = recentMedian - priorMedian
                 let direction = abs(change) < 0.05 ? "flat versus"
-                    : change > 0 ? "up \(oneDecimal(abs(change))) lbs versus"
-                    : "down \(oneDecimal(abs(change))) lbs versus"
+                    : change > 0 ? "up \(weightLabel(abs(change), ctx)) versus"
+                    : "down \(weightLabel(abs(change), ctx)) versus"
                 lines.append("That is \(direction) the prior 7 days (\(weightLabel(priorMedian, ctx))).")
             }
+        } else if recentDays > 0 {
+            let dayPhrase = recentDays == 1 ? "is 1 day" : "are \(recentDays) days"
+            lines.append("No trend yet: the trend needs weigh-ins on at least 3 days in the last 7, and there \(dayPhrase) so far.")
         }
         if let first = sorted.first, sorted.count > 1, first.date < latest.date {
             let change = latest.weightLbs - first.weightLbs
@@ -653,41 +1159,197 @@ extension PhilosopherEngine {
 
     // MARK: Named exercise
 
+    /// Patch 515: the question words that could name a lift,
+    /// with shorthand expanded ("rdl" is a Romanian deadlift,
+    /// "db" is dumbbell) and question filler removed.
+    static func distinctiveExerciseWords(_ ctx: Context) -> [String] {
+        let stopwords: Set<String> = [
+            "what", "was", "is", "my", "the", "a", "an", "last", "latest",
+            "recent", "best", "pr", "prs", "record", "records", "form",
+            "how", "do", "i", "did", "for", "of", "on", "in", "heavy",
+            "much", "many", "weight", "previous", "target", "targets",
+            "why", "reps", "sets", "set", "overload", "ramp", "deload",
+            "exercise", "exercises", "workout", "train", "training",
+            "lift", "lifted", "session", "sessions", "gym", "show",
+            "tell", "me", "about", "and", "or", "with", "at", "to",
+            "from", "when", "can", "you", "give", "get", "got", "hit",
+            "ever", "all", "time", "personal", "should", "be",
+        ]
+        let shorthand: [String: [String]] = [
+            "rdl": ["romanian", "deadlift"],
+            "ohp": ["overhead", "press"],
+            "db": ["dumbbell"], "bb": ["barbell"], "kb": ["kettlebell"],
+        ]
+        var words: [String] = []
+        for word in ctx.words where !stopwords.contains(word) && Int(word) == nil {
+            words.append(contentsOf: shorthand[word] ?? [word])
+        }
+        return words
+    }
+
+    /// Patch 515: one-typo tolerance for longer words, so
+    /// "benhc" still finds the bench. Short words must match
+    /// exactly — "row" must never fuzzy-match "low".
+    static func exerciseWordMatches(_ asked: String, _ nameWord: String) -> Bool {
+        if asked == nameWord { return true }
+        guard min(asked.count, nameWord.count) >= 5,
+              abs(asked.count - nameWord.count) <= 1 else { return false }
+        let a = Array(asked)
+        let b = Array(nameWord)
+        var edits = 0
+        var i = 0
+        var j = 0
+        while i < a.count, j < b.count {
+            if a[i] == b[j] {
+                i += 1
+                j += 1
+            } else {
+                edits += 1
+                if edits > 1 { return false }
+                if a.count > b.count {
+                    i += 1
+                } else if b.count > a.count {
+                    j += 1
+                } else {
+                    i += 1
+                    j += 1
+                }
+            }
+        }
+        if i < a.count || j < b.count { edits += 1 }
+        return edits <= 1
+    }
+
+    /// Patch 515: logged-history counts per exercise, merged
+    /// duplicate ids folded into their canonical exercise, so
+    /// "bench press" can pick the bench variant he actually
+    /// trains instead of demanding the full formal name.
+    static func exerciseHistoryCounts(_ ctx: Context) -> [String: Int] {
+        var counts: [String: Int] = [:]
+        for session in ctx.data.sessions {
+            for logged in session.exercises {
+                let canonical = ExerciseLibrary.mergedExerciseIds[logged.exerciseId]
+                    ?? logged.exerciseId
+                counts[canonical, default: 0] += 1
+                counts["name:" + logged.exerciseName.lowercased(), default: 0] += 1
+            }
+        }
+        return counts
+    }
+
+    static func exerciseHistoryCount(
+        _ exercise: ExerciseEntry, counts: [String: Int]
+    ) -> Int {
+        let byId = counts[exercise.id] ?? 0
+        if byId > 0 { return byId }
+        return counts["name:" + exercise.name.lowercased()] ?? 0
+    }
+
+    /// Patch 515: every library entry whose name or alias
+    /// contains all the distinctive words asked about ("pec
+    /// deck", "bench press"), best first: most logged, then
+    /// fewest extra name words, then alphabetical.
+    static func exerciseCandidates(_ ctx: Context) -> [ExerciseEntry] {
+        let asked = distinctiveExerciseWords(ctx)
+        guard !asked.isEmpty else { return [] }
+        if asked.count == 1,
+           !ctx.has(["pr", "prs", "form", "last", "best", "heavy",
+                     "record", "records", "previous", "target", "why"]) {
+            return []
+        }
+        let counts = exerciseHistoryCounts(ctx)
+        var scored: [(entry: ExerciseEntry, history: Int, extra: Int)] = []
+        for entry in ctx.data.exercises {
+            let nameWords = tokenize(entry.name)
+            let aliasWords = (entry.aliases ?? []).flatMap { tokenize($0) }
+            let pool = nameWords + aliasWords
+            guard asked.allSatisfy({ word in
+                pool.contains { exerciseWordMatches(word, $0) }
+            }) else { continue }
+            scored.append((
+                entry: entry,
+                history: exerciseHistoryCount(entry, counts: counts),
+                extra: max(0, nameWords.count - asked.count)))
+        }
+        return scored.sorted {
+            if $0.history != $1.history { return $0.history > $1.history }
+            if $0.extra != $1.extra { return $0.extra < $1.extra }
+            return $0.entry.name < $1.entry.name
+        }.map { $0.entry }
+    }
+
     static func matchedExercise(_ ctx: Context) -> ExerciseEntry? {
         guard !ctx.data.exercises.isEmpty else { return nil }
-        // Longest library name whose words all appear in the
-        // question wins, so "incline dumbbell press" beats "press".
+        // Longest library name (or alias) whose words all
+        // appear in the question wins, so "incline dumbbell
+        // press" beats "press". Patch 515: aliases count too.
+        let askedWords = Set(ctx.words + distinctiveExerciseWords(ctx))
         var best: ExerciseEntry?
         var bestLength = 0
         for entry in ctx.data.exercises {
-            let nameWords = tokenize(entry.name)
-            guard nameWords.count >= 2, nameWords.count > bestLength else { continue }
-            if nameWords.allSatisfy({ ctx.words.contains($0) }) {
-                best = entry
-                bestLength = nameWords.count
+            for candidate in [entry.name] + (entry.aliases ?? []) {
+                let nameWords = tokenize(candidate)
+                guard nameWords.count >= 2, nameWords.count > bestLength else { continue }
+                if nameWords.allSatisfy({ askedWords.contains($0) }) {
+                    best = entry
+                    bestLength = nameWords.count
+                }
             }
         }
         if let best { return best }
-        // Single distinctive word (e.g. "deadlift", "squat") only
-        // when the question is clearly about that lift.
-        if ctx.has(["form", "pr", "best", "last", "how", "much", "heavy"]) {
-            for entry in ctx.data.exercises {
-                let nameWords = tokenize(entry.name)
-                if nameWords.count == 1, ctx.words.contains(nameWords[0]) {
-                    return entry
-                }
-            }
+        // Patch 515: partial names ("pec deck", "bench
+        // press", "RDL"). One candidate, or a clear most-
+        // logged winner, answers directly; a tie with no
+        // history asks which lift instead of guessing.
+        let candidates = exerciseCandidates(ctx)
+        guard let top = candidates.first else { return nil }
+        if candidates.count == 1 { return top }
+        let counts = exerciseHistoryCounts(ctx)
+        let topHistory = exerciseHistoryCount(top, counts: counts)
+        let secondHistory = exerciseHistoryCount(candidates[1], counts: counts)
+        if topHistory > secondHistory { return top }
+        // "Pec deck" fits Pec Deck Fly (one extra word) and
+        // Reverse Pec Deck Fly (two) — the closer name wins
+        // a history tie. Equal closeness still asks.
+        if topHistory == secondHistory,
+           tokenize(top.name).count < tokenize(candidates[1].name).count {
+            return top
         }
         return nil
     }
 
-    static func exerciseAnswer(_ ctx: Context, exercise: ExerciseEntry) -> String {
-        var lines: [String] = []
-        let history: [(date: Date, logged: LoggedExercise)] = ctx.data.sessions.flatMap { session in
+    /// Patch 515: the honest tie-breaker question when a
+    /// partial name fits several lifts and history cannot
+    /// pick one.
+    static func ambiguousExerciseAnswer(_ ctx: Context) -> String? {
+        let candidates = exerciseCandidates(ctx)
+        guard candidates.count > 1 else { return nil }
+        let names = candidates.prefix(5).map(\.name)
+        return "That could be a few lifts: \(names.joined(separator: ", "))\(candidates.count > 5 ? ", and more" : ""). Ask with the full name and I will read that exact exercise back."
+    }
+
+    /// Patch 515: one history reader for the exercise and
+    /// why-target answers — canonical id, merged duplicate
+    /// ids, exact name, or a logged alias name.
+    static func exerciseHistory(
+        _ ctx: Context, exercise: ExerciseEntry
+    ) -> [(date: Date, logged: LoggedExercise)] {
+        let aliasNames = Set((exercise.aliases ?? []).map { $0.lowercased() })
+        return ctx.data.sessions.flatMap { session in
             session.exercises
-                .filter { $0.exerciseId == exercise.id || $0.exerciseName.lowercased() == exercise.name.lowercased() }
+                .filter { logged in
+                    logged.exerciseId == exercise.id
+                        || ExerciseLibrary.mergedExerciseIds[logged.exerciseId] == exercise.id
+                        || logged.exerciseName.lowercased() == exercise.name.lowercased()
+                        || aliasNames.contains(logged.exerciseName.lowercased())
+                }
                 .map { (date: session.date, logged: $0) }
         }.sorted { $0.date < $1.date }
+    }
+
+    static func exerciseAnswer(_ ctx: Context, exercise: ExerciseEntry) -> String {
+        var lines: [String] = []
+        let history = exerciseHistory(ctx, exercise: exercise)
 
         if let last = history.last {
             let done = last.logged.sets.filter(\.isComplete)
@@ -698,7 +1360,6 @@ extension PhilosopherEngine {
                 }
                 return "\(weightLabel(set.weight, ctx)) × \(set.reps)"
             }
-            lines.append("Last \(exercise.name): \(dateLabel(last.date)) — \(detail.joined(separator: ", ")).")
             // Best set by weight, then reps.
             var best: LoggedSet?
             for entry in history {
@@ -709,7 +1370,15 @@ extension PhilosopherEngine {
                     }
                 }
             }
-            if let best, best.weight > 0 {
+            // Patch 515: a PR question leads with the best set
+            // and names the definition, instead of burying it
+            // under the last session.
+            let askedPR = ctx.has(["pr", "prs", "record", "records", "best", "personal"])
+            if askedPR, let best, best.weight > 0 {
+                lines.append("Best logged \(exercise.name) set: \(weightLabel(best.weight, ctx)) × \(best.reps), across \(countLabel(history.count, "session", "sessions")). That is your heaviest completed set, most reps breaking a tie.")
+            }
+            lines.append("Last \(exercise.name): \(dateLabel(last.date)) — \(detail.joined(separator: ", ")).")
+            if !askedPR, let best, best.weight > 0 {
                 lines.append("Best logged set: \(weightLabel(best.weight, ctx)) × \(best.reps), across \(countLabel(history.count, "session", "sessions")).")
             }
         } else {
@@ -732,11 +1401,252 @@ extension PhilosopherEngine {
             }
             form += ". Equipment: \(exercise.equipment)."
             lines.append(form)
-            if let firstStep = exercise.instructions.first {
-                lines.append("Form Guide starts: \(firstStep)")
+            if !exercise.instructions.isEmpty {
+                // Patch 515: the first few steps, not only the
+                // first — the full list stays in the Form Guide.
+                let steps = exercise.instructions.prefix(3).joined(separator: " ")
+                lines.append("Form Guide starts: \(steps)")
             }
         }
         return lines.joined(separator: " ")
+    }
+
+    // MARK: Why is my target N reps? (Patch 515)
+
+    /// The ramp percentage for a phase, mirroring the live
+    /// workout's rule from the profile settings alone: build
+    /// weeks climb from the ramp-start % to the ramp-end % in
+    /// the peak week; deload and off weeks have no ramp.
+    static func rampPct(profile: Profile, mesoPhase: CyclePhase) -> Double? {
+        guard profile.mesocycleRampEnabled else { return nil }
+        let week: Int
+        switch mesoPhase {
+        case .build(let buildWeek): week = buildWeek
+        case .peak: week = profile.mesocycleHardWeeks
+        case .deload, .off: return nil
+        }
+        return mesocycleRampRepsPct(
+            week: week, hardWeeks: profile.mesocycleHardWeeks,
+            startPct: profile.mesocycleRampStartRepsPct,
+            endPct: profile.mesocycleRampEndRepsPct)
+    }
+
+    static func pctLabel(_ pct: Double) -> String {
+        "\(whole(pct * 100))%"
+    }
+
+    /// Patch 515: "Why is my target 11 reps?" used to answer
+    /// with calories, because "target" belonged to nutrition
+    /// and no ramp intent existed. This explains the target
+    /// from the same inputs the live workout uses — mesocycle
+    /// phase, the profile percentages, the demonstrated
+    /// baseline — and says plainly what it cannot see (the
+    /// in-progress workout on screen) instead of guessing.
+    static func whyTargetAnswer(_ ctx: Context) -> String {
+        let askedReps = ctx.words.compactMap { Int($0) }
+            .first { (1...100).contains($0) }
+            ?? ctx.data.contextTargetReps
+        let exercise = matchedExercise(ctx)
+            ?? ctx.data.contextExerciseName.flatMap { name in
+                ctx.data.exercises.first {
+                    $0.name.lowercased() == name.lowercased()
+                }
+            }
+        var lines: [String] = []
+
+        guard let profile = ctx.profile else {
+            return "Rep targets come from your program and mesocycle settings, and no profile is set up yet, so there is no target to explain."
+        }
+        let mesoOn = profile.mesocycleEnabled && profile.mesocycleStartDate != nil
+        let mesoPhase: CyclePhase = mesoOn
+            ? phase(
+                startDate: profile.mesocycleStartDate!, today: ctx.now,
+                hardWeeks: profile.mesocycleHardWeeks,
+                deloadWeeks: profile.mesocycleDeloadWeeks,
+                extraDeloadWeeks: profile.mesocycleDeloadExtensionWeeks ?? 0)
+            : .off
+
+        // The shape of the cycle, in his own settings.
+        if mesoOn {
+            switch mesoPhase {
+            case .build(let week):
+                let pct = rampPct(profile: profile, mesoPhase: mesoPhase)
+                let rampNote = pct.map { ", ramping at \(pctLabel($0)) of your usual reps this week" } ?? ""
+                lines.append("You are in build week \(week) of \(profile.mesocycleHardWeeks) hard weeks\(rampNote).")
+            case .peak:
+                lines.append("You are in peak week, the last of \(profile.mesocycleHardWeeks) hard weeks — targets sit at your usual best plus 1 rep, then the deload follows.")
+            case .deload:
+                lines.append("You are in deload week — rep targets sit at \(pctLabel(profile.mesocycleDeloadRepsPct)) of your usual reps, so they read low on purpose. Deload is fatigue management, not extra growth.")
+            case .off:
+                lines.append("Your mesocycle has not started yet, so targets follow your last performance for each exercise.")
+            }
+            if profile.mesocycleRampEnabled {
+                lines.append("The ramp in your settings: week 1 asks \(pctLabel(profile.mesocycleRampStartRepsPct)) of your usual reps, climbing to \(pctLabel(profile.mesocycleRampEndRepsPct)) at peak\(profile.mesocycleRampEndRepsPct >= 0.999 ? " plus 1 rep" : ""), then deload drops to \(pctLabel(profile.mesocycleDeloadRepsPct)). One target runs the whole week — Monday cannot raise Thursday's, though demonstrating fewer reps earlier in the week caps the rest of that week at what you actually did.")
+            }
+        } else {
+            lines.append("No mesocycle is running, so a target simply repeats the best completed working set from the last time you did that exercise. With no history for it, the middle of its rep range stands in.")
+        }
+        lines.append("Previous is different from the target: Previous is the most recent time you did that exact exercise, on any day, and tapping it copies those sets exactly. In a ramp or deload week the target is scaled from your usual performance, so it can differ from Previous on purpose.")
+
+        guard let exercise else {
+            if let askedReps {
+                lines.append("You asked about \(askedReps) reps, but I cannot see which exercise is on your screen, so I cannot show that exact maths. Ask with the exercise named — for example “Why is my pec deck target \(askedReps) reps?” — and I will walk through its baseline and percentage.")
+            } else {
+                lines.append("Name the exercise — for example “Why is my pec deck target 11 reps?” — and I will walk through its exact baseline and percentage.")
+            }
+            return lines.joined(separator: " ")
+        }
+
+        // Exact maths for the named exercise, mirroring the
+        // live workout: baseline candidates un-scaled by the
+        // week they were performed in, anchored before the
+        // current cycle (ramp) or current week (deload).
+        let history = exerciseHistory(ctx, exercise: exercise)
+        let range = programRepRange(ctx, exercise: exercise)
+            ?? defaultRepRange(for: exercise)
+        let previous = history.last { $0.date < (ctx.calendar.date(byAdding: .day, value: 1, to: ctx.today) ?? ctx.today) }
+        let previousBest = previous?.logged.sets
+            .filter { $0.isComplete && ($0.type == .working || $0.type == .drop) && $0.reps > 0 }
+            .map(\.reps).max()
+
+        guard let range else {
+            lines.append("\(exercise.name) has no rep range, so it carries no rep target to explain.")
+            return lines.joined(separator: " ")
+        }
+
+        var baseline: Int?
+        var computed: Int?
+        var maths: String?
+        if mesoOn, mesoPhase == .deload, let start = profile.mesocycleStartDate {
+            let cutoff = mesocycleCurrentWeekStartDate(
+                startDate: start, today: ctx.now,
+                hardWeeks: profile.mesocycleHardWeeks,
+                deloadWeeks: profile.mesocycleDeloadWeeks,
+                extraDeloadWeeks: profile.mesocycleDeloadExtensionWeeks ?? 0) ?? ctx.today
+            baseline = scaledBaseline(ctx, profile: profile, history: history, before: cutoff)
+            let raw = singleRepTarget(
+                baselineBestReps: baseline, repRange: range,
+                repsPct: profile.mesocycleDeloadRepsPct)
+            let sameWeek = previous.map {
+                ctx.calendar.startOfDay(for: $0.date) >= ctx.calendar.startOfDay(for: cutoff)
+            } ?? false
+            computed = mesocycleDeloadTargetAdjusted(
+                rawTarget: raw, demonstratedBestReps: previousBest,
+                demonstratedInSameWeek: sameWeek)
+            let usualPhrase = baseline.map { "your usual \($0) reps" }
+                ?? "the middle of the \(range.lowerBound)–\(range.upperBound) range, since no earlier performance anchors it"
+            maths = "deload \(pctLabel(profile.mesocycleDeloadRepsPct)) of \(usualPhrase)"
+        } else if mesoOn, let pct = rampPct(profile: profile, mesoPhase: mesoPhase),
+                  let start = profile.mesocycleStartDate {
+            let cutoff = mesocycleCurrentCycleStartDate(
+                startDate: start, today: ctx.now,
+                hardWeeks: profile.mesocycleHardWeeks,
+                deloadWeeks: profile.mesocycleDeloadWeeks,
+                extraDeloadWeeks: profile.mesocycleDeloadExtensionWeeks ?? 0) ?? start
+            baseline = scaledBaseline(ctx, profile: profile, history: history, before: cutoff)
+            let raw = singleRepTarget(
+                baselineBestReps: baseline, repRange: range, repsPct: pct,
+                overloadReps: pct >= 0.999 ? 1 : 0)
+            let sameWeekStart = mesocycleCurrentWeekStartDate(
+                startDate: start, today: ctx.now,
+                hardWeeks: profile.mesocycleHardWeeks,
+                deloadWeeks: profile.mesocycleDeloadWeeks,
+                extraDeloadWeeks: profile.mesocycleDeloadExtensionWeeks ?? 0)
+            let sameWeek = previous.map { prev in
+                sameWeekStart.map {
+                    ctx.calendar.startOfDay(for: prev.date)
+                        >= ctx.calendar.startOfDay(for: $0)
+                } ?? false
+            } ?? false
+            let demonstratedPct: Double? = previous.flatMap { prev in
+                guard ctx.calendar.startOfDay(for: prev.date)
+                        >= ctx.calendar.startOfDay(for: cutoff) else { return nil }
+                let prevPhase = phase(
+                    startDate: start, today: prev.date,
+                    hardWeeks: profile.mesocycleHardWeeks,
+                    deloadWeeks: profile.mesocycleDeloadWeeks,
+                    extraDeloadWeeks: profile.mesocycleDeloadExtensionWeeks ?? 0)
+                return rampPct(profile: profile, mesoPhase: prevPhase)
+            }
+            computed = mesocycleRampTargetAdjusted(
+                rawTarget: raw, baselineBestReps: baseline,
+                demonstratedBestReps: previousBest,
+                demonstratedRepsPct: demonstratedPct,
+                currentRepsPct: pct, demonstratedInSameWeek: sameWeek)
+            let usualPhrase = baseline.map { "your usual \($0) reps" }
+                ?? "the middle of the \(range.lowerBound)–\(range.upperBound) range, since no earlier performance anchors it yet"
+            maths = "\(pctLabel(pct)) of \(usualPhrase)\(pct >= 0.999 ? ", plus 1 overload rep" : "")"
+            if computed != raw {
+                maths = (maths ?? "") + ", capped by what you demonstrated earlier this cycle"
+            }
+        } else {
+            computed = singleRepTarget(
+                baselineBestReps: previousBest, repRange: range, repsPct: 1)
+            maths = previousBest.map {
+                "your best completed working set last time, \($0) reps"
+            } ?? "the middle of the \(range.lowerBound)–\(range.upperBound) range, since \(exercise.name) has no logged history yet"
+        }
+
+        if let computed, let maths {
+            lines.append("For \(exercise.name), the target I calculate is \(computed) reps: \(maths).")
+            if let baseline {
+                lines.append("That usual \(baseline) is your demonstrated performance before this cycle, un-scaled — a deload or ramp session never counts at its reduced reps, so the reduction never compounds.")
+            }
+            if let askedReps, askedReps != computed {
+                lines.append("You asked about \(askedReps) reps, which does not match the \(computed) I calculate from your logged history. The live workout may be counting sets from the session in progress, which I cannot see from here — if it still reads \(askedReps) after you finish and save, ask again and I will re-check against the saved record.")
+            }
+        }
+        if let previous, let previousBest {
+            lines.append("Previous \(exercise.name) was \(dateLabel(previous.date)), best working set \(previousBest) reps.")
+        }
+        return lines.joined(separator: " ")
+    }
+
+    /// Patch 515: baseline candidates exactly as the live
+    /// workout builds them — completed working/drop best
+    /// reps per session, each carrying the percentage it was
+    /// performed under so the shared rule can un-scale it.
+    static func scaledBaseline(
+        _ ctx: Context, profile: Profile,
+        history: [(date: Date, logged: LoggedExercise)], before cutoff: Date
+    ) -> Int? {
+        guard let start = profile.mesocycleStartDate else { return nil }
+        let candidates = history.compactMap { entry -> MesocycleScaledBaselineCandidate? in
+            guard let bestReps = entry.logged.sets
+                .filter({ $0.isComplete && ($0.type == .working || $0.type == .drop) && $0.reps > 0 })
+                .map(\.reps).max() else { return nil }
+            let candidatePhase = mesocycleBaselinePhase(
+                startDate: start, date: entry.date,
+                hardWeeks: profile.mesocycleHardWeeks,
+                deloadWeeks: profile.mesocycleDeloadWeeks,
+                extraDeloadWeeks: profile.mesocycleDeloadExtensionWeeks ?? 0)
+            let scalePct: Double = candidatePhase == .deload
+                ? profile.mesocycleDeloadRepsPct
+                : (rampPct(profile: profile, mesoPhase: candidatePhase) ?? 1)
+            return MesocycleScaledBaselineCandidate(
+                date: entry.date, bestReps: bestReps,
+                phase: candidatePhase, scalePct: scalePct)
+        }
+        return mesocycleScaledBaselineBestReps(candidates: candidates, before: cutoff)
+    }
+
+    /// Patch 515: the rep range his program actually sets
+    /// for the exercise, when it sets one.
+    static func programRepRange(
+        _ ctx: Context, exercise: ExerciseEntry
+    ) -> ClosedRange<Int>? {
+        let program = ctx.data.programs.first(where: { $0.isActive })
+            ?? ctx.data.programs.first
+        guard let program else { return nil }
+        for day in program.days {
+            for entry in day.exercises where entry.exerciseId == exercise.id {
+                if entry.repRangeLower > 0,
+                   entry.repRangeUpper >= entry.repRangeLower {
+                    return entry.repRangeLower...entry.repRangeUpper
+                }
+            }
+        }
+        return nil
     }
 
     // MARK: Cardio and steps
@@ -1148,7 +2058,8 @@ extension PhilosopherEngine {
 
     static func guidanceAnswer(_ ctx: Context) -> String? {
         let answers: [(keywords: [String], answer: String)] = [
-            (["sore"], "Soreness after hard training is common; sharp or persistent pain is different. Rest, and ask a clinician about pain that does not settle."),
+            (["sleep"], "Most adults do best on roughly 7 to 9 hours of sleep a night, and training recovery is one of the first things short sleep costs. Your daily check-in tracks how you actually slept — ask me about your check-in to see the recent average."),
+            (["sore", "soreness"], "Soreness after hard training is common; sharp or persistent pain is different. Rest, and ask a clinician about pain that does not settle."),
             (["creatine"], "Creatine is one of the most studied supplements. Any decision about supplements is yours, and worth discussing with a clinician."),
             (["plateau", "stuck"], "A plateau is a signal to check the trend, not one day. Ask me “What is my weight trend?” and check the weekly check-in before changing anything."),
             (["motivation", "motivated", "motivate"], "Motivation follows action more often than it precedes it. A short session kept is worth more than a perfect session skipped."),

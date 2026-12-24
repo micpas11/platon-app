@@ -161,7 +161,14 @@ enum WeighInReminderService {
     /// foreground return and shows the Settings guidance there.
     static func reassertFromStoredValues() async {
         let defaults = UserDefaults.standard
-        guard defaults.bool(forKey: enabledKey) else { return }
+        // Patch 516: off means off — a reminder scheduled
+        // before the toggle/import turned it off must not
+        // survive the re-assert (it used to early-return
+        // and leave the stale request firing daily).
+        guard defaults.bool(forKey: enabledKey) else {
+            cancelReminder()
+            return
+        }
         let minutes = (defaults.object(forKey: minutesKey) as? Int) ?? defaultMinutes
         switch await currentStatus() {
         // Patch 100 (M38): `.ephemeral` is granted — see `sync`.

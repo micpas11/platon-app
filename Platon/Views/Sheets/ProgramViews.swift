@@ -1020,7 +1020,6 @@ struct ProgramSetupWizardView: View {
     /// program-card geometry. The tile mirrors the day-editor
     /// tile pattern at the mockup's 38pt size.
     private func summaryDayCard(_ day: ProgramDay) -> some View {
-        let library = ExerciseLibrary.loadAll()
         return PlatonCard(density: .flat, flatFill: PlatonColor.surface) {
         VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .firstTextBaseline, spacing: 4) {
@@ -1034,7 +1033,7 @@ struct ProgramSetupWizardView: View {
                     .foregroundStyle(PlatonColor.muted)
             }
             ForEach(Array(day.exercises.enumerated()), id: \.offset) { offset, exercise in
-                let name = library.first { $0.id == exercise.exerciseId }?.name ?? exercise.exerciseId
+                let name = ExerciseLibrary.entry(forId: exercise.exerciseId)?.name ?? exercise.exerciseId
                 HStack(spacing: PlatonLayout.gap) {
                     ZStack {
                         RoundedRectangle(cornerRadius: PlatonLayout.radiusM, style: .continuous)
@@ -2555,7 +2554,7 @@ struct ProgramDayEditorView: View {
             // Patch 295: Delete exercise confirmation.
             .overlay {
                 if let index = pendingDeleteExerciseIndex, exercises.indices.contains(index) {
-                    let name = library.first { $0.id == exercises[index].exerciseId }?.name ?? exercises[index].exerciseId
+                    let name = ExerciseLibrary.entry(forId: exercises[index].exerciseId)?.name ?? exercises[index].exerciseId
                     PlatonPopDialog(title: "Remove this exercise?", onClose: { pendingDeleteExerciseIndex = nil }) {
                         VStack(alignment: .leading, spacing: 0) {
                             Text("\(name) will be removed from this workout every week. Workouts you already recorded are kept. This cannot be undone.")
@@ -2739,9 +2738,11 @@ struct ProgramDayEditorView: View {
     /// immediately (see `persist()`).
     private func exerciseRow(index: Int) -> some View {
         let exercise = exercises[index]
-        let name = library.first { $0.id == exercise.exerciseId }?.name ?? exercise.exerciseId
+        // Patch 512: entry(forId:) resolves removed/merged
+        // ids — never a raw slug in an existing row.
+        let name = ExerciseLibrary.entry(forId: exercise.exerciseId)?.name ?? exercise.exerciseId
         let meta: String = {
-            guard let entry = library.first(where: { $0.id == exercise.exerciseId }) else { return "" }
+            guard let entry = ExerciseLibrary.entry(forId: exercise.exerciseId) else { return "" }
             let muscle = entry.group.capitalized
             return entry.equipment.isEmpty ? muscle : "\(muscle) · \(entry.equipment)"
         }()
@@ -3302,8 +3303,7 @@ enum WarmupPlanner {
     }
 
     static func plan(exerciseIds: [String], workoutName: String, equipmentProfileTags: String) -> WarmupPlan {
-        let library = ExerciseLibrary.loadAll()
-        let entries = exerciseIds.compactMap { id in library.first { $0.id == id } }
+        let entries = exerciseIds.compactMap { id in ExerciseLibrary.entry(forId: id) }
         let profileTags = Set(equipmentProfileTags.split(separator: ",")
             .map { $0.trimmingCharacters(in: .whitespaces).lowercased() }
             .filter { !$0.isEmpty })
@@ -3967,11 +3967,28 @@ struct AddWorkoutBuilderView: View {
         return Set(templateDay.exercises.map(\.exerciseId))
     }
 
+    /// Patch 512: row ids of this date's template day. A
+    /// day-only record carrying one of these ids is a
+    /// Patch 505 date-scoped superset-link override for
+    /// that template row — not a builder exercise — so
+    /// Save preserves it and the replace warning does
+    /// not count it as a day-only exercise.
+    private var templateRowIds: Set<UUID> {
+        let weekday = Calendar.current.component(.weekday, from: date)
+        guard let active = programs.first(where: { $0.isActive }),
+              let templateDay = active.day(forWeekday: weekday)
+        else { return [] }
+        return Set(templateDay.exercises.map(\.id))
+    }
+
     /// Patch 295: the day-only workout already stored for
     /// this date, which Save would replace wholesale.
     private var existingDayOnlyDescription: String? {
         let storedName = dayNames.first { Calendar.current.startOfDay(for: $0.date) == dayStart }?.name
-        let storedCount = dayAdditions.filter { Calendar.current.startOfDay(for: $0.date) == dayStart }.count
+        let storedCount = dayAdditions.filter {
+            Calendar.current.startOfDay(for: $0.date) == dayStart
+                && !templateRowIds.contains($0.rowId)
+        }.count
         guard storedName != nil || storedCount > 0 else { return nil }
         if let storedName {
             return "\(storedName) (\(storedCount) \(storedCount == 1 ? "exercise" : "exercises"))"
@@ -4163,9 +4180,11 @@ struct AddWorkoutBuilderView: View {
     /// persist until Save/Start.
     private func builderExerciseRow(index: Int) -> some View {
         let exercise = exercises[index]
-        let name = library.first { $0.id == exercise.exerciseId }?.name ?? exercise.exerciseId
+        // Patch 512: entry(forId:) resolves removed/merged
+        // ids — never a raw slug in an existing row.
+        let name = ExerciseLibrary.entry(forId: exercise.exerciseId)?.name ?? exercise.exerciseId
         let meta: String = {
-            guard let entry = library.first(where: { $0.id == exercise.exerciseId }) else { return "" }
+            guard let entry = ExerciseLibrary.entry(forId: exercise.exerciseId) else { return "" }
             let muscle = entry.group.capitalized
             return entry.equipment.isEmpty ? muscle : "\(muscle) · \(entry.equipment)"
         }()
@@ -4246,7 +4265,15 @@ struct AddWorkoutBuilderView: View {
             modelContext.delete(record)
         }
         modelContext.insert(DayPlanName(date: dayStart, name: name))
-        for record in dayAdditions where Calendar.current.startOfDay(for: record.date) == dayStart {
+        // Patch 512: delete only the day-only exercises
+        // this Save replaces. Patch 505 superset-link
+        // override records (rowId = a template row's id)
+        // belong to the template day's grouping for this
+        // date and survive — deleting them silently broke
+        // a superset spanning template + day-only rows.
+        for record in dayAdditions
+        where Calendar.current.startOfDay(for: record.date) == dayStart
+            && !templateRowIds.contains(record.rowId) {
             modelContext.delete(record)
         }
         for (offset, exercise) in exercises.enumerated() {
@@ -5155,7 +5182,7 @@ struct AccessoryWorkoutsView: View {
     /// Subtitle: "N exercise(s) · name, name, name" (L43413–
     /// 43414). Cards carry Edit/Delete only — no Open.
     private func accessoryCard(_ routine: AccessoryRoutine) -> some View {
-        let names = routine.exercises.map { entry in library.first { $0.id == entry.exerciseId }?.name ?? entry.exerciseId }
+        let names = routine.exercises.map { entry in ExerciseLibrary.entry(forId: entry.exerciseId)?.name ?? entry.exerciseId }
         let subtitle = "\(routine.exercises.count) exercise\(routine.exercises.count == 1 ? "" : "s")"
             + (names.isEmpty ? "" : " · " + names.joined(separator: ", "))
         return PlatonCard(density: .flat, flatFill: PlatonColor.surface) {
@@ -5434,7 +5461,7 @@ struct AccessoryRoutineEditorView: View {
     /// and the UM-26 retention was for the day editor. The
     /// old note line is dropped (no reference counterpart).
     private func accessoryItemRow(item: Binding<AccessoryItemDraft>) -> some View {
-        let entry = library.first { $0.id == item.wrappedValue.exerciseId }
+        let entry = ExerciseLibrary.entry(forId: item.wrappedValue.exerciseId)
         let meta = entry.map { "\($0.group.capitalized) · \($0.equipment)" } ?? ""
         // Patch 144 (F-26): the VStack wrapper carries the
         // out-of-range Sets caption under the row.

@@ -761,11 +761,18 @@ struct FoodSearchView: View {
         // Most recent distinct food names, for the Recents list
         // resolution only. Ranking promotion is by foodKey
         // (`oftenLoggedKeys`, Patch 206 W2-12).
-        var seen: [String] = []
-        for entry in recentEntries where !seen.contains(entry.foodName) {
-            seen.append(entry.foodName)
+        // Patch 511 (speed): Set membership + stop at 20 —
+        // the old Array.contains scan walked the whole
+        // history to keep 20 names. Same names, same order.
+        var seen = Set<String>()
+        var names: [String] = []
+        for entry in recentEntries {
+            if seen.insert(entry.foodName).inserted {
+                names.append(entry.foodName)
+                if names.count >= 20 { break }
+            }
         }
-        return Array(seen.prefix(20))
+        return names
     }
 
     /// A stored custom food as a searchable `FoodItem`, with the
@@ -900,8 +907,22 @@ struct FoodSearchView: View {
         // Patch 399: resolve every recent's foodKey in one
         // batched catalogue pass instead of one 500,000-row
         // scan per entry on the main thread.
-        let bundledByKey = FoodDatabase.lookupItemsByFoodKeys(
-            recentEntries.compactMap(\.foodKey))
+        // Patch 511 (speed): only the keys the loop below can
+        // actually reach — the first 20 distinct identities,
+        // the same selection the loop makes — instead of
+        // every key in the whole history. Same rows shown.
+        var candidateIdentities = Set<String>()
+        var candidateKeys: [String] = []
+        for entry in recentEntries {
+            let identity = entry.foodKey.flatMap { $0.isEmpty ? nil : canonicalFoodKey($0) }
+                ?? "name:\(entry.foodName.lowercased())"
+            guard candidateIdentities.insert(identity).inserted else { continue }
+            if candidateIdentities.count > 20 { break }
+            if let key = entry.foodKey, !key.isEmpty {
+                candidateKeys.append(key)
+            }
+        }
+        let bundledByKey = FoodDatabase.lookupItemsByFoodKeys(candidateKeys)
         let liveCache = LiveFoodCache.itemsByFoodKey()
         let customItems = customFoods.map { customFoodItem($0) }
         func brandMatches(_ item: FoodItem, _ entry: FoodEntry) -> Bool {
@@ -3758,15 +3779,19 @@ private struct QuickLogPage: View {
     /// check, never a block, and never an auto-fill (user,
     /// Dec 13, 2026: "dont add the auto fill").
     private var quickLogConsistencyNote: String? {
+        // Patch 511: finite guard + cappedInt — this note
+        // renders while typing, before the 1,000,000-Cal
+        // validation can block anything, and a huge typed
+        // calorie value trapped in Int(...) here.
         guard let calories = Double(caloriesText.trimmingCharacters(in: .whitespacesAndNewlines)),
-              calories > 0,
+              calories > 0, calories.isFinite,
               let protein = nonNegativeMacroValue(proteinText),
               let carbs = nonNegativeMacroValue(carbsText),
               let fat = nonNegativeMacroValue(fatText),
               protein + carbs + fat > 0 else { return nil }
         let implied = protein * 4 + carbs * 4 + fat * 9
         guard abs(implied - calories) > max(30, calories * 0.15) else { return nil }
-        return "Macros add up to about \(Int(implied.rounded())) Cal — you entered \(Int(calories.rounded())) Cal."
+        return "Macros add up to about \(cappedInt(implied)) Cal — you entered \(cappedInt(calories)) Cal."
     }
 
 }
@@ -4256,6 +4281,13 @@ struct CustomFoodPage: View {
             let oldName = editing.name
             let oldBrand = editing.brand
             let oldBarcode = editing.barcode
+            // Patch 511: fetch the entries BEFORE mutating
+            // anything, and stop if the fetch fails. The old
+            // `(try? fetch) ?? []` swallowed the failure and
+            // saved the edit with propagation silently
+            // skipped; now the form stays open, untouched,
+            // so Save can be retried.
+            guard let entries = try? modelContext.fetch(FetchDescriptor<FoodEntry>()) else { return }
             // Patch 387: identity-only edits (name/brand) must
             // not freeze nutrition. Only a real serving or
             // nutrition change marks this copy authoritative
@@ -4291,30 +4323,34 @@ struct CustomFoodPage: View {
             // Patch 363: propagate name/brand to logged
             // entries for this food, in the same checked
             // save (a failure rolls both back together).
-            // Matching: barcode key (GTIN-normalised), the
-            // old custom key forms, or exact old name+brand.
+            // Patch 511: matching is proven provenance only —
+            // barcode key (GTIN-normalised) or the old custom
+            // key forms. The old name+brand-only match also
+            // rewrote unrelated entries that merely shared
+            // the name and brand (a Quick Log or bundled
+            // "Egg" renamed by editing a custom "Egg"), and
+            // rewrote their foodKey. Keyless legacy entries
+            // now keep their logged name — history is never
+            // rewritten on a name coincidence.
             let newBrand = trimmedBrand.isEmpty ? nil : trimmedBrand
             let oldKeys: Set<String> = [
                 addFoodFavoriteKey(barcode: oldBarcode, source: "Custom food", name: oldName, brand: oldBrand),
                 "Custom food:\(oldName)",
             ]
             let oldBarcodeNorm = oldBarcode.map { FoodDatabase.normalizedBarcode($0) } ?? ""
-            let entries = (try? modelContext.fetch(FetchDescriptor<FoodEntry>())) ?? []
             for entry in entries {
                 let entryKey = entry.foodKey ?? ""
                 let barcodeMatch = !oldBarcodeNorm.isEmpty
                     && !entryKey.contains(":")
                     && FoodDatabase.normalizedBarcode(entryKey) == oldBarcodeNorm
-                let identityMatch = foldedSearchText(entry.foodName) == foldedSearchText(oldName)
-                    && foldedSearchText(entry.brand ?? "") == foldedSearchText(oldBrand ?? "")
-                guard barcodeMatch || oldKeys.contains(entryKey) || identityMatch else { continue }
+                guard barcodeMatch || oldKeys.contains(entryKey) else { continue }
                 entry.foodName = trimmedName
                 entry.brand = newBrand
                 // Keep the key pointing at the renamed food
                 // when it was a custom/brand-form key or the
                 // barcode itself changed; a stable barcode
                 // key stays as logged.
-                if entryKey.contains(":") || entryKey.isEmpty
+                if entryKey.contains(":")
                     || FoodDatabase.normalizedBarcode(entryKey) != FoodDatabase.normalizedBarcode(trimmedBarcode) {
                     entry.foodKey = addFoodFavoriteKey(
                         barcode: trimmedBarcode.isEmpty ? nil : trimmedBarcode,

@@ -9,7 +9,8 @@ import Foundation
 /// (or barcode) leaves the device; no account, no API key, no
 /// user data is sent.
 /// Never fabricates results: on any failure (network, non-2xx
-/// HTTP status, unparseable response) barcode callers fall back
+/// HTTP status other than a proven not-found 404 body —
+/// Patch 517 — or unparseable response) barcode callers fall back
 /// to the bundled `FoodDatabase` and show the honest message
 /// "Live lookup unavailable — showing the built-in database
 /// only", and text search silently stays local-only.
@@ -97,6 +98,23 @@ enum OpenFoodFactsService {
         }
         do {
             let (data, response) = try await session.data(for: request(for: url))
+            // Patch 517: OFF's v2 product endpoint answers a
+            // valid-but-absent barcode with HTTP 404 AND a
+            // well-formed body (`status: 0`, "product not
+            // found"). The old non-2xx guard returned
+            // `.unavailable` without ever reading that body,
+            // so a genuine not-found always read as "lookup
+            // failed". A 404 whose body parses as not-found
+            // is `.notFound`; every other non-2xx (and a 404
+            // with any other body) stays `.unavailable` —
+            // only the proven not-found shape is trusted.
+            if let http = response as? HTTPURLResponse,
+               http.statusCode == 404 {
+                if case .notFound = parseProduct(data: data, barcode: code) {
+                    return .failure(.notFound)
+                }
+                return .failure(.unavailable)
+            }
             guard isSuccessResponse(response) else { return .failure(.unavailable) }
             // Patch 206 (F184): only a well-formed "no such
             // product" answer is `.notFound`. A malformed body

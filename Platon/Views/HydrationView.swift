@@ -519,7 +519,18 @@ struct HydrationView: View {
     }
 
     private var profile: Profile? { profiles.first }
-    private var goalOz: Double { profile?.hydrationGoalOz ?? 128 }
+    /// Patch 511: a stored goal that is not a finite
+    /// positive number (legacy/imported data — the goal
+    /// editor itself only saves 1–1000) reads as the 128 oz
+    /// default instead of rendering "Goal reached" at 0%
+    /// or trapping the percent conversion below. The stored
+    /// value is not rewritten; editing the goal saves a
+    /// valid one over it.
+    private var goalOz: Double {
+        guard let stored = profile?.hydrationGoalOz,
+              stored.isFinite, stored > 0 else { return 128 }
+        return stored
+    }
 
     /// Patch 261: the viewed day computed ONCE per body pass.
     /// Before, `dayEntries` re-scanned the whole hydration
@@ -587,11 +598,19 @@ struct HydrationView: View {
     /// exactly Patch 485's.
     private func hydrationBottleStats(_ snap: DaySnapshot) -> some View {
         let goalMet: Bool = snap.totalOz >= snap.goalOz
-        let fraction: Double = snap.goalOz > 0
-            ? min(1, snap.totalOz / snap.goalOz)
+        // Patch 511: finite-guarded fraction + cappedInt
+        // percent — a denormal-tiny stored goal (or a
+        // non-finite total from corrupt entries) trapped
+        // Int(...) / fed NaN to the bottle. In-range values
+        // are identical to before.
+        let rawFraction: Double = snap.goalOz > 0
+            ? snap.totalOz / snap.goalOz
             : 0
+        let fraction: Double = rawFraction.isFinite
+            ? min(1, max(0, rawFraction))
+            : (rawFraction > 0 ? 1 : 0)
         let percent: Int = snap.goalOz > 0
-            ? Int((snap.totalOz / snap.goalOz * 100).rounded())
+            ? cappedInt(snap.totalOz / snap.goalOz * 100)
             : 0
         let fillColor: Color = goalMet ? PlatonColor.volt : PlatonColor.aqua
         let chipColor: Color = goalMet ? PlatonColor.volt : PlatonColor.accent
@@ -2697,10 +2716,16 @@ private struct BeverageSearchView: View {
         // the customs alone, since every custom is an idle
         // candidate; identical to reading them off the
         // filtered list, including customs past the cap.
+        // Patch 511: dedupe keys are FOLDED names, not
+        // lowercased — "Café" and "Cafe" are one drink to
+        // starring and duplicate validation, but both rows
+        // showed here. Empty fold falls back to the
+        // lowercased name so punctuation-only names never
+        // collapse together.
         let customNames = Set(
             customRows
                 .filter { filter.passesDrink(name: $0.name, isCustom: true, favorites: favoriteSet) }
-                .map { $0.name.lowercased() }
+                .map { $0.foldedName.isEmpty ? $0.name.lowercased() : $0.foldedName }
         )
         var seenCustomNames: Set<String> = []
         var idle: [ResolvedDrinkRow] = []
@@ -2711,13 +2736,15 @@ private struct BeverageSearchView: View {
                 let row = customRows[customIndex]
                 guard filter.passesDrink(name: row.name, isCustom: true, favorites: favoriteSet) else { continue }
                 if !customNames.isEmpty {
-                    guard seenCustomNames.insert(row.name.lowercased()).inserted else { continue }
+                    let key = row.foldedName.isEmpty ? row.name.lowercased() : row.foldedName
+                    guard seenCustomNames.insert(key).inserted else { continue }
                 }
                 idle.append(row)
             } else {
                 let row = catalogue.rows[entry.offset]
                 guard filter.passesDrink(name: row.name, isCustom: false, favorites: favoriteSet) else { continue }
-                if !customNames.isEmpty, customNames.contains(row.name.lowercased()) { continue }
+                let key = row.foldedName.isEmpty ? row.name.lowercased() : row.foldedName
+                if !customNames.isEmpty, customNames.contains(key) { continue }
                 idle.append(resolvedBundledDrink(
                     rowid: row.rowid,
                     name: row.name,
@@ -2768,6 +2795,19 @@ private struct BeverageSearchView: View {
     /// pending) schedules nothing.
     private func scheduleTypedSearch() {
         let trimmed = trimmedQuery
+        // Patch 511: the same-query guard runs BEFORE
+        // cancelling. Cancelling first wedged the picker:
+        // type "water", add a trailing space inside the
+        // debounce — the pending task was cancelled, then
+        // the guard returned because the trimmed query was
+        // unchanged, so nothing ever searched: spinner (or
+        // stale results) forever and the Create-custom row
+        // never appeared. A whitespace-only change now
+        // leaves the pending/settled search untouched.
+        if !trimmed.isEmpty,
+           trimmed == typedResultsQuery || trimmed == pendingSearchQuery {
+            return
+        }
         searchTask?.cancel()
         searchCancelFlag?.cancel()
         searchTask = nil
@@ -2779,7 +2819,6 @@ private struct BeverageSearchView: View {
             typedHadMatchesBeforeFilter = false
             return
         }
-        guard trimmed != typedResultsQuery, trimmed != pendingSearchQuery else { return }
         pendingSearchQuery = trimmed
         searchGeneration += 1
         let generation = searchGeneration
@@ -2903,10 +2942,13 @@ private struct BeverageSearchView: View {
         // bundled twin (the idle computation's rule) — an
         // unstarred custom must not hide a starred bundled
         // row from the Favorites filter.
+        // Patch 511: folded dedupe keys, matching the idle
+        // list and duplicate validation ("Café" == "Cafe");
+        // empty fold falls back to the lowercased name.
         let customNames = Set(
             rows
                 .filter { $0.isCustom && filter.passesDrink(name: $0.name, isCustom: true, favorites: favoriteSet) }
-                .map { $0.name.lowercased() }
+                .map { $0.foldedName.isEmpty ? $0.name.lowercased() : $0.foldedName }
         )
         let deduped: [ResolvedDrinkRow]
         if customNames.isEmpty {
@@ -2914,7 +2956,7 @@ private struct BeverageSearchView: View {
         } else {
             var seenCustomNames: Set<String> = []
             deduped = rows.filter { row in
-                let key = row.name.lowercased()
+                let key = row.foldedName.isEmpty ? row.name.lowercased() : row.foldedName
                 if row.isCustom {
                     guard !seenCustomNames.contains(key) else { return false }
                     seenCustomNames.insert(key)

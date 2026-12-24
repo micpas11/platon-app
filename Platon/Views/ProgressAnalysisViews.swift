@@ -134,36 +134,31 @@ func analysisRangeTitle(_ range: String) -> String {
 }
 
 /// Patch 316: ONE overall-change computation for every weight
-/// surface — the Progress card pill, the Overall Change box
-/// (card + destination), and the chart's trend endpoints all
-/// read this, so they can never contradict each other again
-/// (the card showed +0.2 lbs, the chart header −0.3 lb, and
-/// the reference layout +1.6 lbs for the same 14 days).
-/// First-to-last of the trend series inside the range, with
-/// the trend smoothed over ALL past weigh-ins first and only
-/// then windowed: smoothing the ranged subset alone truncated
-/// the ±3-day window at the range edge and inflated the
-/// starting trend. Nil under two readings in range ("—").
+/// surface — the Progress card pill and the Overall Change
+/// box (card + destination) all read this, so they can never
+/// contradict each other again (the card showed +0.2 lbs,
+/// the chart header −0.3 lb, and the reference layout
+/// +1.6 lbs for the same 14 days).
+/// Patch 513: the endpoints are the standing trend — the
+/// rolling 7-day MEDIAN (Patch 169) ending on the first and
+/// last readings in range — not the chart's centred moving
+/// MEAN. Chart smoothing stays display-only; a numeric box
+/// must not silently inherit mean behaviour (one spike
+/// reading moved the box). The first endpoint's window
+/// reaches back over all past weigh-ins, like the old
+/// smoothing did, so the range edge does not truncate it.
+/// Nil under two readings in range ("—").
 func weightOverallChange(weighIns: [WeighIn], range: String, today: Date = Date()) -> Double? {
     let ranged = analysisRangedWeighIns(weighIns: weighIns, range: range, today: today)
-    guard ranged.count >= 2 else { return nil }
-    let past = weighIns.filter { $0.date.dayStart <= today.dayStart }
-    let trend = trendSeries(points: past.map { (date: $0.date, weightLbs: $0.weightLbs) })
-    // `ranged` is a date-filtered subsequence of `past` in the
-    // same order, so the ranged trend values are the trend
-    // entries whose dates fall inside the range window.
-    let rangeStart: Date? = {
-        guard range != "All" else { return nil }
-        let days = range == "14d" ? 14 : range == "30d" ? 30 : 183
-        return Calendar.current.date(byAdding: .day, value: -(days - 1), to: today.dayStart)
-    }()
-    let rangedTrend = zip(past, trend)
-        .filter { rangeStart == nil || $0.0.date >= rangeStart! }
-        .map(\.1)
-    guard rangedTrend.count >= 2,
-          let first = rangedTrend.first,
-          let last = rangedTrend.last else { return nil }
-    return last - first
+    guard ranged.count >= 2,
+          let first = ranged.first, let last = ranged.last else { return nil }
+    let past = weighIns
+        .filter { $0.date.dayStart <= today.dayStart }
+        .map { (date: $0.date, weightLbs: $0.weightLbs) }
+    guard let startTrend = rollingMedian(weighIns: past, endDate: first.date),
+          let endTrend = rollingMedian(weighIns: past, endDate: last.date)
+    else { return nil }
+    return endTrend - startTrend
 }
 
 /// Patch 316: the Weekly Change box is the overall change
@@ -173,7 +168,16 @@ func weightOverallChange(weighIns: [WeighIn], range: String, today: Date = Date(
 /// matching the reference layout and staying arithmetically
 /// tied to the Overall box beside it at every range.
 func weightWeeklyChange(weighIns: [WeighIn], range: String, today: Date = Date()) -> Double? {
-    guard let overall = weightOverallChange(weighIns: weighIns, range: range, today: today) else { return nil }
+    weightWeeklyChange(
+        overall: weightOverallChange(weighIns: weighIns, range: range, today: today),
+        weighIns: weighIns, range: range, today: today)
+}
+
+/// Patch 513: weekly from an already-computed overall, so a
+/// surface showing both boxes computes the change once
+/// instead of twice per body pass.
+func weightWeeklyChange(overall: Double?, weighIns: [WeighIn], range: String, today: Date = Date()) -> Double? {
+    guard let overall else { return nil }
     let ranged = analysisRangedWeighIns(weighIns: weighIns, range: range, today: today)
     guard let first = ranged.first, let last = ranged.last else { return nil }
     let spanDays = last.date.timeIntervalSince(first.date) / 86_400
@@ -345,9 +349,14 @@ func analysisPersonalRecords(sessions: [WorkoutSession]) -> [AnalysisPR] {
     var values: [String: [(estimate: Double, date: Date, weight: Double, reps: Int, sessionId: PersistentIdentifier)]] = [:]
     for session in past {
         for exercise in session.exercises {
-            if session.date >= (newestDate[exercise.exerciseId] ?? .distantPast) {
-                newestDate[exercise.exerciseId] = session.date
-                newestName[exercise.exerciseId] = exercise.exerciseName
+            // Patch 516: merged ids share one record (Low
+            // Incline Smith counts toward Smith Machine
+            // Incline Bench Press), matching Patch 512's
+            // live/schedule PRs. Definition unchanged.
+            let canonicalId = ExerciseLibrary.canonicalExerciseId(exercise.exerciseId)
+            if session.date >= (newestDate[canonicalId] ?? .distantPast) {
+                newestDate[canonicalId] = session.date
+                newestName[canonicalId] = exercise.exerciseName
             }
             for set in exercise.sets where set.isComplete && (set.type == .working || set.type == .drop) {
                 let estimate = estimated1RM(weight: set.weight, reps: set.reps)
@@ -358,7 +367,7 @@ func analysisPersonalRecords(sessions: [WorkoutSession]) -> [AnalysisPR] {
                 // (which requires estimate > 0) counted 47.
                 // Same > 0 rule as analysisPRCounts/PRsSet.
                 guard estimate > 0 else { continue }
-                values[exercise.exerciseId, default: []].append((
+                values[canonicalId, default: []].append((
                     estimate: estimate, date: session.date,
                     weight: set.weight, reps: set.reps,
                     sessionId: session.persistentModelID
@@ -376,7 +385,7 @@ func analysisPersonalRecords(sessions: [WorkoutSession]) -> [AnalysisPR] {
         return AnalysisPR(
             id: exerciseId,
             exerciseId: exerciseId,
-            name: newestName[exerciseId] ?? exerciseId,
+            name: ExerciseLibrary.entry(forId: exerciseId)?.name ?? newestName[exerciseId] ?? exerciseId,
             estimate: best.estimate,
             previousBest: previous,
             date: best.date,
@@ -399,23 +408,28 @@ func analysisPRsSet(in session: WorkoutSession, allSessions: [WorkoutSession]) -
     for other in allSessions where other.persistentModelID != session.persistentModelID
         && other.date.dayStart <= Date().dayStart {
         for exercise in other.exercises {
+            // Patch 516: canonical id, as in
+            // `analysisPersonalRecords` above.
+            let canonicalId = ExerciseLibrary.canonicalExerciseId(exercise.exerciseId)
             for set in exercise.sets where set.isComplete && (set.type == .working || set.type == .drop) {
                 let estimate = estimated1RM(weight: set.weight, reps: set.reps)
-                bestElsewhere[exercise.exerciseId] = max(bestElsewhere[exercise.exerciseId] ?? 0, estimate)
+                bestElsewhere[canonicalId] = max(bestElsewhere[canonicalId] ?? 0, estimate)
             }
         }
     }
     var names: [String] = []
     var seen: Set<String> = []
-    for exercise in session.exercises where !seen.contains(exercise.exerciseId) {
-        seen.insert(exercise.exerciseId)
+    for exercise in session.exercises
+    where !seen.contains(ExerciseLibrary.canonicalExerciseId(exercise.exerciseId)) {
+        let canonicalId = ExerciseLibrary.canonicalExerciseId(exercise.exerciseId)
+        seen.insert(canonicalId)
         let bestInSession = session.exercises
-            .filter { $0.exerciseId == exercise.exerciseId }
+            .filter { ExerciseLibrary.canonicalExerciseId($0.exerciseId) == canonicalId }
             .flatMap(\.sets)
             .filter { $0.isComplete && ($0.type == .working || $0.type == .drop) }
             .map { estimated1RM(weight: $0.weight, reps: $0.reps) }
             .max()
-        if let best = bestInSession, best > (bestElsewhere[exercise.exerciseId] ?? 0) {
+        if let best = bestInSession, best > (bestElsewhere[canonicalId] ?? 0) {
             names.append(exercise.exerciseName)
         }
     }
@@ -440,10 +454,13 @@ func analysisPRCounts(sessions: [WorkoutSession], allSessions: [WorkoutSession])
     for session in allSessions where session.date.dayStart <= today {
         var bests: [String: Double] = [:]
         for exercise in session.exercises {
+            // Patch 516: canonical id (Patch 512 flagged
+            // this surface as still exact-id).
+            let canonicalId = ExerciseLibrary.canonicalExerciseId(exercise.exerciseId)
             for set in exercise.sets where set.isComplete && (set.type == .working || set.type == .drop) {
                 let estimate = estimated1RM(weight: set.weight, reps: set.reps)
-                if estimate > (bests[exercise.exerciseId] ?? 0) {
-                    bests[exercise.exerciseId] = estimate
+                if estimate > (bests[canonicalId] ?? 0) {
+                    bests[canonicalId] = estimate
                 }
             }
         }
@@ -572,8 +589,10 @@ func analysisExercisePoints(sessions: [WorkoutSession], exerciseId: String) -> [
     // Patch 206 (F156/F199): future sessions excluded; duplicate
     // entries of the exercise in one session are read together.
     sessions.filter { $0.date.dayStart <= Date().dayStart }.compactMap { session in
+        // Patch 516: merged history charts together.
+        let canonicalId = ExerciseLibrary.canonicalExerciseId(exerciseId)
         let counting = session.exercises
-            .filter { $0.exerciseId == exerciseId }
+            .filter { ExerciseLibrary.canonicalExerciseId($0.exerciseId) == canonicalId }
             .flatMap(\.sets)
             .filter { $0.isComplete && ($0.type == .working || $0.type == .drop) }
         guard !counting.isEmpty else { return nil }
@@ -967,9 +986,20 @@ struct WeightChartView: View {
             let trendValues = trendSeries(
                 points: allBuckets.map { (date: $0.centreDate, weightLbs: $0.medianLbs) }
             )
-            let rangeStart = ranged.first?.date
+            // Patch 513: keep a bucket whose WEEK overlaps
+            // the range. Comparing the bucket's centre date
+            // (midnight-based) with the first reading's
+            // timestamp dropped the first bucket whenever
+            // its centre fell earlier that same day — on
+            // All, the very first week of history vanished.
+            let rangeStartDay = ranged.first?.date.dayStart
             return allBuckets.enumerated().compactMap { index, bucket -> ChartPoint? in
-                guard rangeStart == nil || bucket.centreDate >= rangeStart! else { return nil }
+                if let rangeStartDay {
+                    let weekEnd = Calendar.current.date(
+                        byAdding: .day, value: 7, to: bucket.weekStart.dayStart)
+                        ?? bucket.weekStart.dayStart
+                    guard weekEnd > rangeStartDay else { return nil }
+                }
                 return (date: bucket.centreDate,
                         weight: displayWeight(bucket.medianLbs, isMetric: isMetric),
                         trend: displayWeight(trendValues[index], isMetric: isMetric),
@@ -1046,6 +1076,11 @@ struct WeightChartView: View {
     /// deliberately absent: that is the point of the cache.
     private var pointsSignature: Int {
         var hasher = Hasher()
+        // Patch 513: today is part of the signature — the
+        // ranged window and the future-reading cutoff move
+        // at midnight, and a chart left open across it must
+        // not serve yesterday's points.
+        hasher.combine(Date().dayStart)
         hasher.combine(range)
         hasher.combine(isMetric)
         hasher.combine(profiles.first?.weekStart ?? .monday)
@@ -1810,17 +1845,11 @@ struct WeightAnalysisView: View {
     /// Patch 316: Overall/Weekly from the ONE shared
     /// computation (`weightOverallChange` /
     /// `weightWeeklyChange`) — the same numbers the Progress
-    /// card pill and boxes show, tied to the chart's trend
-    /// endpoints. Replaces the Patch 190 ranged-only trend
-    /// and weekly-median series, which disagreed with the
-    /// card (+0.2 / −0.3 / +1.6 for one 14-day window).
-    private var overallChange: Double? {
-        weightOverallChange(weighIns: weighIns, range: range)
-    }
-
-    private var weeklyDelta: Double? {
-        weightWeeklyChange(weighIns: weighIns, range: range)
-    }
+    /// card pill and boxes show. Replaces the Patch 190
+    /// ranged-only trend and weekly-median series, which
+    /// disagreed with the card (+0.2 / −0.3 / +1.6 for one
+    /// 14-day window). Patch 513: computed once per pass in
+    /// `body`; weekly derives from the same overall value.
 
     private var showPeriodMarkers: Bool {
         profile?.cycleTrackingEnabled == true && profile?.sex == .female
@@ -1854,9 +1883,12 @@ struct WeightAnalysisView: View {
                 PlatonEmptyState(message: "No weigh-ins yet.", compact: true, showsIcon: false)
             } else {
                 AnyView(WeightAnalysisHeaderView(range: range))
+                // Patch 513: overall once per pass.
+                let overall = weightOverallChange(weighIns: weighIns, range: range)
                 AnyView(WeightMiniCardsView(
-                    overallChange: overallChange,
-                    weeklyDelta: weeklyDelta,
+                    overallChange: overall,
+                    weeklyDelta: weightWeeklyChange(
+                        overall: overall, weighIns: weighIns, range: range),
                     rangeTitle: analysisRangeTitle(range),
                     isMetric: profile?.unitsWeight == .kilograms
                 ))
@@ -3095,7 +3127,73 @@ struct ExerciseProgressSectionView: View {
         return isMetric ? lbsToKg(value) : value
     }
 
-    private var loggedExercises: [(exerciseId: String, name: String, latestDate: Date)] {
+    /// Patch 513: memo box for the history scans below.
+    /// Every body pass used to rescan all sessions about
+    /// four times (selected exercise, picker list, points,
+    /// best record — each re-deriving the selected exercise
+    /// through its own full scan), and chart scrub ticks
+    /// and picker keystrokes repeat the pass. The snapshot
+    /// is keyed by a signature over session dates + stored
+    /// exercise bytes + today + the selected id, so any
+    /// set edit, new session, or midnight busts it; scrub,
+    /// metric, range, and picker-query state stay OUT of
+    /// the signature and derive from the cached snapshot.
+    private final class SnapshotCache {
+        var signature: Int?
+        var logged: [(exerciseId: String, name: String, latestDate: Date)] = []
+        var selected: (exerciseId: String, name: String, latestDate: Date)?
+        var points: [ExerciseProgressPoint] = []
+        var best: AnalysisPR?
+    }
+    @State private var snapshotCache = SnapshotCache()
+
+    private var snapshotSignature: Int {
+        var hasher = Hasher()
+        hasher.combine(Date().dayStart)
+        hasher.combine(selectedExerciseId)
+        hasher.combine(sessions.count)
+        for session in sessions {
+            hasher.combine(session.date)
+            hasher.combine(session.exercisesData)
+        }
+        return hasher.finalize()
+    }
+
+    private func cachedSnapshot() -> (
+        logged: [(exerciseId: String, name: String, latestDate: Date)],
+        selected: (exerciseId: String, name: String, latestDate: Date)?,
+        points: [ExerciseProgressPoint],
+        best: AnalysisPR?
+    ) {
+        let signature = snapshotSignature
+        if snapshotCache.signature == signature {
+            return (snapshotCache.logged, snapshotCache.selected,
+                    snapshotCache.points, snapshotCache.best)
+        }
+        let logged = computeLoggedExercises
+        let selected: (exerciseId: String, name: String, latestDate: Date)? = {
+            if let id = selectedExerciseId,
+               let found = logged.first(where: { $0.exerciseId == id }) {
+                return found
+            }
+            return logged.first
+        }()
+        let points = selected.map {
+            analysisExercisePoints(sessions: sessions, exerciseId: $0.exerciseId)
+        } ?? []
+        let best = selected.flatMap { exercise in
+            analysisPersonalRecords(sessions: sessions)
+                .first { $0.exerciseId == exercise.exerciseId }
+        }
+        snapshotCache.signature = signature
+        snapshotCache.logged = logged
+        snapshotCache.selected = selected
+        snapshotCache.points = points
+        snapshotCache.best = best
+        return (logged, selected, points, best)
+    }
+
+    private var computeLoggedExercises: [(exerciseId: String, name: String, latestDate: Date)] {
         // Patch 206 (F192/F199): only exercises with counting
         // sets are listed (warmup-only/empty opened on an empty
         // chart), future sessions excluded, newest spelling wins.
@@ -3106,40 +3204,39 @@ struct ExerciseProgressSectionView: View {
                     $0.isComplete && ($0.type == .working || $0.type == .drop)
                 }
                 guard hasCounting else { continue }
-                var entry = map[exercise.exerciseId] ?? (name: exercise.exerciseName, latest: session.date)
+                // Patch 516: one picker row per canonical
+                // exercise, so merged duplicates do not
+                // list (and chart) as two lifts.
+                let canonicalId = ExerciseLibrary.canonicalExerciseId(exercise.exerciseId)
+                var entry = map[canonicalId] ?? (name: exercise.exerciseName, latest: session.date)
                 if session.date >= entry.latest {
                     entry.latest = session.date
                     entry.name = exercise.exerciseName
                 }
-                map[exercise.exerciseId] = entry
+                map[canonicalId] = entry
             }
         }
         return map.map { (exerciseId: $0.key, name: $0.value.name, latestDate: $0.value.latest) }
             .sorted { $0.latestDate > $1.latestDate }
     }
 
-    private var selectedExercise: (exerciseId: String, name: String, latestDate: Date)? {
-        let list = loggedExercises
-        if let id = selectedExerciseId, let found = list.first(where: { $0.exerciseId == id }) { return found }
-        return list.first
-    }
-
-    private var filteredExercises: [(exerciseId: String, name: String, latestDate: Date)] {
+    /// Patch 513: picker filtering over the cached list —
+    /// a keystroke no longer rescans history.
+    private func filteredExercises(
+        from logged: [(exerciseId: String, name: String, latestDate: Date)]
+    ) -> [(exerciseId: String, name: String, latestDate: Date)] {
         let query = pickerQuery.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !query.isEmpty else { return Array(loggedExercises.prefix(12)) }
-        return loggedExercises
+        guard !query.isEmpty else { return Array(logged.prefix(12)) }
+        return logged
             .filter { $0.name.localizedCaseInsensitiveContains(query) }
             .prefix(12)
             .map { $0 }
     }
 
-    private var allPoints: [ExerciseProgressPoint] {
-        guard let exercise = selectedExercise else { return [] }
-        return analysisExercisePoints(sessions: sessions, exerciseId: exercise.exerciseId)
-    }
-
-    private var rangedPoints: [ExerciseProgressPoint] {
-        let past = allPoints.filter { $0.date.dayStart <= Date().dayStart }
+    private func rangedPoints(
+        from points: [ExerciseProgressPoint]
+    ) -> [ExerciseProgressPoint] {
+        let past = points.filter { $0.date.dayStart <= Date().dayStart }
         guard range != "All" else { return past }
         let days = range == "14d" ? 14 : range == "30d" ? 30 : 183
         guard let start = Calendar.current.date(byAdding: .day, value: -(days - 1), to: Date().dayStart) else { return past }
@@ -3151,11 +3248,6 @@ struct ExerciseProgressSectionView: View {
     private func chartValue(from point: ExerciseProgressPoint) -> Double {
         let raw = metric.value(from: point)
         return isMetric ? lbsToKg(raw) : raw
-    }
-
-    private var bestRecord: AnalysisPR? {
-        guard let exercise = selectedExercise else { return nil }
-        return analysisPersonalRecords(sessions: sessions).first { $0.exerciseId == exercise.exerciseId }
     }
 
     /// Index of the ranged point holding the global best (the
@@ -3188,10 +3280,13 @@ struct ExerciseProgressSectionView: View {
         // re-derived selectedExercise via a full history scan
         // and re-built every point); the max tiles re-scanned
         // rangedPoints six more times.
-        let selected = selectedExercise
-        let filtered = pickerExpanded ? filteredExercises : []
-        let ranged = rangedPoints
-        let marker = markerIndex(ranged: ranged, record: bestRecord)
+        // Patch 513: one cached snapshot per data change;
+        // scrub/metric/range/query passes reuse it.
+        let snapshot = cachedSnapshot()
+        let selected = snapshot.selected
+        let filtered = pickerExpanded ? filteredExercises(from: snapshot.logged) : []
+        let ranged = rangedPoints(from: snapshot.points)
+        let marker = markerIndex(ranged: ranged, record: snapshot.best)
         let maxWeightPoint = ranged.max(by: { $0.weight < $1.weight })
         let maxVolumePoint = ranged.max(by: { $0.volume < $1.volume })
         let maxOneRMPoint = ranged.max(by: { $0.oneRM < $1.oneRM })

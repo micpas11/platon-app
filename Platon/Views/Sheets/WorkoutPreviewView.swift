@@ -242,7 +242,6 @@ struct WorkoutPreviewView: View {
     /// recorded set count + the performed rep spread (the
     /// session stores no prescribed range — flagged).
     private var rows: [PreviewRow] {
-        let library = ExerciseLibrary.loadAll()
         if let session, !session.exercises.isEmpty {
             // Patch 99.9: a recorded row maps to the plan
             // exercise with the same id (first unclaimed match,
@@ -288,7 +287,7 @@ struct WorkoutPreviewView: View {
             let planOnlyRows = plan.exercises.enumerated().filter { !claimedPlanIndices.contains($0.offset) && !tombstonedPlanIds.contains($0.element.exerciseId) }.map { index, programExercise in
                 PreviewRow(
                     exerciseId: programExercise.exerciseId,
-                    name: library.first { $0.id == programExercise.exerciseId }?.name ?? programExercise.exerciseId,
+                    name: ExerciseLibrary.entry(forId: programExercise.exerciseId)?.name ?? programExercise.exerciseId,
                     sets: programExercise.sets,
                     repLower: programExercise.repRangeLower,
                     repUpper: programExercise.repRangeUpper,
@@ -305,7 +304,7 @@ struct WorkoutPreviewView: View {
         return plan.exercises.enumerated().filter { !tombstonedPlanIds.contains($0.element.exerciseId) }.map { index, programExercise in
             PreviewRow(
                 exerciseId: programExercise.exerciseId,
-                name: library.first { $0.id == programExercise.exerciseId }?.name ?? programExercise.exerciseId,
+                name: ExerciseLibrary.entry(forId: programExercise.exerciseId)?.name ?? programExercise.exerciseId,
                 sets: programExercise.sets,
                 repLower: programExercise.repRangeLower,
                 repUpper: programExercise.repRangeUpper,

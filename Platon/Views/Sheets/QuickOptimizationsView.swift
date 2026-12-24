@@ -713,17 +713,23 @@ func applyOptimizationChange(_ change: OptimizationChange, row: OptimizationRow,
 
 private let prDecisionsDefaultsKey = "platon.prDecisions"
 
-/// The persisted per-row decisions, loaded once from
-/// UserDefaults. Only string values are kept; `prDecision`
-/// treats anything other than "confirmed"/"kept" as undecided.
-private var prDecisions: [String: String] = {
+/// Patch 516: the persisted per-row decisions are read
+/// from UserDefaults on every access, never cached in a
+/// load-once global. A backup import (Patch 514) merges
+/// imported decisions straight into defaults; the old
+/// global never saw them until relaunch, and the next
+/// `recordPRDecision` wrote the stale map back over the
+/// import. Only string values are kept; `prDecision`
+/// treats anything other than "confirmed"/"kept" as
+/// undecided.
+private func storedPRDecisions() -> [String: String] {
     guard let stored = UserDefaults.standard.dictionary(forKey: prDecisionsDefaultsKey) else { return [:] }
     var loaded: [String: String] = [:]
     for (key, value) in stored {
         if let outcome = value as? String { loaded[key] = outcome }
     }
     return loaded
-}()
+}
 
 /// Per-row decision key: `name|count|ex`, exactly as the
 /// reference builds it (L43358: `name + "|" + cnt + "|" +
@@ -736,7 +742,7 @@ public func qoDecisionKey(workoutName: String, count: Int, exerciseId: String) -
 /// The recorded decision for one row, if any: true = confirmed,
 /// false = kept, nil = undecided.
 public func prDecision(workoutName: String, count: Int, exerciseId: String) -> Bool? {
-    switch prDecisions[qoDecisionKey(workoutName: workoutName, count: count, exerciseId: exerciseId)] {
+    switch storedPRDecisions()[qoDecisionKey(workoutName: workoutName, count: count, exerciseId: exerciseId)] {
     case "confirmed": return true
     case "kept": return false
     default: return nil
@@ -749,8 +755,12 @@ public func prDecision(workoutName: String, count: Int, exerciseId: String) -> B
 /// Idempotent per key: re-recording overwrites with the latest
 /// outcome, mirroring the reference's plain assignment.
 public func recordPRDecision(workoutName: String, count: Int, exerciseId: String, confirmed: Bool) {
-    prDecisions[qoDecisionKey(workoutName: workoutName, count: count, exerciseId: exerciseId)] = confirmed ? "confirmed" : "kept"
-    UserDefaults.standard.set(prDecisions, forKey: prDecisionsDefaultsKey)
+    // Patch 516: merge over what is stored right now, so
+    // decisions an import just landed are never dropped
+    // by writing back a stale in-memory map.
+    var decisions = storedPRDecisions()
+    decisions[qoDecisionKey(workoutName: workoutName, count: count, exerciseId: exerciseId)] = confirmed ? "confirmed" : "kept"
+    UserDefaults.standard.set(decisions, forKey: prDecisionsDefaultsKey)
 }
 
 // MARK: - Review-consumed markers (C-5 seam)

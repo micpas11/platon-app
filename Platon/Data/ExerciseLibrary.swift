@@ -331,7 +331,13 @@ public enum ExerciseLibrary {
         "russian-twist-medicine-ball-dumbbell": "russian-twist",
         "side-lying-leg-raise": "side-lying-hip-abduction",
         "side-lying-hip-raise": "side-lying-hip-abduction",
-        "walking-lunges-quad-focused": "walking-lunge-dumbbell",
+        // Patch 512: repointed from walking-lunge-dumbbell,
+        // which Patch 510 removed (unpictured) — a merge
+        // target must be a listed, pictured exercise, or
+        // the merged history resolves to an exercise that
+        // cannot be picked or shown live. Walking Lunge
+        // (bodyweight) is the listed walking lunge.
+        "walking-lunges-quad-focused": "walking-lunge",
         // Patch 510: duplicate of the pictured Smith incline
         // press (bench ~30 degrees in its instructions).
         "low-incline-smith-machine-press": "smith-machine-incline-bench-press",

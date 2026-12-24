@@ -150,6 +150,14 @@ struct DashboardView: View {
     /// yesterday by accident (the Patch 100/206 stale-day
     /// bug). A deliberately browsed past day never moves.
     @State private var followingToday = true
+    /// Patch 511: bumped on every foreground return and
+    /// calendar-day change, whether or not the pager is
+    /// following today. Read in `dashboardSnapshot`, so
+    /// the today ring, missed/salmon days, streak, and
+    /// check-in due rows recompute across midnight even
+    /// while a past day is being browsed — the browsed
+    /// day itself never moves (Patch 450 stands).
+    @State private var dayTick = Date()
     /// Patch 107.2 (F47): weeks stepped from the current week
     /// (0 = current, negative = past). Forward stepping caps at
     /// the current week; resets wherever the selection resets
@@ -328,33 +336,47 @@ struct DashboardView: View {
     /// Patch 206 (W4-26): memo box for `taskCompletedDays` —
     /// the whole-history set was rebuilt ~9× per body pass (7 day
     /// circles + streak + row subline, every 60s greeting tick).
-    /// Keyed by a signature of the inputs' counts/sums/latest
-    /// dates; any log/edit changes the signature. VETO-FLAGGED:
-    /// a same-count, same-sum edit swapping dates could in
-    /// theory serve a stale set until the next input change.
+    /// Patch 511: keyed by a content hash of the helper's
+    /// exact inputs, so edits and moves invalidate it too.
     private final class TaskDaysMemo {
-        var signature = ""
+        var signature: Int?
         var days: Set<Date> = []
     }
     @State private var taskDaysMemo = TaskDaysMemo()
 
     private var taskCompletedDays: Set<Date> {
-        // Patch 261: O(1) signature — counts + latest dates
-        // only (every query here is reverse-sorted, so `first`
-        // is the latest). The old signature reduced over all
-        // sessions' exercises and all food calories on EVERY
-        // access, defeating the memo. Same flagged caveat as
-        // Patch 206: a same-count edit that moves no latest
-        // date can serve the cached set until the next input
-        // change; any log/delete changes a count or a latest.
-        let signature = [
-            "\(weighIns.count)", "\(weighIns.first?.date.timeIntervalSince1970 ?? 0)",
-            "\(sessions.count)", "\(sessions.first?.date.timeIntervalSince1970 ?? 0)",
-            "\(activities.count)", "\(activities.first?.date.timeIntervalSince1970 ?? 0)",
-            "\(foodEntries.count)",
-            "\(foodEntries.first?.date.timeIntervalSince1970 ?? 0)",
-            mesocycleCheckInDaysRaw,
-        ].joined(separator: "|")
+        // Patch 511: content hash of exactly the inputs the
+        // helper below consumes. The Patch 261 signature
+        // (counts + latest dates only) missed real edits:
+        // changing a past entry 0 → 500 Cal, adding
+        // exercises to an existing empty session, or moving
+        // a non-latest entry changed neither count nor
+        // latest date, so the streak/week strip served
+        // stale days until the next log or delete. Hashing
+        // is O(history) integer combines with no Calendar
+        // calls — the memo still skips the helper's
+        // startOfDay-per-entry rebuild on every body pass.
+        var hasher = Hasher()
+        hasher.combine(weighIns.count)
+        for weighIn in weighIns {
+            hasher.combine(weighIn.date.timeIntervalSince1970.bitPattern)
+        }
+        hasher.combine(sessions.count)
+        for session in sessions {
+            hasher.combine(session.date.timeIntervalSince1970.bitPattern)
+            hasher.combine(session.exercises.isEmpty)
+        }
+        hasher.combine(activities.count)
+        for activity in activities {
+            hasher.combine(activity.date.timeIntervalSince1970.bitPattern)
+        }
+        hasher.combine(foodEntries.count)
+        for entry in foodEntries {
+            hasher.combine(entry.date.timeIntervalSince1970.bitPattern)
+            hasher.combine(entry.calories.bitPattern)
+        }
+        hasher.combine(mesocycleCheckInDaysRaw)
+        let signature = hasher.finalize()
         if taskDaysMemo.signature == signature {
             return taskDaysMemo.days
         }
@@ -1286,6 +1308,11 @@ struct DashboardView: View {
     }
 
     private var dashboardSnapshot: DashboardSnapshot {
+        // Patch 511: depend on the day tick (see `dayTick`)
+        // so every Date()-relative answer below — streak,
+        // today ring, missed days, check-in due — refreshes
+        // across midnight even when browsing a past day.
+        _ = dayTick
         var snap = DashboardSnapshot()
         let taskDays = taskCompletedDays
         let program = activeProgram
@@ -1410,7 +1437,12 @@ struct DashboardView: View {
                     // earlier — a future-dated entry (only
                     // creatable before the future-day guard) must
                     // never feed the prefill or the "Last:" line.
-                    lastWeighIn: weighIns.first { $0.date.dayStart <= Date().dayStart },
+                    // Patch 511: bounded by the VIEWED day, not
+                    // today — viewing Dec 1 prefilled Dec 24's
+                    // weight, and one Save wrote it to Dec 1.
+                    // Prefill and "Last:" now come from on or
+                    // before the day being weighed in.
+                    lastWeighIn: weighIns.first { $0.date.dayStart <= selectedDay.dayStart },
                     day: selectedDay,
                     dayWeighIn: selectedDayWeighIn,
                     profile: profile,
@@ -1457,12 +1489,17 @@ struct DashboardView: View {
                 followingToday = selectedDay.isSameDay(as: Date())
             }
             .onReceive(NotificationCenter.default.publisher(for: UIApplication.willEnterForegroundNotification)) { _ in
+                // Patch 511: tick unconditionally so a browsed
+                // past day's today-relative answers refresh;
+                // only a pager ON today follows to the new day.
+                dayTick = Date()
                 if followingToday, !selectedDay.isSameDay(as: Date()) {
                     selectedDay = Date()
                     weekOffset = 0
                 }
             }
             .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged)) { _ in
+                dayTick = Date()
                 if followingToday, !selectedDay.isSameDay(as: Date()) {
                     selectedDay = Date()
                     weekOffset = 0
@@ -1711,6 +1748,13 @@ private struct DailyWeighInSheet: View {
 
     /// Display-unit weight (nil = nothing to prefill).
     @State private var weight: Double?
+    /// Patch 511: the prefill as first shown (display units)
+    /// and its exact stored-lbs source. An untouched Save
+    /// must not rewrite the day's entry through the
+    /// display-unit round-trip (142.5 lb → 64.6 kg →
+    /// 142.4 lb stored); see `saveWeight`.
+    private let initialWeight: Double?
+    private let initialPrefillLbs: Double?
     /// Patch 100 (M48): direct numeric entry state. The
     /// number is a label until tapped; tapping swaps in the
     /// decimal-pad field below, seeded with the current
@@ -1750,6 +1794,8 @@ private struct DailyWeighInSheet: View {
         let prefillLbs = dayWeighIn?.weightLbs ?? lastWeighIn?.weightLbs ?? profile?.weightLbs
         let prefill = prefillLbs.map { Self.roundToTenth(isKg ? lbsToKg($0) : $0) }
         _weight = State(initialValue: prefill)
+        initialWeight = prefill
+        initialPrefillLbs = prefillLbs
         _periodLoggedForDay = State(initialValue: cycleState?.periodStarts.contains { $0.isSameDay(as: day) } ?? false)
     }
 
@@ -2015,6 +2061,34 @@ private struct DailyWeighInSheet: View {
         guard !isFutureDay, let lbs = weightLbs, (50...600).contains(lbs) else { return }
         let periodStarted = periodLoggedForDay
             || (cycleState?.periodStarts.contains { $0.isSameDay(as: day) } ?? false)
+        // Patch 511: dirty check. Stepping away and back, or
+        // retyping the same value, is clean again — only a
+        // different display value counts as an edit.
+        let isDirty = weight != initialWeight
+        if !isDirty, let existing = dayWeighIn, existing.date.isSameDay(as: day) {
+            // Untouched Save on a day that already has an
+            // entry writes NOTHING to the weight: the old
+            // path converted the rounded display prefill
+            // back to lbs, so a kg user's 142.5 lb silently
+            // became 142.4 lb. The one thing an untouched
+            // Save may still sync is the period flag (the
+            // period row saves CycleState immediately, but
+            // the entry's flag only lands here).
+            if periodStarted && !existing.periodStarted {
+                existing.periodStarted = true
+                guard modelContext.platonSave() else {
+                    showSaveFailed = true
+                    return
+                }
+            }
+            dismiss()
+            return
+        }
+        // Untouched Save on a day with NO entry still logs
+        // the prefill (the quick re-log), but at its exact
+        // source lbs — never the display-unit round-trip.
+        let saveLbs = isDirty ? lbs : (initialPrefillLbs ?? lbs)
+        guard (50...600).contains(saveLbs) else { return }
         // Patch 79 (upsert rule, user decision) + Patch 93.3:
         // one entry per day — saving again for the VIEWED day
         // overwrites that day's entry with the most recent value
@@ -2027,10 +2101,10 @@ private struct DailyWeighInSheet: View {
         // captured at presentation, so the sheet staying open
         // across midnight still saves to the day it opened for.
         if let existing = dayWeighIn, existing.date.isSameDay(as: day) {
-            existing.weightLbs = lbs
+            existing.weightLbs = saveLbs
             existing.periodStarted = existing.periodStarted || periodStarted
         } else {
-            modelContext.insert(WeighIn(date: day, weightLbs: lbs, periodStarted: periodStarted))
+            modelContext.insert(WeighIn(date: day, weightLbs: saveLbs, periodStarted: periodStarted))
         }
         syncStoredWeightToTrend()
         guard modelContext.platonSave() else {

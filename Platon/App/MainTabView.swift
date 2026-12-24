@@ -265,10 +265,22 @@ struct MainTabView: View {
             // stored values, so the pending request survives
             // restarts. Never prompts from here.
             Task { await WeighInReminderService.reassertFromStoredValues() }
-            // Patch 239: prefetch the drink catalogue off-main
-            // at launch so the first Add Beverage open skips
-            // the 1–2s spinner. Idempotent.
-            DrinkCatalogueCache.warmUp()
+            // Patch 517: the drink catalogue warm-up no longer
+            // runs at launch. It loads ~130k rows under the
+            // single SQLite lock and retains them for the
+            // session, so a launch that never opens Hydration
+            // paid the lock contention (food search/barcode
+            // queue behind it) and the memory for nothing.
+            // It now starts on first Hydration selection
+            // (below) — still ahead of the Add Beverage
+            // picker in normal use, and the picker awaits the
+            // same in-flight load if opened immediately.
+            // Results are identical; only the timing moves.
+        }
+        .onChange(of: selection) { _, newSelection in
+            if newSelection == 0 {
+                DrinkCatalogueCache.warmUp()
+            }
         }
         // Patch 80: tapping the weigh-in reminder notification
         // selects the Dashboard tab (tag 2). A cold launch already

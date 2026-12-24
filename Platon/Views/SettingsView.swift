@@ -2652,8 +2652,16 @@ private struct DexaResultEntryView: View {
         // truncate BMD/visceral values on an untouched save).
         func precise(_ value: Double) -> String {
             var text = String(format: "%.10g", value) // Patch 331: %.4f drifted untouched saves
-            while text.hasSuffix("0") { text.removeLast() }
-            if text.hasSuffix(".") { text.removeLast() }
+            // Patch 514: strip trailing zeros ONLY after a
+            // decimal point — without the check a whole value
+            // loses its zeros (10.0% prefilled as "1", 70 as
+            // "7", 150 lb as "15") and an untouched save
+            // corrupted the stored scan. Same guard the
+            // Hydration/Nutrition formatters already carry.
+            if text.contains(".") {
+                while text.hasSuffix("0") { text.removeLast() }
+                if text.hasSuffix(".") { text.removeLast() }
+            }
             return text
         }
         // Patch 327: PDF preview prefill — same display-unit

@@ -196,14 +196,30 @@ enum CSVExportService {
         // stored values when a column is absent.
         // Patch 295: `is_accessory_workout` append-only —
         // accessory sessions restored as main workouts before.
-        var rows = ["date,workout_name,duration_minutes,exercise,set_index,set_type,weight_lbs,reps,effort,is_complete,set_note,exercise_note,is_superset_with_next,is_outside_workout,removed_exercise_ids,exercise_id,exercise_feedback,is_accessory_workout"]
+        // Patch 514: `session_occurrence` append-only — the
+        // 1-based index of this session among same-day,
+        // same-name sessions (date order), repeated on every
+        // row. Before it, a main + accessory "Push" on one
+        // day (or two accessory sessions) exported as
+        // indistinguishable row groups and restored merged
+        // into ONE session. Older exports lack the column
+        // and import exactly as before (occurrence 1).
+        var rows = ["date,workout_name,duration_minutes,exercise,set_index,set_type,weight_lbs,reps,effort,is_complete,set_note,exercise_note,is_superset_with_next,is_outside_workout,removed_exercise_ids,exercise_id,exercise_feedback,is_accessory_workout,session_occurrence"]
+        // Same day definition the importer groups by
+        // (gregorian calendar, local time zone).
+        let exportCalendar = Calendar(identifier: .gregorian)
+        var occurrenceCounts: [String: Int] = [:]
         for session in sessions.sorted(by: { $0.date < $1.date }) {
+            let occurrenceKey = "\(exportCalendar.startOfDay(for: session.date).timeIntervalSince1970)|\(session.workoutName)"
+            let occurrence = occurrenceCounts[occurrenceKey, default: 0] + 1
+            occurrenceCounts[occurrenceKey] = occurrence
             let removedIds = removedExerciseIdsField(session.removedExerciseIds)
             if session.exercises.isEmpty {
                 rows.append([isoDate(session.date), session.workoutName,
                              optionalInt(session.durationMinutes), "", "", "", "", "", "", "", "", "", "",
                              session.isOutsideWorkout ? "true" : "false", removedIds, "", "",
-                             session.isAccessoryWorkout == true ? "true" : "false"]
+                             session.isAccessoryWorkout == true ? "true" : "false",
+                             String(occurrence)]
                     .map(escape).joined(separator: ","))
             }
             for exercise in session.exercises {
@@ -218,7 +234,8 @@ enum CSVExportService {
                                  exercise.isSupersetWithNext ? "true" : "false",
                                  session.isOutsideWorkout ? "true" : "false", removedIds,
                                  exercise.exerciseId, exercise.feedback?.rawValue ?? "",
-                                 session.isAccessoryWorkout == true ? "true" : "false"]
+                                 session.isAccessoryWorkout == true ? "true" : "false",
+                                 String(occurrence)]
                         .map(escape).joined(separator: ","))
                 }
                 for (index, set) in exercise.sets.enumerated() {
@@ -241,6 +258,7 @@ enum CSVExportService {
                         exercise.exerciseId,
                         exercise.feedback?.rawValue ?? "",
                         session.isAccessoryWorkout == true ? "true" : "false",
+                        String(occurrence),
                     ].map(escape).joined(separator: ","))
                 }
             }
@@ -414,7 +432,7 @@ enum CSVExportService {
         // so older exports (without them) still parse — import
         // reads by header name and an absent column leaves the
         // stored value untouched.
-        var rows = ["first_name,sex,age_years,height_inches,weight_lbs,goal,pace_lbs_per_week,activity_level,units_weight,units_length,units_distance,week_start,check_in_weekday,hydration_goal_oz,custom_calorie_center,custom_protein_top,custom_carbs_top,custom_fat_top,mesocycle_enabled,mesocycle_hard_weeks,mesocycle_deload_reps_pct,mesocycle_deload_sets_pct,mesocycle_deload_weight_pct,dexa_enabled,dexa_date,cycle_tracking_enabled,cycle_discreet_mode,health_sync_enabled,created_at,mesocycle_start_date,mesocycle_deload_extension_weeks,mesocycle_deload_weeks,daily_step_goal,mesocycle_ramp_enabled,mesocycle_ramp_start_reps_pct,mesocycle_ramp_end_reps_pct,peloton_enabled,peloton_account_email,peloton_last_sync_at,equipment_profile_tags,injury_areas,age_recorded_at,rest_seconds_preference"]
+        var rows = ["first_name,sex,age_years,height_inches,weight_lbs,goal,pace_lbs_per_week,activity_level,units_weight,units_length,units_distance,week_start,check_in_weekday,hydration_goal_oz,custom_calorie_center,custom_protein_top,custom_carbs_top,custom_fat_top,mesocycle_enabled,mesocycle_hard_weeks,mesocycle_deload_reps_pct,mesocycle_deload_sets_pct,mesocycle_deload_weight_pct,dexa_enabled,dexa_date,cycle_tracking_enabled,cycle_discreet_mode,health_sync_enabled,created_at,mesocycle_start_date,mesocycle_deload_extension_weeks,mesocycle_deload_weeks,daily_step_goal,mesocycle_ramp_enabled,mesocycle_ramp_start_reps_pct,mesocycle_ramp_end_reps_pct,peloton_enabled,peloton_account_email,peloton_last_sync_at,equipment_profile_tags,injury_areas,age_recorded_at,rest_seconds_preference,goal_changed_at,transition_origin_goal,transition_started_at,transition_destination_centre"]
         for profile in profiles.sorted(by: { $0.createdAt < $1.createdAt }) {
             rows.append([
                 profile.firstName,
@@ -464,6 +482,16 @@ enum CSVExportService {
                 profile.injuryAreasRaw,
                 optionalDate(profile.ageRecordedAt),
                 String(profile.restSecondsPreference),
+                // Patch 514: goal-transition state (Patch 462)
+                // rides the backup — append-only, so older
+                // exports still parse and leave it untouched.
+                // Without these a restore lost when the goal
+                // changed and any in-progress move into
+                // maintenance, restarting check-in stepping.
+                optionalDate(profile.goalChangedAt),
+                profile.transitionOriginGoalRaw ?? "",
+                optionalDate(profile.transitionStartedAt),
+                optionalNumber(profile.transitionDestinationCentre),
             ].map(escape).joined(separator: ","))
         }
         return rows.joined(separator: "\n")
@@ -941,6 +969,14 @@ enum CSVExportService {
         "platon.fatigue.readinessAppliedDay",
         "platon.fatigue.readinessDismissedDay",
         "platon.prDecisions", "platon.reviewConsumedBlockKeys",
+        // Patch 514: the calibrated logged-TDEE prior the
+        // check-in calibration anchors on (Patch 420) — a
+        // restore without it re-anchored from the live
+        // centre, the ratchet that patch removed. And the
+        // DEXA seed flag, so restoring a pre-cutoff profile
+        // (or one whose scans were deleted) never re-seeds
+        // the compiled-in scans.
+        "platon.calibratedLoggedTDEE", "platon.dexaSeededV1",
     ]
 
     /// One row per stored record: `kind,key,unit,value`.
@@ -1055,6 +1091,28 @@ enum CSVExportService {
                                  number.stringValue]
                         .map(escape).joined(separator: ","))
                 }
+            case let dict as [String: String]:
+                // Patch 514: `platon.prDecisions` is a
+                // [String: String] dictionary — the switch
+                // used to skip it silently, so PR decisions
+                // never reached the backup despite the
+                // allowlist. JSON, sorted keys for a stable
+                // diffable export; import merges per key.
+                let encoder = JSONEncoder()
+                encoder.outputFormatting = [.sortedKeys]
+                guard let data = try? encoder.encode(dict),
+                      let json = String(data: data, encoding: .utf8) else { continue }
+                rows.append(["app_storage", key, "string-dict", json]
+                    .map(escape).joined(separator: ","))
+            case let list as [String]:
+                // Patch 514: `platon.reviewConsumedBlockKeys`
+                // is a [String] — same silent skip, same fix.
+                // Import unions, so consumed blocks stay
+                // consumed after a restore.
+                guard let data = try? JSONEncoder().encode(list),
+                      let json = String(data: data, encoding: .utf8) else { continue }
+                rows.append(["app_storage", key, "string-array", json]
+                    .map(escape).joined(separator: ","))
             default:
                 continue
             }
@@ -2238,6 +2296,11 @@ enum CSVImportService {
     private struct SessionKey: Hashable {
         let day: Date
         let name: String
+        // Patch 514: 1-based index among same-day,
+        // same-name sessions (`session_occurrence`).
+        // Absent column (older export) reads as 1 for
+        // every row — exactly the old grouping.
+        let occurrence: Int
     }
 
     private struct PendingSet {
@@ -2270,6 +2333,8 @@ enum CSVImportService {
     private struct PendingSession {
         let day: Date
         let name: String
+        // Patch 514: see SessionKey.occurrence.
+        let occurrence: Int
         let firstDate: Date
         var durationMinutes: Int?
         var exercises: [PendingExercise]
@@ -2330,14 +2395,22 @@ enum CSVImportService {
                 outcome.counts.skipped += 1
                 continue
             }
-            let key = SessionKey(day: startOfDay(date), name: workoutName)
+            // Patch 514: absent/empty/unparseable occurrence
+            // is 1 (older exports group exactly as before);
+            // a sane positive index separates same-day,
+            // same-name sessions the exporter numbered.
+            let parsedOccurrence = parseInt(row["session_occurrence"]) ?? 1
+            let occurrence = (1...1_000).contains(parsedOccurrence) ? parsedOccurrence : 1
+            let key = SessionKey(day: startOfDay(date), name: workoutName,
+                                 occurrence: occurrence)
             let sessionIndex: Int
             if let found = sessionIndexes[key] {
                 sessionIndex = found
             } else {
                 sessionIndex = sessions.count
                 sessionIndexes[key] = sessionIndex
-                sessions.append(PendingSession(day: key.day, name: workoutName, firstDate: date,
+                sessions.append(PendingSession(day: key.day, name: workoutName,
+                                               occurrence: occurrence, firstDate: date,
                                                durationMinutes: nil, exercises: []))
             }
             if sessions[sessionIndex].durationMinutes == nil,
@@ -2471,7 +2544,18 @@ enum CSVImportService {
                 PendingSet(sortIndex: setIndex, order: order, set: set))
         }
         for pending in sessions {
-            let match = existing.first(where: { startOfDay($0.date) == pending.day && $0.workoutName == pending.name })
+            // Patch 514: match the occurrence-th stored
+            // same-day, same-name session in date order —
+            // the order the exporter numbered them in. An
+            // occurrence beyond the stored count inserts a
+            // new session instead of merging into the
+            // first; occurrence 1 (every older export)
+            // matches the first, exactly as before.
+            let sameDayName = existing
+                .filter { startOfDay($0.date) == pending.day && $0.workoutName == pending.name }
+                .sorted { $0.date < $1.date }
+            let match = pending.occurrence <= sameDayName.count
+                ? sameDayName[pending.occurrence - 1] : nil
             // Patch 206 (W6-12): same-named occurrences match
             // existing same-named exercises by occurrence
             // order, not all against the first.
@@ -3203,6 +3287,14 @@ enum CSVImportService {
             let injuryAreas = nonEmptyString(row, "injury_areas")
             let ageRecordedAt = try validatedDate(row, "age_recorded_at")
             let restSecondsPreference = try validatedInt(row, "rest_seconds_preference")
+            // Patch 514: goal-transition state, append-only
+            // columns. Absent in older exports -> untouched;
+            // present-but-empty clears (below), so a restore
+            // can also return to "no transition".
+            let goalChangedAt = try validatedDate(row, "goal_changed_at")
+            let transitionOriginGoal: Goal? = try optionalEnum(row, "transition_origin_goal")
+            let transitionStartedAt = try validatedDate(row, "transition_started_at")
+            let transitionDestinationCentre = try validatedDouble(row, "transition_destination_centre")
             // Patch 206 (W6-14, incl. F145's import half):
             // range-check every numeric field before applying
             // any of it. The exporter cannot produce these
@@ -3245,6 +3337,7 @@ enum CSVImportService {
             try requireSane(mesocycleRampStartRepsPct, 0...2, "mesocycle_ramp_start_reps_pct")
             try requireSane(mesocycleRampEndRepsPct, 0...2, "mesocycle_ramp_end_reps_pct")
             try requireSaneInt(restSecondsPreference, 0...3600, "rest_seconds_preference")
+            try requireSane(transitionDestinationCentre, 0...20_000, "transition_destination_centre")
             // Patch 295: a column PRESENT in the file with an
             // empty value clears that optional (the exporter
             // writes empty for "never set", and a restore must
@@ -3296,6 +3389,11 @@ enum CSVImportService {
                 if let injuryAreas { profile.injuryAreasRaw = injuryAreas }
                 if let ageRecordedAt { profile.ageRecordedAt = ageRecordedAt }
                 if let restSecondsPreference { profile.restSecondsPreference = restSecondsPreference }
+                // Patch 514: restore goal-transition state.
+                if let goalChangedAt { profile.goalChangedAt = goalChangedAt }
+                if let transitionOriginGoal { profile.transitionOriginGoalRaw = transitionOriginGoal.rawValue }
+                if let transitionStartedAt { profile.transitionStartedAt = transitionStartedAt }
+                if let transitionDestinationCentre { profile.transitionDestinationCentre = transitionDestinationCentre }
                 // Patch 154 (G11): restore `createdAt` onto an
                 // existing profile too, not only on the
                 // fresh-insert path below, so ordering by
@@ -3325,6 +3423,12 @@ enum CSVImportService {
                 clearIfPresentEmpty("equipment_profile_tags") { profile.equipmentProfileTags = "" }
                 clearIfPresentEmpty("injury_areas") { profile.injuryAreasRaw = "" }
                 clearIfPresentEmpty("age_recorded_at") { profile.ageRecordedAt = nil }
+                // Patch 514: present-but-empty transition
+                // columns clear, like every other optional.
+                clearIfPresentEmpty("goal_changed_at") { profile.goalChangedAt = nil }
+                clearIfPresentEmpty("transition_origin_goal") { profile.transitionOriginGoalRaw = nil }
+                clearIfPresentEmpty("transition_started_at") { profile.transitionStartedAt = nil }
+                clearIfPresentEmpty("transition_destination_centre") { profile.transitionDestinationCentre = nil }
                 // Patch 376: an imported profile can never land
                 // with cycle tracking on for a non-female sex.
                 if profile.sex != .female {
@@ -4588,6 +4692,40 @@ enum CSVImportService {
                 case "bool": restored = raw == "true" ? true : (raw == "false" ? false : nil)
                 case "number": restored = Double(raw)
                 case "data": restored = Data(base64Encoded: raw)
+                case "string-dict":
+                    // Patch 514: PR decisions. Merge per key
+                    // over the stored dictionary (imported
+                    // wins per key, stored-only keys kept) —
+                    // import deletes nothing, here included.
+                    // A value that will not decode as
+                    // [String: String] is skipped, never
+                    // stored over the live decisions.
+                    if let data = raw.data(using: .utf8),
+                       let imported = try? JSONDecoder().decode([String: String].self, from: data) {
+                        var merged = defaults.dictionary(forKey: key)?
+                            .compactMapValues { $0 as? String } ?? [:]
+                        for (decisionKey, outcome) in imported {
+                            merged[decisionKey] = outcome
+                        }
+                        restored = merged
+                    } else {
+                        restored = nil
+                    }
+                case "string-array":
+                    // Patch 514: consumed review blocks.
+                    // Union in stored-then-imported order,
+                    // like favorite drinks — a block consumed
+                    // on either side stays consumed.
+                    if let data = raw.data(using: .utf8),
+                       let imported = try? JSONDecoder().decode([String].self, from: data) {
+                        var merged = defaults.stringArray(forKey: key) ?? []
+                        for blockKey in imported where !blockKey.isEmpty && !merged.contains(blockKey) {
+                            merged.append(blockKey)
+                        }
+                        restored = merged
+                    } else {
+                        restored = nil
+                    }
                 default: restored = nil
                 }
                 guard let restored else {

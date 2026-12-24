@@ -3097,11 +3097,20 @@ enum BundledDatabaseMigration {
         guard FoodDatabase.isDatabaseAvailable else { return false }
         let descriptor = FetchDescriptor<FavoriteFood>()
         guard let stored = try? context.fetch(descriptor) else { return false }
+        // Patch 517: a live Open Food Facts star is a bare
+        // barcode that may exist ONLY in the live cache, not
+        // the bundled database. If this pass ever runs after
+        // such a star exists (restore/import ordering, flags
+        // unset), the bare-barcode drop below would delete a
+        // live star. Keys the live cache can resolve are
+        // kept as-is, like the source:name keys.
+        let liveKeys = Set(LiveFoodCache.itemsByFoodKey().keys)
         var targets: [(favorite: FavoriteFood, target: String?)] = []
         targets.reserveCapacity(stored.count)
         for favorite in stored {
             let key = favorite.foodKey
-            if FoodDatabase.lookupByFoodKey(key) != nil {
+            if FoodDatabase.lookupByFoodKey(key) != nil
+                || liveKeys.contains(canonicalFoodKey(key)) {
                 targets.append((favorite, key))
             } else if key.contains(":") {
                 targets.append((favorite, FoodDatabase.foldedFoodKey(for: key) ?? key))
@@ -3155,11 +3164,16 @@ enum BundledDatabaseMigration {
         guard FoodDatabase.isDatabaseAvailable else { return false }
         let descriptor = FetchDescriptor<FavoriteFood>()
         guard let stored = try? context.fetch(descriptor) else { return false }
+        // Patch 517: same live-star guard as the V1 pass —
+        // a bare barcode resolvable only through the live
+        // Open Food Facts cache is kept, never dropped.
+        let liveKeys = Set(LiveFoodCache.itemsByFoodKey().keys)
         var targets: [(favorite: FavoriteFood, target: String?)] = []
         targets.reserveCapacity(stored.count)
         for favorite in stored {
             let key = favorite.foodKey
-            if FoodDatabase.lookupByFoodKey(key) != nil {
+            if FoodDatabase.lookupByFoodKey(key) != nil
+                || liveKeys.contains(canonicalFoodKey(key)) {
                 targets.append((favorite, key))
             } else if let survivor = foodRemapV2[key],
                       FoodDatabase.lookupByFoodKey(survivor) != nil {
@@ -3697,11 +3711,14 @@ static let foodRemapV2: [String: String] = [
 /// stored `foodKey` (barcode = exact product) first, then by
 /// exact name, with a brand guard on the name path so a
 /// same-named different product never donates its numbers.
-/// Scaling is by gram weight (ingredient grams over the
-/// database serving's grams); when either side has no gram
-/// bridge, the calorie ratio prices it — the same way the
-/// imported macros were derived. No match or no honest scale
-/// leaves the value missing, never invented.
+/// Scaling is by gram weight only (ingredient grams over the
+/// database serving's grams). Patch 517: the calorie-ratio
+/// fallback and the ml-counts-as-grams bridge are removed —
+/// both invented micronutrients (a millilitre of oil is not a
+/// gram, and equal calories do not mean equal potassium).
+/// No gram bridge on either side leaves the value missing,
+/// never invented; the recipe page then shows fewer rows,
+/// which is the honest completeness trade (flagged).
 extension SavedMealItem {
     var isMissingListedNutrients: Bool {
         fiber == nil || sugar == nil || sodium == nil
@@ -3720,7 +3737,7 @@ extension SavedMealItem {
             .trimmingCharacters(in: .whitespaces)
             .trimmingCharacters(in: CharacterSet(charactersIn: "."))
         switch unit {
-        case "g", "gr", "gm", "gram", "grams", "ml":
+        case "g", "gr", "gm", "gram", "grams":
             return servingAmount
         case "kg":
             return servingAmount * 1000
@@ -3757,7 +3774,7 @@ extension SavedMealItem {
                 .trimmingCharacters(in: CharacterSet(charactersIn: "."))
             guard food.serving.isFinite, food.serving > 0 else { return nil }
             switch unit {
-            case "g", "gr", "gm", "gram", "grams", "ml":
+            case "g", "gr", "gm", "gram", "grams":
                 return food.serving
             case "kg":
                 return food.serving * 1000
@@ -3769,12 +3786,12 @@ extension SavedMealItem {
                 return nil
             }
         }()
+        // Patch 517: gram-weight scale only. No calorie-ratio
+        // fallback — it priced missing micros off calories,
+        // which invents values the source never listed.
         let factor: Double?
         if let ingredientGrams = listedGramWeight, let dbGrams {
             factor = ingredientGrams / dbGrams
-        } else if calories > 0, calories.isFinite,
-                  food.calories > 0, food.calories.isFinite {
-            factor = calories / food.calories
         } else {
             factor = nil
         }

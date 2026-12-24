@@ -243,6 +243,9 @@ struct WorkoutView: View {
     /// must not invalidate the view — same memo-box pattern as
     /// DashboardView's task-days memo).
     @State private var inProgressSnapshotCache = InProgressSnapshotCache()
+    /// Patch 512: schedule PR-count memo (see
+    /// `weekPRCounts`) — same reference-box pattern.
+    @State private var weekPRCountsCache = WeekPRCountsCache()
     /// Date of the day whose workout preview is pushed (Patch 68).
     /// Nil = no preview. Set by "Open workout" / "Review"; cleared
     /// when the live workout it started is dismissed.
@@ -521,7 +524,7 @@ struct WorkoutView: View {
                         // the whole schedule (Patch 264's
                         // counter), so each Complete card can
                         // carry its trophy count again.
-                        let weekPRCounts = analysisPRCounts(
+                        let weekPRCounts = weekPRCounts(
                             sessions: scheduleData.values.compactMap(\.session),
                             allSessions: sessions)
                         ForEach(weekPlans) { plan in
@@ -663,7 +666,6 @@ struct WorkoutView: View {
                 // Patch 275: launch the picked routine live.
                 if let routine = pendingAccessoryRoutine {
                     pendingAccessoryRoutine = nil
-                    let library = ExerciseLibrary.loadAll()
                     liveWorkoutName = routine.name.isEmpty ? "Accessory workout" : routine.name
                     liveIsAccessory = true
                     liveProgramWeekday = nil
@@ -671,7 +673,11 @@ struct WorkoutView: View {
                     liveWorkoutTemplate = routine.exercises.map { item in
                         LoggedExercise(
                             exerciseId: item.exerciseId,
-                            exerciseName: library.first { $0.id == item.exerciseId }?.name ?? item.exerciseId,
+                            // Patch 512: entry(forId:) resolves removed/
+                            // merged ids too — a routine holding a
+                            // Patch 510-removed exercise showed its
+                            // raw slug (dumbbell-curl), not its name.
+                            exerciseName: ExerciseLibrary.entry(forId: item.exerciseId)?.name ?? item.exerciseId,
                             sets: Array(repeating: LoggedSet(), count: max(1, item.sets)),
                             note: item.note,
                             isSupersetWithNext: item.isSupersetWithNext)
@@ -680,8 +686,10 @@ struct WorkoutView: View {
                     // normal fresh start — never silently
                     // replace a saved unfinished workout.
                     if let snapshot = inProgressSnapshot,
-                       !(snapshot.date.isSameDay(as: liveWorkoutDate)
-                         && snapshot.workoutName == liveWorkoutName) {
+                       !snapshot.matches(workoutName: liveWorkoutName,
+                                         date: liveWorkoutDate,
+                                         isAccessory: true,
+                                         reviewedSessionDate: nil) {
                         pendingOverwriteWorkout = (name: liveWorkoutName,
                                                    date: liveWorkoutDate,
                                                    template: liveWorkoutTemplate,
@@ -2166,6 +2174,87 @@ struct WorkoutView: View {
     /// session nor a plan resolves (unreachable in practice:
     /// the week always builds 7 plans), a blank fresh workout
     /// opens rather than a dead button.
+    /// Patch 512: schedule PR counts, memoized. The count
+    /// rule is `analysisPRCounts`' (beat every OTHER
+    /// session's best estimated 1RM; ties are not PRs;
+    /// future sessions excluded) with one correction:
+    /// exercise ids are canonicalized, so merged history
+    /// (Low Incline Smith) counts toward the canonical
+    /// exercise (Smith Machine Incline Bench Press)
+    /// instead of holding a separate PR. The full-history
+    /// pass used to rerun on every render (expand a day,
+    /// open a menu); now it reruns only when the history
+    /// signature moves. The signature hashes each
+    /// session's stored blob, so a same-size edit still
+    /// busts the memo — hashing bytes is far cheaper
+    /// than decoding every session's exercises.
+    private func weekPRCounts(
+        sessions targetSessions: [WorkoutSession],
+        allSessions: [WorkoutSession]
+    ) -> [PersistentIdentifier: Int] {
+        var hasher = Hasher()
+        hasher.combine(Date().dayStart)
+        hasher.combine(targetSessions.map(\.persistentModelID))
+        hasher.combine(allSessions.count)
+        for session in allSessions {
+            hasher.combine(session.persistentModelID)
+            hasher.combine(session.date)
+            hasher.combine(session.exercisesData)
+        }
+        let signature = hasher.finalize()
+        if weekPRCountsCache.signature == signature {
+            return weekPRCountsCache.counts
+        }
+        let today = Date().dayStart
+        var top: [String: (sessionId: PersistentIdentifier, best: Double)] = [:]
+        var secondBest: [String: Double] = [:]
+        var sessionBests: [PersistentIdentifier: [String: Double]] = [:]
+        for session in allSessions where session.date.dayStart <= today {
+            var bests: [String: Double] = [:]
+            for exercise in session.exercises {
+                let canonicalId = ExerciseLibrary.canonicalExerciseId(exercise.exerciseId)
+                for set in exercise.sets where set.isComplete && (set.type == .working || set.type == .drop) {
+                    let estimate = estimated1RM(weight: set.weight, reps: set.reps)
+                    if estimate > (bests[canonicalId] ?? 0) {
+                        bests[canonicalId] = estimate
+                    }
+                }
+            }
+            sessionBests[session.persistentModelID] = bests
+            for (exerciseId, best) in bests {
+                if let current = top[exerciseId] {
+                    if best > current.best {
+                        secondBest[exerciseId] = max(secondBest[exerciseId] ?? 0, current.best)
+                        top[exerciseId] = (session.persistentModelID, best)
+                    } else if session.persistentModelID != current.sessionId {
+                        secondBest[exerciseId] = max(secondBest[exerciseId] ?? 0, best)
+                    }
+                } else {
+                    top[exerciseId] = (session.persistentModelID, best)
+                }
+            }
+        }
+        var counts: [PersistentIdentifier: Int] = [:]
+        for session in targetSessions {
+            guard session.date.dayStart <= today,
+                  let bests = sessionBests[session.persistentModelID] else {
+                counts[session.persistentModelID] = 0
+                continue
+            }
+            var count = 0
+            for (exerciseId, best) in bests {
+                let bestElsewhere = top[exerciseId]?.sessionId == session.persistentModelID
+                    ? (secondBest[exerciseId] ?? 0)
+                    : (top[exerciseId]?.best ?? 0)
+                if best > bestElsewhere { count += 1 }
+            }
+            counts[session.persistentModelID] = count
+        }
+        weekPRCountsCache.signature = signature
+        weekPRCountsCache.counts = counts
+        return counts
+    }
+
     /// Patch 183: the saved in-progress workout, if the stored
     /// JSON decodes (corrupt or empty storage = none).
     private var inProgressSnapshot: InProgressWorkoutSnapshot? {
@@ -2275,9 +2364,17 @@ struct WorkoutView: View {
             // stale resume can never leak into this Review or
             // a later fresh cover. Single-slot semantics,
             // Finish, and the return bar are unchanged.
+            // Patch 512: only a snapshot OF THIS Review
+            // resumes here — a fresh in-progress workout
+            // with the same day + name is a different
+            // workout and must neither seed this Review
+            // nor be overwritten/cleared by it (the
+            // persist/Finish guards below enforce that).
             if let snapshot = inProgressSnapshot,
-               snapshot.date.isSameDay(as: date),
-               snapshot.workoutName == session.workoutName {
+               snapshot.matches(workoutName: session.workoutName,
+                                date: session.date,
+                                isAccessory: false,
+                                reviewedSessionDate: session.date) {
                 liveResumeSnapshot = snapshot
             } else {
                 liveResumeSnapshot = nil
@@ -2342,7 +2439,8 @@ struct WorkoutView: View {
         // Review branch above and `resumeInProgressWorkout`
         // are untouched.
         if let snapshot = inProgressSnapshot,
-           !(snapshot.date.isSameDay(as: date) && snapshot.workoutName == pendingName) {
+           !snapshot.matches(workoutName: pendingName, date: date,
+                             isAccessory: false, reviewedSessionDate: nil) {
             pendingOverwriteWorkout = (name: pendingName, date: pendingDate, template: pendingTemplate, isAccessory: false, programWeekday: pendingProgramWeekday)
             showOverwriteWarning = true
             return
@@ -2357,8 +2455,8 @@ struct WorkoutView: View {
         // the first edit overwrote it, discarding the saved
         // sets. No match clears any stale resume state.
         if let snapshot = inProgressSnapshot,
-           snapshot.date.isSameDay(as: date),
-           snapshot.workoutName == pendingName {
+           snapshot.matches(workoutName: pendingName, date: date,
+                            isAccessory: false, reviewedSessionDate: nil) {
             liveResumeSnapshot = snapshot
         } else {
             liveResumeSnapshot = nil
@@ -2376,14 +2474,16 @@ struct WorkoutView: View {
     /// The phase is judged on the schedule day's date, so opening a
     /// backdated deload day seeds deload sets too.
     private func templateExercises(for plan: WeekDayPlan) -> [LoggedExercise] {
-        let library = ExerciseLibrary.loadAll()
         let isDeloadWeek: Bool = {
             guard let profile, profile.mesocycleEnabled, let start = profile.mesocycleStartDate else { return false }
             return phase(startDate: start, today: plan.date, hardWeeks: profile.mesocycleHardWeeks, deloadWeeks: profile.mesocycleDeloadWeeks, extraDeloadWeeks: profile.mesocycleDeloadExtensionWeeks ?? 0) == .deload
         }()
         let setsPct = profile?.mesocycleDeloadSetsPct ?? 1
         return plan.exercises.map { programExercise in
-            let name = library.first { $0.id == programExercise.exerciseId }?.name ?? programExercise.exerciseId
+            // Patch 512: entry(forId:), not the listed-only
+            // library — a removed exercise already in the
+            // program keeps its real name, not its raw slug.
+            let name = ExerciseLibrary.entry(forId: programExercise.exerciseId)?.name ?? programExercise.exerciseId
             let baseSetCount = isDeloadWeek
                 ? deloadSetCount(programSets: programExercise.sets, setsPct: setsPct)
                 : max(1, programExercise.sets)
@@ -3575,7 +3675,7 @@ struct WorkoutView: View {
         let rows: [(primaryMuscles: [String], secondaryMuscles: [String], sets: Int)] =
             program.days.filter { !$0.isRest }.flatMap { day in
                 day.exercises.compactMap { exercise in
-                    guard let entry = LiveExerciseLookup.byId[exercise.exerciseId]
+                    guard let entry = LiveExerciseLookup.entry(forId: exercise.exerciseId)
                     else { return nil }
                     return (primaryMuscles: entry.primaryMuscles,
                             secondaryMuscles: entry.secondaryMuscles,
@@ -5311,6 +5411,33 @@ extension InProgressWorkoutSnapshot {
     }
 }
 
+extension InProgressWorkoutSnapshot {
+    /// Patch 512: one identity rule for the single
+    /// snapshot slot — day + name + main/accessory +
+    /// fresh-vs-Review (and which session is reviewed).
+    /// Matching on day + name alone let a main "Push"
+    /// and an accessory "Push" replace each other, and
+    /// let reviewing Monday overwrite or clear Tuesday's
+    /// in-progress workout. Same-day same-name main
+    /// workouts still share an identity (the model has
+    /// no session UUID) — whether two real sessions may
+    /// exist that day is Michael's call, not invented here.
+    func matches(workoutName: String, date: Date,
+                 isAccessory: Bool, reviewedSessionDate: Date?) -> Bool {
+        guard self.workoutName == workoutName,
+              self.date.isSameDay(as: date),
+              self.isAccessory == isAccessory else { return false }
+        switch (self.reviewedSessionDate, reviewedSessionDate) {
+        case (nil, nil):
+            return true
+        case let (stored?, reviewed?):
+            return stored.isSameDay(as: reviewed)
+        default:
+            return false
+        }
+    }
+}
+
 /// Decode a snapshot JSON string ("" = none, or corrupt = none).
 /// Patch 354: internal — MainTabView's return bar decodes the
 /// snapshot itself so it can present the live workout straight
@@ -5579,6 +5706,13 @@ final class InProgressSnapshotCache {
     var snapshot: InProgressWorkoutSnapshot?
 }
 
+/// Patch 512: last schedule PR counts + the history
+/// signature they were computed from.
+final class WeekPRCountsCache {
+    var signature: Int?
+    var counts: [PersistentIdentifier: Int] = [:]
+}
+
 final class LiveHistoryCache {
     struct Entry {
         var previous: [LoggedSet]
@@ -5597,40 +5731,34 @@ final class LiveHistoryCache {
         /// mesocycle week (cap) or an earlier week of this
         /// cycle (re-anchor a midpoint guess).
         var previousDate: Date? = nil
+        /// Patch 512: completed sets of the non-deload
+        /// baseline session the scaled reps came from, so
+        /// the deload WEIGHT ghost scales the usual
+        /// (pre-deload) load like the reps do, instead of
+        /// scaling Monday's already-scaled deload weight
+        /// again on Thursday (100 -> 80 -> 64).
+        var scaledBaselineSets: [LoggedSet]? = nil
     }
 
     var fingerprint: Int?
     var entries: [String: Entry] = [:]
 }
 
-/// Patch 238: exercise-library entry by id, built once.
-/// `ExerciseLibrary.loadAll()` already caches the array,
-/// but the live view then linear-scanned all ~359 entries
-/// per card header and per set row on every render (every
-/// keystroke). First match wins, exactly as
-/// `loadAll().first { $0.id == ... }` behaved.
-/// Patch 283 (QA W13): rebuilt when a custom exercise is
-/// created (`customVersion` moves), so an exercise created
-/// mid-workout resolves in the live view immediately instead
-/// of missing from a launch-time snapshot.
+/// Patch 512: exercise-library entry by id, resolved
+/// through `ExerciseLibrary.entry(forId:)` — the by-id
+/// index that still holds Patch 510's removed (unpictured)
+/// exercises and resolves Patch 498/510 merged ids to
+/// their canonical entry. The old cache was built from
+/// `loadAll()` (listed only), so a removed exercise
+/// already in a program lost its live target, overload
+/// arrow and Form guide, and a merged id never resolved.
+/// `entry(forId:)` is itself an O(1) cached-index lookup,
+/// so no second cache is kept here. Pickers/search stay
+/// listed-only via `loadAll()` — removed exercises are
+/// grandfathered where they already sit, never re-offered.
 private enum LiveExerciseLookup {
-    private static let lock = NSLock()
-    private static var cachedVersion = -1
-    private static var cachedById: [String: ExerciseEntry] = [:]
-
-    static var byId: [String: ExerciseEntry] {
-        lock.lock()
-        defer { lock.unlock() }
-        let version = ExerciseLibrary.customVersion
-        if version != cachedVersion {
-            var map: [String: ExerciseEntry] = [:]
-            for entry in ExerciseLibrary.loadAll() where map[entry.id] == nil {
-                map[entry.id] = entry
-            }
-            cachedById = map
-            cachedVersion = version
-        }
-        return cachedById
+    static func entry(forId id: String) -> ExerciseEntry? {
+        ExerciseLibrary.entry(forId: id)
     }
 }
 
@@ -5640,7 +5768,7 @@ private enum LiveExerciseLookup {
 /// says); the name rule alone covers a logged exercise whose
 /// entry is gone.
 private func isTimedHoldExercise(_ exercise: LoggedExercise) -> Bool {
-    if let entry = LiveExerciseLookup.byId[exercise.exerciseId] {
+    if let entry = LiveExerciseLookup.entry(forId: exercise.exerciseId) {
         return isTimedHold(entry: entry)
     }
     return isTimedHold(name: exercise.exerciseName)
@@ -5698,8 +5826,9 @@ struct LiveWorkoutView: View {
         self.isAccessory = isAccessory
         self.programWeekday = programWeekday
         if let snapshot = resumeSnapshot,
-           snapshot.date.isSameDay(as: date),
-           snapshot.workoutName == workoutName {
+           snapshot.matches(workoutName: workoutName, date: date,
+                            isAccessory: isAccessory,
+                            reviewedSessionDate: existingSession?.date) {
             _exercises = State(initialValue: snapshot.exercises)
             _startTime = State(initialValue: snapshot.startTime)
             _restSeconds = State(initialValue: snapshot.restSeconds)
@@ -6067,7 +6196,6 @@ struct LiveWorkoutView: View {
         guard let program = activeProgram,
               let oldRows = programRowsForSaveScope else { return false }
         var claimed: Set<Int> = []
-        let library = ExerciseLibrary.loadAll()
         // Patch 443: day-only rows that were already in the
         // baseline (one-date additions) never become weekly
         // just because a different edit was answered "Future
@@ -6111,7 +6239,9 @@ struct LiveWorkoutView: View {
             let donor = claim.map { oldRows[$0] }
                 ?? (oldRows.indices.contains(position) ? oldRows[position] : nil)
             let range = donor.map { $0.repRangeLower...max($0.repRangeLower, $0.repRangeUpper) }
-                ?? library.first { $0.id == live.exerciseId }.flatMap { defaultRepRange(for: $0) }
+                // Patch 512: entry(forId:) — a removed exercise
+                // keeps its own default range, not 8...12.
+                ?? ExerciseLibrary.entry(forId: live.exerciseId).flatMap { defaultRepRange(for: $0) }
                 ?? 8...12
             return ProgramExercise(
                 exerciseId: live.exerciseId,
@@ -6191,11 +6321,24 @@ struct LiveWorkoutView: View {
             // marker is untouched. A rest-only pick in an
             // untouched workout writes no snapshot.
             if let stored = decodeInProgressSnapshot(from: inProgressWorkoutJSON),
-               stored.date.isSameDay(as: date),
-               stored.workoutName == workoutName,
-               !(stored.reviewedSessionDate != nil && existingSession == nil) {
+               stored.matches(workoutName: workoutName, date: date,
+                              isAccessory: isAccessory,
+                              reviewedSessionDate: existingSession?.date) {
                 inProgressWorkoutJSON = ""
             }
+            return
+        }
+        // Patch 512: never overwrite a DIFFERENT workout's
+        // snapshot. Reviewing/editing Monday while Tuesday
+        // is in progress keeps Tuesday's sets; Monday's
+        // edits live in this view and save on Finish (they
+        // simply get no resume marker while the slot is
+        // held). A confirmed Discard clears the slot first,
+        // so a warned fresh start still persists normally.
+        if let stored = decodeInProgressSnapshot(from: inProgressWorkoutJSON),
+           !stored.matches(workoutName: workoutName, date: date,
+                           isAccessory: isAccessory,
+                           reviewedSessionDate: existingSession?.date) {
             return
         }
         let snapshot = InProgressWorkoutSnapshot(
@@ -6358,8 +6501,9 @@ struct LiveWorkoutView: View {
                 // this patch still asks on leave/finish.
                 if structureBaselineSignature == nil {
                     if let snapshot = resumeSnapshot,
-                       snapshot.date.isSameDay(as: date),
-                       snapshot.workoutName == workoutName {
+                       snapshot.matches(workoutName: workoutName, date: date,
+                                        isAccessory: isAccessory,
+                                        reviewedSessionDate: existingSession?.date) {
                         structureBaselineSignature = snapshot.structureBaselineSignature
                             ?? programStructureSignature
                             ?? structureSignature(exercises)
@@ -6392,8 +6536,9 @@ struct LiveWorkoutView: View {
                     // session starts from the program template when
                     // the day has one, otherwise empty.
                     if let snapshot = resumeSnapshot,
-                       snapshot.date.isSameDay(as: date),
-                       snapshot.workoutName == workoutName {
+                       snapshot.matches(workoutName: workoutName, date: date,
+                                        isAccessory: isAccessory,
+                                        reviewedSessionDate: existingSession?.date) {
                         exercises = snapshot.exercises
                         startTime = snapshot.startTime
                         restSeconds = snapshot.restSeconds
@@ -6544,7 +6689,7 @@ struct LiveWorkoutView: View {
             // countdowns survive pushes (UH-6). No Q&A
             // functionality is added here.
             .navigationDestination(isPresented: $showPhilosopher) {
-                PhilosopherStubView()
+                philosopherDestination
             }
             // W-32/W-35/W-36/W-38 overlays. The last overlay
             // paints topmost, so the pickers sit above the menu.
@@ -6560,6 +6705,49 @@ struct LiveWorkoutView: View {
             // controls stay tappable above the dialog. No
             // behavior change is intended and no new state or
             // gestures are added.
+    }
+
+    /// Patch 516: Ask Platón from the live workout knows
+    /// the lift on screen. Patch 515 added the defaulted
+    /// context parameters; this passes the first exercise
+    /// not yet done (the one being worked; the first
+    /// exercise when all are done) and the same target
+    /// number its card subline shows — the weekly scaled
+    /// target in a ramp/deload week, else the ordinary
+    /// single target — so "Why is my target 11 reps?"
+    /// explains that exact lift without naming it.
+    /// Empty workout: no context, as before.
+    private var philosopherDestination: some View {
+        let index = exercises.firstIndex { !isExerciseDone($0) }
+            ?? (exercises.isEmpty ? nil : 0)
+        guard let index else {
+            return PhilosopherStubView()
+        }
+        let exercise = exercises[index]
+        let entry = LiveExerciseLookup.entry(forId: exercise.exerciseId)
+        let history = historyEntry(for: exercise, fingerprint: historyFingerprint)
+        let prescribedRange = prescribedRepRange(exerciseIndex: index)
+        let targetReps: Int? = {
+            if let scaled = scaledRepTarget(
+                entry: entry,
+                scaledBaselineBestReps: history.scaledBaselineBestReps,
+                previous: history.previous,
+                previousDate: history.previousDate,
+                prescribedRange: prescribedRange) {
+                return scaled.target
+            }
+            guard let range = prescribedRange
+                ?? entry.flatMap({ defaultRepRange(for: $0) })
+            else { return nil }
+            let previousBest = history.previous
+                .filter { $0.isComplete && ($0.type == .working || $0.type == .drop) && $0.reps > 0 }
+                .map(\.reps).max()
+            return singleRepTarget(
+                baselineBestReps: previousBest, repRange: range, repsPct: 1)
+        }()
+        return PhilosopherStubView(
+            contextExerciseName: entry?.name ?? exercise.exerciseName,
+            contextTargetReps: targetReps)
     }
 
     private var liveOverlays: some View {
@@ -8909,13 +9097,49 @@ struct LiveWorkoutView: View {
         // Monday; only the target/ghost are weekly. Warmup
         // and deload-type sets keep their previous ghost.
         let history = historyEntry(for: exercises[exerciseIndex], fingerprint: fingerprint)
+        // Patch 512: the range Edit day prescribed for this
+        // exercise (Bench 5-8) judges the live target and
+        // overload arrow — not the library default (6-10).
+        let prescribedRange = prescribedRepRange(exerciseIndex: exerciseIndex)
         let weeklyTargetReps: Int? = {
-            guard set.type == .working || set.type == .drop,
-                  let entry = LiveExerciseLookup.byId[exercises[exerciseIndex].exerciseId]
+            guard set.type == .working || set.type == .drop
             else { return nil }
             return scaledRepTarget(
-                entry: entry, scaledBaselineBestReps: history.scaledBaselineBestReps,
-                previous: previous, previousDate: history.previousDate)?.target
+                entry: LiveExerciseLookup.entry(forId: exercises[exerciseIndex].exerciseId),
+                scaledBaselineBestReps: history.scaledBaselineBestReps,
+                previous: previous, previousDate: history.previousDate,
+                prescribedRange: prescribedRange)?.target
+        }()
+        // Patch 512: deload weight ghost scales the USUAL
+        // (pre-deload baseline) load, like the rep target —
+        // never Monday's already-scaled deload weight again
+        // on Thursday (100 -> 80 -> 64). Tap-Previous still
+        // copies the Previous numbers exactly (Patch 501);
+        // only this display ghost / effort-tick fill moves.
+        let ghostWeight: Double? = {
+            guard let previousSet, previousSet.weight > 0 else { return nil }
+            guard currentMesoPhase() == .deload else { return previousSet.weight }
+            let pct = profile?.mesocycleDeloadWeightPct ?? 1
+            if let baselineSets = history.scaledBaselineSets {
+                let sameTypeBaseline = baselineSets.filter { $0.type == set.type }
+                if sameTypePosition < sameTypeBaseline.count,
+                   sameTypeBaseline[sameTypePosition].weight > 0 {
+                    return sameTypeBaseline[sameTypePosition].weight * pct
+                }
+            }
+            // No baseline session to scale: if Previous was
+            // itself performed in a deload week it already
+            // carries the deload load — show it as-is rather
+            // than compounding the percentage a second time.
+            if let previousDate = history.previousDate,
+               let profile, let start = profile.mesocycleStartDate,
+               phase(startDate: start, today: previousDate,
+                     hardWeeks: profile.mesocycleHardWeeks,
+                     deloadWeeks: profile.mesocycleDeloadWeeks,
+                     extraDeloadWeeks: profile.mesocycleDeloadExtensionWeeks ?? 0) == .deload {
+                return previousSet.weight
+            }
+            return previousSet.weight * pct
         }()
 
         // Overload suggestion: this set's previous-session reps
@@ -8936,8 +9160,8 @@ struct LiveWorkoutView: View {
                   (previousSet.type == .working || previousSet.type == .drop),
                   (set.type == .working || set.type == .drop),
                   !set.isComplete,
-                  let entry = LiveExerciseLookup.byId[exercises[exerciseIndex].exerciseId],
-                  let range = defaultRepRange(for: entry)
+                  let entry = LiveExerciseLookup.entry(forId: exercises[exerciseIndex].exerciseId),
+                  let range = prescribedRange ?? defaultRepRange(for: entry)
             else { return nil }
             let liveEffort = exercises[exerciseIndex].sets.prefix(setIndex)
                 .last(where: { $0.isComplete && ($0.type == .working || $0.type == .drop) })?.effort
@@ -8979,7 +9203,7 @@ struct LiveWorkoutView: View {
         ) {
             requestRemoveSet(exerciseIndex: exerciseIndex, setIndex: setIndex, groupIndices: groupIndices)
         } content: {
-            setRowGrid(exerciseIndex: exerciseIndex, setIndex: setIndex, previousSet: previousSet, workingNumber: workingNumber, isPR: isPR, suggestion: suggestion, ghostReps: weeklyTargetReps, groupLetter: groupLetter)
+            setRowGrid(exerciseIndex: exerciseIndex, setIndex: setIndex, previousSet: previousSet, workingNumber: workingNumber, isPR: isPR, suggestion: suggestion, ghostReps: weeklyTargetReps, ghostWeight: ghostWeight, groupLetter: groupLetter)
         }
         .padding(.top, 4)
     }
@@ -9005,14 +9229,15 @@ struct LiveWorkoutView: View {
     /// chevron (reference collapsed-group crop).
     private func exerciseCardHeader(index: Int, groupLetter: String?, headerOnly: Bool = false, fingerprint: Int) -> some View {
         let exercise = exercises[index]
-        let entry = LiveExerciseLookup.byId[exercise.exerciseId]
+        let entry = LiveExerciseLookup.entry(forId: exercise.exerciseId)
         let history = historyEntry(for: exercise, fingerprint: fingerprint)
         let previous = history.previous
         let isDone = isExerciseDone(exercise)
         let targetSubline = repRangeSubline(
             for: exercise, entry: entry, previous: previous,
             scaledBaselineBestReps: history.scaledBaselineBestReps,
-            previousDate: history.previousDate)
+            previousDate: history.previousDate,
+            prescribedRange: prescribedRepRange(exerciseIndex: index))
         // Patch 379: an expanded superset member keeps its
         // ramp/deload/target line after completion. Before,
         // DONE replaced that line, so the target disappeared
@@ -9215,6 +9440,32 @@ struct LiveWorkoutView: View {
         )
     }
 
+    /// Patch 512: the rep range prescribed for this live
+    /// exercise in the program/accessory rows it came
+    /// from (Edit day Bench 5-8), matched by canonical id
+    /// and occurrence among same-exercise rows. Nil when
+    /// the exercise is not in those rows (added live,
+    /// day-only builder/addition rows — their range is
+    /// not carried into the live seed) — callers then use
+    /// the library default exactly as before.
+    private func prescribedRepRange(exerciseIndex: Int) -> ClosedRange<Int>? {
+        guard exercises.indices.contains(exerciseIndex),
+              let rows = programRowsForSaveScope else { return nil }
+        let canonicalId = ExerciseLibrary.canonicalExerciseId(
+            exercises[exerciseIndex].exerciseId)
+        let occurrence = exercises.prefix(exerciseIndex).filter {
+            ExerciseLibrary.canonicalExerciseId($0.exerciseId) == canonicalId
+        }.count
+        let matching = rows.filter {
+            ExerciseLibrary.canonicalExerciseId($0.exerciseId) == canonicalId
+        }
+        guard occurrence < matching.count else { return nil }
+        let row = matching[occurrence]
+        guard row.repRangeLower > 0,
+              row.repRangeUpper >= row.repRangeLower else { return nil }
+        return row.repRangeLower...row.repRangeUpper
+    }
+
     /// Patch 386: the weekly scaled target (ramp or
     /// deload), or nil in an ordinary week. Both scale
     /// `scaledBaselineBestReps`, never last time: ramp
@@ -9226,10 +9477,15 @@ struct LiveWorkoutView: View {
     /// cannot raise, lower, or re-scale Thursday's. With
     /// no qualifying baseline the range midpoint scales.
     private func scaledRepTarget(
-        entry: ExerciseEntry, scaledBaselineBestReps: Int?,
-        previous: [LoggedSet], previousDate: Date?
+        entry: ExerciseEntry?, scaledBaselineBestReps: Int?,
+        previous: [LoggedSet], previousDate: Date?,
+        prescribedRange: ClosedRange<Int>? = nil
     ) -> (label: String, target: Int)? {
-        guard let profile, let range = defaultRepRange(for: entry) else { return nil }
+        // Patch 512: prescribed range wins over the library
+        // default; either alone is enough for a target.
+        guard let profile,
+              let range = prescribedRange ?? entry.flatMap({ defaultRepRange(for: $0) })
+        else { return nil }
         // Patch 501.1: named mesoPhase, not phase — a local
         // `phase` shadows the global phase(startDate:today:)
         // function called below (compile error Dec 24, 2026).
@@ -9309,11 +9565,12 @@ struct LiveWorkoutView: View {
     /// completed working set last time (midpoint without
     /// history). Nil for exercises with no rep range
     /// (timed holds, cardio, functional, recovery).
-    private func repRangeSubline(for exercise: LoggedExercise, entry: ExerciseEntry?, previous: [LoggedSet], scaledBaselineBestReps: Int?, previousDate: Date?) -> String? {
-        guard let entry, let range = defaultRepRange(for: entry) else { return nil }
+    private func repRangeSubline(for exercise: LoggedExercise, entry: ExerciseEntry?, previous: [LoggedSet], scaledBaselineBestReps: Int?, previousDate: Date?, prescribedRange: ClosedRange<Int>? = nil) -> String? {
+        guard let range = prescribedRange ?? entry.flatMap({ defaultRepRange(for: $0) }) else { return nil }
         if let scaled = scaledRepTarget(
             entry: entry, scaledBaselineBestReps: scaledBaselineBestReps,
-            previous: previous, previousDate: previousDate) {
+            previous: previous, previousDate: previousDate,
+            prescribedRange: prescribedRange) {
             // Patch 268.2 (user Dec 16, 2026): no trailing
             // weight/% clause — it truncated to "· 100..."
             // on the card. The strip above already states
@@ -9379,7 +9636,7 @@ struct LiveWorkoutView: View {
     /// `applyEffort`), and the tick-only path is removed with
     /// the checkmark. This is a deliberate behaviour change
     /// toward the reference; it is flagged in the fix log.
-    private func setRowGrid(exerciseIndex: Int, setIndex: Int, previousSet: LoggedSet?, workingNumber: Int?, isPR: Bool, suggestion: (weight: Double, reps: Int, range: ClosedRange<Int>, aboveRange: Bool)?, ghostReps: Int? = nil, groupLetter: String?) -> some View {
+    private func setRowGrid(exerciseIndex: Int, setIndex: Int, previousSet: LoggedSet?, workingNumber: Int?, isPR: Bool, suggestion: (weight: Double, reps: Int, range: ClosedRange<Int>, aboveRange: Bool)?, ghostReps: Int? = nil, ghostWeight: Double? = nil, groupLetter: String?) -> some View {
         let set = exercises[exerciseIndex].sets[setIndex]
         let isDone = set.isComplete
         let isMutedType = set.type == .warmup || set.type == .deload
@@ -9458,15 +9715,12 @@ struct LiveWorkoutView: View {
                 holdTimeCell(exerciseIndex: exerciseIndex, setIndex: setIndex, runStart: isTimingThisRow ? holdTimerRun?.start : nil, previousSet: previousSet)
             } else {
                 Spacer(minLength: 0)
-                // Patch 420 (trap #4): deload weight % now
-                // scales the ghost load — it was displayed in
-                // Settings/summary but never applied.
-                setFieldCell(kind: .weight, exerciseIndex: exerciseIndex, setIndex: setIndex, ghost: previousSet.flatMap { prev in
-                    guard prev.weight > 0 else { return nil }
-                    let scaled = currentMesoPhase() == .deload
-                        ? prev.weight * (profile?.mesocycleDeloadWeightPct ?? 1)
-                        : prev.weight
-                    return displayWeight(scaled, isMetric: usesKilograms).cleanNumber
+                // Patch 420 (trap #4): deload weight % scales
+                // the ghost load. Patch 512: computed in
+                // `setRow` from the pre-deload baseline so
+                // it never compounds across the deload week.
+                setFieldCell(kind: .weight, exerciseIndex: exerciseIndex, setIndex: setIndex, ghost: ghostWeight.map {
+                    displayWeight($0, isMetric: usesKilograms).cleanNumber
                 })
                 suggestionArrow(direction: weightArrow, highlighted: showSuggestion)
                 Spacer(minLength: 0)
@@ -9476,7 +9730,7 @@ struct LiveWorkoutView: View {
                 setFieldCell(kind: .reps, exerciseIndex: exerciseIndex, setIndex: setIndex, ghost: ghostReps.map { String($0) } ?? previousSet.flatMap { $0.reps > 0 ? String($0.reps) : nil })
                 suggestionArrow(direction: repsArrow, highlighted: showSuggestion)
                 Spacer(minLength: 0)
-                effortCircleButton(exerciseIndex: exerciseIndex, setIndex: setIndex, previousSet: previousSet, ghostReps: ghostReps)
+                effortCircleButton(exerciseIndex: exerciseIndex, setIndex: setIndex, previousSet: previousSet, ghostReps: ghostReps, ghostWeight: ghostWeight)
             }
         }
         // Patch 275: set note is visible (was CSV-only).
@@ -9990,19 +10244,18 @@ struct LiveWorkoutView: View {
     /// effort class, defaulting to Max when done without a
     /// rating). Tapping opens the effort popup — it is the
     /// only completion control, matching the reference.
-    private func effortCircleButton(exerciseIndex: Int, setIndex: Int, previousSet: LoggedSet? = nil, ghostReps: Int? = nil) -> some View {
+    private func effortCircleButton(exerciseIndex: Int, setIndex: Int, previousSet: LoggedSet? = nil, ghostReps: Int? = nil, ghostWeight: Double? = nil) -> some View {
         let set = exercises[exerciseIndex].sets[setIndex]
         let isDone = set.isComplete
         return Button {
             closeLiveOverlays()
             effortExerciseIndex = exerciseIndex
             effortSetIndex = setIndex
-            effortGhostWeight = previousSet.flatMap { prev in
-                guard prev.weight > 0 else { return nil }
-                return currentMesoPhase() == .deload
-                    ? prev.weight * (profile?.mesocycleDeloadWeightPct ?? 1)
-                    : prev.weight
-            }
+            // Patch 512: same non-compounding deload ghost
+            // the weight field shows (see `setRow`) — the
+            // effort tick must not fill 64 where the field
+            // ghosted 80.
+            effortGhostWeight = ghostWeight
             // Patch 386: ticking accepts the weekly scaled
             // target in ramp/deload weeks, not last
             // session's reps (see `setRow`).
@@ -10080,7 +10333,7 @@ struct LiveWorkoutView: View {
         return PlatonMenuCard {
             PlatonMenuRow(title: "Form guide") {
                 liveMenuIndex = nil
-                if let entry = LiveExerciseLookup.byId[exercise.exerciseId] {
+                if let entry = LiveExerciseLookup.entry(forId: exercise.exerciseId) {
                     detailEntry = entry
                 } else {
                     showMissingFormGuide = true
@@ -10441,7 +10694,11 @@ struct LiveWorkoutView: View {
             historyCache.fingerprint = fingerprint
             historyCache.entries = [:]
         }
-        if let cached = historyCache.entries[exercise.exerciseId] {
+        // Patch 512: merged ids share one history — Low
+        // Incline Smith sessions count toward Smith Machine
+        // Incline Bench Press Previous/PRs and vice versa.
+        let canonicalId = ExerciseLibrary.canonicalExerciseId(exercise.exerciseId)
+        if let cached = historyCache.entries[canonicalId] {
             return cached
         }
         let currentDay = Calendar.current.startOfDay(for: date)
@@ -10492,6 +10749,7 @@ struct LiveWorkoutView: View {
         }()
         var baselineCandidates: [MesocycleScaledBaselineCandidate] = []
         var scaledBaselineBestReps: Int?
+        var scaledBaselineSets: [LoggedSet]?
         // Patch 502: the baseline settles only on a
         // non-deload candidate. A deload candidate alone
         // already yields an un-scaled fallback value, but
@@ -10502,7 +10760,7 @@ struct LiveWorkoutView: View {
             if previous != nil, note != nil,
                scaledBaselineContext == nil || scaledBaselineSettled { break }
             guard Calendar.current.startOfDay(for: session.date) <= currentDay else { continue }
-            guard let match = session.exercises.first(where: { $0.exerciseId == exercise.exerciseId }) else { continue }
+            guard let match = session.exercises.first(where: { ExerciseLibrary.canonicalExerciseId($0.exerciseId) == canonicalId }) else { continue }
             let completed = match.sets.filter(\.isComplete)
             // Patch 383/386: scaled baseline candidate —
             // completed working/drop sets from a session
@@ -10540,6 +10798,12 @@ struct LiveWorkoutView: View {
                     phase: candidatePhase, scalePct: candidateScalePct))
                 if candidatePhase != .deload {
                     scaledBaselineSettled = true
+                    // Patch 512: first non-deload candidate
+                    // is the usual performance — its sets
+                    // anchor the deload weight ghost.
+                    if scaledBaselineSets == nil {
+                        scaledBaselineSets = completed
+                    }
                 }
                 scaledBaselineBestReps = mesocycleScaledBaselineBestReps(
                     candidates: baselineCandidates, before: context.cutoff)
@@ -10561,8 +10825,9 @@ struct LiveWorkoutView: View {
             note: note,
             feedback: previousFeedback,
             scaledBaselineBestReps: scaledBaselineBestReps,
-            previousDate: previousDate)
-        historyCache.entries[exercise.exerciseId] = entry
+            previousDate: previousDate,
+            scaledBaselineSets: scaledBaselineSets)
+        historyCache.entries[canonicalId] = entry
         return entry
     }
 
@@ -10829,8 +11094,15 @@ struct LiveWorkoutView: View {
         }
         // Patch 264 (Patch 183/195 on success): the session is
         // saved, so the resumable snapshot clears and the rest
-        // Live Activity ends.
-        inProgressWorkoutJSON = ""
+        // Live Activity ends. Patch 512: only THIS workout's
+        // snapshot clears — finishing a Review must not
+        // delete a different in-progress workout's marker.
+        if let stored = decodeInProgressSnapshot(from: inProgressWorkoutJSON),
+           stored.matches(workoutName: workoutName, date: date,
+                          isAccessory: isAccessory,
+                          reviewedSessionDate: existingSession?.date) {
+            inProgressWorkoutJSON = ""
+        }
         RestLiveActivity.end()
         // Patch 438: no silent grouping sync at finish —
         // the save-scope ask already decided future sessions.
@@ -11045,7 +11317,7 @@ private struct SupersetPickerSheet: View {
     /// the `ExRowView` equipment subline.
     private func supersetRow(_ index: Int) -> some View {
         let exercise = exercises[index]
-        let entry = LiveExerciseLookup.byId[exercise.exerciseId]
+        let entry = LiveExerciseLookup.entry(forId: exercise.exerciseId)
         let muscle = entry?.primaryMuscles.first ?? entry?.group
         let setCount = exercise.sets.count
         let subline = muscle.map { "\($0.prefix(1).uppercased() + $0.dropFirst()) · \(setCount) \(setCount == 1 ? "set" : "sets")" } ?? "\(setCount) \(setCount == 1 ? "set" : "sets")"
@@ -12484,13 +12756,16 @@ func canonicalMuscleNames(for muscle: String) -> [String] {
 /// and secondary by one exercise contributes both weights
 /// (literal application of the rule).
 func dayTargetMuscleShares(exerciseIds: [String]) -> [(name: String, percent: Int, exerciseId: String)] {
-    let library = ExerciseLibrary.loadAll()
     var weights: [String: Double] = [:]
     var firstSeen: [String: Int] = [:]
     var firstExercise: [String: String] = [:]
     var order = 0
     for id in exerciseIds {
-        guard let entry = library.first(where: { $0.id == id }) else { continue }
+        // Patch 512: entry(forId:) — a removed/merged
+        // exercise in the day still counts toward the
+        // target-muscle shares instead of vanishing and
+        // inflating every remaining percentage.
+        guard let entry = ExerciseLibrary.entry(forId: id) else { continue }
         for (muscles, weight) in [(entry.primaryMuscles, 1.0), (entry.secondaryMuscles, 0.5)] {
             for muscle in muscles {
                 // Patch 143: normalize before accumulating, so
@@ -13314,7 +13589,10 @@ struct ExerciseBrowserView: View {
     private var swapCandidates: [(entry: ExerciseEntry, tier: Int)] {
         guard case .swap(let currentId, _) = mode else { return [] }
         let all = allEntries
-        guard let currentEntry = all.first(where: { $0.id == currentId }),
+        // Patch 512: the exercise being swapped OUT may be
+        // removed/merged — resolve it by id (candidates
+        // stay listed-only), or swapping it offered nothing.
+        guard let currentEntry = ExerciseLibrary.entry(forId: currentId),
               let primary = currentEntry.primaryMuscles.first else { return [] }
         let currentSecondaries = currentEntry.secondaryMuscles
         let parentMuscles = Set(currentEntry.primaryMuscles.map(normalizedParentMuscle))
@@ -13329,13 +13607,19 @@ struct ExerciseBrowserView: View {
                 if entry.group == currentEntry.group { return (entry, 2) }
                 return nil
             }
+            // Patch 512: score each candidate once, not
+            // twice per sort comparison.
+            .map { candidate in
+                (entry: candidate.entry, tier: candidate.tier,
+                 score: swapScore(for: candidate.entry, currentPrimary: primary,
+                                  currentSecondaries: currentSecondaries))
+            }
             .sorted { a, b in
                 if a.tier != b.tier { return a.tier < b.tier }
-                let scoreA = swapScore(for: a.entry, currentPrimary: primary, currentSecondaries: currentSecondaries)
-                let scoreB = swapScore(for: b.entry, currentPrimary: primary, currentSecondaries: currentSecondaries)
-                if scoreA != scoreB { return scoreA > scoreB }
+                if a.score != b.score { return a.score > b.score }
                 return a.entry.name.localizedCaseInsensitiveCompare(b.entry.name) == .orderedAscending
             }
+            .map { (entry: $0.entry, tier: $0.tier) }
     }
 
     private func swapScore(for candidate: ExerciseEntry, currentPrimary: String, currentSecondaries: [String]) -> Int {
@@ -13356,7 +13640,7 @@ struct ExerciseBrowserView: View {
     /// ("Chest"), for the empty copy.
     private var swapGroupName: String {
         guard case .swap(let currentId, _) = mode else { return "" }
-        return allEntries.first(where: { $0.id == currentId })?.group.capitalized ?? ""
+        return ExerciseLibrary.entry(forId: currentId)?.group.capitalized ?? ""
     }
 
     /// Patch 260: ranked suggestions (muscle tier +
@@ -13368,21 +13652,21 @@ struct ExerciseBrowserView: View {
         }
     }
 
-    private var recommendedCandidates: [ExerciseEntry] {
-        Array(rankedSuggestions.prefix(8)).map(\.entry)
-    }
-
-    private var otherCandidates: [ExerciseEntry] {
-        Array(rankedSuggestions.dropFirst(8)).map(\.entry)
-    }
-
-    private func swapReasons(for entry: ExerciseEntry) -> [String] {
-        rankedSuggestions.first { $0.entry.id == entry.id }?.reasons ?? []
+    /// Patch 512: reasons by exercise id, built once from
+    /// one ranked-suggestions pass. Each row used to call
+    /// `rankedSuggestions` itself — before the on-appear
+    /// computation landed that recomputed (and re-sorted)
+    /// the full candidate list per row on first render.
+    private func swapReasonsById(
+        from ranked: [SwapSuggestion]
+    ) -> [String: [String]] {
+        Dictionary(ranked.map { ($0.entry.id, $0.reasons) },
+                   uniquingKeysWith: { first, _ in first })
     }
 
     private func computeSwapSuggestions() {
         guard case .swap(let currentId, _) = mode,
-              let current = allEntries.first(where: { $0.id == currentId })
+              let current = ExerciseLibrary.entry(forId: currentId)
         else { return }
         let primary = current.primaryMuscles.first ?? ""
         swapResult = swapSuggestions(
@@ -13647,8 +13931,12 @@ struct ExerciseBrowserView: View {
     /// sheet's composition. An empty section is omitted
     /// entirely; both empty is the honest empty note.
     private var swapSections: some View {
-        let recommended = recommendedCandidates
-        let other = otherCandidates
+        // Patch 512: one ranked pass feeds both sections
+        // and every row's reason chips.
+        let ranked = rankedSuggestions
+        let recommended = Array(ranked.prefix(8)).map(\.entry)
+        let other = Array(ranked.dropFirst(8)).map(\.entry)
+        let reasonsById = swapReasonsById(from: ranked)
         return Group {
             if recommended.isEmpty && other.isEmpty {
                 PlatonEmptyState(message: "No other exercise in the library works the \(swapGroupName) group — nothing honest to recommend here.", compact: true, showsIcon: false)
@@ -13657,10 +13945,10 @@ struct ExerciseBrowserView: View {
             } else {
                 VStack(spacing: PlatonLayout.gap) {
                     if !recommended.isEmpty {
-                        sectionBlock(title: "Recommended alternatives", expanded: $recommendedExpanded, entries: recommended)
+                        sectionBlock(title: "Recommended alternatives", expanded: $recommendedExpanded, entries: recommended, swapReasonsById: reasonsById)
                     }
                     if !other.isEmpty {
-                        sectionBlock(title: "Other alternatives", expanded: $otherExpanded, entries: other)
+                        sectionBlock(title: "Other alternatives", expanded: $otherExpanded, entries: other, swapReasonsById: reasonsById)
                     }
                 }
                 .padding(.horizontal, horizontalPadding)
@@ -13669,7 +13957,7 @@ struct ExerciseBrowserView: View {
         }
     }
 
-    private func sectionBlock(title: String, expanded: Binding<Bool>, entries: [ExerciseEntry]) -> some View {
+    private func sectionBlock(title: String, expanded: Binding<Bool>, entries: [ExerciseEntry], swapReasonsById: [String: [String]] = [:]) -> some View {
         VStack(spacing: PlatonLayout.gapRow) {
             Button { expanded.wrappedValue.toggle() } label: {
                 HStack {
@@ -13687,7 +13975,7 @@ struct ExerciseBrowserView: View {
             .buttonStyle(.plain)
             if expanded.wrappedValue {
                 ForEach(entries, id: \.id) { entry in
-                    entryRow(entry)
+                    entryRow(entry, swapReasonsById: swapReasonsById)
                 }
             }
         }
@@ -13732,7 +14020,12 @@ struct ExerciseBrowserView: View {
     }
 
     private func cardList(_ entries: [ExerciseEntry], emptyText: String = "No exercises match that search.") -> some View {
-        Group {
+        // Patch 512: one ranked pass per list, not per row.
+        let reasonsById: [String: [String]] = {
+            if case .swap = mode { return swapReasonsById(from: rankedSuggestions) }
+            return [:]
+        }()
+        return Group {
             if entries.isEmpty {
                 PlatonEmptyState(message: emptyText, compact: true, showsIcon: false)
                     .padding(.horizontal, horizontalPadding)
@@ -13740,7 +14033,7 @@ struct ExerciseBrowserView: View {
             } else {
                 LazyVStack(spacing: PlatonLayout.gapRow) {
                     ForEach(entries, id: \.id) { entry in
-                        entryRow(entry)
+                        entryRow(entry, swapReasonsById: reasonsById)
                     }
                 }
                 .padding(.horizontal, horizontalPadding)
@@ -13753,7 +14046,7 @@ struct ExerciseBrowserView: View {
     /// rows open the detail; pick rows select (disabled + 
     /// "Added" once listed); swap rows show the name only.
     @ViewBuilder
-    private func entryRow(_ entry: ExerciseEntry) -> some View {
+    private func entryRow(_ entry: ExerciseEntry, swapReasonsById: [String: [String]] = [:]) -> some View {
         switch mode {
         case .browse:
             Button { selectedEntry = entry } label: {
@@ -13770,7 +14063,7 @@ struct ExerciseBrowserView: View {
         case .swap:
             Button { onSelect?(entry) } label: {
                 ExRowView(entry: entry, hideSubline: true,
-                          reasonChips: swapReasons(for: entry))
+                          reasonChips: swapReasonsById[entry.id] ?? [])
             }
             .buttonStyle(.plain)
         }

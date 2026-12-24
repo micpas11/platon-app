@@ -90,6 +90,11 @@ struct CheckInFlowView: View {
     /// the recommendation; only an actual save exits.
     @State private var manualTargetsSaved = false
     @State private var showSaveFailed = false
+    /// Patch 513: Accept could not price macros (no trend
+    /// weight) — nothing applied, nothing recorded, the
+    /// check-in stays due, and the dialog names the
+    /// missing input instead of consuming the week.
+    @State private var showMissingTrendWeight = false
     @State private var showConfidenceInfo = false
     /// Patch 284: visual prompt dismissed for this flow only;
     /// it returns next check-in if still due.
@@ -807,7 +812,19 @@ struct CheckInFlowView: View {
         }
         .platonInstantTransition(value: showManualTargets) // Patch 324
         .overlay {
-            if showSaveFailed {
+            if showMissingTrendWeight {
+                PlatonPopDialog(title: "Not enough weigh-ins yet", onClose: { showMissingTrendWeight = false }) {
+                    VStack(alignment: .leading, spacing: 0) {
+                        Text("Your new target can't be priced without a weight trend — log weigh-ins on at least 3 days in the last week, then check in again. Nothing was changed and this check-in stays due.")
+                            .font(.system(size: PlatonType.body))
+                            .lineSpacing(PlatonType.body * 0.55)
+                            .padding(.top, 8)
+                        Button("OK") { showMissingTrendWeight = false }
+                            .platonPopStart()
+                            .padding(.top, 11)
+                    }
+                }
+            } else if showSaveFailed {
                 PlatonPopDialog(title: "Could not save", onClose: { showSaveFailed = false }) {
                     VStack(alignment: .leading, spacing: 0) {
                         Text("Your check-in could not be saved, so nothing was recorded. Try again.")
@@ -1247,14 +1264,38 @@ struct CheckInFlowView: View {
 
     // MARK: - Recording and applying (user confirms every change)
 
+    /// Patch 513: what actually happened to the target,
+    /// marked in the stored verdict (the Patch 206 F193
+    /// pattern, completed) so history never has to guess
+    /// the outcome from the recommendation. Before, only
+    /// accepted/manual were marked: a kept target recorded
+    /// the recommendation verdict with no change, and
+    /// history displayed the recommendation amount as the
+    /// outcome.
+    private enum CheckInOutcome {
+        case accepted
+        case kept
+        case manual
+        case notChanged
+
+        var verdictSuffix: String {
+            switch self {
+            case .accepted: return " Accepted — target updated."
+            case .kept: return " Kept current target."
+            case .manual: return " Manual target saved."
+            case .notChanged: return " Target not changed."
+            }
+        }
+    }
+
     /// Records this week's check-in with the same-week upsert
     /// CheckInPage uses, then exits the flow. Recording alone
     /// never changes a target.
-    private func recordAndDismiss(appliedChange: Int?) {
+    private func recordAndDismiss(appliedChange: Int?, outcome: CheckInOutcome) {
         guard profile != nil else { return }
         // Patch 295: a failed save stays on screen with a
         // plain message instead of dismissing as if saved.
-        if recordCheckIn(appliedChange: appliedChange) {
+        if recordCheckIn(appliedChange: appliedChange, outcome: outcome) {
             dismiss()
         } else {
             showSaveFailed = true
@@ -1262,17 +1303,13 @@ struct CheckInFlowView: View {
     }
 
     @discardableResult
-    private func recordCheckIn(appliedChange: Int?, accepted: Bool = false, manual: Bool = false) -> Bool {
+    private func recordCheckIn(appliedChange: Int?, outcome: CheckInOutcome) -> Bool {
         guard let profile else { return false }
         // Patch 255 (rec 3): record against the DUE week, so a
         // late check-in clears the row it came from.
         let weekStart = recordWeekStart ?? Calendar.current.startOfWeek(for: Date(), weekStart: profile.weekStart)
-        // Patch 206 (F193): an accepted recommendation is marked
-        // in the stored verdict so history can truthfully read
-        // "applied" instead of "not applied automatically".
         let storedVerdict = (verdictText ?? "No verdict yet")
-            + (accepted ? " Accepted — target updated." : "")
-            + (manual ? " Manual target saved." : "")
+            + outcome.verdictSuffix
         if let existing = storedCheckIns.first(where: { $0.weekStartDate.isSameDay(as: weekStart) }) {
             existing.verdict = storedVerdict
             existing.appliedCalorieChange = appliedChange
@@ -1307,7 +1344,9 @@ struct CheckInFlowView: View {
     /// records, and rolls the fields back if the save fails
     /// (Patch 343: a failed save previously left the mutated
     /// target in the context for a later save to persist).
-    private func applyCentreAndRecord(centre: Int, appliedChange: Int?) {
+    private func applyCentreAndRecord(
+        centre: Int, appliedChange: Int?, outcome: CheckInOutcome
+    ) {
         // Patch 462: accepting the final transition step ends
         // the transition in the same save; a failed save rolls
         // the plan back with the target fields.
@@ -1330,7 +1369,7 @@ struct CheckInFlowView: View {
                 profile.transitionOriginGoalRaw = nil
                 profile.transitionStartedAt = nil
                 profile.transitionDestinationCentre = nil
-                if recordCheckIn(appliedChange: appliedChange, accepted: appliedChange != nil) {
+                if recordCheckIn(appliedChange: appliedChange, outcome: outcome) {
                     dismiss()
                 } else {
                     profile.transitionOriginGoalRaw = priorTransition.0
@@ -1339,15 +1378,20 @@ struct CheckInFlowView: View {
                     showSaveFailed = true
                 }
             } else {
-                recordAndDismiss(appliedChange: appliedChange)
+                recordAndDismiss(appliedChange: appliedChange, outcome: outcome)
             }
             return
         }
         guard let profile, let macros = recommendedMacros(centre: centre) else {
             // Patch 443: no trend weight to price macros means
             // the centre was NOT applied — never record a delta
-            // that never happened.
-            recordAndDismiss(appliedChange: nil)
+            // that never happened. Patch 513: do not record
+            // at all — recording consumed the week (the row
+            // cleared, history showed the recommendation)
+            // while the target never moved. Stay in the flow
+            // naming the missing input; the check-in stays
+            // due until it can actually apply.
+            showMissingTrendWeight = true
             return
         }
         let prior = (profile.customCalorieCenter, profile.customProteinTop,
@@ -1364,7 +1408,7 @@ struct CheckInFlowView: View {
             profile.transitionStartedAt = nil
             profile.transitionDestinationCentre = nil
         }
-        if recordCheckIn(appliedChange: appliedChange, accepted: appliedChange != nil) {
+        if recordCheckIn(appliedChange: appliedChange, outcome: outcome) {
             dismiss()
         } else {
             profile.customCalorieCenter = prior.0
@@ -1384,7 +1428,8 @@ struct CheckInFlowView: View {
     /// when goal/pace/activity changes (Patch 343).
     private func acceptRecommendation() {
         guard let target = newCentre else { return }
-        applyCentreAndRecord(centre: target, appliedChange: appliedDelta)
+        applyCentreAndRecord(
+            centre: target, appliedChange: appliedDelta, outcome: .accepted)
     }
 
     /// Patch 343: "Keep" now actually keeps — the current
@@ -1393,13 +1438,22 @@ struct CheckInFlowView: View {
     /// (or a goal change) re-baselines it.
     private func keepCurrentTarget() {
         guard let current = currentCentreInt else {
-            recordAndDismiss(appliedChange: nil)
+            // Patch 513: record the actual outcome — target
+            // not changed, zero change — never a bare
+            // recommendation history can misread.
+            recordAndDismiss(appliedChange: 0, outcome: .notChanged)
             return
         }
         // Patch 443: Keep never pins a sub-floor centre — the
         // floored centre is what gets pinned (Patch 420 floor).
         let floored = min(max(current, recommendedCalorieFloor(sex: profile?.sex)), 8000)
-        applyCentreAndRecord(centre: floored, appliedChange: floored == current ? nil : floored - current)
+        // Patch 513: kept records its actual change (0, or
+        // the floor raise) with the kept outcome, so
+        // history shows the outcome, not the suggestion.
+        applyCentreAndRecord(
+            centre: floored,
+            appliedChange: floored - current,
+            outcome: .kept)
     }
 
     /// Patch 255 (rec 6): opening the manual editor records
@@ -1428,9 +1482,22 @@ struct CheckInFlowView: View {
         profile?.transitionOriginGoalRaw = nil
         profile?.transitionStartedAt = nil
         profile?.transitionDestinationCentre = nil
+        // Patch 513: record the manual target's ACTUAL
+        // change — the centre the editor just saved minus
+        // the centre the recommendation moved from — not
+        // nil, which made history display the
+        // recommendation amount as the outcome. Nil only
+        // when either centre is unknown (history then shows
+        // no number, never the recommendation).
+        let manualDelta: Int? = {
+            guard let saved = profile?.customCalorieCenter,
+                  saved.isFinite, let current = currentCentreInt
+            else { return nil }
+            return Int(saved.rounded()) - current
+        }()
         // Patch 331: a failed record must say so, not dismiss
         // as if recorded.
-        if recordCheckIn(appliedChange: nil, manual: true) {
+        if recordCheckIn(appliedChange: manualDelta, outcome: .manual) {
             manualRecorded = true
         } else {
             profile?.transitionOriginGoalRaw = priorTransition.0

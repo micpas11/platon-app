@@ -1206,7 +1206,12 @@ struct NutritionView: View {
             // tap, no search sheet, no confirm. The pill
             // disappears the moment the meal has anything in
             // it, so it can never stack duplicates.
-            if mealEntries.isEmpty, !previousEntries.isEmpty {
+            // Patch 518: the pill is section content, so it
+            // only shows while the meal is expanded — a
+            // collapsed empty meal (Dinner, chevron down)
+            // showed the pill anyway, so the row never
+            // actually collapsed. Expanding brings it back.
+            if isExpanded, mealEntries.isEmpty, !previousEntries.isEmpty {
                 repeatMealRow(meal, previousEntries: previousEntries, dayLabel: previousDayLabel)
             }
             // Patch 415: expanded-but-empty with a repeat pill
@@ -1815,6 +1820,13 @@ private struct CmDayButtonStyle: ButtonStyle {
 private struct CopyMealsPage: View {
     var destinationDate: Date
     var allEntries: [FoodEntry]
+    /// Patch 516: entries grouped by day ONCE. Every
+    /// calendar cell, the source-day note, Copy gating
+    /// and each meal row used to rescan the full food
+    /// history (~42 scans per render); they now read
+    /// this grouping. Grouping preserves each day's
+    /// entry order, so the rows are identical.
+    private let entriesByDay: [Date: [FoodEntry]]
     var onCopy: (_ sourceDate: Date, _ meals: Set<Meal>) -> Bool
     @Environment(\.dismiss) private var dismiss
 
@@ -1828,6 +1840,7 @@ private struct CopyMealsPage: View {
     init(destinationDate: Date, allEntries: [FoodEntry], onCopy: @escaping (_ sourceDate: Date, _ meals: Set<Meal>) -> Bool) {
         self.destinationDate = destinationDate
         self.allEntries = allEntries
+        self.entriesByDay = Dictionary(grouping: allEntries) { $0.date.dayStart }
         self.onCopy = onCopy
         _sourceDate = State(initialValue: Calendar.current.date(byAdding: .day, value: -1, to: destinationDate) ?? destinationDate)
         _viewedMonth = State(initialValue: Calendar.current.date(from: Calendar.current.dateComponents([.year, .month], from: destinationDate)) ?? destinationDate)
@@ -1841,7 +1854,7 @@ private struct CopyMealsPage: View {
     }
 
     private func entries(on day: Date) -> [FoodEntry] {
-        allEntries.filter { $0.date.isSameDay(as: day) }
+        entriesByDay[day.dayStart] ?? []
     }
 
     private func entries(for meal: Meal, on day: Date) -> [FoodEntry] {

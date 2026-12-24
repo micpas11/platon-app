@@ -92,7 +92,19 @@ struct ExportView: View {
     /// Patch 424: user-defaults row count cached in state.
     /// Computing it in `exportSections` built and re-parsed
     /// the whole user-defaults CSV on every body pass.
-    @State private var cachedUserDefaultsRowCount: Int?
+    /// Patch 514: every derived row count is cached the
+    /// same way (workouts/tape/saved meals/programs/
+    /// recipes/daily check-ins/cycle starts/user
+    /// defaults), keyed by filename — each body pass used
+    /// to re-walk all sessions x exercises x sets and
+    /// re-decode the daily check-in history just to redraw
+    /// counts after a selection tap. Refreshed on appear,
+    /// when any table's row count changes, after an
+    /// import applies, and on a quarantine notice. The
+    /// Patch 424 refresh was wired only to the quarantine
+    /// notification, so the user-defaults count read 0 on
+    /// every ordinary visit.
+    @State private var cachedRowCounts: [String: Int] = [:]
 
     /// Patch 103: selected section filenames for multi-select
     /// export. A row tap toggles membership; Export All selects
@@ -407,9 +419,16 @@ struct ExportView: View {
         // appear and whenever a blob is quarantined while
         // this page is up.
         .onAppear { hostOnAppear() }
+        // Patch 514: refresh cached row counts when any
+        // table grows/shrinks while the page is up (an
+        // import, a background save). The signature is
+        // table counts only — cheap per body pass.
+        .onChange(of: rowCountSignature) { _, _ in
+            refreshRowCounts()
+        }
         .onReceive(NotificationCenter.default.publisher(for: .platonBlobQuarantined)) { _ in
             quarantineNotice = BlobQuarantine.userMessage
-        refreshUserDefaultsRowCount() // Patch 424
+            refreshRowCounts()
         }
         // Patch 304.8: leaving mid-import cancels it — the
         // unsaved changes roll back and autosave is restored.
@@ -473,6 +492,10 @@ struct ExportView: View {
 
     private func hostOnAppear() {
         quarantineNotice = BlobQuarantine.userMessage
+        // Patch 514: counts refresh on EVERY appear — the
+        // Patch 424 refresh only ran on a quarantine
+        // notification, leaving user-defaults at 0.
+        refreshRowCounts()
         // Patch 304.3: the root host opens the picker
         // itself once the cover has settled, so the
         // user lands straight in Files. The picker is
@@ -535,12 +558,13 @@ struct ExportView: View {
     /// snapshot entry / program row / ingredient, plus a
     /// placeholder row for an empty one), and tape rows count
     /// one placeholder row per tape-less photo/tape set.
-    private var exportSections: [ExportSection] {
-        // Patch 376: the Cycle starts section follows the
-        // female-only gate — hidden for a male/unset profile,
-        // unless starts were actually logged earlier, because
-        // hiding a user's own data from export would trap it.
-        // Export All still carries the file either way.
+    /// Patch 514: the sections Export All carries — every
+    /// section, cycle starts included, matching the page
+    /// copy ("one CSV file with every section") and the
+    /// Patch 376 comment. Before, Export All used the
+    /// visible-rows list, so a male/unset profile's merged
+    /// file silently omitted cycle-starts.csv.
+    private var allExportSections: [ExportSection] {
         let sections: [ExportSection] = [
             ExportSection(name: "Weigh-ins", filename: "weigh-ins.csv", rowCount: weighIns.count) {
                 CSVExportService.weighInsCSV(weighIns)
@@ -548,13 +572,13 @@ struct ExportView: View {
             ExportSection(name: "Food entries", filename: "food-entries.csv", rowCount: foodEntries.count) {
                 CSVExportService.foodEntriesCSV(foodEntries)
             },
-            ExportSection(name: "Workouts", filename: "workouts.csv", rowCount: workoutRowCount) {
+            ExportSection(name: "Workouts", filename: "workouts.csv", rowCount: cachedRowCounts["workouts.csv"] ?? workoutRowCount) {
                 CSVExportService.workoutsCSV(sessions)
             },
             ExportSection(name: "Hydration", filename: "hydration.csv", rowCount: hydrationEntries.count) {
                 CSVExportService.hydrationCSV(hydrationEntries)
             },
-            ExportSection(name: "Tape measurements", filename: "tape-measurements.csv", rowCount: tapeRowCount) {
+            ExportSection(name: "Tape measurements", filename: "tape-measurements.csv", rowCount: cachedRowCounts["tape-measurements.csv"] ?? tapeRowCount) {
                 CSVExportService.tapeCSV(photoSets)
             },
             ExportSection(name: "Activities", filename: "activities.csv", rowCount: activities.count) {
@@ -563,10 +587,10 @@ struct ExportView: View {
             ExportSection(name: "Check-ins", filename: "check-ins.csv", rowCount: checkIns.count) {
                 CSVExportService.checkInsCSV(checkIns)
             },
-            ExportSection(name: "Daily check-ins", filename: CSVExportService.dailyCheckInsFilename, rowCount: dailyCheckInHistory(from: dailyCheckInHistoryRaw).count) {
+            ExportSection(name: "Daily check-ins", filename: CSVExportService.dailyCheckInsFilename, rowCount: cachedRowCounts[CSVExportService.dailyCheckInsFilename] ?? dailyCheckInHistory(from: dailyCheckInHistoryRaw).count) {
                 CSVExportService.dailyCheckInsCSV(dailyCheckInHistory(from: dailyCheckInHistoryRaw))
             },
-            ExportSection(name: "Cycle starts", filename: "cycle-starts.csv", rowCount: cycleStates.flatMap { $0.periodStarts }.count) {
+            ExportSection(name: "Cycle starts", filename: "cycle-starts.csv", rowCount: cachedRowCounts["cycle-starts.csv"] ?? cycleStates.flatMap { $0.periodStarts }.count) {
                 CSVExportService.cycleStartsCSV(cycleStates)
             },
             ExportSection(name: "Profile & targets", filename: "profile-targets.csv", rowCount: profiles.count) {
@@ -575,10 +599,10 @@ struct ExportView: View {
             ExportSection(name: "Custom foods", filename: "custom-foods.csv", rowCount: customFoods.count) {
                 CSVExportService.customFoodsCSV(customFoods)
             },
-            ExportSection(name: "Saved meals", filename: "saved-meals.csv", rowCount: savedMealRowCount) {
+            ExportSection(name: "Saved meals", filename: "saved-meals.csv", rowCount: cachedRowCounts["saved-meals.csv"] ?? savedMealRowCount) {
                 CSVExportService.savedMealsCSV(savedMeals)
             },
-            ExportSection(name: "Training programs", filename: "training-programs.csv", rowCount: programRowCount) {
+            ExportSection(name: "Training programs", filename: "training-programs.csv", rowCount: cachedRowCounts["training-programs.csv"] ?? programRowCount) {
                 CSVExportService.trainingProgramsCSV(trainingPrograms)
             },
             ExportSection(name: "Favorite foods", filename: "favorite-foods.csv", rowCount: favoriteFoods.count) {
@@ -587,7 +611,7 @@ struct ExportView: View {
             ExportSection(name: "Custom drinks", filename: "custom-drinks.csv", rowCount: customDrinks.count) {
                 CSVExportService.customDrinksCSV(customDrinks)
             },
-            ExportSection(name: "Recipes", filename: "recipes.csv", rowCount: recipeRowCount) {
+            ExportSection(name: "Recipes", filename: "recipes.csv", rowCount: cachedRowCounts["recipes.csv"] ?? recipeRowCount) {
                 CSVExportService.recipesCSV(recipes)
             },
             // Patch 100: DEXA results.
@@ -611,23 +635,67 @@ struct ExportView: View {
                 CSVExportService.userDefaultsCSV()
             },
         ]
+        return sections
+    }
+
+    /// The rows shown for selection. Patch 376: the Cycle
+    /// starts row follows the female-only gate — hidden
+    /// for a male/unset profile, unless starts were
+    /// actually logged earlier, because hiding a user's
+    /// own data from export would trap it. Export All
+    /// (shareMergedExport) uses `allExportSections`, so
+    /// the file carries the section either way; only the
+    /// selectable row is gated.
+    private var exportSections: [ExportSection] {
         let cycleVisible = cycleTrackingAvailable(sex: profiles.first?.sex)
             || !cycleStates.flatMap { $0.periodStarts }.isEmpty
-        return cycleVisible ? sections
-            : sections.filter { $0.filename != "cycle-starts.csv" }
+        return cycleVisible ? allExportSections
+            : allExportSections.filter { $0.filename != "cycle-starts.csv" }
     }
 
     /// Data rows in user-defaults.csv (header excluded).
     private var userDefaultsRowCount: Int {
         // Patch 295: parse, don't count lines — quoted
-        // values may contain newlines. Patch 424: cached;
-        // refreshed on appear (see `refreshUserDefaultsRowCount`).
-        cachedUserDefaultsRowCount ?? 0
+        // values may contain newlines. Patch 424/514:
+        // cached in `cachedRowCounts`; refreshed on
+        // appear (see `refreshRowCounts`).
+        cachedRowCounts[CSVExportService.userDefaultsFilename] ?? 0
     }
 
-    private func refreshUserDefaultsRowCount() {
-        cachedUserDefaultsRowCount =
-            (try? CSVImportService.parseRows(CSVExportService.userDefaultsCSV()).count) ?? 0
+    /// Patch 514: cheap change signature for the cached
+    /// row counts — table counts plus the daily check-in
+    /// raw string. A same-count edit made while this page
+    /// is up cannot happen (the page is the top surface;
+    /// imports refresh explicitly after applying).
+    private var rowCountSignature: String {
+        [weighIns.count, foodEntries.count, sessions.count,
+         hydrationEntries.count, photoSets.count, activities.count,
+         checkIns.count, cycleStates.count, profiles.count,
+         customFoods.count, savedMeals.count, trainingPrograms.count,
+         favoriteFoods.count, customDrinks.count, recipes.count,
+         dexaResults.count, stepEntries.count,
+         dayPlanAdditions.count, dayPlanNames.count]
+            .map(String.init).joined(separator: "|")
+            + "#" + dailyCheckInHistoryRaw
+    }
+
+    /// Patch 514: recompute every derived row count once
+    /// and cache it. The user-defaults count still parses
+    /// the built CSV (Patch 295: quoted values may contain
+    /// newlines) — once per refresh, not per body pass.
+    private func refreshRowCounts() {
+        cachedRowCounts = [
+            "workouts.csv": workoutRowCount,
+            "tape-measurements.csv": tapeRowCount,
+            CSVExportService.dailyCheckInsFilename:
+                dailyCheckInHistory(from: dailyCheckInHistoryRaw).count,
+            "cycle-starts.csv": cycleStates.flatMap { $0.periodStarts }.count,
+            "saved-meals.csv": savedMealRowCount,
+            "training-programs.csv": programRowCount,
+            "recipes.csv": recipeRowCount,
+            CSVExportService.userDefaultsFilename:
+                (try? CSVImportService.parseRows(CSVExportService.userDefaultsCSV()).count) ?? 0,
+        ]
     }
 
     private var tapeRowCount: Int {
@@ -771,7 +839,10 @@ struct ExportView: View {
             await Task.yield()
             // Patch 377: sections (and their row counts)
             // computed once, not twice.
-            let allSections = exportSections
+            // Patch 514: Export All carries EVERY section
+            // (cycle starts included even when its row is
+            // gated off the page) — see allExportSections.
+            let allSections = allExportSections
             let files: [(filename: String, csv: String)] = allSections.map {
                 ($0.filename, $0.buildCSV())
             }
@@ -991,7 +1062,28 @@ struct ExportView: View {
         var dayPlanNames: [DayPlanName]
         /// Patch 206 (F183): prepared UserDefaults merges,
         /// applied only after the model save succeeds.
+        /// Patch 514: at most ONE entry — the merge
+        /// prepared from every user-defaults section picked
+        /// so far, in pick order (see importRows).
         var pendingDefaults: [CSVImportService.UserDefaultsImport] = []
+        /// Patch 514: every user-defaults row picked so
+        /// far, accumulated so a second section prepares
+        /// against the first section's merge instead of
+        /// against pre-import defaults (which clobbered
+        /// the first section's custom units, last-used
+        /// servings, favorite drinks, live-food cache and
+        /// custom exercises when both applied).
+        var pendingDefaultsRows: [[String: String]] = []
+        /// Patch 514: cumulative counts of the accumulated
+        /// rows, so each section reports only its own
+        /// marginal added/updated/skipped.
+        var pendingDefaultsCounts = CSVImportService.ImportCounts()
+        /// Patch 514: the pick carried weigh-in reminder
+        /// settings — after applying, the scheduled
+        /// reminder is re-synced/cancelled from the
+        /// imported values (importing "off" used to leave
+        /// the old reminder firing forever).
+        var importedReminderSettings = false
         /// Patch 275: prepared daily check-in merges, applied
         /// only after the model save succeeds.
         var pendingDailyCheckIns: [CSVImportService.DailyCheckInImport] = []
@@ -1101,9 +1193,31 @@ struct ExportView: View {
         case CSVExportService.userDefaultsFilename:
             // Patch 206 (F183/W6-11): prepare only — apply()
             // runs after the model save succeeds (importFiles).
-            let prepared = CSVImportService.prepareUserDefaultsImport(rows)
-            state.pendingDefaults.append(prepared)
-            return prepared.counts
+            // Patch 514: accumulate rows across sections
+            // and re-prepare the whole merge, replacing the
+            // pending one — the same chaining daily
+            // check-ins already had. Preparing each section
+            // against pre-import defaults and applying both
+            // made the second overwrite the first's merge.
+            // The accumulated rows are a prefix of the new
+            // preparation, so the count delta is exactly
+            // this section's contribution.
+            state.pendingDefaultsRows += rows
+            if rows.contains(where: { row in
+                (row["kind"] ?? "").trimmingCharacters(in: .whitespacesAndNewlines) == "app_storage"
+                    && (row["key"] == "platon.weighInReminderEnabled"
+                        || row["key"] == "platon.weighInReminderMinutes")
+            }) {
+                state.importedReminderSettings = true
+            }
+            let prepared = CSVImportService.prepareUserDefaultsImport(state.pendingDefaultsRows)
+            var delta = CSVImportService.ImportCounts()
+            delta.inserted = prepared.counts.inserted - state.pendingDefaultsCounts.inserted
+            delta.updated = prepared.counts.updated - state.pendingDefaultsCounts.updated
+            delta.skipped = prepared.counts.skipped - state.pendingDefaultsCounts.skipped
+            state.pendingDefaultsCounts = prepared.counts
+            state.pendingDefaults = [prepared]
+            return delta
         default:
             return nil
         }
@@ -1522,6 +1636,28 @@ struct ExportView: View {
             if saveError == nil {
                 for defaults in state.pendingDefaults { defaults.apply() }
                 for daily in state.pendingDailyCheckIns { daily.apply() }
+                // Patch 514: imported reminder settings take
+                // effect now, not at next foreground — and
+                // importing "off" cancels the pending
+                // reminder instead of leaving it firing.
+                // No permission prompt during import: an
+                // imported "on" schedules only if permission
+                // was already granted (the Dashboard toggle
+                // remains the prompting path), matching
+                // reassertFromStoredValues.
+                if state.importedReminderSettings {
+                    let defaults = UserDefaults.standard
+                    if defaults.bool(forKey: "platon.weighInReminderEnabled") {
+                        let minutes = (defaults.object(forKey: "platon.weighInReminderMinutes") as? Int) ?? 420
+                        Task { await WeighInReminderService.sync(
+                            enabled: true, minutes: minutes,
+                            requestPermissionIfNeeded: false) }
+                    } else {
+                        WeighInReminderService.cancelReminder()
+                    }
+                }
+                // Patch 514: counts reflect the import.
+                refreshRowCounts()
                 importSummaryText = allLines.joined(separator: "\n")
                 showImportSummary = true
             } else if let saveError {

@@ -842,12 +842,18 @@ struct ProgressView: View {
                         .padding(.vertical, PlatonLayout.gap)
                     checkInEvidence(record)
                     HStack(spacing: 8) {
-                        if let change = record.appliedCalorieChange, change != 0 {
-                            let applied = record.verdict.contains("Accepted — target updated")
-                            Label(applied ? "Applied to target" : "Suggested, not applied",
-                                  systemImage: applied ? "checkmark.circle.fill" : "lightbulb")
+                        // Patch 513: the label names the actual
+                        // outcome. An accepted record whose
+                        // stored change no longer matches the
+                        // verdict amount was edited after the
+                        // fact — say so instead of still
+                        // claiming the edited number was
+                        // applied. Kept/manual outcomes show
+                        // even at a zero change.
+                        if let outcome = checkInOutcomeLabel(record) {
+                            Label(outcome.text, systemImage: outcome.icon)
                                 .font(.system(size: PlatonType.footnote, weight: .semibold))
-                                .foregroundStyle(applied ? PlatonColor.volt : PlatonColor.muted)
+                                .foregroundStyle(outcome.applied ? PlatonColor.volt : PlatonColor.muted)
                         }
                         Spacer()
                         Button { editingCheckInRecord = record; path.append(.checkIn) } label: {
@@ -874,16 +880,73 @@ struct ProgressView: View {
         }
     }
 
-    /// The calorie step for the row's big number: the stored
-    /// change when present, else the number inside the verdict
-    /// ("Decrease calories by 300 cal/day."). Nil = keep /
-    /// no verdict, no number shown.
-    private func checkInDelta(_ record: CheckInRecord) -> Int? {
-        if let change = record.appliedCalorieChange { return change }
+    /// The signed amount inside the verdict text
+    /// ("Decrease calories by 300 cal/day."), nil when the
+    /// verdict names no step.
+    private func checkInVerdictAmount(_ record: CheckInRecord) -> Int? {
         let digits = record.verdict.filter { $0.isNumber }
         guard let amount = Int(digits), amount > 0 else { return nil }
         if record.verdict.hasPrefix("Decrease") { return -amount }
         if record.verdict.hasPrefix("Increase") { return amount }
+        return nil
+    }
+
+    /// Patch 513: true when the verdict carries a recorded
+    /// outcome (accepted / kept / manual / not changed), so
+    /// the recommendation amount must never stand in for
+    /// what actually happened.
+    private func checkInHasOutcome(_ record: CheckInRecord) -> Bool {
+        record.verdict.contains("Accepted — target updated")
+            || record.verdict.contains("Kept current target")
+            || record.verdict.contains("Manual target saved")
+            || record.verdict.contains("Target not changed")
+    }
+
+    /// The calorie step for the row's big number: the stored
+    /// actual change when present. Patch 513: a record with
+    /// a recorded outcome but no stored change shows NO
+    /// number — the old fallback re-read the recommendation
+    /// out of the verdict, so a kept +10 or a manual +300
+    /// after a +100 recommendation displayed the
+    /// recommendation as if it were the outcome. Only a
+    /// suggestion-only record (no outcome) falls back to
+    /// the verdict amount, labelled suggested below.
+    private func checkInDelta(_ record: CheckInRecord) -> Int? {
+        if let change = record.appliedCalorieChange { return change }
+        guard !checkInHasOutcome(record) else { return nil }
+        return checkInVerdictAmount(record)
+    }
+
+    /// Patch 513: the expanded row's outcome label, naming
+    /// what actually happened to the target.
+    private func checkInOutcomeLabel(
+        _ record: CheckInRecord
+    ) -> (text: String, icon: String, applied: Bool)? {
+        let change = record.appliedCalorieChange
+        if record.verdict.contains("Accepted — target updated") {
+            if let change, let amount = checkInVerdictAmount(record),
+               change != amount {
+                let sign = amount > 0 ? "+" : "−"
+                return ("Edited after applying — originally \(sign)\(abs(amount)) Cal/day",
+                        "pencil.circle", false)
+            }
+            return ("Applied to target", "checkmark.circle.fill", true)
+        }
+        if record.verdict.contains("Manual target saved") {
+            return ("Manual target saved", "slider.horizontal.3", true)
+        }
+        if record.verdict.contains("Kept current target") {
+            if let change, change != 0 {
+                return ("Applied to target", "checkmark.circle.fill", true)
+            }
+            return ("Kept current target", "equal.circle.fill", false)
+        }
+        if record.verdict.contains("Target not changed") {
+            return ("Target not changed", "equal.circle.fill", false)
+        }
+        if let change, change != 0 {
+            return ("Suggested, not applied", "lightbulb", false)
+        }
         return nil
     }
 
@@ -1105,14 +1168,20 @@ struct ProgressView: View {
     /// moved to the Weight destination page. The chart itself is
     /// `WeightChartView` (card mode), shared with the destination.
     private var weightSection: some View {
-        VStack(alignment: .leading, spacing: PlatonLayout.gap) {
+        // Patch 513: overall computed once per pass; the
+        // weekly box derives from it (it used to recompute
+        // the whole overall change inside itself).
+        let overall = weightOverallChange(weighIns: weighIns, range: weightRange)
+        return VStack(alignment: .leading, spacing: PlatonLayout.gap) {
             // Patch 316: Overall/Weekly change boxes above
             // the chart, old simple style, following the
             // selected range — same shared numbers as the
             // header pill (14d) and the destination page.
             WeightMiniCardsView(
-                overallChange: weightOverallChange(weighIns: weighIns, range: weightRange),
-                weeklyDelta: weightWeeklyChange(weighIns: weighIns, range: weightRange),
+                overallChange: overall,
+                weeklyDelta: weightWeeklyChange(
+                    overall: overall,
+                    weighIns: weighIns, range: weightRange),
                 rangeTitle: analysisRangeTitle(weightRange),
                 isMetric: isMetricWeight
             )
@@ -1239,7 +1308,10 @@ struct ProgressView: View {
         // alone served stale PRs after such edits. Scalar
         // folds over sessions, still far cheaper than the
         // set scan they guard.
-        let signature = "\(sessions.count)|\(sessions.first?.date.timeIntervalSince1970 ?? 0)|\(sessions.reduce(0) { $0 + $1.exercisesData.count })|\(sessions.reduce(0.0) { $0 + $1.date.timeIntervalSince1970 })"
+        // Patch 513: today is in the signature — a session
+        // dated tomorrow becomes a record at midnight, and
+        // the memo must not serve yesterday's PRs past it.
+        let signature = "\(Date().dayStart.timeIntervalSince1970)|\(sessions.count)|\(sessions.first?.date.timeIntervalSince1970 ?? 0)|\(sessions.reduce(0) { $0 + $1.exercisesData.count })|\(sessions.reduce(0.0) { $0 + $1.date.timeIntervalSince1970 })"
         if prMemo.signature == signature { return prMemo.records }
         let records = computePersonalRecords
         prMemo.signature = signature
@@ -1260,16 +1332,20 @@ struct ProgressView: View {
         var newestName: [String: String] = [:]
         for session in sessions where session.date.dayStart <= Date().dayStart {
             for exercise in session.exercises {
-                if newestName[exercise.exerciseId] == nil {
-                    newestName[exercise.exerciseId] = exercise.exerciseName
+                // Patch 516: canonical id, matching
+                // `analysisPersonalRecords` — the pill
+                // count and Recent PRs must agree.
+                let canonicalId = ExerciseLibrary.canonicalExerciseId(exercise.exerciseId)
+                if newestName[canonicalId] == nil {
+                    newestName[canonicalId] = exercise.exerciseName
                 }
                 for set in exercise.sets where set.isComplete && (set.type == .working || set.type == .drop) {
                     // PRs count completed working + drop sets only: warmup and
                     // light-deload sets never set records, and neither do
                     // unticked sets (H-9: unticked sets count for nothing).
                     let estimate = estimated1RM(weight: set.weight, reps: set.reps)
-                    if estimate > (best[exercise.exerciseId]?.estimate ?? 0) {
-                        best[exercise.exerciseId] = (name: newestName[exercise.exerciseId] ?? exercise.exerciseName, estimate: estimate, date: session.date, weight: set.weight, reps: set.reps)
+                    if estimate > (best[canonicalId]?.estimate ?? 0) {
+                        best[canonicalId] = (name: ExerciseLibrary.entry(forId: canonicalId)?.name ?? newestName[canonicalId] ?? exercise.exerciseName, estimate: estimate, date: session.date, weight: set.weight, reps: set.reps)
                     }
                 }
             }
@@ -2111,16 +2187,28 @@ private struct GoalPickerPage: View {
             profile.transitionStartedAt = nil
             profile.transitionDestinationCentre = nil
         }
-        if let plan, let weight = calculationWeight {
-            let macros = recommendedMacroTargets(
-                calorieCenter: plan.firstCentre,
-                weightLbs: weight,
-                goal: .maintain
-            )
-            profile.customCalorieCenter = Double(plan.firstCentre)
-            profile.customProteinTop = Double(macros.protein)
-            profile.customCarbsTop = Double(macros.carbs)
-            profile.customFatTop = Double(macros.fat)
+        if let plan {
+            // Patch 513: the plan is stored even when no
+            // calculation weight exists to price the first
+            // step's macros (logged TDEE can qualify while
+            // the 3-day trend gate does not). Before, Accept
+            // changed the goal and cleared the old
+            // transition but stored no plan — the promised
+            // ±100/week reverse silently never started.
+            // Centre + macros write only with a weight; the
+            // weekly check-in proposes the first step from
+            // the stored plan either way.
+            if let weight = calculationWeight {
+                let macros = recommendedMacroTargets(
+                    calorieCenter: plan.firstCentre,
+                    weightLbs: weight,
+                    goal: .maintain
+                )
+                profile.customCalorieCenter = Double(plan.firstCentre)
+                profile.customProteinTop = Double(macros.protein)
+                profile.customCarbsTop = Double(macros.carbs)
+                profile.customFatTop = Double(macros.fat)
+            }
             profile.transitionOriginGoalRaw = plan.origin.rawValue
             profile.transitionStartedAt = Date()
             profile.transitionDestinationCentre = Double(plan.destinationCentre)
@@ -2417,6 +2505,16 @@ private struct GoalPickerPage: View {
                 Text(transitionExplainer)
                     .font(.system(size: PlatonType.sub, weight: .semibold))
                     .foregroundStyle(PlatonColor.accent)
+            }
+            if transitionPlan != nil, calculationWeight == nil {
+                // Patch 513: name the missing input — the
+                // first step cannot be priced yet, so
+                // accepting saves the plan and the step is
+                // suggested at the weekly check-in instead
+                // of moving the target today.
+                Text("We need weigh-ins on at least 3 days in the last week to price the first step. Accepting saves the plan, and your first step will be suggested at the weekly check-in once we can price it — your target does not move today.")
+                    .font(.system(size: PlatonType.sub, weight: .semibold))
+                    .foregroundStyle(PlatonColor.amber)
             }
             if let customTarget {
                 // Patch 393 disclosure, kept verbatim in
@@ -3533,6 +3631,17 @@ private struct CheckInPage: View {
                             .font(.system(size: PlatonType.sub, weight: .semibold))
                             .foregroundStyle(PlatonColor.danger)
                     }
+                    if let editingRecord,
+                       editingRecord.verdict.contains("Accepted — target updated")
+                        || editingRecord.verdict.contains("Kept current target")
+                        || editingRecord.verdict.contains("Manual target saved")
+                        || editingRecord.verdict.contains("Target not changed") {
+                        // Patch 513: say why the number above
+                        // will not change on save.
+                        Text("This check-in already has a recorded outcome, so its calorie change is locked — editing here cannot rewrite what was applied.")
+                            .font(.system(size: PlatonType.sub, weight: .semibold))
+                            .foregroundStyle(PlatonColor.amber)
+                    }
                     Text("Recording a suggestion does not change your calorie target.")
                         .font(.system(size: PlatonType.sub, weight: .medium))
                         .foregroundStyle(PlatonColor.muted)
@@ -3546,7 +3655,21 @@ private struct CheckInPage: View {
                             // stored verdict stand; only the
                             // suggestion is amended. Never a new
                             // current-week record.
-                            record.appliedCalorieChange = change
+                            // Patch 513: a record with a recorded
+                            // outcome (accepted / kept / manual)
+                            // keeps its actual change — editing
+                            // an accepted +100 to -500 used to
+                            // rewrite history while the verdict
+                            // still claimed it was applied, and
+                            // clearing the field made history
+                            // re-read the original amount.
+                            let outcomeLocked = record.verdict.contains("Accepted — target updated")
+                                || record.verdict.contains("Kept current target")
+                                || record.verdict.contains("Manual target saved")
+                                || record.verdict.contains("Target not changed")
+                            if !outcomeLocked {
+                                record.appliedCalorieChange = change
+                            }
                         } else {
                             // Upsert (Patch 93.4): one record per
                             // week — re-saving the current week
@@ -3554,9 +3677,21 @@ private struct CheckInPage: View {
                             // inserting a duplicate.
                             let weekStart = Calendar.current.startOfWeek(for: Date(), weekStart: profile.weekStart)
                             if let existing = storedCheckIns.first(where: { $0.weekStartDate.isSameDay(as: weekStart) }) {
-                                existing.verdict = verdictText ?? "No verdict yet"
-                                existing.appliedCalorieChange = change
-                                existing.evidenceSnapshot = evidenceText
+                                // Patch 516: a fresh save must
+                                // not overwrite a recorded
+                                // outcome for this week (the
+                                // Patch 513 edit lock, on the
+                                // upsert path): accepted/kept/
+                                // manual history stands.
+                                let outcomeLocked = existing.verdict.contains("Accepted — target updated")
+                                    || existing.verdict.contains("Kept current target")
+                                    || existing.verdict.contains("Manual target saved")
+                                    || existing.verdict.contains("Target not changed")
+                                if !outcomeLocked {
+                                    existing.verdict = verdictText ?? "No verdict yet"
+                                    existing.appliedCalorieChange = change
+                                    existing.evidenceSnapshot = evidenceText
+                                }
                             } else {
                                 modelContext.insert(CheckInRecord(
                                     weekStartDate: weekStart,
@@ -3991,8 +4126,10 @@ private struct ProgressEntryFormView: View {
     /// already stored one). Before that there is NO percent —
     /// the old form silently stored the 25% default.
     @State private var sliderTouched: Bool
-    /// Photos past the 3 slots (import): preserved untouched on
-    /// edit (Patch 206, F146) instead of deleted by the kept-diff.
+    /// Photos not placed in a Front/Side/Back slot (import
+    /// extras, sparse or duplicate slot labels, unknown
+    /// labels): preserved untouched on edit (Patch 206,
+    /// F146; Patch 513) instead of deleted by the kept-diff.
     private let extraFilenames: [String]
     /// Height text as prefilled, so the profile-height prefill
     /// alone never counts as entry content (F158).
@@ -4049,7 +4186,6 @@ private struct ProgressEntryFormView: View {
         self.photoSets = photoSets
         let names = editingSet?.photoFilenames ?? []
         self.originalFilenames = names
-        self.extraFilenames = Array(names.dropFirst(3))
         _entryDate = State(initialValue: editingSet?.date ?? Date())
         // Patch 275: stored slot identity places each photo
         // back in its Front/Side/Back slot (a Side-only entry
@@ -4058,13 +4194,30 @@ private struct ProgressEntryFormView: View {
         let slotNames = (editingSet?.photoSlotsRaw ?? "")
             .split(separator: ",").map(String.init)
         let slotLabels = ["Front", "Side", "Back"]
+        // Patch 513: track WHICH originals placement used,
+        // by index. Extras used to be "filenames after the
+        // first three", so a sparse entry (three filenames,
+        // only Side labelled) or duplicate slot labels left
+        // photos neither placed nor extra — and Save then
+        // deleted those unplaced originals. Extras are now
+        // every original placement did not use, in stored
+        // order, whatever the slot metadata says.
+        var placedIndices: Set<Int> = []
         let placed: [String?] = (0..<3).map { idx in
             if let pos = slotNames.firstIndex(of: slotLabels[idx]),
                names.indices.contains(pos) {
+                placedIndices.insert(pos)
                 return names[pos]
             }
-            return slotNames.isEmpty && names.indices.contains(idx) ? names[idx] : nil
+            if slotNames.isEmpty, names.indices.contains(idx) {
+                placedIndices.insert(idx)
+                return names[idx]
+            }
+            return nil
         }
+        self.extraFilenames = names.enumerated()
+            .filter { !placedIndices.contains($0.offset) }
+            .map(\.element)
         _slotFilenames = State(initialValue: placed)
         _slotImages = State(initialValue: placed.map { name in
             name.flatMap { ProgressPhotoStore.loadImage(filename: $0) }
@@ -4231,7 +4384,7 @@ private struct ProgressEntryFormView: View {
                 PlatonDateField(date: $entryDate, range: Date.distantPast...Date())
             }
             if !extraFilenames.isEmpty {
-                Text("This entry has \(extraFilenames.count) more photo\(extraFilenames.count == 1 ? "" : "s") beyond the 3 slots — \(extraFilenames.count == 1 ? "it is" : "they are") kept as-is when you save.")
+                Text("This entry has \(extraFilenames.count) more photo\(extraFilenames.count == 1 ? "" : "s") outside the Front/Side/Back slots — \(extraFilenames.count == 1 ? "it is" : "they are") kept as-is when you save.")
                     .font(.system(size: PlatonType.sub, weight: .medium))
                     .foregroundStyle(PlatonColor.muted)
             }
@@ -4658,7 +4811,9 @@ private struct ProgressEntryFormView: View {
                 slotLabels.append(["Front", "Side", "Back"][index])
             }
         }
-        // Photos past the 3 slots are preserved as-is (F146).
+        // Photos outside the slots are preserved as-is
+        // (F146; Patch 513: every unplaced original, not
+        // just filenames past the third).
         filenames.append(contentsOf: extraFilenames)
         // Managed sites are rewritten from the fields; every
         // other stored site (legacy tape entries) is kept.
@@ -5668,9 +5823,12 @@ private struct BodyMeasurementsSection: View {
     /// Writes one measurement onto the progress entry for
     /// that date (creating a measurements-only entry when
     /// none exists), replacing that site's reading there.
-    /// Checked save; the sheet closes either way and a
-    /// failure surfaces through the shared save alert.
-    private func save(site: String, inches: Double?, date: Date) {
+    /// Patch 516: returns the checked-save result so the
+    /// sheet stays open on failure instead of closing as
+    /// if the reading saved (the shared save alert still
+    /// surfaces through MainTabView).
+    @discardableResult
+    private func save(site: String, inches: Double?, date: Date) -> Bool {
         let day = date.dayStart
         let set = photoSets.first { $0.date.dayStart == day }
             ?? ProgressPhotoSet(date: day)
@@ -5687,7 +5845,7 @@ private struct BodyMeasurementsSection: View {
         if set.photoFilenames.isEmpty, tapes.isEmpty, set.bodyFatPct == nil {
             modelContext.delete(set)
         }
-        _ = modelContext.platonSaveChecked()
+        return modelContext.platonSaveChecked()
     }
 }
 
@@ -5715,8 +5873,9 @@ private struct MeasurementEditSheet: View {
     /// Every site in measuring order (Patch 472).
     var sites: [String]
     var useMetricLength: Bool
-    /// (site, inches or nil to clear, date)
-    var onSave: (String, Double?, Date) -> Void
+    /// (site, inches or nil to clear, date) -> saved?
+    /// Patch 516: false keeps the sheet on this site.
+    var onSave: (String, Double?, Date) -> Bool
 
     @Environment(\.dismiss) private var dismiss
     @State private var index: Int
@@ -5743,7 +5902,7 @@ private struct MeasurementEditSheet: View {
          readings: [String: Double],
          readingDates: [String: Date],
          useMetricLength: Bool,
-         onSave: @escaping (String, Double?, Date) -> Void) {
+         onSave: @escaping (String, Double?, Date) -> Bool) {
         self.startSite = startSite
         self.sites = sites
         self.useMetricLength = useMetricLength
@@ -5799,11 +5958,26 @@ private struct MeasurementEditSheet: View {
     /// tape starts from include what he just
     /// confirmed, not only what history held when
     /// the sheet opened.
-    private func saveCurrent() {
+    @discardableResult
+    private func saveCurrent() -> Bool {
         let inches = useMetricLength ? cmToInches(value) : value
-        onSave(site, inches, date)
+        // Patch 516: an untouched tape whose starting
+        // position was CLAMPED into the site range (a
+        // stored reading outside today's plausible range,
+        // e.g. from an import) must not overwrite the
+        // stored reading with the clamp bound. Sliding
+        // the tape at all makes it a real measurement
+        // and saves normally.
+        if let stored = readings[site],
+           value == Self.startValue(site: site, readings: readings,
+                                    useMetricLength: useMetricLength),
+           abs(inches - stored) > 0.01 {
+            return true
+        }
+        guard onSave(site, inches, date) else { return false }
         readings[site] = inches
         readingDates[site] = date
+        return true
     }
 
     /// Plausible tape range per site, in inches. The
@@ -5875,11 +6049,28 @@ private struct MeasurementEditSheet: View {
         .accessibilityLabel(label)
     }
 
+    /// Patch 513: a never-measured site opens at the
+    /// middle of its range. Walking Next through it
+    /// untouched used to save that midpoint as a real
+    /// reading — invented history for every site he did
+    /// not measure. Untouched means the tape still sits
+    /// exactly on the starting midpoint; sliding or
+    /// nudging away from it is a real measurement and
+    /// saves. Confirm stays an explicit save of whatever
+    /// the tape shows, midpoint included.
+    private var isUntouchedNeverMeasured: Bool {
+        readings[site] == nil
+            && value == Self.startValue(site: site, readings: readings,
+                                        useMetricLength: useMetricLength)
+    }
+
     /// Save this step, then walk to the next site. The
     /// session date carries over; the ruler restarts on
-    /// the next site's latest reading.
+    /// the next site's latest reading. Patch 513: Next on
+    /// an untouched never-measured site acts as Skip.
     private func advance(saving: Bool) {
-        if saving { saveCurrent() }
+        // Patch 516: a failed save stays on this site.
+        if saving, !isUntouchedNeverMeasured, !saveCurrent() { return }
         guard nextSite != nil else {
             dismiss()
             return
@@ -5958,26 +6149,27 @@ private struct MeasurementEditSheet: View {
             HStack(spacing: PlatonLayout.gap) {
                 if nextSite != nil {
                     Button("Confirm") {
-                        saveCurrent()
-                        dismiss()
+                        if saveCurrent() { dismiss() }
                     }
                     .platonSecondary()
                     Button("Next: \(nextSite ?? "")") { advance(saving: true) }
                         .platonPrimary()
                 } else {
                     Button("Confirm") {
-                        saveCurrent()
-                        dismiss()
+                        if saveCurrent() { dismiss() }
                     }
                     .platonPrimary()
                 }
             }
             if currentInches != nil {
                 Button("Clear this measurement", role: .destructive) {
-                    onSave(site, nil, readingDates[site] ?? date)
-                    readings[site] = nil
-                    readingDates[site] = nil
-                    dismiss()
+                    // Patch 516: stay open if the clear
+                    // did not save.
+                    if onSave(site, nil, readingDates[site] ?? date) {
+                        readings[site] = nil
+                        readingDates[site] = nil
+                        dismiss()
+                    }
                 }
                 .font(.system(size: PlatonType.body, weight: .semibold))
                 .frame(maxWidth: .infinity, minHeight: 44)
