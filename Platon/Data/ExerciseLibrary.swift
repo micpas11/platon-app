@@ -841,7 +841,18 @@ public enum ExerciseLibrary {
     /// includes custom exercises, so this is the bundled
     /// count plus the custom count (the custom store is a
     /// handful of rows, cached after first decode).
-    public static var count: Int { bundledCount + customEntries().count }
+    /// Patch 527: the count uses the SAME filter as the
+    /// listed library (`combined()` drops removed ids), so
+    /// the card number can never disagree with the rows
+    /// listed. Bundled listed = 749 (874 in exercises.json
+    /// minus the 125 Patch 510 removed ids, verified in
+    /// code and data); a 750th on the card is the user's
+    /// own custom exercise, which IS listed and searched
+    /// like any other row — not a phantom entry.
+    public static var count: Int {
+        bundledCount
+            + customEntries().filter { !removedExerciseIds.contains($0.id) }.count
+    }
 
     private static let bundledCount: Int = {
         guard let url = Bundle.main.url(forResource: "exercises", withExtension: "json"),

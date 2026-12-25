@@ -502,6 +502,10 @@ struct WorkoutPreviewView: View {
                     addedIds: Set(plan.exercises.map(\.exerciseId))
                         .union(session?.exercises.map(\.exerciseId) ?? [])
                 )
+                // Patch 527: sheet frame stays put when the
+                // search keyboard rises/falls (see
+                // SwapExerciseSheet).
+                .ignoresSafeArea(.keyboard, edges: .bottom)
             }
             // Patch 100: taller partial sheet. Patch 174.1
             // (F140): pinned at .fraction(0.8) with a single

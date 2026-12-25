@@ -11984,6 +11984,10 @@ private struct AddExerciseSheet: View {
                 }
             }
             .scrollDismissesKeyboard(.interactively)
+            // Patch 527: search swaps cut, never cross-fade —
+            // the empty note and the results must never be on
+            // screen together (Dec 25 video).
+            .animation(nil, value: query)
             .ignoresSafeArea(.container, edges: .bottom)
         }
         .padding([.top, .leading, .trailing], PlatonLayout.margin)
@@ -12090,6 +12094,13 @@ struct SwapExerciseSheet: View {
             excludedExerciseIds: excludedExerciseIds,
             swapHistory: sessions.map { (date: $0.date, exercises: $0.exercises) }
         )
+        // Patch 527: the sheet keeps its frame when the search
+        // keyboard rises/falls — keyboard avoidance shrank
+        // the list and slid the sheet up, then dropped it
+        // back with a jump on Done (Dec 25 video). The Done
+        // pill still floats above the keyboard; the list
+        // simply runs behind it until Done/scroll-dismiss.
+        .ignoresSafeArea(.keyboard, edges: .bottom)
     }
 }
 
@@ -13655,6 +13666,18 @@ struct ExerciseBrowserView: View {
     // the browser carries no profile plumbing.
 
     @State private var query = ""
+    /// Patch 527: search results computed ONCE per query
+    /// change (in `searchBinding`'s setter, same update as
+    /// the query) and read from state in body. The computed
+    /// property it replaces re-ran the full 749-entry ranked
+    /// search on EVERY body pass — including every keyboard
+    /// animation step reported by the Done pill's overlap
+    /// reader — dropping frames while typing/scrolling, so
+    /// the empty note lingered over late results and rows
+    /// smeared/doubled in motion (Dec 25 video). Empty state
+    /// and results now read this one array, so they can
+    /// never show together.
+    @State private var displayedSearchResults: [ExerciseEntry] = []
     @State private var segment: ExerciseBrowserSegment = .all
     @State private var drillBucket: ExerciseBucket? = nil
     @State private var recommendedExpanded = true
@@ -13729,8 +13752,24 @@ struct ExerciseBrowserView: View {
     /// browse/swap rank over name/equipment/muscles with no
     /// cap; pick ranks over name/group/primaries with the
     /// 40-cap. Best rank first, alphabetical within a rank.
-    private var searchResults: [ExerciseEntry] {
-        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+    /// Patch 527: the search field writes through this
+    /// binding so the query and its results change in the
+    /// SAME update — no frame ever pairs a new query with
+    /// the previous query's results (or its empty note).
+    private var searchBinding: Binding<String> {
+        Binding(
+            get: { query },
+            set: { setQuery($0) }
+        )
+    }
+
+    private func setQuery(_ newQuery: String) {
+        query = newQuery
+        displayedSearchResults = computeSearchResults(for: newQuery)
+    }
+
+    private func computeSearchResults(for rawQuery: String) -> [ExerciseEntry] {
+        let trimmed = rawQuery.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return [] }
         let tokens = descriptionTokens(trimmed)
         switch mode {
@@ -13922,7 +13961,7 @@ struct ExerciseBrowserView: View {
             if drillBucket != nil {
                 backRow
             }
-            PlatonSearchField(placeholder: searchPlaceholder, text: $query)
+            PlatonSearchField(placeholder: searchPlaceholder, text: searchBinding)
                 .padding(.horizontal, horizontalPadding)
             if drillBucket == nil {
                 // Patch 206 (F168): the shared segment control.
@@ -13964,6 +14003,16 @@ struct ExerciseBrowserView: View {
                 .padding(.bottom, bottomPadding)
             }
             .scrollDismissesKeyboard(.interactively)
+            // Patch 527: list content swaps are instant cuts
+            // (Patch 479 precedent) — an animated swap
+            // cross-fades the empty note over incoming
+            // results and morphs rows over each other on a
+            // segment/drill change (Dec 25 video). The
+            // segment pill itself is outside this ScrollView
+            // and keeps its Patch 519 slide.
+            .animation(nil, value: query)
+            .animation(nil, value: segment)
+            .animation(nil, value: drillBucket)
         }
         .navigationDestination(isPresented: selectedEntryBinding) {
             if let entry = selectedEntry {
@@ -13977,6 +14026,9 @@ struct ExerciseBrowserView: View {
         // Add to workout flow); created in pick/swap, it is
         // selected on the spot, exactly like tapping its row.
         .sheet(isPresented: $showCreateCustom, onDismiss: {
+            // Patch 527: a just-created custom can match the
+            // standing query; refresh the one results array.
+            displayedSearchResults = computeSearchResults(for: query)
             guard let entry = pendingCreatedEntry else { return }
             pendingCreatedEntry = nil
             switch mode {
@@ -14023,7 +14075,7 @@ struct ExerciseBrowserView: View {
     private var backRow: some View {
         Button {
             drillBucket = nil
-            query = ""
+            setQuery("")
         } label: {
             HStack(spacing: 6) {
                 Image(systemName: "chevron.left")
@@ -14074,12 +14126,12 @@ struct ExerciseBrowserView: View {
         // whole bucket ignoring what was typed.
         if isSearching, let bucket = drillBucket {
             let bucketIds = Set(bucketEntries(bucket).map(\.id))
-            cardList(searchResults.filter { bucketIds.contains($0.id) },
+            cardList(displayedSearchResults.filter { bucketIds.contains($0.id) },
                      emptyText: "No exercises in this group match that search.")
         } else if let bucket = drillBucket {
             cardList(bucketEntries(bucket), emptyText: "No exercises in this group yet.")
         } else if isSearching {
-            cardList(searchResults, emptyText: "No exercises match that search.")
+            cardList(displayedSearchResults, emptyText: "No exercises match that search.")
         } else {
             switch segment {
             case .all:
@@ -14173,12 +14225,12 @@ struct ExerciseBrowserView: View {
         VStack(spacing: PlatonLayout.gapRow) {
             ForEach(buckets, id: \.label) { bucket in
                 Button {
-                    query = ""
+                    setQuery("")
                     drillBucket = makeBucket(bucket.label)
                 } label: {
                     bucketRow(label: bucket.label)
                 }
-                .buttonStyle(PlatonPressOpacityStyle())
+                .buttonStyle(.plain) // Patch 527: see browse row
             }
         }
         .padding(.horizontal, horizontalPadding)
@@ -14240,20 +14292,27 @@ struct ExerciseBrowserView: View {
             Button { selectedEntry = entry } label: {
                 ExRowView(entry: entry, isSelected: selectedEntry?.id == entry.id, showChevron: true)
             }
-            .buttonStyle(PlatonPressOpacityStyle())
+            // Patch 527: scrolling rows keep the plain style.
+            // Patch 520's press-dim made the touched row
+            // translucent (0.8) with a spring back — and a
+            // scroll starts as a press on a row, so that row
+            // smeared/doubled against the field while moving
+            // (Dec 25 video). Rest look is identical; only
+            // the held-press dim is gone on these rows.
+            .buttonStyle(.plain)
         case .pick:
             let isAdded = addedIds.contains(entry.id)
             Button { onSelect?(entry) } label: {
                 ExRowView(entry: entry, showAdded: isAdded)
             }
-            .buttonStyle(PlatonPressOpacityStyle())
+            .buttonStyle(.plain) // Patch 527: see browse row
             .disabled(isAdded)
         case .swap:
             Button { onSelect?(entry) } label: {
                 ExRowView(entry: entry, hideSubline: true,
                           reasonChips: swapReasonsById[entry.id] ?? [])
             }
-            .buttonStyle(PlatonPressOpacityStyle())
+            .buttonStyle(.plain) // Patch 527: see browse row
         }
     }
 }

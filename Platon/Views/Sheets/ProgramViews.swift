@@ -4347,6 +4347,9 @@ struct ProgramExercisePickerView: View {
                 onAdd(entry)
                 dismiss()
             }, addedIds: addedIds)
+            // Patch 527: sheet frame stays put when the search
+            // keyboard rises/falls (see SwapExerciseSheet).
+            .ignoresSafeArea(.keyboard, edges: .bottom)
         }
         // Patch 100 (N15): the picker sheet opens at ~80% of the
         // screen (the reference top edge), pinned there (Patch
