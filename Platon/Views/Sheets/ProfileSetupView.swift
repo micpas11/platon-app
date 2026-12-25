@@ -27,6 +27,7 @@ import UIKit
 struct ProfileSetupView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.modelContext) private var modelContext
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var profile: Profile
     /// True when opened as first-run setup: no dismiss until the
@@ -43,6 +44,15 @@ struct ProfileSetupView: View {
     /// top-right pencil is tapped; tapping it again validates,
     /// saves, and re-locks. First-run setup is never locked.
     @State private var isEditingProfile = false
+    /// Patch 524: real Save/Discard (mockup approved Dec 25,
+    /// 2026). Unlocking snapshots the drafts; nothing writes
+    /// until Save changes (or the pencil again). Discard
+    /// reloads the stored profile and re-locks. Backing out
+    /// dirty asks first (3A); a clean back leaves silently.
+    @State private var editBaseline: String?
+    @State private var showDiscardAlert = false
+    @State private var showSavedPill = false
+    @State private var savedPillTask: Task<Void, Never>?
     private var profileFieldsLocked: Bool {
         !isFirstRun && !isEditingProfile
     }
@@ -185,15 +195,42 @@ struct ProfileSetupView: View {
         isFirstRun ? "Set up your profile" : "Your profile"
     }
 
-    /// Edit-mode fields auto-save as made once unlocked (Patch
-    /// 371: locked fields never write). Goal-page fields
-    /// auto-save the same way. First-run drafts save only on
-    /// Save profile. Only valid fields write.
+    /// Patch 524: edit-mode fields are drafts once unlocked —
+    /// nothing writes until Save. Backing out with unsaved
+    /// changes asks first (mockup 3A, Michael's pick); a clean
+    /// back leaves silently. First-run drafts save only on
+    /// Save profile, unchanged.
     private func setupBackTapped() {
-        flushAutoSaveProfileEdits()
-        if !isFirstRun {
+        if !isFirstRun, profileDraftsDirty {
+            showDiscardAlert = true
+        } else if !isFirstRun {
             dismiss()
         }
+    }
+
+    /// Patch 524: normalised fingerprint of the editable
+    /// drafts, so retyping the same value in another format
+    /// (age "035", height 6'1 vs the 6'1.0 prefill) is not
+    /// dirty, while any real change is.
+    private var draftFingerprint: String {
+        func number(_ text: String) -> String {
+            let trimmed = text.trimmingCharacters(in: .whitespaces)
+            guard let value = Double(trimmed) else { return trimmed }
+            return String(format: "%.3f", value)
+        }
+        return [
+            firstName.trimmingCharacters(in: .whitespaces),
+            sex?.rawValue ?? "",
+            number(ageText),
+            number(feetText),
+            number(inchesText),
+            number(heightCmText),
+        ].joined(separator: "|")
+    }
+
+    private var profileDraftsDirty: Bool {
+        guard isEditingProfile, let editBaseline else { return false }
+        return draftFingerprint != editBaseline
     }
 
     /// Patch 371: the little pencil at the top right, in the
@@ -205,19 +242,46 @@ struct ProfileSetupView: View {
         if isEditingProfile {
             saveProfileChanges()
         } else {
+            editBaseline = draftFingerprint
             isEditingProfile = true
         }
     }
 
-    /// Patch 371.2: the one save-and-lock path, shared by
-    /// tapping the pencil again and the Save changes pill
-    /// at the bottom while editing. Invalid fields stay
-    /// unlocked with their errors showing.
+    /// Patch 524: Discard puts every draft back to the stored
+    /// profile, clears the errors, and re-locks, staying on
+    /// the page. Nothing was written while editing, so there
+    /// is nothing to undo in the store.
+    private func discardProfileChanges() {
+        loadFromProfile()
+        showSexRequired = false
+        ageError = nil
+        heightError = nil
+        weightError = nil
+        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+        editBaseline = draftFingerprint
+        isEditingProfile = false
+    }
+
+    /// Patch 371.2 / 524: the one save-and-lock path, shared
+    /// by tapping the pencil again and the Save changes pill
+    /// at the bottom while editing — the ONLY edit-mode write.
+    /// Invalid fields stay unlocked with their errors showing.
     private func saveProfileChanges() {
         guard validateStepOne() else { return }
-        flushAutoSaveProfileEdits()
+        saveProfileFields()
+        guard modelContext.platonSaveChecked() else { return }
         UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+        editBaseline = draftFingerprint
         isEditingProfile = false
+        // Patch 524: the Saved pill (Michael's pick) floats
+        // for about two seconds, then fades on its own.
+        savedPillTask?.cancel()
+        withAnimation(PlatonMotion.spring(reduceMotion: reduceMotion)) { showSavedPill = true }
+        savedPillTask = Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 2_000_000_000)
+            guard !Task.isCancelled else { return }
+            withAnimation(PlatonMotion.spring(reduceMotion: reduceMotion)) { showSavedPill = false }
+        }
     }
 
     /// Patch 371.1: pencil in the top bar's trailing slot, at
@@ -241,37 +305,6 @@ struct ProfileSetupView: View {
             .buttonStyle(PlatonPressOpacityStyle())
             .accessibilityLabel(isEditingProfile ? "Lock profile" : "Edit profile")
         }
-    }
-
-    @State private var autoSaveTask: Task<Void, Never>?
-
-    /// Patch 295: debounced — typing "35" used to save age
-    /// 3 (and re-anchor ageRecordedAt) on the first
-    /// keystroke, and feet-only height saved before inches
-    /// were typed. Wait for a typing pause, and never save
-    /// while the keyboard is still up; flush on back /
-    /// Continue / disappear below.
-    private func autoSaveProfileEdits() {
-        guard !isFirstRun, didLoadFromProfile, !profileFieldsLocked else { return }
-        autoSaveTask?.cancel()
-        autoSaveTask = Task { @MainActor in
-            try? await Task.sleep(nanoseconds: 900_000_000)
-            guard !Task.isCancelled else { return }
-            if isSetupKeyboardUp {
-                autoSaveProfileEdits()
-                return
-            }
-            saveProfileFields()
-            modelContext.platonSaveChecked()
-        }
-    }
-
-    private func flushAutoSaveProfileEdits() {
-        autoSaveTask?.cancel()
-        autoSaveTask = nil
-        guard !isFirstRun, didLoadFromProfile, !profileFieldsLocked else { return }
-        saveProfileFields()
-        modelContext.platonSaveChecked()
     }
 
     private var setupContent: some View {
@@ -355,15 +388,70 @@ struct ProfileSetupView: View {
                 .animation(PlatonMotion.keyboard, value: setupKeyboardLift)
             }
         }
-        // Patch 206 (F202): edit-mode auto-save.
-        .onChange(of: firstName) { _, _ in autoSaveProfileEdits() }
-        .onChange(of: sex) { _, _ in autoSaveProfileEdits() }
-        .onChange(of: ageText) { _, _ in autoSaveProfileEdits() }
-        .onChange(of: feetText) { _, _ in autoSaveProfileEdits() }
-        .onChange(of: inchesText) { _, _ in autoSaveProfileEdits() }
+        // Patch 524: no edit-mode auto-save — drafts write
+        // only on Save changes. The height field still keeps
+        // its parsed feet/inches drafts in step while typing.
         .onChange(of: heightText) { old, new in syncHeightDraft(old: old, new: new) }
-        .onChange(of: heightCmText) { _, _ in autoSaveProfileEdits() }
-        .onDisappear { flushAutoSaveProfileEdits() }
+        .overlay { profileDiscardDialog }
+        .overlay(alignment: .bottom) { profileSavedPill }
+    }
+
+    /// Patch 524 (mockup 3A): backing out dirty asks first,
+    /// the shared discard dialog Nutrition targets / DEXA
+    /// already use. Discard changes leaves; Keep editing
+    /// (and the X / backdrop) stays with drafts intact.
+    @ViewBuilder
+    private var profileDiscardDialog: some View {
+        if showDiscardAlert {
+            PlatonPopDialog(title: "Discard unsaved changes?", onClose: { showDiscardAlert = false }) {
+                VStack(alignment: .leading, spacing: 0) {
+                    Text("Your profile edits have not been saved.")
+                        .font(.system(size: PlatonType.body))
+                        .lineSpacing(PlatonType.body * 0.55)
+                        .padding(.top, 8)
+                    Button("Discard changes") {
+                        showDiscardAlert = false
+                        discardProfileChanges()
+                        dismiss()
+                    }
+                    .platonPopStart()
+                    .padding(.top, 11)
+                    Button("Keep editing") { showDiscardAlert = false }
+                        .font(.system(size: PlatonType.sub, weight: .semibold))
+                        .foregroundStyle(PlatonColor.text)
+                        .padding(PlatonLayout.dialogButtonPad)
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                        .overlay(RoundedRectangle(cornerRadius: PlatonLayout.radiusM, style: .continuous).stroke(PlatonColor.line, lineWidth: 1))
+                        .padding(.top, 11)
+                }
+            }
+        }
+    }
+
+    /// Patch 524: the Saved pill floats above the bottom
+    /// margin after Save changes, then fades on its own.
+    /// Nothing to tap; touches pass through it.
+    @ViewBuilder
+    private var profileSavedPill: some View {
+        if showSavedPill {
+            HStack(spacing: 7) {
+                Image(systemName: "checkmark.circle.fill")
+                    .font(.system(size: PlatonType.body, weight: .semibold))
+                    .foregroundStyle(PlatonColor.volt)
+                Text("Saved")
+                    .font(.system(size: PlatonType.body, weight: .semibold))
+                    .foregroundStyle(PlatonColor.text)
+            }
+            .padding(.horizontal, PlatonLayout.pillPadH)
+            .frame(minHeight: 44)
+            .background(PlatonColor.surfaceSolid)
+            .clipShape(Capsule())
+            .overlay(Capsule().stroke(PlatonColor.glassLine, lineWidth: 1))
+            .shadow(color: .black.opacity(0.18), radius: 12, x: 0, y: 4)
+            .padding(.bottom, PlatonLayout.margin)
+            .allowsHitTesting(false)
+            .transition(.opacity)
+        }
     }
 
     /// Patch 371 primary action: first-run Save profile (the
@@ -376,10 +464,20 @@ struct ProfileSetupView: View {
     private var stepPrimaryButton: some View {
         Group {
             if isEditingProfile {
-                Button("Save changes") {
-                    saveProfileChanges()
+                // Patch 524 (approved mockup): Discard beside
+                // Save changes, in flow and floating above the
+                // keyboard with Done via the Patch 105 overlay.
+                HStack(spacing: 10) {
+                    Button("Discard") {
+                        discardProfileChanges()
+                    }
+                    .platonSecondary()
+                    .frame(width: 120)
+                    Button("Save changes") {
+                        saveProfileChanges()
+                    }
+                    .platonPrimary()
                 }
-                .platonPrimary()
             } else if isFirstRun {
                 Button("Save profile") {
                     guard validateStepOne() else { return }
@@ -442,7 +540,7 @@ struct ProfileSetupView: View {
     /// "6'1\"". Deleting never reformats, so backspace always
     /// removes a character instead of fighting the formatter.
     /// Unparseable text poisons the drafts ("?") so a stale
-    /// valid height can never auto-save behind garbage text;
+    /// valid height can never save behind garbage text;
     /// validation then asks for a height like 6'1".
     private func syncHeightDraft(old: String, new: String) {
         guard !useMetricLength else { return }
