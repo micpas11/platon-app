@@ -1944,7 +1944,7 @@ struct PlatonDonePill: View {
                 .overlay(Capsule().stroke(PlatonColor.glassLine, lineWidth: 1))
                 .shadow(color: .black.opacity(0.18), radius: 12, x: 0, y: 4)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PlatonPressOpacityStyle())
     }
 }
 
@@ -2012,7 +2012,7 @@ struct PlatonPickerOptionRow<Badge: View>: View {
             .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusMD, style: .continuous))
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PlatonPressOpacityStyle())
         .sensoryFeedback(.selection, trigger: isSelected)
     }
 }
@@ -2119,7 +2119,7 @@ struct PlatonMenuRow: View {
             .frame(maxWidth: .infinity, minHeight: PlatonLayout.rowCardHeight, alignment: .leading)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PlatonPressOpacityStyle())
     }
 }
 
@@ -2254,7 +2254,7 @@ struct PlatonDayPager: View {
     private var centerLabel: some View {
         if let onTitleTap {
             Button(action: onTitleTap) { centerText }
-                .buttonStyle(.plain)
+                .buttonStyle(PlatonPressOpacityStyle())
         } else {
             centerText
         }
@@ -2298,7 +2298,7 @@ struct PlatonDayPager: View {
                 .background(PlatonColor.surface)
                 .clipShape(Circle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PlatonPressOpacityStyle())
         .disabled(!enabled)
         .opacity(enabled ? 1 : PlatonOpacity.disabled)
         .accessibilityLabel(label)
@@ -2837,7 +2837,7 @@ struct PlatonSheetTopBar<Trailing: View>: View {
                         .frame(width: 44, height: 44)
                         .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(PlatonPressOpacityStyle())
                 .accessibilityLabel(backLabel)
                 } else {
                     Color.clear.frame(width: 44, height: 44)
@@ -3377,7 +3377,7 @@ struct PlatonSearchField: View {
                         .frame(width: PlatonLayout.hitTarget, height: PlatonLayout.hitTarget)
                         .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(PlatonPressOpacityStyle())
                 .accessibilityLabel("Clear search")
             }
         }
@@ -3473,7 +3473,7 @@ struct PlatonCardRow<Trailing: View>: View {
                         // prior 20pt glyph is kept unchanged.
                         .foregroundStyle(isStarred ? PlatonColor.accent : PlatonColor.surface3)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(PlatonPressOpacityStyle())
                 .frame(width: PlatonLayout.iconButtonSize, height: 44)
                 .contentShape(Rectangle())
                 .accessibilityLabel(isStarred ? "Unstar \(title)" : "Star \(title)")
@@ -3610,6 +3610,10 @@ struct PlatonSwipeDeleteButton: View {
                     .font(.system(size: PlatonType.footnote, weight: .semibold))
             }
         }
+        // Patch 520: label answers the press like every other
+        // button; the deleteFill block behind it is outside
+        // the button and does not dim.
+        .buttonStyle(PlatonPressOpacityStyle())
         .frame(width: width)
         .frame(maxHeight: .infinity)
         .background(PlatonColor.deleteFill)
@@ -4728,7 +4732,7 @@ struct PlatonSegmentControl<Value: Hashable>: View {
                     .foregroundStyle(isActive ? PlatonColor.accent : PlatonColor.muted)
                     .clipShape(Capsule())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(PlatonPressOpacityStyle())
                 .frame(maxWidth: fillsWidth ? .infinity : nil)
             }
         }
@@ -4846,6 +4850,12 @@ struct PlatonPopDialog<Content: View>: View {
     var subtitleSize: CGFloat = PlatonType.sub
     let content: Content
     @State private var appeared = false
+    /// Patch 520: exit in flight — scrim/X fade and settle
+    /// out on the shared spring before `onClose` removes the
+    /// dialog, mirroring the Patch 519 entrance. Content
+    /// buttons still close through their own setters (a cut),
+    /// exactly as before.
+    @State private var dismissing = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     init(
@@ -4876,7 +4886,7 @@ struct PlatonPopDialog<Content: View>: View {
                 .contentShape(Rectangle())
                 .onTapGesture {
                     if dismissOnScrimTap {
-                        onClose()
+                        dismissWithExit()
                     }
                 }
             PlatonPopCard(maxWidth: cardMaxWidth) {
@@ -4894,7 +4904,7 @@ struct PlatonPopDialog<Content: View>: View {
                             }
                         }
                         Spacer()
-                        Button(action: onClose) {
+                        Button(action: dismissWithExit) {
                             if plainCloseButton {
                                 // Patch 177: plain X (effort dialog
                                 // only) — no circled background.
@@ -4917,7 +4927,7 @@ struct PlatonPopDialog<Content: View>: View {
                                     .contentShape(Rectangle())
                             }
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(PlatonPressOpacityStyle())
                         .accessibilityLabel("Close")
                     }
                     content
@@ -4926,10 +4936,32 @@ struct PlatonPopDialog<Content: View>: View {
             .padding(20)
             .opacity(appeared ? 1 : 0)
             .scaleEffect(appeared || reduceMotion ? 1 : 0.97)
+            // Patch 520: card stops taking taps while it
+            // leaves; the scrim still catches (and ignores)
+            // taps, so nothing beneath is reachable mid-exit.
+            .allowsHitTesting(!dismissing)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .onAppear {
             withAnimation(PlatonMotion.spring(reduceMotion: reduceMotion)) { appeared = true }
+        }
+    }
+
+    /// Patch 520: fade/settle out, then hand back to the
+    /// caller's `onClose` (every call site's setter is a
+    /// nil/false assignment, so the short delay changes no
+    /// outcome). Reduce Motion keeps the old instant cut.
+    /// The guard makes a double tap on X/scrim one dismissal.
+    private func dismissWithExit() {
+        guard !dismissing else { return }
+        if reduceMotion {
+            onClose()
+            return
+        }
+        dismissing = true
+        withAnimation(PlatonMotion.spring) { appeared = false }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.22) {
+            onClose()
         }
     }
 }

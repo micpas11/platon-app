@@ -808,7 +808,7 @@ struct HydrationView: View {
                                         .frame(minHeight: 44)
                                         .contentShape(Rectangle())
                                 }
-                                .buttonStyle(.plain)
+                                .buttonStyle(PlatonPressOpacityStyle())
                             }
                             // Patch 485 (mockup A, his pick):
                             // a water bottle that fills up
@@ -880,7 +880,7 @@ struct HydrationView: View {
                                 // as one full rectangle.
                                 .contentShape(Rectangle())
                             }
-                            .buttonStyle(.plain)
+                            .buttonStyle(PlatonPressOpacityStyle())
                             // Patch 307: no extra top inset.
                             // The card's own vertical padding
                             // (cardPadV) is now the space above
@@ -925,7 +925,7 @@ struct HydrationView: View {
                                     .frame(width: PlatonLayout.hitTarget, height: PlatonLayout.hitTarget)
                                     .contentShape(Rectangle())
                                 }
-                                .buttonStyle(.plain)
+                                .buttonStyle(PlatonPressOpacityStyle())
                                 .accessibilityLabel("Add a drink")
                                 // Patch 307: circle top aligns with the
                                 // header row top, and the circle
@@ -996,8 +996,15 @@ struct HydrationView: View {
                                                     // reference
                                                     // deletes with no
                                                     // confirmation.
-                                                    modelContext.delete(entry)
-                                                    modelContext.platonSaveChecked()
+                                                    // Patch 520: rows
+                                                    // below glide up on
+                                                    // the shared spring
+                                                    // (stable identity,
+                                                    // plain VStack).
+                                                    withAnimation(PlatonMotion.spring) {
+                                                        modelContext.delete(entry)
+                                                        _ = modelContext.platonSaveChecked()
+                                                    }
                                                 }
                                             )
                                         }
@@ -2060,7 +2067,7 @@ private struct BeverageDetailPage: View {
                         .frame(width: 44, height: 44)
                         .contentShape(Rectangle())
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(PlatonPressOpacityStyle())
                     .accessibilityLabel("Edit \(effectiveDrinkName)")
                 }
                 Button { toggleStar() } label: {
@@ -2076,7 +2083,7 @@ private struct BeverageDetailPage: View {
                     .frame(width: 44, height: 44)
                     .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(PlatonPressOpacityStyle())
                 .accessibilityLabel(isStarred ? "Unstar \(effectiveDrinkName)" : "Star \(effectiveDrinkName)")
             }
         }
@@ -3118,7 +3125,7 @@ private struct BeverageSearchView: View {
             .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusMD, style: .continuous))
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PlatonPressOpacityStyle())
     }
 
     /// In-list section label for the picker (Patch 117;
@@ -3169,7 +3176,7 @@ private struct BeverageSearchView: View {
                 .frame(minHeight: 44)
                 .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PlatonPressOpacityStyle())
         .accessibilityLabel("Clear filter and show all results")
     }
 
@@ -3617,7 +3624,7 @@ private struct DrinkRowView: View {
                             .frame(width: 44, height: 44)
                             .contentShape(Rectangle())
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(PlatonPressOpacityStyle())
                     .accessibilityLabel(isStarred ? "Unstar \(name)" : "Star \(name)")
                     VStack(alignment: .leading, spacing: 1) {
                         // Patch 295: cap wrapping — long

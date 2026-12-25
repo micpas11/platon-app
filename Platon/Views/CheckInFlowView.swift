@@ -949,7 +949,7 @@ struct CheckInFlowView: View {
                                 .foregroundStyle(PlatonColor.muted)
                                 .frame(width: 44, height: 44)
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(PlatonPressOpacityStyle())
                         .accessibilityLabel("Dismiss visual check-in prompt")
                     }
                     Text(photoSets.isEmpty
@@ -1099,7 +1099,7 @@ struct CheckInFlowView: View {
                                 .frame(width: PlatonLayout.hitTarget, height: PlatonLayout.hitTarget)
                                 .contentShape(Rectangle())
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(PlatonPressOpacityStyle())
                         .accessibilityLabel("About this recommendation")
                         Spacer()
                     }
@@ -1575,7 +1575,7 @@ private struct CheckInSummaryCard: View {
                     }
                     .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(PlatonPressOpacityStyle())
                 .accessibilityValue(isExpanded ? "Expanded" : "Collapsed")
                 if isExpanded {
                     VStack(alignment: .leading, spacing: 0) {

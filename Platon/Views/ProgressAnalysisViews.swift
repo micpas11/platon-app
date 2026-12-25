@@ -658,7 +658,7 @@ struct AnalysisLinkButton: View {
                     .stroke(PlatonColor.accent.opacity(0.55), lineWidth: 1)
             )
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PlatonPressOpacityStyle())
     }
 }
 
@@ -682,7 +682,7 @@ struct AnalysisShowAllButton: View {
             .frame(maxWidth: .infinity, minHeight: PlatonLayout.hitTarget)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PlatonPressOpacityStyle())
         .accessibilityValue(isShowingAll ? "Expanded" : "Collapsed")
     }
 }
@@ -735,7 +735,7 @@ struct AnalysisSectionDisclosure: View {
                 Button { isExpanded.toggle() } label: {
                     header(showChevron: true)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(PlatonPressOpacityStyle())
                 .accessibilityValue(isExpanded ? "Expanded" : "Collapsed")
             }
             if alwaysExpanded || isExpanded {
@@ -1533,7 +1533,7 @@ struct WeightChangeTableView: View {
                             .frame(maxWidth: .infinity)
                             .frame(minHeight: 44)
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(PlatonPressOpacityStyle())
                     }
                 }
             }
@@ -1729,7 +1729,7 @@ struct CheckInSummaryCardView: View {
                 .contentShape(Rectangle())
             }
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PlatonPressOpacityStyle())
         .accessibilityLabel("Latest check-in")
         .accessibilityHint("Opens your latest check-in with its full verdict")
     }
@@ -1808,7 +1808,7 @@ struct WeeklyCheckInHistoryView: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(PlatonPressOpacityStyle())
                 .accessibilityLabel("Check-in, \(record.weekStartDate.formatted(date: .abbreviated, time: .omitted)), \(record.verdict)")
                 .accessibilityHint(hasEvidence ? (expanded ? "Tap to collapse" : "Tap for the evidence behind this verdict") : "")
                 if expanded, let snapshot = record.evidenceSnapshot {
@@ -2007,7 +2007,7 @@ struct WeeklyMacroChartView: View {
                                 .frame(minWidth: 44, minHeight: 44)
                                 .foregroundStyle(PlatonColor.muted)
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(PlatonPressOpacityStyle())
                         Text(weekOffset == 0 ? "This week" : "Last week")
                             .font(.system(size: PlatonType.body, weight: .semibold))
                         Button { weekOffset = max(0, weekOffset - 1) } label: {
@@ -2016,7 +2016,7 @@ struct WeeklyMacroChartView: View {
                                 .frame(minWidth: 44, minHeight: 44)
                                 .foregroundStyle(PlatonColor.muted)
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(PlatonPressOpacityStyle())
                     }
                     .frame(maxWidth: .infinity)
                     .padding(.bottom, 4)
@@ -2424,7 +2424,7 @@ struct AdherenceCalendarView: View {
                     }
                     .frame(maxWidth: .infinity)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(PlatonPressOpacityStyle())
                 .disabled(dayState == .future)
                 .accessibilityLabel(dayAccessibilityLabel(day: day, state: dayState))
                 .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : [.isButton])
@@ -2558,7 +2558,7 @@ struct AdherenceCalendarView: View {
                         .frame(width: PlatonLayout.hitTarget, height: PlatonLayout.hitTarget)
                         .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(PlatonPressOpacityStyle())
                 .disabled(monthOffset <= minOffset)
                 .accessibilityLabel("Previous month")
                 Text(monthTitle)
@@ -2576,7 +2576,7 @@ struct AdherenceCalendarView: View {
                         .frame(width: PlatonLayout.hitTarget, height: PlatonLayout.hitTarget)
                         .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(PlatonPressOpacityStyle())
                 .disabled(monthOffset >= 0)
                 .accessibilityLabel("Next month")
             }
@@ -2742,7 +2742,7 @@ struct AnalysisMicroTile: View {
                             // the glyph is unchanged (was 36pt).
                             .frame(minWidth: 44, minHeight: 44)
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(PlatonPressOpacityStyle())
                     .accessibilityLabel("Micro settings")
                 }
                 if selectedMicros.isEmpty {
@@ -3056,7 +3056,7 @@ struct RecentWorkoutsListView: View {
                 .padding(.vertical, 8)
                 .padding(.horizontal, 2)
                 .frame(minHeight: PlatonLayout.hitTarget)
-                .buttonStyle(.plain)
+                .buttonStyle(PlatonPressOpacityStyle())
             }
         }
     }
@@ -3313,7 +3313,7 @@ struct ExerciseProgressSectionView: View {
                 .background(PlatonColor.surface)
                 .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusMD, style: .continuous))
             }
-            .buttonStyle(.plain)
+            .buttonStyle(PlatonPressOpacityStyle())
             .accessibilityValue(pickerExpanded ? "Expanded" : "Collapsed")
             if pickerExpanded {
                 // Patch 206 (F227): the shared search field.
@@ -3347,7 +3347,7 @@ struct ExerciseProgressSectionView: View {
                             .padding(.horizontal, PlatonLayout.margin)
                             .padding(.vertical, 8)
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(PlatonPressOpacityStyle())
                     }
                 }
             }
@@ -3741,7 +3741,7 @@ struct MuscleFigureBlockView: View {
                         .foregroundStyle(PlatonColor.muted)
                         .frame(minWidth: 44, minHeight: 44)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(PlatonPressOpacityStyle())
                 Text(weekOffset == 0 ? "This week" : "Last week")
                     .font(.system(size: PlatonType.body, weight: .semibold))
                 Button { weekOffset = max(0, weekOffset - 1) } label: {
@@ -3750,7 +3750,7 @@ struct MuscleFigureBlockView: View {
                         .foregroundStyle(PlatonColor.muted)
                         .frame(minWidth: 44, minHeight: 44)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(PlatonPressOpacityStyle())
             }
             .frame(maxWidth: .infinity)
             .padding(.bottom, 4)
@@ -3851,7 +3851,7 @@ struct MuscleFigureBlockView: View {
                                 .frame(width: PlatonLayout.hitTarget, height: PlatonLayout.hitTarget)
                                 .contentShape(Rectangle())
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(PlatonPressOpacityStyle())
                         .accessibilityLabel(showBackFigure ? "Show front figure and muscles" : "Show back figure and muscles")
                     }
                 }

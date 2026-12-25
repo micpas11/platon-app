@@ -89,7 +89,7 @@ struct PhilosopherStubView: View {
                                     .frame(minHeight: 44)
                                     .contentShape(Rectangle())
                             }
-                            .buttonStyle(.plain)
+                            .buttonStyle(PlatonPressOpacityStyle())
                         }
                     }
                 }

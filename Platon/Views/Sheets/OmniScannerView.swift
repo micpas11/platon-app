@@ -336,7 +336,7 @@ struct OmniScannerPage: View {
                     .background(PlatonColor.surface)
                     .clipShape(Circle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(PlatonPressOpacityStyle())
             .accessibilityLabel(torchOn ? "Turn torch off" : "Turn torch on")
 
             Spacer()
@@ -365,7 +365,7 @@ struct OmniScannerPage: View {
                         .frame(width: 64, height: 64)
                         .overlay(Circle().fill(PlatonColor.surface).frame(width: 52, height: 52))
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(PlatonPressOpacityStyle())
                 .accessibilityLabel("Take photo")
                 Spacer()
             }
@@ -512,7 +512,7 @@ struct OmniScannerPage: View {
                         .frame(minHeight: PlatonLayout.hitTarget)
                         .contentShape(Rectangle())
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(PlatonPressOpacityStyle())
                     .accessibilityLabel("\(suggestion.query), \(mealKept.contains(suggestion.query) ? "kept" : "dropped")")
                 }
                 Button("Review meal") {

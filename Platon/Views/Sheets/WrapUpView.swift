@@ -291,7 +291,7 @@ struct WrapUpView: View {
                                     .padding(PlatonLayout.cardPadV)
                                     .contentShape(Rectangle())
                                 }
-                                .buttonStyle(.plain)
+                                .buttonStyle(PlatonPressOpacityStyle())
                                 .accessibilityLabel(row.name)
                                 if onFeedback != nil, !row.exerciseId.isEmpty {
                                     feedbackChips(exerciseId: row.exerciseId)
@@ -393,7 +393,7 @@ struct WrapUpView: View {
                 .contentShape(Capsule())
                 .background(selected ? PlatonColor.accent : PlatonColor.surface3)
                 .clipShape(Capsule())
-                .buttonStyle(.plain)
+                .buttonStyle(PlatonPressOpacityStyle())
             }
             Spacer()
         }

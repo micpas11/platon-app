@@ -785,7 +785,7 @@ struct WorkoutPreviewView: View {
                     .clipShape(Circle())
                     .overlay(Circle().stroke(PlatonColor.glassLine, lineWidth: 1))
             }
-            .buttonStyle(.plain)
+            .buttonStyle(PlatonPressOpacityStyle())
             .accessibilityLabel("Back to schedule")
             VStack(alignment: .leading, spacing: 2) {
                 Text(eyebrowText)
@@ -806,7 +806,7 @@ struct WorkoutPreviewView: View {
                             .frame(width: PlatonLayout.hitTarget, height: PlatonLayout.hitTarget)
                             .contentShape(Rectangle())
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(PlatonPressOpacityStyle())
                     .accessibilityLabel("Edit workout")
                 }
             }
@@ -824,7 +824,7 @@ struct WorkoutPreviewView: View {
                             .stroke(PlatonColor.glassLine, lineWidth: 1)
                     )
             }
-            .buttonStyle(.plain)
+            .buttonStyle(PlatonPressOpacityStyle())
             .accessibilityLabel("Open the Exercise Library")
         }
     }
@@ -854,7 +854,7 @@ struct WorkoutPreviewView: View {
                     .frame(width: PlatonLayout.hitTarget, height: PlatonLayout.hitTarget)
                     .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(PlatonPressOpacityStyle())
             .accessibilityLabel("Add an exercise from the Exercise Library")
         }
         .padding(.top, PlatonLayout.gap)
@@ -972,7 +972,7 @@ struct WorkoutPreviewView: View {
                 }
                 .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(PlatonPressOpacityStyle())
             // The kebab is its own control: the menu on
             // any row with a plan or session target (Patch
             // 99.10), the decorative glyph only when
@@ -1072,7 +1072,7 @@ struct WorkoutPreviewView: View {
                 .frame(width: 44, height: 44)
                 .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PlatonPressOpacityStyle())
     }
 
     /// Patch 99.9: the kebab menu as the reference's
@@ -1677,7 +1677,7 @@ private struct PlanSupersetPickerSheet: View {
                                 } label: {
                                     supersetRow(index)
                                 }
-                                .buttonStyle(.plain)
+                                .buttonStyle(PlatonPressOpacityStyle())
                             }
                         }
                     }
@@ -1780,7 +1780,7 @@ private struct SessionSupersetPickerSheet: View {
                                 } label: {
                                     supersetRow(index)
                                 }
-                                .buttonStyle(.plain)
+                                .buttonStyle(PlatonPressOpacityStyle())
                             }
                         }
                     }

@@ -238,7 +238,7 @@ struct ProfileSetupView: View {
                     .frame(width: 44, height: 44)
                     .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(PlatonPressOpacityStyle())
             .accessibilityLabel(isEditingProfile ? "Lock profile" : "Edit profile")
         }
     }

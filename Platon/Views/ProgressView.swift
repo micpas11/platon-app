@@ -837,7 +837,7 @@ struct ProgressView: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(PlatonPressOpacityStyle())
                 .accessibilityLabel("Check-in, \(record.weekStartDate.formatted(date: .abbreviated, time: .omitted)), \(record.verdict)")
                 .accessibilityHint(expanded ? "Tap to collapse" : "Tap for details")
                 if expanded {
@@ -866,7 +866,7 @@ struct ProgressView: View {
                                 .frame(width: 44, height: 44)
                                 .contentShape(Rectangle())
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(PlatonPressOpacityStyle())
                         .accessibilityLabel("Open check-in")
                         Button { checkInRecordToDelete = record } label: {
                             Image(systemName: "trash")
@@ -875,7 +875,7 @@ struct ProgressView: View {
                                 .frame(width: 44, height: 44)
                                 .contentShape(Rectangle())
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(PlatonPressOpacityStyle())
                         .accessibilityLabel("Delete check-in")
                     }
                 }
@@ -1151,7 +1151,7 @@ struct ProgressView: View {
                             .animation(PlatonMotion.spring, value: isExpanded.wrappedValue)
                     }
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(PlatonPressOpacityStyle())
                 // Patch 206 (W4-25): expansion state announced.
                 .accessibilityValue(isExpanded.wrappedValue ? "Expanded" : "Collapsed")
                 if isExpanded.wrappedValue {
@@ -1428,7 +1428,7 @@ struct ProgressView: View {
                 systemImage: systemImage,
                 chevronSystemImage: "chevron.right")
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PlatonPressOpacityStyle())
     }
 
     private var stepsRow: some View {
@@ -1491,7 +1491,7 @@ struct ProgressView: View {
                 }
             }
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PlatonPressOpacityStyle())
     }
 
     private func tile(title: String, value: String, subline: String?, action: @escaping () -> Void) -> some View {
@@ -1653,6 +1653,7 @@ struct FlatTilePressedButtonStyle: ButtonStyle {
                 RoundedRectangle(cornerRadius: PlatonLayout.radiusS, style: .continuous)
                     .fill(configuration.isPressed ? PlatonColor.surface3 : .clear)
             )
+            .animation(PlatonMotion.press, value: configuration.isPressed)
     }
 }
 
@@ -2296,7 +2297,7 @@ private struct GoalPickerPage: View {
                 .foregroundStyle(PlatonColor.accent)
                 .frame(maxWidth: .infinity, minHeight: PlatonLayout.hitTarget)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PlatonPressOpacityStyle())
     }
 
     // MARK: Step 1 — what matters most
@@ -2389,7 +2390,7 @@ private struct GoalPickerPage: View {
                     .foregroundStyle(PlatonColor.accent)
                     .frame(maxWidth: .infinity, minHeight: PlatonLayout.hitTarget)
             }
-            .buttonStyle(.plain)
+            .buttonStyle(PlatonPressOpacityStyle())
         }
     }
 
@@ -2614,7 +2615,7 @@ private struct GoalPickerPage: View {
                     .foregroundStyle(PlatonColor.accent)
                     .frame(minWidth: PlatonLayout.hitTarget, minHeight: PlatonLayout.hitTarget)
             }
-            .buttonStyle(.plain)
+            .buttonStyle(PlatonPressOpacityStyle())
         }
     }
 }
@@ -2784,7 +2785,7 @@ private struct StepGoalDetailView: View {
                     .frame(width: 44, height: 44)
                     .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(PlatonPressOpacityStyle())
             .accessibilityLabel("Previous day")
             Spacer()
             Text(dayLabel)
@@ -2797,7 +2798,7 @@ private struct StepGoalDetailView: View {
                     .frame(width: 44, height: 44)
                     .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(PlatonPressOpacityStyle())
             .accessibilityLabel("Next day")
             .disabled(dayOffset >= 0)
             .opacity(dayOffset >= 0 ? PlatonOpacity.disabled : 1)
@@ -2821,7 +2822,7 @@ private struct StepGoalDetailView: View {
                         .frame(width: 44, height: 44)
                         .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(PlatonPressOpacityStyle())
                 .accessibilityLabel("Edit steps")
                 Spacer()
                 Text(selectedPercentText)
@@ -2858,7 +2859,7 @@ private struct StepGoalDetailView: View {
                             .frame(width: 44, height: 44)
                             .contentShape(Rectangle())
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(PlatonPressOpacityStyle())
                     .accessibilityLabel("Edit daily step goal")
                 }
             }
@@ -3173,7 +3174,7 @@ private struct StepCountEditSheet: View {
                     .frame(maxWidth: .infinity, minHeight: 44)
                 }
                 Button("Cancel") { dismiss() }
-                    .buttonStyle(.plain)
+                    .buttonStyle(PlatonPressOpacityStyle())
                     .foregroundStyle(PlatonColor.accent)
                     .frame(maxWidth: .infinity, minHeight: 44)
             }
@@ -3248,7 +3249,7 @@ private struct StepGoalEditSheet: View {
                 .platonPrimary()
                 .disabled(parsedValue == nil)
                 Button("Cancel") { dismiss() }
-                    .buttonStyle(.plain)
+                    .buttonStyle(PlatonPressOpacityStyle())
                     .foregroundStyle(PlatonColor.accent)
                     .frame(maxWidth: .infinity, minHeight: 44)
             }
@@ -3894,7 +3895,7 @@ private struct ProgressEntriesListView: View {
                         .stroke(PlatonColor.glassLine, lineWidth: 1)
                 )
             }
-            .buttonStyle(.plain)
+            .buttonStyle(PlatonPressOpacityStyle())
 
             // Patch 284: weekly visual check-in prompt +
             // Front/Side/Back compare (separate structs,
@@ -3939,7 +3940,7 @@ private struct ProgressEntriesListView: View {
                                         .frame(width: 44, height: 44)
                                         .contentShape(Rectangle())
                                 }
-                                .buttonStyle(.plain)
+                                .buttonStyle(PlatonPressOpacityStyle())
                                 .accessibilityLabel("Edit progress entry")
                             }
                             if !set.photoFilenames.isEmpty {
@@ -4735,7 +4736,7 @@ private struct ProgressEntryFormView: View {
                 .aspectRatio(3 / 3.1, contentMode: .fit)
                 .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusM, style: .continuous))
             }
-            .buttonStyle(.plain)
+            .buttonStyle(PlatonPressOpacityStyle())
             if slotImages[index] != nil || slotFilenames[index] != nil {
                 Button { clearSlot(index) } label: {
                     Image(systemName: "xmark.circle.fill")
@@ -4745,7 +4746,7 @@ private struct ProgressEntryFormView: View {
                         .frame(width: 44, height: 44)
                         .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(PlatonPressOpacityStyle())
                 .accessibilityLabel("Remove \(label) photo")
             }
         }
@@ -5088,7 +5089,7 @@ private struct ProgressCameraView: View {
                 .background(Capsule().fill(Color.black.opacity(0.38)))
                 .contentShape(Capsule())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(PlatonPressOpacityStyle())
             .accessibilityLabel(timerSeconds == 0
                 ? "Self-timer off"
                 : "Self-timer \(timerSeconds) seconds")
@@ -5117,7 +5118,7 @@ private struct ProgressCameraView: View {
                 }
                 .contentShape(Circle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(PlatonPressOpacityStyle())
             .disabled(capturing)
             .accessibilityLabel(countdown == nil ? "Take photo" : "Cancel timer")
             Spacer()
@@ -5141,7 +5142,7 @@ private struct ProgressCameraView: View {
                 .background(Circle().fill(Color.black.opacity(0.38)))
                 .contentShape(Circle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PlatonPressOpacityStyle())
         .accessibilityLabel(label)
     }
 
@@ -5220,7 +5221,7 @@ private struct ProgressCameraView: View {
                             .background(Capsule().fill(Color.black.opacity(0.45)))
                             .contentShape(Capsule())
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(PlatonPressOpacityStyle())
                     Button {
                         onPick(image)
                     } label: {
@@ -5232,7 +5233,7 @@ private struct ProgressCameraView: View {
                             .background(Capsule().fill(PlatonColor.volt))
                             .contentShape(Capsule())
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(PlatonPressOpacityStyle())
                 }
                 .padding(.horizontal, PlatonLayout.margin)
                 .padding(.bottom, 34)
@@ -5263,7 +5264,7 @@ private struct ProgressCameraView: View {
                         .background(Capsule().fill(Color.white.opacity(0.18)))
                         .contentShape(Capsule())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(PlatonPressOpacityStyle())
                 Button {
                     if let url = URL(string: UIApplication.openSettingsURLString) {
                         UIApplication.shared.open(url)
@@ -5277,7 +5278,7 @@ private struct ProgressCameraView: View {
                         .background(Capsule().fill(PlatonColor.volt))
                         .contentShape(Capsule())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(PlatonPressOpacityStyle())
             }
         }
         .padding(.horizontal, 32)
@@ -5735,7 +5736,7 @@ private struct BodyMeasurementsSection: View {
                     .stroke(PlatonColor.glassLine, lineWidth: 1)
             )
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PlatonPressOpacityStyle())
         .accessibilityLabel("\(site), \(displayText(site)) \(unitLabel). Tap to change.")
     }
 
@@ -6048,7 +6049,7 @@ private struct MeasurementEditSheet: View {
             .opacity(atBound ? 0.35 : 1)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PlatonPressOpacityStyle())
         .disabled(atBound)
         .accessibilityLabel(label)
     }

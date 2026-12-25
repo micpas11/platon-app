@@ -309,7 +309,7 @@ struct ExportView: View {
                         .background(PlatonColor.surface)
                         .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS, style: .continuous))
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(PlatonPressOpacityStyle())
                     .disabled(isExporting || isImporting)
                 }
 
@@ -336,7 +336,7 @@ struct ExportView: View {
                     .background(PlatonColor.surface)
                     .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS, style: .continuous))
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(PlatonPressOpacityStyle())
                 .disabled(selectedFilenames.isEmpty || isExporting || isImporting)
                 .opacity(selectedFilenames.isEmpty || isExporting || isImporting ? PlatonOpacity.disabled : 1)
 
@@ -382,7 +382,7 @@ struct ExportView: View {
                     .background(PlatonColor.surface)
                     .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS, style: .continuous))
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(PlatonPressOpacityStyle())
                 .disabled(isImporting)
 
             }

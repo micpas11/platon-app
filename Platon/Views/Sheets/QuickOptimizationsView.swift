@@ -270,7 +270,7 @@ struct QuickOptimizationsView: View {
                                             .clipShape(Capsule())
                                             .overlay(Capsule().stroke(PlatonColor.line, lineWidth: 1))
                                         }
-                                        .buttonStyle(.plain)
+                                        .buttonStyle(PlatonPressOpacityStyle())
                                         // Patch 145 (F83): a row decided in an
                                         // earlier visit (persisted store)
                                         // renders decided too, not just one

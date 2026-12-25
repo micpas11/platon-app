@@ -838,7 +838,7 @@ struct DashboardView: View {
             }
             .frame(maxHeight: .infinity)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PlatonPressOpacityStyle())
         .accessibilityLabel("DEXA date passed \(abs(days)) \(days == -1 ? "day" : "days") ago — set a new date in Settings")
     }
 
@@ -896,7 +896,7 @@ struct DashboardView: View {
             }
             .frame(maxHeight: .infinity)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PlatonPressOpacityStyle())
         .accessibilityLabel(days == 0 ? "DEXA is today — open Settings" : days == 1 ? "DEXA is tomorrow, \(date.formatted(date: .abbreviated, time: .omitted)) — open Settings" : "\(days) days to next DEXA, \(date.formatted(date: .abbreviated, time: .omitted)) — open Settings")
     }
 
@@ -1068,7 +1068,7 @@ struct DashboardView: View {
             NavigationLink(value: DashboardPage.cycle) {
                 CyclePhasePill(profile: profile, cycleState: cycleState)
             }
-            .buttonStyle(.plain)
+            .buttonStyle(PlatonPressOpacityStyle())
         }
     }
 
@@ -1102,7 +1102,7 @@ struct DashboardView: View {
                                 // the 44pt hit frame; width keeps 44.
                                 .frame(minWidth: PlatonLayout.hitTarget, minHeight: PlatonLayout.hitTarget)
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(PlatonPressOpacityStyle())
                         .accessibilityLabel("Previous week")
                         Text(snap.weekRangeLabel)
                             .font(.system(size: PlatonType.sub, weight: .medium))
@@ -1113,7 +1113,7 @@ struct DashboardView: View {
                                 .foregroundStyle(weekOffset == 0 ? PlatonColor.muted : PlatonColor.accent)
                                 .frame(minWidth: PlatonLayout.hitTarget, minHeight: PlatonLayout.hitTarget)
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(PlatonPressOpacityStyle())
                         .disabled(weekOffset == 0)
                         .opacity(weekOffset == 0 ? PlatonOpacity.disabled : 1)
                         .accessibilityLabel("Next week")
@@ -2412,7 +2412,7 @@ private struct DailyWeighInSheet: View {
                     .frame(minHeight: 44)
                     .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(PlatonPressOpacityStyle())
                 .accessibilityLabel("Weight \(weightText) \(unitLabel). Tap to type a value.")
             }
             Spacer()
@@ -2738,7 +2738,7 @@ private struct ChecklistRow: View {
             // so the row felt tappable only on the word itself.
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PlatonPressOpacityStyle())
         // Patch 206 (W4-25): done state is announced, not only
         // conveyed by the check glyph.
         .accessibilityValue(isDone ? (isOverRange ? "Done, over range" : "Done") : "Not done")

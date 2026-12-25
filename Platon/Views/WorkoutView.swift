@@ -465,7 +465,7 @@ struct WorkoutView: View {
                             // the title.
                             PlatonKebabGlyph()
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(PlatonPressOpacityStyle())
                         .anchorPreference(key: HeaderMenuAnchorKey.self, value: .bounds) { [0: $0] }
                         .accessibilityLabel("Schedule options")
                     }
@@ -574,7 +574,7 @@ struct WorkoutView: View {
                             }
                         }
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(PlatonPressOpacityStyle())
                 }
                 .padding(PlatonLayout.margin)
                 // Patch 209 (user video, Dec 13, 2026): the
@@ -2799,7 +2799,7 @@ struct WorkoutView: View {
                                                 .font(.system(size: PlatonType.sub, weight: .semibold))
                                                 .foregroundStyle(PlatonColor.accent)
                                                 .frame(minHeight: 44)
-                                                .buttonStyle(.plain)
+                                                .buttonStyle(PlatonPressOpacityStyle())
                                         }
                                     } else if let metaText {
                                         Text(metaText)
@@ -2809,7 +2809,7 @@ struct WorkoutView: View {
                                 }
                                 .frame(maxWidth: .infinity, alignment: .leading)
                             }
-                            .buttonStyle(.plain)
+                            .buttonStyle(PlatonPressOpacityStyle())
                             Button {
                                 expandedDay = nil
                             } label: {
@@ -2819,7 +2819,7 @@ struct WorkoutView: View {
                                     .rotationEffect(.degrees(180))
                                     .frame(width: PlatonLayout.iconButtonSize, height: PlatonLayout.iconButtonSize)
                             }
-                            .buttonStyle(.plain)
+                            .buttonStyle(PlatonPressOpacityStyle())
                             Button {
                                 withAnimation(PlatonMotion.spring) {
                                     showHeaderMenu = false
@@ -2830,7 +2830,7 @@ struct WorkoutView: View {
                                     .frame(width: 44, height: 44)
                             }
                             .anchorPreference(key: DayMenuAnchorKey.self, value: .bounds) { [plan.id: $0] }
-                            .buttonStyle(.plain)
+                            .buttonStyle(PlatonPressOpacityStyle())
                             .accessibilityLabel("Options for \(expandedName)")
                         }
                         // Expanded body (W-10): the `.wk-activity`
@@ -3125,7 +3125,7 @@ struct WorkoutView: View {
                                 }
                                 .contentShape(Rectangle())
                             }
-                            .buttonStyle(.plain)
+                            .buttonStyle(PlatonPressOpacityStyle())
                             Button {
                                 withAnimation(PlatonMotion.spring) {
                                     showHeaderMenu = false
@@ -3136,7 +3136,7 @@ struct WorkoutView: View {
                                     .frame(width: 44, height: 44)
                             }
                             .anchorPreference(key: DayMenuAnchorKey.self, value: .bounds) { [plan.id: $0] }
-                            .buttonStyle(.plain)
+                            .buttonStyle(PlatonPressOpacityStyle())
                             .accessibilityLabel("Options for \(expandedName)")
                         }
                     }
@@ -4277,7 +4277,7 @@ struct FatigueCheckInSheet: View {
                                     .stroke(PlatonColor.glassLine, lineWidth: 1)
                             )
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(PlatonPressOpacityStyle())
                     .accessibilityLabel("Back")
                     Text("Check-in")
                         .font(.system(size: PlatonType.body, weight: .bold))
@@ -4487,7 +4487,7 @@ struct FatigueCheckInSheet: View {
                                 .stroke(selected ? PlatonColor.glassLine : PlatonColor.line, lineWidth: 1)
                         )
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(PlatonPressOpacityStyle())
             }
         }
     }
@@ -7317,7 +7317,7 @@ struct LiveWorkoutView: View {
                 RoundedRectangle(cornerRadius: PlatonLayout.radiusMD, style: .continuous)
                     .strokeBorder(PlatonColor.line, style: StrokeStyle(lineWidth: 1.5, dash: [6, 5]))
             )
-            .buttonStyle(.plain)
+            .buttonStyle(PlatonPressOpacityStyle())
     }
 
     @ViewBuilder
@@ -7548,7 +7548,7 @@ struct LiveWorkoutView: View {
                     .offset(x: 2, y: 2)
             }
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PlatonPressOpacityStyle())
         .accessibilityLabel("Ask the philosopher")
         .frame(minWidth: 44, minHeight: 44)
     }
@@ -7588,7 +7588,7 @@ struct LiveWorkoutView: View {
                     .overlay(Circle().stroke(PlatonColor.glassLine, lineWidth: 1))
                     .frame(width: 44, height: 44)
             }
-            .buttonStyle(.plain)
+            .buttonStyle(PlatonPressOpacityStyle())
             .accessibilityLabel("Back")
             VStack(alignment: .leading, spacing: 0) {
                 Text(liveEyebrow)
@@ -7635,7 +7635,7 @@ struct LiveWorkoutView: View {
                     }
                     .opacity(didFinish ? PlatonOpacity.disabled : 1)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(PlatonPressOpacityStyle())
                 .disabled(didFinish)
             }
             }
@@ -8374,7 +8374,7 @@ struct LiveWorkoutView: View {
                         .frame(width: 44, height: 44)
                         .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(PlatonPressOpacityStyle())
                 .accessibilityLabel("Dismiss")
             }
             .padding(.vertical, PlatonLayout.cardPadV)
@@ -8850,7 +8850,7 @@ struct LiveWorkoutView: View {
                     )
                     .contentShape(Capsule())
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(PlatonPressOpacityStyle())
                     .accessibilityLabel(isCollapsed ? "Expand superset" : "Collapse superset")
                     Spacer()
                     collapseChevronButton(isCollapsed: isCollapsed) {
@@ -8936,7 +8936,7 @@ struct LiveWorkoutView: View {
                 .frame(width: 44, height: 44)
                 .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PlatonPressOpacityStyle())
         .accessibilityLabel(isCollapsed ? "Expand" : "Collapse")
     }
 
@@ -8983,7 +8983,7 @@ struct LiveWorkoutView: View {
                 Spacer()
             }
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PlatonPressOpacityStyle())
         .accessibilityLabel(noteText != nil ? "Exercise notes. Open notes history." : "Notes. Open notes history.")
         // Patch 178.2 (H6): top gap 2 → 4, so the row's total
         // top gap (parent spacing 6 + this padding) is ~10pt,
@@ -9278,7 +9278,7 @@ struct LiveWorkoutView: View {
                         .fixedSize(horizontal: false, vertical: true)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(PlatonPressOpacityStyle())
                 // Patch 178: the rep range is a gray subline
                 // under the name (reference); a fully-completed
                 // exercise shows the DONE pill in the subline's
@@ -9340,7 +9340,7 @@ struct LiveWorkoutView: View {
                     .frame(width: 44, height: 44)
             }
             .anchorPreference(key: LiveMenuAnchorKey.self, value: .bounds) { [index: $0] }
-            .buttonStyle(.plain)
+            .buttonStyle(PlatonPressOpacityStyle())
             .accessibilityLabel("Exercise options")
             // Patch 180: no per-item chevron inside groups —
             // reference group items show a kebab but no
@@ -9947,7 +9947,7 @@ struct LiveWorkoutView: View {
         .contentShape(Rectangle())
         if canFill {
             Button(action: onFill) { label }
-                .buttonStyle(.plain)
+                .buttonStyle(PlatonPressOpacityStyle())
                 .accessibilityLabel(previousFillLabel(previousSet, timed: timed))
         } else {
             label
@@ -10055,7 +10055,7 @@ struct LiveWorkoutView: View {
             }
             .frame(width: 32, height: 32)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PlatonPressOpacityStyle())
         .frame(width: 40, height: 44)
         .accessibilityLabel(isRunning ? "Stop timer" : "Start timer")
     }
@@ -10103,7 +10103,7 @@ struct LiveWorkoutView: View {
             // never a focused field, so the borderless-box
             // treatment of `setFieldCell` leaves it stroke-free.
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PlatonPressOpacityStyle())
         .disabled(isRunning)
         .accessibilityLabel("Edit hold time")
     }
@@ -10279,7 +10279,7 @@ struct LiveWorkoutView: View {
             }
             .frame(width: 32, height: 32)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PlatonPressOpacityStyle())
         // Patch 175: the 38pt circle stays 38pt, centered in the
         // 52pt EFFORT column so it aligns under the header.
         // Patch 196: the button's hit frame is 44pt tall, matching
@@ -10416,7 +10416,7 @@ struct LiveWorkoutView: View {
                             .foregroundStyle(PlatonColor.danger)
                             .frame(maxWidth: .infinity, minHeight: 40)
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(PlatonPressOpacityStyle())
                 }
                 // Patch 275: per-set note, editable here.
                 PlatonTextInput(
@@ -11178,7 +11178,7 @@ private struct SetTypeBadgeButton: View {
             // the reference measurement.
             .frame(width: showsGroupLetter ? 34 : 28, height: 28)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PlatonPressOpacityStyle())
         // Patch 196: the visible chip is 32pt tall, but the
         // button keeps a 44pt hit frame so set-type taps stay easy.
         // Patch 206 (W1-16): the COLUMN is 44pt in a group
@@ -11312,7 +11312,7 @@ private struct SupersetPickerSheet: View {
                             } label: {
                                 supersetRow(index)
                             }
-                            .buttonStyle(.plain)
+                            .buttonStyle(PlatonPressOpacityStyle())
                         }
                     }
                 }
@@ -11394,7 +11394,7 @@ private struct CreateCustomExerciseRow: View {
             .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusRow, style: .continuous))
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PlatonPressOpacityStyle())
         .accessibilityLabel("Create custom exercise")
     }
 }
@@ -11626,7 +11626,7 @@ private struct CreateCustomExerciseView: View {
             .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS, style: .continuous))
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PlatonPressOpacityStyle())
     }
 
     private func create() {
@@ -13269,7 +13269,7 @@ private struct LibraryDayChooserView: View {
                         // unavailable, not tappable.
                         .opacity(day.isRest ? 0.55 : 1)
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(PlatonPressOpacityStyle())
                     .disabled(day.isRest)
                     .accessibilityLabel(day.isRest ? "\(day.title), rest day, not selectable" : "\(day.title), \(day.subtitle)")
                 }
@@ -13864,7 +13864,7 @@ struct ExerciseBrowserView: View {
             .contentShape(Rectangle())
             .frame(minHeight: 44)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PlatonPressOpacityStyle())
     }
 
     /// Patch 260: swap header explains the ranking honestly —
@@ -13985,7 +13985,7 @@ struct ExerciseBrowserView: View {
                 .contentShape(Rectangle())
                 .padding(.vertical, 4)
             }
-            .buttonStyle(.plain)
+            .buttonStyle(PlatonPressOpacityStyle())
             if expanded.wrappedValue {
                 ForEach(entries, id: \.id) { entry in
                     entryRow(entry, swapReasonsById: swapReasonsById)
@@ -14003,7 +14003,7 @@ struct ExerciseBrowserView: View {
                 } label: {
                     bucketRow(label: bucket.label)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(PlatonPressOpacityStyle())
             }
         }
         .padding(.horizontal, horizontalPadding)
@@ -14065,20 +14065,20 @@ struct ExerciseBrowserView: View {
             Button { selectedEntry = entry } label: {
                 ExRowView(entry: entry, isSelected: selectedEntry?.id == entry.id, showChevron: true)
             }
-            .buttonStyle(.plain)
+            .buttonStyle(PlatonPressOpacityStyle())
         case .pick:
             let isAdded = addedIds.contains(entry.id)
             Button { onSelect?(entry) } label: {
                 ExRowView(entry: entry, showAdded: isAdded)
             }
-            .buttonStyle(.plain)
+            .buttonStyle(PlatonPressOpacityStyle())
             .disabled(isAdded)
         case .swap:
             Button { onSelect?(entry) } label: {
                 ExRowView(entry: entry, hideSubline: true,
                           reasonChips: swapReasonsById[entry.id] ?? [])
             }
-            .buttonStyle(.plain)
+            .buttonStyle(PlatonPressOpacityStyle())
         }
     }
 }
@@ -15234,7 +15234,7 @@ struct ExerciseDetailView: View {
                     .foregroundStyle(PlatonColor.muted)
                     .padding(.top, 11)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(PlatonPressOpacityStyle())
             }
             if completed.isEmpty {
                 PlatonEmptyState(message: "No completed sets recorded.", compact: true, showsIcon: false)
@@ -15420,7 +15420,7 @@ private struct WkOptRow: View {
             .background(PlatonColor.surface)
             .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS, style: .continuous))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PlatonPressOpacityStyle())
     }
 }
 
@@ -15615,7 +15615,7 @@ private struct EffOptRow: View {
                 }
             }
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PlatonPressOpacityStyle())
     }
 
     /// Menu-only display string (Patch 177): the reference
@@ -15755,7 +15755,7 @@ private struct ExRowView: View {
                     .frame(minHeight: 44)
                     .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(PlatonPressOpacityStyle())
                 .accessibilityLabel(isAdded ? "Added. Tap to remove." : "Add")
             } else if showChevron {
                 Image(systemName: "chevron.right")
@@ -15796,7 +15796,7 @@ private struct WkKindCell: View {
                 .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusMD, style: .continuous))
                 .overlay(RoundedRectangle(cornerRadius: PlatonLayout.radiusMD, style: .continuous).stroke(isSelected ? PlatonColor.glassLine : Color.clear, lineWidth: 1))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PlatonPressOpacityStyle())
     }
 }
 

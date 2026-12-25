@@ -407,7 +407,7 @@ struct AddFoodView: View {
                                 .frame(width: PlatonLayout.hitTarget, height: PlatonLayout.hitTarget)
                                 .contentShape(Rectangle())
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(PlatonPressOpacityStyle())
                         .accessibilityLabel("Edit food values")
                     }
                     // Patch 295: Edit food gains a delete path
@@ -423,7 +423,7 @@ struct AddFoodView: View {
                                 .frame(width: PlatonLayout.hitTarget, height: PlatonLayout.hitTarget)
                                 .contentShape(Rectangle())
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(PlatonPressOpacityStyle())
                         .accessibilityLabel("Delete this food entry")
                     }
                     if genuineFavoriteKey {
@@ -440,7 +440,7 @@ struct AddFoodView: View {
                                 .frame(width: PlatonLayout.hitTarget, height: PlatonLayout.hitTarget)
                                 .contentShape(Rectangle())
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(PlatonPressOpacityStyle())
                         .accessibilityLabel(isFavorite ? "Unstar this food" : "Star this food")
                     }
                 }
@@ -537,7 +537,7 @@ struct AddFoodView: View {
                             }
                             .font(.system(size: PlatonType.body, weight: .semibold))
                             .foregroundStyle(PlatonColor.muted)
-                            .buttonStyle(.plain)
+                            .buttonStyle(PlatonPressOpacityStyle())
                         }
                         PlatonTextInput(placeholder: "Unit name, e.g. slice", text: $customUnitName)
                             .focused($customUnitFieldFocused)
@@ -555,7 +555,7 @@ struct AddFoodView: View {
                                 .padding(.vertical, 10)
                                 .background(PlatonColor.surfaceSecondary)
                                 .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusXS, style: .continuous))
-                                .buttonStyle(.plain)
+                                .buttonStyle(PlatonPressOpacityStyle())
                                 .disabled(!customUnitFormValid)
                         }
                         if customUnitNameIsReserved {
@@ -593,7 +593,7 @@ struct AddFoodView: View {
                                     .font(.system(size: PlatonType.sub, weight: .medium))
                                     .foregroundStyle(PlatonColor.muted)
                             }
-                            .buttonStyle(.plain)
+                            .buttonStyle(PlatonPressOpacityStyle())
                             .frame(minHeight: PlatonLayout.hitTarget)
                             .contentShape(Rectangle())
                         }
@@ -601,7 +601,7 @@ struct AddFoodView: View {
                         Button("Custom unit") { openCustomUnitEditor() }
                             .font(.system(size: PlatonType.sub, weight: .semibold))
                             .foregroundStyle(PlatonColor.accent)
-                            .buttonStyle(.plain)
+                            .buttonStyle(PlatonPressOpacityStyle())
                             .frame(minHeight: PlatonLayout.hitTarget)
                             .contentShape(Rectangle())
                     }

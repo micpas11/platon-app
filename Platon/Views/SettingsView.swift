@@ -661,7 +661,7 @@ struct SettingsView: View {
                                 }
                                 .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                             }
-                            .buttonStyle(.plain)
+                            .buttonStyle(PlatonPressOpacityStyle())
                             .accessibilityLabel("Update location for sunrise and sunset")
                         }
                         }
@@ -905,7 +905,7 @@ struct SettingsView: View {
                                 } label: {
                                     mesoDateField("No date set")
                                 }
-                                .buttonStyle(.plain)
+                                .buttonStyle(PlatonPressOpacityStyle())
                                 .accessibilityLabel("Log a period starting today")
                             }
                         }
@@ -926,7 +926,7 @@ struct SettingsView: View {
                             .font(.system(size: PlatonType.body, weight: .semibold))
                             .foregroundStyle(PlatonColor.accent)
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(PlatonPressOpacityStyle())
                     .accessibilityLabel("Open cycle tracking")
                 }
                 setNoteText(cycleStatusNote(profile))
@@ -1437,7 +1437,7 @@ private struct DexaDetailContent: View {
                             } label: {
                                 mesoDateField((profile.dexaDate ?? Date()).formatted(date: .abbreviated, time: .omitted))
                             }
-                            .buttonStyle(.plain)
+                            .buttonStyle(PlatonPressOpacityStyle())
                         } else {
                             // Patch 93.4: the empty box opens the
                             // picker WITHOUT committing — the old
@@ -1472,7 +1472,7 @@ private struct DexaDetailContent: View {
                                             .foregroundStyle(PlatonColor.muted)
                                     )
                             }
-                            .buttonStyle(.plain)
+                            .buttonStyle(PlatonPressOpacityStyle())
                             .accessibilityLabel("Pick a DEXA date")
                         }
                     }
@@ -2047,7 +2047,7 @@ private struct DexaDetailContent: View {
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(PlatonPressOpacityStyle())
                 .frame(minHeight: 44)
                 .accessibilityLabel("DEXA result, \(result.date.formatted(date: .abbreviated, time: .omitted))")
                 if isExpanded {
@@ -2060,7 +2060,7 @@ private struct DexaDetailContent: View {
                         .font(.system(size: PlatonType.body, weight: .semibold))
                         .foregroundStyle(PlatonColor.accent)
                         .frame(maxWidth: .infinity, minHeight: 44)
-                        .buttonStyle(.plain)
+                        .buttonStyle(PlatonPressOpacityStyle())
                     Button("Delete this result", role: .destructive) {
                         deleteTarget = result
                         showDeleteConfirm = true
@@ -2068,7 +2068,7 @@ private struct DexaDetailContent: View {
                     .font(.system(size: PlatonType.body, weight: .semibold))
                     .foregroundStyle(PlatonColor.danger)
                     .frame(maxWidth: .infinity, minHeight: 44)
-                    .buttonStyle(.plain)
+                    .buttonStyle(PlatonPressOpacityStyle())
                 }
             }
         }
@@ -2806,7 +2806,7 @@ private struct DexaResultEntryView: View {
                         .frame(width: PlatonLayout.iconButtonSize, height: 44)
                         .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(PlatonPressOpacityStyle())
                 .accessibilityLabel("Toggle negative sign for \(label)")
             }
             // Patch 206 (F227): numbers take PlatonPInput.
@@ -3152,7 +3152,7 @@ func mesoPctRow(labels: [String], selectedIndex: Int?, onSelect: @escaping (Int)
                             .stroke(isSelected ? PlatonColor.glassLine : PlatonColor.line, lineWidth: 1)
                     )
             }
-            .buttonStyle(.plain)
+            .buttonStyle(PlatonPressOpacityStyle())
         }
     }
 }
@@ -3542,7 +3542,7 @@ struct MesocycleDetailView: View {
                                     .clipShape(Circle())
                                     .overlay(Circle().stroke(PlatonColor.line, lineWidth: 1))
                             }
-                            .buttonStyle(.plain)
+                            .buttonStyle(PlatonPressOpacityStyle())
                             .disabled(profile.mesocycleHardWeeks <= 1)
                             .accessibilityLabel("One fewer hard week")
                             Text("\(profile.mesocycleHardWeeks)")
@@ -3561,7 +3561,7 @@ struct MesocycleDetailView: View {
                                     .clipShape(Circle())
                                     .overlay(Circle().stroke(PlatonColor.line, lineWidth: 1))
                             }
-                            .buttonStyle(.plain)
+                            .buttonStyle(PlatonPressOpacityStyle())
                             .disabled(profile.mesocycleHardWeeks >= 12)
                             .accessibilityLabel("One more hard week")
                         }
@@ -3589,7 +3589,7 @@ struct MesocycleDetailView: View {
                                     .clipShape(Circle())
                                     .overlay(Circle().stroke(PlatonColor.line, lineWidth: 1))
                             }
-                            .buttonStyle(.plain)
+                            .buttonStyle(PlatonPressOpacityStyle())
                             .disabled(profile.mesocycleDeloadWeeks <= 1)
                             .accessibilityLabel("One fewer deload week")
                             Text("\(profile.mesocycleDeloadWeeks)")
@@ -3608,7 +3608,7 @@ struct MesocycleDetailView: View {
                                     .clipShape(Circle())
                                     .overlay(Circle().stroke(PlatonColor.line, lineWidth: 1))
                             }
-                            .buttonStyle(.plain)
+                            .buttonStyle(PlatonPressOpacityStyle())
                             .disabled(profile.mesocycleDeloadWeeks >= 4)
                             .accessibilityLabel("One more deload week")
                         }
@@ -3639,7 +3639,7 @@ struct MesocycleDetailView: View {
                             .font(.system(size: PlatonType.body, weight: .semibold))
                             .foregroundStyle(PlatonColor.accent)
                             .frame(minHeight: 44)
-                            .buttonStyle(.plain)
+                            .buttonStyle(PlatonPressOpacityStyle())
                         }
                     }
                 }
@@ -3653,7 +3653,7 @@ struct MesocycleDetailView: View {
                     .font(.system(size: PlatonType.body, weight: .semibold))
                     .foregroundStyle(PlatonColor.accent)
                     .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-                    .buttonStyle(.plain)
+                    .buttonStyle(PlatonPressOpacityStyle())
                     // Patch 384: say the reset is automatic —
                     // the date above moves by itself when a
                     // cycle rolls over, so it only needs

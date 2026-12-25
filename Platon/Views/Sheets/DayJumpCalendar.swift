@@ -104,7 +104,7 @@ struct DayJumpCalendarPopover: View {
                         .frame(width: PlatonLayout.hitTarget, height: PlatonLayout.hitTarget)
                         .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(PlatonPressOpacityStyle())
                 .accessibilityLabel("Previous month")
                 Button { stepMonth(1) } label: {
                     Image(systemName: "chevron.right")
@@ -114,7 +114,7 @@ struct DayJumpCalendarPopover: View {
                         .contentShape(Rectangle())
                         .opacity(canGoForward ? 1 : PlatonOpacity.disabled)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(PlatonPressOpacityStyle())
                 .disabled(!canGoForward)
                 .accessibilityLabel("Next month")
             }
@@ -182,7 +182,7 @@ struct DayJumpCalendarPopover: View {
                     }
                 }
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PlatonPressOpacityStyle())
         .disabled(isDisabled)
         .accessibilityLabel(dayAccessibilityLabel(day, isToday: isToday, isSelected: isSelected))
     }

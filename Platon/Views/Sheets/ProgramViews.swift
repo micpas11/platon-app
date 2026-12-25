@@ -765,7 +765,7 @@ struct ProgramSetupWizardView: View {
                     .frame(minHeight: 44)
                     .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(PlatonPressOpacityStyle())
                 .sensoryFeedback(.selection, trigger: isSelected)
             }
         }
@@ -987,7 +987,7 @@ struct ProgramSetupWizardView: View {
                                 Capsule().stroke(selected ? PlatonColor.glassLine : PlatonColor.line, lineWidth: 1)
                             )
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(PlatonPressOpacityStyle())
                     }
                 }
                 .padding(.top, PlatonLayout.gap)
@@ -1518,7 +1518,7 @@ struct ProgramsView: View {
                             .padding(.top, 3)
                     }
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(PlatonPressOpacityStyle())
                 Spacer()
                 programKebabButton(program)
             }
@@ -1541,7 +1541,7 @@ struct ProgramsView: View {
         } label: {
             PlatonKebabGlyph()
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PlatonPressOpacityStyle())
         .anchorPreference(key: PgmProgramMenuAnchorKey.self, value: .bounds) { [program.persistentModelID: $0] }
     }
 
@@ -1693,7 +1693,7 @@ struct ProgramWeekEditorView: View {
                             }
                         }
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(PlatonPressOpacityStyle())
                     if day.isRest {
                         Button {
                             pickerTitle = "Add workout"
@@ -1707,7 +1707,7 @@ struct ProgramWeekEditorView: View {
                             }
                             .foregroundStyle(PlatonColor.accent)
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(PlatonPressOpacityStyle())
                     }
                 }
                 Spacer()
@@ -1743,7 +1743,7 @@ struct ProgramWeekEditorView: View {
         } label: {
             PlatonKebabGlyph()
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PlatonPressOpacityStyle())
         .anchorPreference(key: PgmDayMenuAnchorKey.self, value: .bounds) { [day.weekday: $0] }
     }
 
@@ -2189,7 +2189,7 @@ struct TemplateWorkoutPickerView: View {
                 .frame(minHeight: 44)
                 .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(PlatonPressOpacityStyle())
             if isExpanded {
                 ForEach(workouts) { day in
                     Button {
@@ -2218,7 +2218,7 @@ struct TemplateWorkoutPickerView: View {
                         .frame(minHeight: 44)
                         .contentShape(Rectangle())
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(PlatonPressOpacityStyle())
                     if day.id != workouts.last?.id {
                         Rectangle()
                             .fill(PlatonColor.line)
@@ -2287,7 +2287,7 @@ private struct EditDayStepperPill: View {
                         .frame(width: 36, height: PlatonLayout.hitTarget)
                         .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(PlatonPressOpacityStyle())
                 .disabled(value <= range.lowerBound)
                 .opacity(value <= range.lowerBound ? PlatonOpacity.disabled : 1)
                 .accessibilityLabel("Decrease \(label.lowercased())")
@@ -2305,7 +2305,7 @@ private struct EditDayStepperPill: View {
                         .frame(width: 36, height: PlatonLayout.hitTarget)
                         .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(PlatonPressOpacityStyle())
                 .disabled(value >= range.upperBound)
                 .opacity(value >= range.upperBound ? PlatonOpacity.disabled : 1)
                 .accessibilityLabel("Increase \(label.lowercased())")
@@ -2456,7 +2456,7 @@ struct ProgramDayEditorView: View {
                                 .frame(minHeight: 44)
                                 .contentShape(Rectangle())
                             }
-                            .buttonStyle(.plain)
+                            .buttonStyle(PlatonPressOpacityStyle())
                         }
                     }
                     if !isRest {
@@ -2902,7 +2902,7 @@ struct ProgramDayEditorView: View {
         } label: {
             PlatonKebabGlyph()
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PlatonPressOpacityStyle())
         .anchorPreference(key: PgmExerciseMenuAnchorKey.self, value: .bounds) { [index: $0] }
     }
 
@@ -2991,7 +2991,7 @@ struct ProgramDayEditorView: View {
                     .frame(width: PlatonLayout.hitTarget, height: PlatonLayout.hitTarget)
                     .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(PlatonPressOpacityStyle())
             .disabled(index == 0)
             .opacity(index == 0 ? PlatonOpacity.disabled : 1)
             Button {
@@ -3006,7 +3006,7 @@ struct ProgramDayEditorView: View {
                     .frame(width: PlatonLayout.hitTarget, height: PlatonLayout.hitTarget)
                     .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(PlatonPressOpacityStyle())
             .disabled(index == exercises.count - 1)
             .opacity(index == exercises.count - 1 ? PlatonOpacity.disabled : 1)
         }
@@ -3751,7 +3751,7 @@ struct AddWorkoutMenuView: View {
                 .frame(minHeight: 44)
                 .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(PlatonPressOpacityStyle())
             if isExpanded {
                 ForEach(workouts) { day in
                     Button {
@@ -3779,7 +3779,7 @@ struct AddWorkoutMenuView: View {
                         .frame(minHeight: 44)
                         .contentShape(Rectangle())
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(PlatonPressOpacityStyle())
                     if day.id != workouts.last?.id {
                         Rectangle()
                             .fill(PlatonColor.line)
@@ -4230,7 +4230,7 @@ struct AddWorkoutBuilderView: View {
                         .background(PlatonColor.surface2)
                         .clipShape(Circle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(PlatonPressOpacityStyle())
                 .frame(width: 44, height: 44)
             }
             // Patch 504: same one-row pills as Edit day
@@ -4649,7 +4649,7 @@ struct ProgressReviewsView: View {
                     .frame(minHeight: PlatonLayout.hitTarget)
                     .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(PlatonPressOpacityStyle())
                 .accessibilityLabel(showHowReviewsWork ? "Hide how reviews work" : "Show how reviews work")
                 if showHowReviewsWork {
                     Text("After every 4th completion of the same workout, its exercises are checked for a plateau by comparing the best estimated 1RM of the last block with the best from before it. Nothing here changes your plan unless you confirm it.")
@@ -5548,7 +5548,7 @@ struct AccessoryRoutineEditorView: View {
                     .frame(width: PlatonLayout.hitTarget, height: PlatonLayout.hitTarget)
                     .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(PlatonPressOpacityStyle())
             }
             // Patch 144 (F-26): the visible feedback for a
             // reverted Sets value — the rule and the value

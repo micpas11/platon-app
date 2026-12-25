@@ -389,7 +389,7 @@ struct CycleTrackingView: View {
             .background(PlatonColor.surfaceSecondary)
             .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS, style: .continuous))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PlatonPressOpacityStyle())
         .padding(.top, 11)
         .accessibilityLabel("Calendar and history")
     }
@@ -485,7 +485,7 @@ struct CycleTrackingView: View {
                     .padding(.top, 10)
                     .frame(minHeight: 44)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(PlatonPressOpacityStyle())
             }
             .padding(.top, 12)
             if expanded {

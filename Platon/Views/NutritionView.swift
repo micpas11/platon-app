@@ -644,7 +644,7 @@ struct NutritionView: View {
                                         .background(PlatonColor.surface)
                                         .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS, style: .continuous))
                                     }
-                                    .buttonStyle(.plain)
+                                    .buttonStyle(PlatonPressOpacityStyle())
                                 }
                             }
                         }
@@ -868,7 +868,7 @@ struct NutritionView: View {
             .foregroundStyle(PlatonColor.text)
             .clipShape(Capsule())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PlatonPressOpacityStyle())
     }
 
     /// Meals card header: chips toggle + copy / save actions.
@@ -1237,13 +1237,24 @@ struct NutritionView: View {
                                 // Patch 91.8: Delete is immediate —
                                 // no confirmation (matches Hydration,
                                 // H-24, and the 91.3 unification).
-                                modelContext.delete(entry)
-                                // Patch 150 (F102): the delete rides
-                                // the shared save path. Patch 206
-                                // (F153): a failed save rolls back,
-                                // so the row is restored by @Query
-                                // instead of vanishing unsaved.
-                                if !modelContext.platonSave() {
+                                // Patch 520: rows below glide up
+                                // on the shared spring instead of
+                                // jumping (stable entry identity,
+                                // plain VStack — no index trap, no
+                                // lazy recycling). A failed save
+                                // rolls back and the row glides
+                                // back the same way.
+                                var saveFailed = false
+                                withAnimation(PlatonMotion.spring) {
+                                    modelContext.delete(entry)
+                                    // Patch 150 (F102): the delete rides
+                                    // the shared save path. Patch 206
+                                    // (F153): a failed save rolls back,
+                                    // so the row is restored by @Query
+                                    // instead of vanishing unsaved.
+                                    saveFailed = !modelContext.platonSave()
+                                }
+                                if saveFailed {
                                     showSaveFailedAlert = true
                                 }
                             }
@@ -1690,11 +1701,15 @@ struct NutritionView: View {
     /// Deletes a saved meal template. Entries already logged from it
     /// are separate FoodEntry rows and are kept.
     private func deleteSavedMeal(_ meal: SavedMeal) {
-        modelContext.delete(meal)
+        // Patch 520: remaining saved-meal cards glide up on
+        // the shared spring (stable identity, plain VStack).
         // Patch 150 (F102): the delete rides the shared save
         // path. Patch 206 (F153): a failed save rolls back,
         // restoring the row.
-        modelContext.platonSaveChecked()
+        withAnimation(PlatonMotion.spring) {
+            modelContext.delete(meal)
+            _ = modelContext.platonSaveChecked()
+        }
     }
 
     /// Renames a saved meal. A trimmed-empty name is rejected by the
@@ -1818,6 +1833,7 @@ private struct CmDayButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .background(configuration.isPressed ? PlatonColor.surfaceSecondary : Color.clear)
+            .animation(PlatonMotion.press, value: configuration.isPressed)
     }
 }
 
@@ -1962,7 +1978,7 @@ private struct CopyMealsPage: View {
                 .overlay(Circle().stroke(PlatonColor.glassLine, lineWidth: 1))
                 .frame(width: PlatonLayout.hitTarget, height: PlatonLayout.hitTarget)
                 .contentShape(Rectangle())
-                .buttonStyle(.plain)
+                .buttonStyle(PlatonPressOpacityStyle())
                 .accessibilityLabel("Previous month")
                 Spacer()
                 Text(viewedMonth.formatted(.dateTime.month(.wide).year()))
@@ -1982,7 +1998,7 @@ private struct CopyMealsPage: View {
                 .overlay(Circle().stroke(PlatonColor.glassLine, lineWidth: 1))
                 .frame(width: PlatonLayout.hitTarget, height: PlatonLayout.hitTarget)
                 .contentShape(Rectangle())
-                .buttonStyle(.plain)
+                .buttonStyle(PlatonPressOpacityStyle())
                 .accessibilityLabel("Next month")
             }
             // Weekday header + grid, one spacing-0 block:
@@ -2169,7 +2185,7 @@ private struct CopyMealsPage: View {
                         .frame(width: PlatonLayout.hitTarget, height: PlatonLayout.hitTarget)
                         .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(PlatonPressOpacityStyle())
                 .accessibilityLabel((isExpanded ? "Collapse " : "Expand ") + meal.label)
                 // `.cm-meal-main` (L2781): name 16/600 + count
                 // `.mc` (L2783): faint 14/500 tabular, 8pt after
@@ -2193,7 +2209,7 @@ private struct CopyMealsPage: View {
                     // main meal header — the Spacer gap must toggle too.
                     .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(PlatonPressOpacityStyle())
                 // `.cm-radio` (L2786–2794): 27px ring + 13px link
                 // dot when on; disabled on the opacity token (Patch 206).
                 Button {
@@ -2213,7 +2229,7 @@ private struct CopyMealsPage: View {
                     .frame(width: PlatonLayout.hitTarget, height: PlatonLayout.hitTarget)
                     .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(PlatonPressOpacityStyle())
                 .accessibilityLabel(isSelected ? "Deselect \(meal.label)" : "Select \(meal.label)")
                 .disabled(items.isEmpty)
                 .opacity(items.isEmpty ? PlatonOpacity.disabled : 1)
@@ -2399,7 +2415,7 @@ private struct SaveMealPage: View {
             .background(PlatonColor.surface)
             .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS, style: .continuous))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PlatonPressOpacityStyle())
     }
 }
 
@@ -3132,7 +3148,7 @@ struct SavedMealEditorView: View {
                     .foregroundStyle(PlatonColor.accent)
                     .frame(maxWidth: .infinity)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(PlatonPressOpacityStyle())
                 .accessibilityLabel("Add foods to this meal")
                 if items.isEmpty {
                     Text("This meal has no items.")
@@ -3334,7 +3350,7 @@ struct SavedMealEditorView: View {
                         .frame(width: PlatonLayout.hitTarget, height: PlatonLayout.hitTarget)
                         .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(PlatonPressOpacityStyle())
                 .accessibilityLabel("Remove \(item.name)")
             }
             if editingItems {
@@ -3599,7 +3615,7 @@ struct RecipesPage: View {
             .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS, style: .continuous))
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PlatonPressOpacityStyle())
         .accessibilityLabel("\(recipe.name), makes \(servings) serving\(servings == 1 ? "" : "s"). Tap to log.")
     }
 }
@@ -3902,7 +3918,7 @@ struct LogRecipePage: View {
             .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS, style: .continuous))
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PlatonPressOpacityStyle())
         .accessibilityLabel("Add instruction step")
     }
 
@@ -4133,6 +4149,7 @@ private struct RecipeInstructionRow: View {
                             .tracking(PlatonType.trackingCaption)
                     }
                 }
+                .buttonStyle(PlatonPressOpacityStyle())
                 .frame(width: actionsWidth / 2)
                 .frame(maxHeight: .infinity)
                 .background(PlatonColor.accent)
@@ -4171,6 +4188,7 @@ private struct NutHeadButtonStyle: ButtonStyle {
             // Patch 295: 44pt hit target, same 30pt visual.
             .frame(width: PlatonLayout.hitTarget, height: PlatonLayout.hitTarget)
             .contentShape(Rectangle())
+            .animation(PlatonMotion.press, value: configuration.isPressed)
     }
 }
 
@@ -4193,6 +4211,7 @@ private struct NutMealAddButtonStyle: ButtonStyle {
             // Patch 295: 44pt hit target, same 30pt visual.
             .frame(width: PlatonLayout.hitTarget, height: PlatonLayout.hitTarget)
             .contentShape(Rectangle())
+            .animation(PlatonMotion.press, value: configuration.isPressed)
     }
 }
 
@@ -4471,6 +4490,7 @@ private struct FoodRow: View {
                             .tracking(PlatonType.trackingCaption)
                     }
                 }
+                .buttonStyle(PlatonPressOpacityStyle())
                 .frame(width: actionsWidth / 2)
                 .frame(maxHeight: .infinity)
                 .background(PlatonColor.accent)

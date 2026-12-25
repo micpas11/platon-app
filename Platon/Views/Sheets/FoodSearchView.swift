@@ -734,7 +734,7 @@ struct FoodSearchView: View {
                 .frame(minHeight: PlatonLayout.hitTarget)
                 .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PlatonPressOpacityStyle())
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityLabel("Clear filter and show all results")
     }
@@ -1900,7 +1900,7 @@ struct FoodSearchView: View {
                     .frame(maxWidth: .infinity)
                     .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(PlatonPressOpacityStyle())
                 .frame(maxWidth: .infinity)
             }
         }
@@ -1959,7 +1959,7 @@ struct FoodSearchView: View {
             .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS, style: .continuous))
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PlatonPressOpacityStyle())
     }
 
     /// Patch 335: the inline Describe bar — a meal estimate,
@@ -2227,7 +2227,7 @@ struct FoodSearchView: View {
                                     .frame(width: PlatonLayout.hitTarget, height: PlatonLayout.hitTarget)
                                     .contentShape(Rectangle())
                             }
-                            .buttonStyle(.plain)
+                            .buttonStyle(PlatonPressOpacityStyle())
                             .accessibilityLabel("Remove \(queued.item.name) from selection")
                         }
                         .padding(.horizontal, PlatonLayout.margin)
@@ -2497,7 +2497,7 @@ struct FoodSearchView: View {
                                 .background(PlatonColor.surface)
                                 .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS, style: .continuous))
                             }
-                            .buttonStyle(.plain)
+                            .buttonStyle(PlatonPressOpacityStyle())
                         }
                     }
                 }
@@ -2572,7 +2572,7 @@ struct FoodSearchView: View {
             .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS, style: .continuous))
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PlatonPressOpacityStyle())
         .accessibilityLabel("\(recipe.name), makes \(servings) serving\(servings == 1 ? "" : "s"). Tap to log.")
     }
 
@@ -2909,7 +2909,7 @@ private struct SearchResultRow: View {
                         .frame(width: PlatonLayout.hitTarget, height: PlatonLayout.hitTarget, alignment: .topLeading)
                         .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(PlatonPressOpacityStyle())
                 .accessibilityLabel(isFavorite ? "Unstar \(item.name)" : "Star \(item.name)")
                 .offset(x: -3, y: 0)
             }
@@ -2949,7 +2949,7 @@ private struct SearchResultRow: View {
                 .padding(.vertical, 7)
                 .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(PlatonPressOpacityStyle())
             // Patch 92 (B/C): the circle IS the log affordance.
             // With a queue toggle it is a real Button that adds
             // (or removes) the food; without one it stays the
@@ -2982,7 +2982,7 @@ private struct SearchResultRow: View {
                     .frame(width: PlatonLayout.hitTarget, height: PlatonLayout.hitTarget)
                     .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(PlatonPressOpacityStyle())
                 .sensoryFeedback(.selection, trigger: isQueued)
                 .accessibilityLabel(isQueued ? "Remove \(item.name) from selection" : "Add \(item.name) to selection")
                 .accessibilityAddTraits(isQueued ? .isSelected : [])
@@ -3044,7 +3044,7 @@ private struct SearchTile: View {
                     .opacity(isOn ? 1 : 0)
             )
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PlatonPressOpacityStyle())
     }
 }
 
@@ -3172,7 +3172,7 @@ private struct ItemLogSummaryView: View {
                     .frame(maxWidth: .infinity, minHeight: PlatonLayout.hitTarget)
                     .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(PlatonPressOpacityStyle())
                 .accessibilityLabel("Add more foods, keeping this selection")
             }
             .padding(PlatonLayout.margin)
@@ -3276,7 +3276,7 @@ private struct ItemLogSummaryView: View {
                         .frame(width: PlatonLayout.hitTarget, height: PlatonLayout.hitTarget)
                         .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(PlatonPressOpacityStyle())
                 .accessibilityLabel("Remove \(item.name)")
             }
             PortionEditorRow(
@@ -3441,7 +3441,7 @@ private struct AddSavedMealView: View {
                         .foregroundStyle(PlatonColor.danger)
                         .frame(width: PlatonLayout.iconButtonSize, height: PlatonLayout.iconButtonSize)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(PlatonPressOpacityStyle())
                 .accessibilityLabel("Delete \(savedMeal.name)")
                 Button(action: onEdit) {
                     Image(systemName: "pencil")
@@ -3449,7 +3449,7 @@ private struct AddSavedMealView: View {
                         .foregroundStyle(PlatonColor.muted)
                         .frame(width: PlatonLayout.iconButtonSize, height: PlatonLayout.iconButtonSize)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(PlatonPressOpacityStyle())
                 .accessibilityLabel("Edit \(savedMeal.name)")
             }
         }
@@ -4080,7 +4080,7 @@ struct CustomFoodPage: View {
                         .frame(width: PlatonLayout.hitTarget, height: PlatonLayout.hitTarget)
                         .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(PlatonPressOpacityStyle())
                 .accessibilityLabel("Delete this food")
             }
         }
