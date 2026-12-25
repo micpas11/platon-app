@@ -454,7 +454,7 @@ func prHistory(sessions: [WorkoutSession]) -> PRHistoryResult {
     var bestEstimateBeforeDay: [String: Double] = [:]
     var index = 0
     while index < past.count {
-        let day = past[index].dayStart
+        let day = past[index].date.dayStart
         var daySessions: [WorkoutSession] = []
         while index < past.count, past[index].date.dayStart == day {
             daySessions.append(past[index])
