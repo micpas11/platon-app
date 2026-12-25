@@ -1360,13 +1360,17 @@ private struct DexaSeriesChartView: View {
 private struct DexaDetailContent: View {
     @Environment(\.modelContext) private var modelContext
     let profile: Profile
-    // Patch 100: past DEXA results, newest first. No results are
-    // pre-seeded here beyond the one-time seed in
-    // `seedDexaResultsIfNeeded()` (guarded by
-    // `platon.dexaSeededV1`): an empty store with the flag set
-    // stays empty, so deleting every result is permanent.
+    // Patch 100: past DEXA results, newest first.
+    // Patch 523: no results are pre-seeded, ever. The compiled-in
+    // personal seed (and its `platon.dexaSeededV1` flag reader)
+    // is removed, so a fresh install starts with an empty DEXA
+    // history and every record shown was logged, PDF-imported,
+    // or restored from the user's own backup. Existing records
+    // are never touched by this change: nothing here inserts,
+    // edits, or deletes a DEXAResult on appear, so an upgrade
+    // keeps every stored scan exactly as it was, and deleting
+    // every result stays permanent.
     @Query(sort: \DEXAResult.date, order: .reverse) private var dexaResults: [DEXAResult]
-    @AppStorage("platon.dexaSeededV1") private var dexaSeeded = false
     @State private var showDexaDatePicker = false
     // Patch 100 (calendar Done-stick fix): the picker edits this
     // draft only — nothing writes to the profile until Done.
@@ -1589,7 +1593,6 @@ private struct DexaDetailContent: View {
         } message: {
             Text("This cannot be undone. Log the scan again to restore it.")
         }
-        .onAppear { seedDexaResultsIfNeeded() }
     }
 
     /// Date picker sheet (Patch 82; title removed in Patch 83 —
@@ -1829,109 +1832,17 @@ private struct DexaDetailContent: View {
 
     // MARK: - Patch 100: past DEXA results
 
-    /// One-time seed of the two scans already on record (June 27
-    /// and Sept 26, 2026, transcribed from the DexaFit report in
-    /// files/dexa-markers-2026-12-06.md — stored as reported,
-    /// never computed). Runs only when the store is empty AND
-    /// `platon.dexaSeededV1` is unset; the flag is set only
-    /// after a successful save, so if the user later deletes
-    /// both scans they never reappear. Sept 26 keeps ONLY its
-    /// four recorded values — regional, indices, and bone
-    /// values were never recorded for it and stay nil.
-    private func seedDexaResultsIfNeeded() {
-        // Patch 206 (F161) VETO-FLAG: these are Michael's own
-        // scans. Fresh installs must never seed them. The seed
-        // now runs ONLY for a store that predates this gate
-        // (profile created before Dec 13, 2026 — the personal
-        // build's existing install, whose records/flag are
-        // untouched either way). Any install created on/after
-        // the cutoff starts with an empty DEXA history and
-        // logs/imports its own scans. Nothing existing is
-        // deleted or orphaned by this gate.
-        let seedGateCutoff = Calendar(identifier: .gregorian).date(
-            from: DateComponents(year: 2026, month: 12, day: 13)) ?? Date()
-        guard !dexaSeeded, dexaResults.isEmpty,
-              profile.createdAt < seedGateCutoff else { return }
-        let june = DEXAResult(date: dexaSeedDate(year: 2026, month: 6, day: 27), weightLbs: 160.5)
-        june.bodyFatPct = 20.8
-        june.fatMassLbs = 33.3
-        june.leanMassLbs = 119.6
-        june.visceralFatLbs = 0.68
-        june.armsFatPct = 16.9
-        june.armsFatLbs = 3.70
-        june.armsFatLeftLbs = 1.9
-        june.armsFatRightLbs = 1.8
-        june.armsLeanPct = 78.5
-        june.armsLeanLbs = 17.2
-        june.armsLeanLeftLbs = 8.3
-        june.armsLeanRightLbs = 8.9
-        june.trunkFatPct = 22.6
-        june.trunkFatLbs = 16.9
-        june.trunkFatLeftLbs = 8.7
-        june.trunkFatRightLbs = 8.3
-        june.trunkLeanPct = 74.4
-        june.trunkLeanLbs = 56.0
-        june.trunkLeanLeftLbs = 28.6
-        june.trunkLeanRightLbs = 27.1
-        june.legsFatPct = 20.3
-        june.legsFatLbs = 10.8
-        june.legsFatLeftLbs = 5.3
-        june.legsFatRightLbs = 5.4
-        june.legsLeanPct = 74.1
-        june.legsLeanLbs = 39.0
-        june.legsLeanLeftLbs = 19.1
-        june.legsLeanRightLbs = 20.3
-        june.almi = 7.50
-        june.ffmi = 16.9
-        june.agRatio = 1.06
-        june.androidFatPct = 23.8
-        june.gynoidFatPct = 22.5
-        june.boneMineralLbs = 7.6
-        june.tScore = 2.50
-        june.zScore = 2.70
-        june.totalBMD = 1.448
-        june.totalBMDPercentile = 76
-        june.trunkBMD = 1.202
-        june.trunkBMDPercentile = 71
-        june.headBMD = 2.460
-        june.headBMDPercentile = 64
-        june.armsBMD = 1.174
-        june.armsBMDPercentile = 66
-        june.legsBMD = 1.537
-        june.legsBMDPercentile = 77
-        june.ribsBMD = 0.954
-        june.ribsBMDPercentile = 55
-        june.spineBMD = 1.267
-        june.spineBMDPercentile = 50
-        june.pelvisBMD = 1.387
-        june.pelvisBMDPercentile = 82
-        let september = DEXAResult(date: dexaSeedDate(year: 2026, month: 9, day: 26), weightLbs: 149.2)
-        september.bodyFatPct = 10.8
-        september.leanMassLbs = 125.5
-        september.visceralFatLbs = 0.0
-        modelContext.insert(june)
-        modelContext.insert(september)
-        do {
-            try modelContext.save()
-            dexaSeeded = true
-        } catch {
-            // Patch 331: roll back the pending inserts, or
-            // dexaResults reads non-empty and the seed never
-            // retries (a later save would persist them anyway).
-            modelContext.rollback()
-        }
-    }
-
-    /// Noon on the given day (Gregorian), so the stored date
-    /// never lands on a timezone edge.
-    private func dexaSeedDate(year: Int, month: Int, day: Int) -> Date {
-        var components = DateComponents()
-        components.year = year
-        components.month = month
-        components.day = day
-        components.hour = 12
-        return Calendar(identifier: .gregorian).date(from: components) ?? Date()
-    }
+    // Patch 523: the one-time personal DEXA seed that used to
+    // live here is deleted, values and all, so no personal scan
+    // data ships in the binary and no install can ever seed it.
+    // Records already in the store are ordinary user records
+    // now: they display, edit, delete, export, and restore
+    // exactly like a hand-logged scan, and nothing in this file
+    // can resurrect a deleted one. The old
+    // `platon.dexaSeededV1` defaults value may still exist on an
+    // upgraded phone (and still rides backups via the Patch 514
+    // allowlist); with no reader left it is inert — restoring
+    // it true or false inserts and deletes nothing.
 
     /// The scan immediately before `result` (`previous`, the
     /// next-older scan in newest-first order) and the earliest
@@ -2001,8 +1912,8 @@ private struct DexaDetailContent: View {
         return "\(previousPart) · \(baselinePart)"
     }
 
-    /// Scan-row subline, exactly the marker file's labeled form:
-    /// "160.5 lbs · BF 20.8% · LM 119.6 lbs", with "not entered"
+    /// Scan-row subline in labeled form, e.g.
+    /// "150.0 lbs · BF 15.0% · LM 120.0 lbs", with "not entered"
     /// standing in for any missing slot. Patch 152 (F78): the
     /// mass values convert to the unit preference.
     private func dexaScanSummary(_ result: DEXAResult) -> String {

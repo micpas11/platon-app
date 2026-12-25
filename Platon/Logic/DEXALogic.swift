@@ -129,15 +129,15 @@ enum DexaPDFParser {
 
     /// Parses report text (embedded or OCR) into preview
     /// values. Patterns are anchored on the labels DexaFit
-    /// prints — verified against Michael's Sep 26, 2026
-    /// report pages — with generic "Label: value" forms first
+    /// prints — verified against a real DexaFit report — with
+    /// generic "Label: value" forms first
     /// so other providers' summaries also read. Every pattern
     /// takes the FIRST value after its label: DexaFit cards
     /// print the current value, then Change, then Target, so
     /// first-after-label is the scan's own number.
     static func parse(text: String) -> DexaPDFParseResult {
         var result = DexaPDFParseResult()
-        // OCR sometimes splits the unit ("149.2 Ibs") or drops
+        // OCR sometimes splits the unit ("150.0 Ibs") or drops
         // the space; normalise the common misreads once.
         let t = text
             .replacingOccurrences(of: "Ibs", with: "lbs")
@@ -146,7 +146,7 @@ enum DexaPDFParser {
         result.date = scanDate(in: t)
 
         // Core. The scan-history summary prints colon forms
-        // ("Total Mass: 149.2 lbs"), latest scan first.
+        // ("Total Mass: 150.0 lbs"), latest scan first.
         result.weightLbs = mass(in: t, label: "total mass")
             ?? mass(in: t, label: "total weight")
             ?? mass(in: t, label: "weight")
@@ -301,8 +301,8 @@ enum DexaPDFParser {
     }
 
     /// First mass after a label, colon form preferred
-    /// ("Lean Mass: 125.5 lbs"), then label-adjacent on the
-    /// score-factor cards ("Lean Mass … 125.5 lbs Change …").
+    /// ("Lean Mass: 120.0 lbs"), then label-adjacent on the
+    /// score-factor cards ("Lean Mass … 120.0 lbs Change …").
     /// The window is short so a neighbouring card's value is
     /// never borrowed. kg reports convert to lbs.
     private static func mass(in text: String, label: String) -> Double? {
@@ -392,11 +392,12 @@ enum DexaPDFParser {
         return (percent, total, left, right)
     }
 
-    /// Fat mass from the scan-history table's first data row:
-    /// "09/26/2026 149.2 -11.3 -11.3 16.2 -17.1 -17.1 125.5
-    /// 5.9 5.9" — total, two changes, fat, two changes, lean,
-    /// two changes. Accepted only when the row's total matches
-    /// the parsed weight, so a misread row is never trusted.
+    /// Fat mass from the scan-history table's first data row,
+    /// shaped like "01/15/2026 150.0 -2.0 -2.0 22.5 -1.0 -1.0
+    /// 120.0 7.5 7.5" — total, two changes, fat, two changes,
+    /// lean, two changes. Accepted only when the row's total
+    /// matches the parsed weight, so a misread row is never
+    /// trusted.
     private static func historyTableFatMass(
         in text: String, weightLbs: Double?
     ) -> Double? {
