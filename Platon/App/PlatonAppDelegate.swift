@@ -97,4 +97,15 @@ extension Notification.Name {
     /// Settings -> Export navigation stack, so the document
     /// picker's dismissal has no stack to unwind.
     static let platonOpenCSVImport = Notification.Name("platon.openCSVImport")
+    /// Patch 525: posted by ExportView when the export files
+    /// are written and ready to share; the object is an
+    /// `ExportShareRequest`. MainTabView presents the share
+    /// host as a root-level fullScreenCover, outside the
+    /// Dashboard -> Settings -> Export navigation stack, so
+    /// the share sheet's presentation/dismissal has no stack
+    /// to unwind (Dec 25, 2026 video: Export All jumped to
+    /// the Dashboard behind the share sheet, tab bar gone
+    /// after — the Patch 122/304 family, fixed for import
+    /// by the Patch 304.3 root host and now for export too).
+    static let platonOpenExportShare = Notification.Name("platon.openExportShare")
 }

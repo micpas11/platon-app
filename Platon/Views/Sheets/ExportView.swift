@@ -875,81 +875,73 @@ struct ExportView: View {
         }
     }
 
-    /// Patch 122: presents the share sheet from UIKit
-    /// directly — no SwiftUI `.sheet` anywhere in this path.
-    /// The old presentation (Patch 103 `ActivityView`
-    /// representable inside `.sheet`, plus the Patch 103.1
-    /// Coordinator/completion handshake) froze the app after
-    /// Export All on the phone: the sheet closed, the stack
-    /// fell back to the Dashboard with the tab bar gone, and
-    /// touches stopped responding until a force-quit
-    /// (user-confirmed Dec 6 and again Dec 10, on BOTH the
-    /// clean Configurator-installed keeper build and an Xcode
-    /// debug build — cross-install reproduction, so the
-    /// presentation path itself is the fault, not the install).
-    /// The 103.1 handshake did not fix it. The failure mode is
-    /// a double dismissal: SwiftUI's sheet teardown and
-    /// UIKit's own dismissal of the activity controller unwind
-    /// the view-controller hierarchy too far. Presenting from
-    /// the topmost view controller removes the fragile pattern
-    /// entirely: UIKit owns the presentation and the dismissal,
-    /// and no SwiftUI binding participates in either. The
-    /// completion handler does state work only — it resets
-    /// `isExporting` and, on a completed share only (Patch
-    /// 154, F114), marks the shared sections downloaded,
-    /// all on the main actor — and must never
-    /// dismiss anything itself (Patch 122.1: the explicit
-    /// dismiss here over-unwound the stack on the Save path).
-    /// Dismissing always returns to this Export page;
-    /// this page is never dismissed by the share flow.
-    /// iPhone-only: no iPad popover source configuration is
-    /// needed (the app is iPhone-only and the activity
+    /// Patch 525: the share sheet is presented by the
+    /// root-level host in MainTabView, never from inside
+    /// this pushed page. Evidence chain: Patch 122 moved
+    /// the share sheet off SwiftUI's `.sheet` to a UIKit
+    /// presentation from the topmost controller (Dec 6/10:
+    /// sheet closed, stack fell back to the Dashboard, tab
+    /// bar gone); Patches 304.1/423/424 refined WHICH
+    /// controller that is (visible page, on-screen child).
+    /// Dec 25, 2026 video, on a build with all of that:
+    /// Export All is fast (~1s to the share sheet, 244 KB
+    /// file), but the Dashboard is already behind the
+    /// share sheet and the tab bar is gone after Save to
+    /// Files — the stack unwound at presentation time and
+    /// `dashboardPath` stranded, exactly the Patch 304
+    /// import failure. Import was fixed by Patch 304.3's
+    /// root-level host cover, outside the stack; export
+    /// now uses the same proven pattern. This page only
+    /// hands the written files over; the host presents
+    /// the activity controller from the cover and calls
+    /// back after the sheet AND the cover have fully
+    /// dismissed, so no ExportView state changes inside a
+    /// dismissal transition either (Patch 304.1 lesson).
+    /// The callback does state work only and dismisses
+    /// nothing (Patch 122.1). Dismissing always returns
+    /// to this Export page, exactly as left.
+    /// iPhone-only: no iPad popover source configuration
+    /// is needed (the app is iPhone-only and the activity
     /// controller presents full-screen on iPhone).
     @MainActor
     private func presentShareSheet(urls: [URL], sections: [ExportSection]) {
-        let controller = UIActivityViewController(activityItems: urls, applicationActivities: nil)
-        let presenter = Self.topViewController()
-        controller.completionWithItemsHandler = { _, completed, _, error in
+        let request = ExportShareRequest(urls: urls) { [self] outcome in
+            // Patch 525: called after the share sheet and
+            // the root host cover have both dismissed (see
+            // MainTabView's export share host). State work
+            // only, on the main actor — nothing here
+            // dismisses anything (Patch 122.1).
             Task { @MainActor in
-                // Patch 122.1: UIKit owns dismissal of the
-                // activity controller in every path (Cancel,
-                // Save, activity pick) — the handler does
-                // state work only. The explicit dismiss that
-                // was here over-unwound the UIKit stack on
-                // the Save path (the Files picker presents
-                // a second controller on top), stranding
-                // `dashboardPath` while the stack showed
-                // the Dashboard root.
-                self.isExporting = false
+            self.isExporting = false
+            switch outcome {
+            case .finished(let completed):
                 // Patch 154 (F114): only a completed share
                 // marks sections downloaded. Cancel (and a
                 // failed save) leaves `completed` false, so
                 // the sublines keep their pre-share wording
                 // instead of rewriting to "Downloaded".
-                // `isExporting` still resets on every path —
-                // the page must never strand disabled.
-                // Patch 206 (W6-17): downloaded only on a
-                // completed share with no error.
-                if completed, error == nil {
+                // Patch 206 (W6-17): the host folds the
+                // activity error into `completed`, so a
+                // completed share with an error never marks.
+                if completed {
                     for section in sections {
                         self.downloadedFilenames.insert(section.filename)
                     }
                 }
-                // Patch 206 (W6-16): remove the unique temp
-                // export directories on every completion path.
-                CSVExportService.cleanupExportFiles(urls)
+            case .failedToPresent:
+                // No presenting view controller (no key
+                // window): never strand the page with
+                // `isExporting` stuck true — report the
+                // failure instead.
+                self.showExportError = true
+            }
+            // Patch 206 (W6-16): remove the unique temp
+            // export directories on every completion path.
+            CSVExportService.cleanupExportFiles(urls)
             }
         }
-        guard let presenter else {
-            // No presenting view controller (no key window):
-            // never strand the page with `isExporting` stuck
-            // true — report the failure instead.
-            CSVExportService.cleanupExportFiles(urls)
-            isExporting = false
-            showExportError = true
-            return
-        }
-        presenter.present(controller, animated: true, completion: nil)
+        NotificationCenter.default.post(
+            name: .platonOpenExportShare, object: request)
     }
 
     /// The topmost view controller in the key window's chain.
@@ -1693,5 +1685,30 @@ struct ExportView: View {
 
 /// Patch 122: the SwiftUI `.sheet` + `ActivityView`
 /// representable presentation is gone (see
-/// `presentShareSheet` for the evidence chain). Nothing
-/// below this line references it.
+/// `presentShareSheet` for the evidence chain).
+
+/// Patch 525: one export share hand-off from ExportView
+/// to MainTabView's root-level share host. Internal (not
+/// private) because MainTabView reads it across files;
+/// same module, no other callers. `onComplete` is called
+/// once, after the share sheet and the host cover have
+/// both dismissed; ExportView hops to the main actor
+/// inside it, as the old completion handler did.
+final class ExportShareRequest {
+    enum Outcome {
+        /// The sheet dismissed; `completed` is true only
+        /// for a completed share with no error (Patch
+        /// 206 W6-17 semantics, folded in by the host).
+        case finished(completed: Bool)
+        /// The sheet could not be presented at all.
+        case failedToPresent
+    }
+
+    let urls: [URL]
+    let onComplete: (Outcome) -> Void
+
+    init(urls: [URL], onComplete: @escaping (Outcome) -> Void) {
+        self.urls = urls
+        self.onComplete = onComplete
+    }
+}

@@ -2502,6 +2502,16 @@ extension UIViewController {
     /// Export, WrapUp, Settings calendar).
     private var platonIsSystemPicker: Bool {
         if self is UIActivityViewController { return true }
+        // Patch 525: the document picker joins them. It is
+        // the Save to Files picker inside the share sheet
+        // (and the CSV import picker) — the same class of
+        // system controller, laying itself out during its
+        // presentation; forcing animated=false cut its
+        // slide mid-flight and the Dec 25, 2026 export
+        // video shows it ghosting over the page behind as
+        // it leaves. It presents and dismisses the system
+        // way too.
+        if self is UIDocumentPickerViewController { return true }
         let name = String(describing: type(of: self))
         return name == "UIImagePickerController"
             || name == "PHPickerViewController"
