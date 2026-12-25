@@ -1757,7 +1757,7 @@ struct ProgramWeekEditorView: View {
             if day.isRest {
                 PlatonMenuRow(
                     title: "Add workout",
-                    description: "Copy a workout from another program, or create a new one.",
+                    description: "Copy a workout from this or another program, or create a new one.",
                     systemImage: "plus"
                 ) {
                     withAnimation(PlatonMotion.spring) { menuWeekday = nil }
@@ -1767,7 +1767,7 @@ struct ProgramWeekEditorView: View {
             } else {
                 PlatonMenuRow(
                     title: "Swap workout",
-                    description: "Replace this workout with one from your programs or saved workouts.",
+                    description: "Replace this workout with one from this or another program.",
                     systemImage: "arrow.left.arrow.right"
                 ) {
                     withAnimation(PlatonMotion.spring) { menuWeekday = nil }
@@ -1811,7 +1811,7 @@ struct ProgramWeekEditorView: View {
         return modelContext.platonSaveChecked()
     }
 
-    /// Patch 100.10: copies a picked day from another program
+    /// Patch 100.10: copies a picked day from this or another program
     /// INTO this program's day (Swap/Add): the source name +
     /// exercises, as fresh `ProgramExercise` values (new ids;
     /// `isDayOnly` stays false — this is a template write, not
@@ -2001,11 +2001,13 @@ struct ProgramWeekEditorView: View {
 /// The Swap / Add workout picker for the week editor's day
 /// kebabs and rest-day links: the Add-workout menu's
 /// program/day listing (expandable cards, search) in a
-/// TEMPLATE pick mode. It lists the days of the user's OTHER
-/// saved programs only — the program being edited is excluded,
-/// and Platón has no "saved workouts" entity, so other
-/// programs' days are the honest source; built-in templates
-/// are not offered. Picking a day reports it via `onPick`
+/// TEMPLATE pick mode. Patch 528 (mockup A): this program's
+/// own workouts list first under FROM THIS PROGRAM, then the
+/// user's other saved programs under OTHER PROGRAMS — copying
+/// Monday's workout to Friday in the same program works.
+/// Platón has no "saved workouts" entity, so program days are
+/// the honest source; built-in templates are not offered.
+/// Picking a day reports it via `onPick`
 /// (the caller copies its name + exercises into the target
 /// program day); the picker itself writes nothing. "+ New"
 /// pushes a blank day editor for the weekday (the day
@@ -2033,19 +2035,29 @@ struct TemplateWorkoutPickerView: View {
     /// confirmation is up (target day already trains).
     @State private var pendingPick: ProgramDay?
 
-    /// The pickable source programs: every saved program
-    /// except the one being edited.
-    private var sourcePrograms: [TrainingProgram] {
+    /// Patch 528: this program's own pickable workouts,
+    /// Monday-first, search-filtered like the other
+    /// programs. The target weekday itself is excluded —
+    /// on Swap it is the workout being replaced, and on
+    /// Add it is a rest day, which never lists anyway.
+    private var thisProgramWorkouts: [ProgramDay] {
+        menuWorkouts(for: program).filter { $0.weekday != weekday }
+    }
+
+    /// The other pickable programs: every saved program
+    /// except the one being edited (listed separately
+    /// above under FROM THIS PROGRAM).
+    private var otherPrograms: [TrainingProgram] {
         programs.filter { $0.persistentModelID != program.persistentModelID }
     }
 
-    /// Programs matching the search (program name or any
-    /// workout name); all source programs when the search is
+    /// Other programs matching the search (program name or
+    /// any workout name); all of them when the search is
     /// empty. Mirrors the Add-workout menu's rule.
-    private var filteredPrograms: [TrainingProgram] {
+    private var filteredOtherPrograms: [TrainingProgram] {
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        guard !trimmed.isEmpty else { return sourcePrograms }
-        return sourcePrograms.filter { source in
+        guard !trimmed.isEmpty else { return otherPrograms }
+        return otherPrograms.filter { source in
             source.name.lowercased().contains(trimmed)
                 || source.days.contains { !$0.isRest && $0.workoutName.lowercased().contains(trimmed) }
         }
@@ -2069,16 +2081,32 @@ struct TemplateWorkoutPickerView: View {
                                 .padding(.top, 4)
                             PlatonSearchField(placeholder: "Search workouts...", text: $query)
                                 .padding(.top, PlatonLayout.gap)
-                            if sourcePrograms.isEmpty {
-                                PlatonEmptyState(icon: "philosopher", title: "No other programs", message: "No other saved programs have workouts to pick — create a new workout to get started.")
-                                .padding(.top, PlatonLayout.gap)
-                            } else if filteredPrograms.isEmpty {
-                                PlatonEmptyState(message: "No workouts match that search.", compact: true, showsIcon: false)
+                            // Patch 528 (mockup A): FROM THIS
+                            // PROGRAM first, then OTHER
+                            // PROGRAMS. A section with nothing
+                            // to show (or nothing matching the
+                            // search) is hidden, header and all.
+                            if thisProgramWorkouts.isEmpty && filteredOtherPrograms.isEmpty {
+                                if query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                                    PlatonEmptyState(icon: "philosopher", title: "No workouts to pick", message: "This program has no other workouts yet, and no other saved programs have workouts to pick — create a new workout to get started.")
                                     .padding(.top, PlatonLayout.gap)
+                                } else {
+                                    PlatonEmptyState(message: "No workouts match that search.", compact: true, showsIcon: false)
+                                        .padding(.top, PlatonLayout.gap)
+                                }
                             } else {
-                                VStack(spacing: PlatonLayout.gap) {
-                                    ForEach(filteredPrograms) { source in
-                                        programCard(source)
+                                VStack(alignment: .leading, spacing: PlatonLayout.gap) {
+                                    if !thisProgramWorkouts.isEmpty {
+                                        Text("FROM THIS PROGRAM")
+                                            .platonEyebrow()
+                                        thisProgramCard
+                                    }
+                                    if !filteredOtherPrograms.isEmpty {
+                                        Text("OTHER PROGRAMS")
+                                            .platonEyebrow()
+                                        ForEach(filteredOtherPrograms) { source in
+                                            programCard(source)
+                                        }
                                     }
                                 }
                                 .padding(.top, PlatonLayout.gap)
@@ -2154,6 +2182,61 @@ struct TemplateWorkoutPickerView: View {
         .platonSearchDonePill()
     }
 
+    /// Patch 528 (mockup A): this program's own workouts in
+    /// one card, always open — no program header to expand,
+    /// the FROM THIS PROGRAM eyebrow above it says whose
+    /// they are. Same card and rows as an expanded other
+    /// program.
+    private var thisProgramCard: some View {
+        PlatonCard(density: .flat, flatFill: PlatonColor.surface, verticalPadding: PlatonLayout.gapRow) {
+            VStack(alignment: .leading, spacing: 0) {
+                ForEach(thisProgramWorkouts) { day in
+                    workoutRow(day, isLast: day.id == thisProgramWorkouts.last?.id)
+                }
+            }
+        }
+    }
+
+    /// One pickable workout row, shared by FROM THIS
+    /// PROGRAM and the expanded OTHER PROGRAMS cards:
+    /// name, weekday + exercise count, chevron.
+    private func workoutRow(_ day: ProgramDay, isLast: Bool) -> some View {
+        VStack(spacing: 0) {
+            Button {
+                // Patch 295: replacing a training day
+                // confirms first; filling a rest day picks
+                // straight away.
+                if let target = program.day(forWeekday: weekday), !target.isRest {
+                    pendingPick = day
+                } else if onPick(day) {
+                    dismiss()
+                }
+            } label: {
+                HStack(spacing: 10) {
+                    Text(day.workoutName)
+                        .font(.system(size: PlatonType.sub, weight: .semibold))
+                        .foregroundStyle(PlatonColor.text)
+                    Spacer()
+                    Text("\(Calendar.current.shortWeekdaySymbols[day.weekday - 1]) · \(day.exercises.count) exercise\(day.exercises.count == 1 ? "" : "s")")
+                        .font(.system(size: PlatonType.sub, weight: .medium))
+                        .monospacedDigit()
+                        .foregroundStyle(PlatonColor.muted)
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: PlatonLayout.glyphChevron, weight: .semibold))
+                        .foregroundStyle(PlatonColor.faint)
+                }
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(PlatonPressOpacityStyle())
+            if !isLast {
+                Rectangle()
+                    .fill(PlatonColor.line)
+                    .frame(height: 1)
+            }
+        }
+    }
+
     /// One expandable program card: chevron + name + "N
     /// workouts" count; expanded, its non-rest days in
     /// Monday-first order. Searching expands every shown
@@ -2192,38 +2275,7 @@ struct TemplateWorkoutPickerView: View {
             .buttonStyle(PlatonPressOpacityStyle())
             if isExpanded {
                 ForEach(workouts) { day in
-                    Button {
-                        // Patch 295: replacing a training
-                        // day confirms first; filling a rest
-                        // day picks straight away.
-                        if let target = program.day(forWeekday: weekday), !target.isRest {
-                            pendingPick = day
-                        } else if onPick(day) {
-                            dismiss()
-                        }
-                    } label: {
-                        HStack(spacing: 10) {
-                            Text(day.workoutName)
-                                .font(.system(size: PlatonType.sub, weight: .semibold))
-                                .foregroundStyle(PlatonColor.text)
-                            Spacer()
-                            Text("\(Calendar.current.shortWeekdaySymbols[day.weekday - 1]) · \(day.exercises.count) exercise\(day.exercises.count == 1 ? "" : "s")")
-                                .font(.system(size: PlatonType.sub, weight: .medium))
-                                .monospacedDigit()
-                                .foregroundStyle(PlatonColor.muted)
-                            Image(systemName: "chevron.right")
-                                .font(.system(size: PlatonLayout.glyphChevron, weight: .semibold))
-                                .foregroundStyle(PlatonColor.faint)
-                        }
-                        .frame(minHeight: 44)
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(PlatonPressOpacityStyle())
-                    if day.id != workouts.last?.id {
-                        Rectangle()
-                            .fill(PlatonColor.line)
-                            .frame(height: 1)
-                    }
+                    workoutRow(day, isLast: day.id == workouts.last?.id)
                 }
                 .padding(.top, 4)
             }
