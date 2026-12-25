@@ -20,7 +20,9 @@ import XCTest
 //     (loseFat: minus; maintain: pace ignored; leanBulk: plus)
 //   UI range = centre +/- 50 (a UI presentation rule; the Logic
 //     function returns the centre only)
-//   protein = 0.7-1.0 g/lb, fat = 0.3-0.45 g/lb, each bound rounded
+//   protein = 0.7-1.2 g/lb, fat = 0.35-0.5 g/lb (Patch 526
+//     wider span; maintain goal, the default these tests use),
+//     each bound rounded
 //     to the nearest whole gram (Swift .rounded(): halves away
 //     from zero, e.g. 101.5 -> 102, 322.5 -> 323, 481.5 -> 482)
 //   carbs low  = (centre - proteinHigh * 4 - fatHigh * 9) / 4
@@ -72,9 +74,9 @@ final class Patch24MacroTests: XCTestCase {
         XCTAssertEqual(centre - 50, 2270)
         XCTAssertEqual(centre + 50, 2370)
         let macros = macroTargets(calorieCenter: centre, weightLbs: 142)
-        XCTAssertEqual(macros.protein, 99...142)
-        XCTAssertEqual(macros.fat, 43...64)
-        XCTAssertEqual(macros.carbs, 294...384)
+        XCTAssertEqual(macros.protein, 99...170)
+        XCTAssertEqual(macros.fat, 50...71)
+        XCTAssertEqual(macros.carbs, 250...369)
     }
 
     // 145 lb / 73 in / 35M / Active, lose 1.0 lb/week — the
@@ -99,9 +101,9 @@ final class Patch24MacroTests: XCTestCase {
         XCTAssertEqual(centre - 50, 2290)
         XCTAssertEqual(centre + 50, 2390)
         let macros = macroTargets(calorieCenter: centre, weightLbs: 145)
-        XCTAssertEqual(macros.protein, 102...145)
-        XCTAssertEqual(macros.fat, 44...65)
-        XCTAssertEqual(macros.carbs, 294...384)
+        XCTAssertEqual(macros.protein, 102...174)
+        XCTAssertEqual(macros.fat, 51...73)
+        XCTAssertEqual(macros.carbs, 247...368)
     }
 
     // The two cases differ ONLY by the 3 lb: BMR differs by
@@ -122,8 +124,10 @@ final class Patch24MacroTests: XCTestCase {
         let macros145 = macroTargets(calorieCenter: centre145, weightLbs: 145)
         XCTAssertNotEqual(macros142.protein, macros145.protein)
         XCTAssertNotEqual(macros142.fat, macros145.fat)
-        XCTAssertEqual(macros142.carbs, macros145.carbs)
-        XCTAssertEqual(macros142.carbs, 294...384)
+        // Patch 526: the wider span breaks the old carbs
+        // coincidence — 142 lb reads 250...369, 145 lb 247...368.
+        XCTAssertNotEqual(macros142.carbs, macros145.carbs)
+        XCTAssertEqual(macros142.carbs, 250...369)
     }
 
     // The screenshot bounds pin the fed weight to 145.0-145.4 lb:
@@ -137,16 +141,16 @@ final class Patch24MacroTests: XCTestCase {
     // these protein/fat bounds: they are functions of weight alone.
     func testScreenshotBoundsPinWeightTo145Lb() {
         let at145 = macroTargets(calorieCenter: 2340, weightLbs: 145.0)
-        XCTAssertEqual(at145.protein, 102...145)
-        XCTAssertEqual(at145.fat, 44...65)
+        XCTAssertEqual(at145.protein, 102...174)
+        XCTAssertEqual(at145.fat, 51...73)
         let at145Point4 = macroTargets(calorieCenter: 2340, weightLbs: 145.4)
-        XCTAssertEqual(at145Point4.protein, 102...145)
-        XCTAssertEqual(at145Point4.fat, 44...65)
+        XCTAssertEqual(at145Point4.protein, 102...174)
+        XCTAssertEqual(at145Point4.fat, 51...73)
         let at144Point9 = macroTargets(calorieCenter: 2340, weightLbs: 144.9)
-        XCTAssertEqual(at144Point9.protein, 101...145)
-        XCTAssertEqual(at144Point9.fat, 43...65)
+        XCTAssertEqual(at144Point9.protein, 101...174)
+        XCTAssertEqual(at144Point9.fat, 51...72)
         let at145Point5 = macroTargets(calorieCenter: 2340, weightLbs: 145.5)
-        XCTAssertEqual(at145Point5.protein, 102...146)
+        XCTAssertEqual(at145Point5.protein, 102...175)
     }
 
     // 142 lb / Sedentary / Maintain. BMR is the 142 lb BMR above
@@ -162,9 +166,9 @@ final class Patch24MacroTests: XCTestCase {
         XCTAssertEqual(calorieTargetCenter(tdee: picker, goal: .maintain, paceLbsPerWeek: 1.0), 1960)
         XCTAssertEqual(calorieTargetCenter(tdee: picker, goal: .maintain, paceLbsPerWeek: 0), 1960)
         let macros = macroTargets(calorieCenter: 1960, weightLbs: 142)
-        XCTAssertEqual(macros.protein, 99...142)
-        XCTAssertEqual(macros.fat, 43...64)
-        XCTAssertEqual(macros.carbs, 204...294)
+        XCTAssertEqual(macros.protein, 99...170)
+        XCTAssertEqual(macros.fat, 50...71)
+        XCTAssertEqual(macros.carbs, 160...279)
     }
 
     // 142 lb / Sedentary / lose 1.0.
@@ -176,7 +180,7 @@ final class Patch24MacroTests: XCTestCase {
         let centre = calorieTargetCenter(tdee: 1959.5713985, goal: .loseFat, paceLbsPerWeek: 1.0)
         XCTAssertEqual(centre, 1460)
         let macros = macroTargets(calorieCenter: centre, weightLbs: 142)
-        XCTAssertEqual(macros.carbs, 79...169)
+        XCTAssertEqual(macros.carbs, 35...154)
     }
 
     // 142 lb / Active / lean bulk at 0.5 lb/week.
@@ -188,9 +192,9 @@ final class Patch24MacroTests: XCTestCase {
         let centre = calorieTargetCenter(tdee: 2816.8838853, goal: .leanBulk, paceLbsPerWeek: 0.5)
         XCTAssertEqual(centre, 3070)
         let macros = macroTargets(calorieCenter: centre, weightLbs: 142)
-        XCTAssertEqual(macros.protein, 99...142)
-        XCTAssertEqual(macros.fat, 43...64)
-        XCTAssertEqual(macros.carbs, 482...572)
+        XCTAssertEqual(macros.protein, 99...170)
+        XCTAssertEqual(macros.fat, 50...71)
+        XCTAssertEqual(macros.carbs, 438...556)
     }
 
     // 145 lb / Sedentary / Maintain. BMR is the 145 lb BMR above
@@ -205,9 +209,9 @@ final class Patch24MacroTests: XCTestCase {
         let centre = calorieTargetCenter(tdee: picker, goal: .maintain, paceLbsPerWeek: 0.5)
         XCTAssertEqual(centre, 1980)
         let macros = macroTargets(calorieCenter: centre, weightLbs: 145)
-        XCTAssertEqual(macros.protein, 102...145)
-        XCTAssertEqual(macros.fat, 44...65)
-        XCTAssertEqual(macros.carbs, 204...294)
+        XCTAssertEqual(macros.protein, 102...174)
+        XCTAssertEqual(macros.fat, 51...73)
+        XCTAssertEqual(macros.carbs, 157...278)
     }
 
     // 145 lb / Moderate / lean bulk at 0.5 lb/week.
@@ -222,7 +226,7 @@ final class Patch24MacroTests: XCTestCase {
         let centre = calorieTargetCenter(tdee: picker, goal: .leanBulk, paceLbsPerWeek: 0.5)
         XCTAssertEqual(centre, 2800)
         let macros = macroTargets(calorieCenter: centre, weightLbs: 145)
-        XCTAssertEqual(macros.carbs, 409...499)
+        XCTAssertEqual(macros.carbs, 362...483)
     }
 
     // Female constant (-161): female, 35 years, 65 in, 140 lb,
@@ -243,9 +247,9 @@ final class Patch24MacroTests: XCTestCase {
         let centre = calorieTargetCenter(tdee: picker, goal: .maintain, paceLbsPerWeek: 0.5)
         XCTAssertEqual(centre, 2060)
         let macros = macroTargets(calorieCenter: centre, weightLbs: 140)
-        XCTAssertEqual(macros.protein, 98...140)
-        XCTAssertEqual(macros.fat, 42...63)
-        XCTAssertEqual(macros.carbs, 233...323)
+        XCTAssertEqual(macros.protein, 98...168)
+        XCTAssertEqual(macros.fat, 49...70)
+        XCTAssertEqual(macros.carbs, 190...307)
     }
 
     // All five activity factors, exactly as specified.
@@ -277,8 +281,8 @@ final class Patch24MacroTests: XCTestCase {
     // Raw carbs high = (500 - 560 - 540) / 4 = -150 -> floored to 0.
     func testMacroTargetsFloorAtZero() {
         let macros = macroTargets(calorieCenter: 500, weightLbs: 200)
-        XCTAssertEqual(macros.protein, 140...200)
-        XCTAssertEqual(macros.fat, 60...90)
+        XCTAssertEqual(macros.protein, 140...240)
+        XCTAssertEqual(macros.fat, 70...100)
         XCTAssertEqual(macros.carbs, 0...0)
     }
 
@@ -305,7 +309,7 @@ final class Patch24MacroTests: XCTestCase {
             goal: .loseFat, paceLbsPerWeek: 0.5)
         XCTAssertEqual(centre, 2280)
         let macros = macroTargets(calorieCenter: centre, weightLbs: 142)
-        XCTAssertEqual(macros.carbs, 284...374)
+        XCTAssertEqual(macros.carbs, 240...359)
     }
 
     // Picker-only guarantee, and where it rests today.
@@ -368,8 +372,8 @@ final class Patch24MacroTests: XCTestCase {
         XCTAssertEqual(PlatonTargets.calorieCenter(profile: profile, weightLbs: profile.weightLbs), 9999)
         XCTAssertEqual(PlatonTargets.recommendationCalorieCenter(profile: profile, weightLbs: profile.weightLbs), 2320)
         let recommendation = try XCTUnwrap(PlatonTargets.recommendationMacroTargets(profile: profile, weightLbs: profile.weightLbs))
-        XCTAssertEqual(recommendation.protein, 142)
-        XCTAssertEqual(recommendation.carbs, 384)
-        XCTAssertEqual(recommendation.fat, 64)
+        XCTAssertEqual(recommendation.protein, 149)
+        XCTAssertEqual(recommendation.carbs, 312)
+        XCTAssertEqual(recommendation.fat, 53)
     }
 }

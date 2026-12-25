@@ -14,12 +14,16 @@ import Foundation
 // normalised with startOfDay before any day arithmetic, so no raw
 // time-interval division is used anywhere in this file.
 //
-// ASSUMPTION (flagged per contract): the macro-range formula in
-// macroTargets is a documented assumption. The prototype's exact
-// macro-range math was not recoverable from the spec files. The formula
-// used here is: protein 0.7-1.0 g/lb, fat 0.3-0.45 g/lb (each rounded to
-// whole grams), and carbs from the remaining calories after protein and
-// fat at their opposite ends of their ranges (see macroTargets).
+// Macro ranges (Patch 526, user Dec 25, 2026): protein top
+// 1.2 g/lb and fat 0.35-0.5 g/lb — the reference app's wider
+// logic, reverse-engineered from same-calorie screenshots
+// (carbs proven exactly as the remainder; protein/fat
+// coefficients best-fit, not proven). Protein floors stay
+// goal-based (cut 0.9, bulk 0.8, maintain 0.7 g/lb), so
+// maintenance matches the reference span exactly while a cut
+// keeps its higher lean-mass floor. Carbs come from the
+// remaining calories after protein and fat at their opposite
+// ends of their ranges (see macroTargets).
 // ASSUMPTION: ageYears is a whole number of years (Int), matching the
 // profile model used elsewhere in the app.
 // ASSUMPTION: calorieTargetCenter returns the rounded centre of the
@@ -489,10 +493,10 @@ public func goalTransitionNextCentre(
 
 /// Daily macro target ranges for a calorie centre and a body weight.
 ///
-/// ASSUMPTION (flagged per contract): this formula is a documented
-/// assumption; the prototype's exact macro-range math was not
-/// recoverable from the spec files. Protein is 0.7-1.0 g per lb and fat
-/// is 0.3-0.45 g per lb, each bound rounded to the nearest whole gram.
+/// Patch 526: protein top 1.2 g per lb and fat 0.35-0.5 g
+/// per lb (the reference app's wider span, user-approved
+/// Dec 25, 2026); protein floors stay goal-based below.
+/// Each bound is rounded to the nearest whole gram.
 /// Carbs come from the remaining calories: the low end uses protein and
 /// fat at their HIGH ends, the high end uses them at their LOW ends:
 ///   carbsLow  = (centre - proteinHigh * 4 - fatHigh * 9) / 4
@@ -511,21 +515,25 @@ public func macroTargets(
     weightLbs: Double,
     goal: Goal = .maintain
 ) -> (protein: ClosedRange<Int>, fat: ClosedRange<Int>, carbs: ClosedRange<Int>) {
-    // Patch 343: protein follows the goal — a cut protects lean
-    // mass at 0.9-1.2 g/lb, a lean bulk builds at 0.8-1.0,
-    // maintenance holds 0.7-1.0. Non-finite weight reads as 0
+    // Patch 343: protein floor follows the goal — a cut
+    // protects lean mass at 0.9 g/lb, a lean bulk builds at
+    // 0.8, maintenance holds 0.7. Patch 526: the protein top
+    // is 1.2 g/lb for every goal and fat is 0.35-0.5 g/lb,
+    // the reference app's wider span (maintenance therefore
+    // reads exactly protein 0.7-1.2 / fat 0.35-0.5, with
+    // carbs the remainder). Non-finite weight reads as 0
     // (Int(NaN) would trap).
     let weight = weightLbs.isFinite ? max(0, weightLbs) : 0
     let proteinPerLb: (low: Double, high: Double)
     switch goal {
     case .loseFat: proteinPerLb = (0.9, 1.2)
-    case .leanBulk: proteinPerLb = (0.8, 1.0)
-    case .maintain: proteinPerLb = (0.7, 1.0)
+    case .leanBulk: proteinPerLb = (0.8, 1.2)
+    case .maintain: proteinPerLb = (0.7, 1.2)
     }
     let proteinLow = max(0, Int((proteinPerLb.low * weight).rounded()))
     let proteinHigh = max(0, Int((proteinPerLb.high * weight).rounded()))
-    let fatLow = max(0, Int((0.3 * weight).rounded()))
-    let fatHigh = max(0, Int((0.45 * weight).rounded()))
+    let fatLow = max(0, Int((0.35 * weight).rounded()))
+    let fatHigh = max(0, Int((0.5 * weight).rounded()))
     let centre = Double(calorieCenter)
     let carbsLow = max(0, Int(((centre - Double(proteinHigh) * 4 - Double(fatHigh) * 9) / 4).rounded()))
     let carbsHigh = max(0, Int(((centre - Double(proteinLow) * 4 - Double(fatLow) * 9) / 4).rounded()))

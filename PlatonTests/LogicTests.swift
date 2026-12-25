@@ -253,43 +253,62 @@ final class TDEETests: XCTestCase {
         XCTAssertEqual(calorieTargetCenter(tdee: 2626.11, goal: .leanBulk, paceLbsPerWeek: 0.5), 2880)
     }
 
-    // Macros at centre 2000, weight 150 lb. Protein: 0.7 * 150 = 105
-    // to 1.0 * 150 = 150. Fat: 0.3 * 150 = 45 to 0.45 * 150 = 67.5 -> 68.
-    // Carbs low = (2000 - 150 * 4 - 68 * 9) / 4 = 788 / 4 = 197.
-    // Carbs high = (2000 - 105 * 4 - 45 * 9) / 4 = 1175 / 4 = 293.75 -> 294.
+    // Macros at centre 2000, weight 150 lb, maintain (Patch 526
+    // wider span). Protein: 0.7 * 150 = 105 to 1.2 * 150 = 180.
+    // Fat: 0.35 * 150 = 52.5 -> 53 to 0.5 * 150 = 75.
+    // Carbs low = (2000 - 180 * 4 - 75 * 9) / 4 = 605 / 4 = 151.25 -> 151.
+    // Carbs high = (2000 - 105 * 4 - 53 * 9) / 4 = 1103 / 4 = 275.75 -> 276.
     func testMacroTargets() {
         let macros = macroTargets(calorieCenter: 2000, weightLbs: 150)
-        XCTAssertEqual(macros.protein, 105...150)
-        XCTAssertEqual(macros.fat, 45...68)
-        XCTAssertEqual(macros.carbs, 197...294)
+        XCTAssertEqual(macros.protein, 105...180)
+        XCTAssertEqual(macros.fat, 53...75)
+        XCTAssertEqual(macros.carbs, 151...276)
+    }
+
+    // Patch 526: the reference app's logic at Michael's
+    // Dec 25, 2026 numbers — centre 1800 (1750-1850), ~140 lb
+    // effective weight, maintain. Their screenshot read
+    // Protein 98-166g+, Carbs 127-244g, Fat 48-70g; ours at
+    // exactly 140 lb reads Protein 98-168, Fat 49-70, Carbs
+    // low (1800 - 168*4 - 70*9)/4 = 124.5 -> 125, high
+    // (1800 - 98*4 - 49*9)/4 = 241.75 -> 242 — within 1-3g
+    // on every bound (their effective weight is not a round
+    // 140). Goal floors stay: cut protein floor 0.9, bulk 0.8,
+    // top 1.2 for every goal.
+    func testPatch526WiderMacroRanges() {
+        let macros = macroTargets(calorieCenter: 1800, weightLbs: 140, goal: .maintain)
+        XCTAssertEqual(macros.protein, 98...168)
+        XCTAssertEqual(macros.fat, 49...70)
+        XCTAssertEqual(macros.carbs, 125...242)
+        XCTAssertEqual(macroTargets(calorieCenter: 1800, weightLbs: 140, goal: .loseFat).protein, 126...168)
+        XCTAssertEqual(macroTargets(calorieCenter: 1800, weightLbs: 140, goal: .leanBulk).protein, 112...168)
     }
 
     // Floor at 0 (Patch 22): extreme inputs must never yield a
-    // negative bound. Centre 500, weight 200 lb: protein 140...200,
-    // fat 60...90. Raw carbs low = (500 - 800 - 810) / 4 = -277.5
-    // -> -278; raw carbs high = (500 - 560 - 540) / 4 = -150.
-    // Both floor to 0. Centre 1500, same weight: raw carbs low =
-    // (1500 - 1610) / 4 = -27.5 -> -28, floored to 0; raw carbs
-    // high = (1500 - 1100) / 4 = 100, unchanged. A normal case is
+    // negative bound. Centre 500, weight 200 lb: protein 140...240
+    // (Patch 526 top), fat 70...100. Raw carbs low and high are
+    // both negative; both floor to 0. Centre 1500, same weight:
+    // raw carbs low floored to 0; raw carbs high =
+    // (1500 - 560 - 630) / 4 = 77.5 -> 78. A normal case is
     // unchanged by the floor: centre 2000 at 150 lb still gives
-    // 105...150 / 45...68 / 197...294 (same arithmetic as
+    // 105...180 / 53...75 / 151...276 (same arithmetic as
     // testMacroTargets). A non-positive weight floors protein/fat
     // to 0...0 instead of producing negative bounds (which would
     // also invert the range); carbs then come from the centre
     // alone: 2000 / 4 = 500.
     func testMacroTargetsFloorsNegativeBoundsAtZero() {
         let tiny = macroTargets(calorieCenter: 500, weightLbs: 200)
-        XCTAssertEqual(tiny.protein, 140...200)
-        XCTAssertEqual(tiny.fat, 60...90)
+        XCTAssertEqual(tiny.protein, 140...240)
+        XCTAssertEqual(tiny.fat, 70...100)
         XCTAssertEqual(tiny.carbs, 0...0)
         let mixed = macroTargets(calorieCenter: 1500, weightLbs: 200)
-        XCTAssertEqual(mixed.protein, 140...200)
-        XCTAssertEqual(mixed.fat, 60...90)
-        XCTAssertEqual(mixed.carbs, 0...100)
+        XCTAssertEqual(mixed.protein, 140...240)
+        XCTAssertEqual(mixed.fat, 70...100)
+        XCTAssertEqual(mixed.carbs, 0...78)
         let normal = macroTargets(calorieCenter: 2000, weightLbs: 150)
-        XCTAssertEqual(normal.protein, 105...150)
-        XCTAssertEqual(normal.fat, 45...68)
-        XCTAssertEqual(normal.carbs, 197...294)
+        XCTAssertEqual(normal.protein, 105...180)
+        XCTAssertEqual(normal.fat, 53...75)
+        XCTAssertEqual(normal.carbs, 151...276)
         let negativeWeight = macroTargets(calorieCenter: 2000, weightLbs: -50)
         XCTAssertEqual(negativeWeight.protein, 0...0)
         XCTAssertEqual(negativeWeight.fat, 0...0)

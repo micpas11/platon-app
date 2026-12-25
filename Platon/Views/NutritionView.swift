@@ -698,29 +698,16 @@ struct NutritionView: View {
                     }
                 }
                 // Patch 300: Consumed/Remaining toggle at
-                // the top of the macro section. Patch 336
-                // removed the under/over range badge from
-                // the right of this row; Patch 338 (user,
-                // Dec 19, 2026) puts the current calorie
-                // target range there instead — centre ± 50,
-                // the same low–high the bar, Full Breakdown,
-                // and Dashboard already use. Shown only for
-                // a usable positive range; no profile or an
-                // invalid target shows nothing, never an
-                // invented range.
+                // the top of the macro section. Patch 526
+                // (Card A, user-picked mockup Dec 25, 2026):
+                // the calorie range left this row's corner
+                // pill (Patch 338) and now sits beside the
+                // big number below — "1837 / 1750–1850 Cal"
+                // — the same centre ± 50 low–high the bar,
+                // Full Breakdown, and Dashboard already use.
                 HStack(spacing: PlatonLayout.gap) {
                     PlatonSegmentControl(options: [true, false], selection: $showConsumed) { $0 ? "Consumed" : "Remaining" }
                     Spacer()
-                    if let low = snap.calorieRangeLow,
-                       let high = snap.heroCalorieTop,
-                       low > 0, low.isFinite {
-                        PlatonChip(
-                            text: "\(low.macroWholeNumber)–\(high.macroWholeNumber) Cal",
-                            color: PlatonColor.faint,
-                            background: PlatonColor.surfaceSecondary
-                        )
-                        .accessibilityLabel("Target range \(low.macroWholeNumber) to \(high.macroWholeNumber) kilocalories")
-                    }
                 }
                 .padding(.bottom, 4)
                 HStack(alignment: .lastTextBaseline, spacing: 4) {
@@ -735,9 +722,26 @@ struct NutritionView: View {
                             // logged/removed.
                             .contentTransition(.numericText())
                             .animation(PlatonMotion.spring, value: snap.calories)
-                        Text("Cal")
-                            .font(.system(size: PlatonType.sub, weight: .semibold))
-                            .foregroundStyle(PlatonColor.muted)
+                        // Patch 526 (Card A): the target range
+                        // beside the number, muted sub size.
+                        // Only for a usable positive range;
+                        // no profile or an invalid target
+                        // shows plain "Cal", never an
+                        // invented range.
+                        if let low = snap.calorieRangeLow,
+                           let high = snap.heroCalorieTop,
+                           low > 0, low.isFinite {
+                            Text("/ \(low.macroWholeNumber)–\(high.macroWholeNumber) Cal")
+                                .font(.system(size: PlatonType.sub, weight: .semibold))
+                                .foregroundStyle(PlatonColor.muted)
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.8)
+                                .accessibilityLabel("Target range \(low.macroWholeNumber) to \(high.macroWholeNumber) kilocalories")
+                        } else {
+                            Text("Cal")
+                                .font(.system(size: PlatonType.sub, weight: .semibold))
+                                .foregroundStyle(PlatonColor.muted)
+                        }
                     } else if let top = snap.heroCalorieTop {
                         // Remaining headline mirrors Consumed mode
                         // (Patch 99): just the number + small
@@ -757,9 +761,16 @@ struct NutritionView: View {
                             // value tracks `calories`.
                             .contentTransition(.numericText())
                             .animation(PlatonMotion.spring, value: snap.calories)
-                        Text("Cal")
+                        // Patch 526 (Card A): Remaining reads
+                        // "13 Cal left in range" (mockup);
+                        // over the top it reads "Cal over
+                        // range" in the same muted sub size,
+                        // the number itself staying amber.
+                        Text(snap.isOverRange ? "Cal over range" : "Cal left in range")
                             .font(.system(size: PlatonType.sub, weight: .semibold))
                             .foregroundStyle(PlatonColor.muted)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.8)
                     } else if snap.calorieRangeTop != nil {
                         // A target exists but is not positive:
                         // honest about it instead of showing
@@ -814,11 +825,11 @@ struct NutritionView: View {
                     // Patch 120 (N-01): in Remaining mode the
                     // columns show the remaining/over amount; in
                     // Consumed mode they show what was eaten.
-                    MacroColumn(title: "Protein", value: snap.protein, top: positiveTargetTop(snap.macroTop?.protein), color: PlatonColor.protein, showsNoTargetCaption: profile != nil, showsRemaining: !showConsumed)
+                    MacroColumn(title: "Protein", value: snap.protein, top: positiveTargetTop(snap.macroTop?.protein), range: snap.macroRanges?.protein, softTop: true, color: PlatonColor.protein, showsNoTargetCaption: profile != nil, showsRemaining: !showConsumed)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                    MacroColumn(title: "Carbs", value: snap.carbs, top: positiveTargetTop(snap.macroTop?.carbs), color: PlatonColor.carbs, showsNoTargetCaption: profile != nil, showsRemaining: !showConsumed)
+                    MacroColumn(title: "Carbs", value: snap.carbs, top: positiveTargetTop(snap.macroTop?.carbs), range: snap.macroRanges?.carbs, color: PlatonColor.carbs, showsNoTargetCaption: profile != nil, showsRemaining: !showConsumed)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                    MacroColumn(title: "Fat", value: snap.fat, top: positiveTargetTop(snap.macroTop?.fat), color: PlatonColor.fat, showsNoTargetCaption: profile != nil, showsRemaining: !showConsumed)
+                    MacroColumn(title: "Fat", value: snap.fat, top: positiveTargetTop(snap.macroTop?.fat), range: snap.macroRanges?.fat, color: PlatonColor.fat, showsNoTargetCaption: profile != nil, showsRemaining: !showConsumed)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 .padding(.top, snap.heroCalorieTop == nil ? 0 : 4)
@@ -4216,16 +4227,33 @@ private struct NutMealAddButtonStyle: ButtonStyle {
 }
 
 /// One macro column inside the hero card (Patch 59, D1/D2/D22/
-/// D3/D23): colored dot + name, value, mini bar. The "of Xg" and
-/// remaining/over lines are gone — remaining/over lives only in
-/// the hero. Value 16/700 tabular with a 12/600 muted unit small;
-/// bar height 10 (Patch 206, F232: one bar height across
-/// Nutrition, matching Hydration and PlatonBar's default). A non-positive macro top is treated as no
-/// target, never "of -12g".
+/// D3/D23): colored dot + name, value, mini bar. Value 16/700
+/// tabular with a 12/600 muted unit small; bar height 10
+/// (Patch 206, F232: one bar height across Nutrition, matching
+/// Hydration and PlatonBar's default). A non-positive macro top
+/// is treated as no target, never "of -12g".
+///
+/// Patch 526 (Card A, user-picked mockup Dec 25, 2026): when a
+/// macro RANGE exists, the range reads under the bar —
+/// "98–166g+" for protein (soft top, more is fine), "127–244g"
+/// / "48–70g" for carbs/fat — and the bar fills toward the
+/// range top, so fat 41g against a 48–70g range no longer
+/// looks almost done. Remaining mode flips to the mockup's
+/// room/needed reading: protein hit reads "0g / ✓ hit", carbs
+/// in range read "0–33g / of room", fat below its floor reads
+/// "7–29g / still needed", and over a hard top reads the over
+/// amount in amber. With no range (user-picked own tops) the
+/// column keeps the pre-526 point-target reading exactly.
 private struct MacroColumn: View {
     var title: String
     var value: Double
     var top: Double?
+    /// Patch 526: the macro's target range, when the
+    /// recommendation (not user-picked tops) is in force.
+    var range: ClosedRange<Int>? = nil
+    /// Patch 526: protein's top is soft ("166g+") — reaching
+    /// the floor is "hit", going over is never "over".
+    var softTop: Bool = false
     var color: Color
     /// Show the "No target yet" caption when there is no usable
     /// target. False when no profile exists at all: the hero's
@@ -4236,19 +4264,68 @@ private struct MacroColumn: View {
     /// remaining amount ("g remaining") or, when over the top,
     /// the over amount ("g over", amber numeral). The bar keeps
     /// the consumed fill in both modes. Falls back to the
-    /// consumed value when there is no target.
+    /// consumed value when there is no target. Patch 526: with
+    /// a range, Remaining shows room/needed against the range
+    /// instead (see the type doc).
     var showsRemaining: Bool = false
+
+    /// The bar's fill target: the range top when a range
+    /// exists (Patch 526 mockup widths), else the point top.
+    private var barTop: Double? {
+        if let range { return Double(range.upperBound) }
+        return top
+    }
+
+    /// Patch 526 Remaining-mode range reading, or nil when
+    /// Consumed mode / no range (the point reading applies).
+    /// `numeral` is the big value text, `unit` the small text
+    /// after it, `caption` the line under the bar.
+    private var remainingRangeReading: (numeral: String, unit: String, caption: String, isOver: Bool)? {
+        guard showsRemaining, let range else { return nil }
+        let low = Double(range.lowerBound)
+        let high = Double(range.upperBound)
+        if softTop {
+            // Protein: floor reached is hit, over is fine.
+            if value >= low {
+                return ("0", "g", "✓ hit", false)
+            }
+            return ("\(Int((low - value).rounded()))–\(Int((high - value).rounded()))",
+                    "g", "still needed", false)
+        }
+        if value > high {
+            return (Int((value - high).rounded()).description,
+                    "g over", "over range", true)
+        }
+        if value >= low {
+            return ("0–\(Int((high - value).rounded()))",
+                    "g", "of room", false)
+        }
+        return ("\(Int((low - value).rounded()))–\(Int((high - value).rounded()))",
+                "g", "still needed", false)
+    }
 
     /// The displayed value: remaining/over in Remaining mode
     /// (absolute distance from the top), consumed otherwise.
+    /// Patch 526: unused when a Remaining range reading shows.
     private var shownValue: Double {
         guard showsRemaining, let top else { return value }
         return abs(top - value)
     }
 
     private var isOver: Bool {
+        if let reading = remainingRangeReading { return reading.isOver }
         guard showsRemaining, let top else { return false }
         return value > top
+    }
+
+    /// Patch 526: the line under the bar. Consumed mode shows
+    /// the range itself ("98–166g+"); Remaining mode shows the
+    /// reading's caption ("✓ hit" / "of room" / "still
+    /// needed" / "over range"). Nil with no range.
+    private var rangeCaption: String? {
+        guard let range else { return nil }
+        if let reading = remainingRangeReading { return reading.caption }
+        return "\(range.lowerBound)–\(range.upperBound)g\(softTop ? "+" : "")"
     }
 
     var body: some View {
@@ -4265,12 +4342,13 @@ private struct MacroColumn: View {
             // text, so the 1.15 line-height has no visible
             // effect; nowrap is the lineLimit below. Patch 120
             // (N-01): the small reads "g remaining" / "g over"
-            // in Remaining mode.
-            (Text(shownValue.macroWholeNumber)
+            // in Remaining mode. Patch 526: a Remaining range
+            // reading replaces the numeral/unit pair ("0–33g").
+            (Text(remainingRangeReading?.numeral ?? shownValue.macroWholeNumber)
                 .font(.system(size: PlatonType.body, weight: .bold))
                 .monospacedDigit()
                 .foregroundStyle(isOver ? PlatonColor.amber : PlatonColor.text)
-                + Text(showsRemaining && top != nil ? (isOver ? "g over" : "g remaining") : "g")
+                + Text(remainingRangeReading?.unit ?? (showsRemaining && top != nil ? (isOver ? "g over" : "g remaining") : "g"))
                 .font(.system(size: PlatonType.footnote, weight: .semibold))
                 .foregroundStyle(PlatonColor.muted))
                 .lineLimit(1)
@@ -4284,9 +4362,20 @@ private struct MacroColumn: View {
                 .animation(PlatonMotion.spring, value: shownValue)
                 // Patch 120 (N-27): name→value gap 3pt.
                 .padding(.top, 3)
-            if let top {
-                PlatonBar(value: value, topOfRange: top, fillColor: color, height: 10)
+            if let barTop {
+                PlatonBar(value: value, topOfRange: barTop, fillColor: color, height: 10)
                     .padding(.top, 6)
+                // Patch 526 (Card A): range / room caption
+                // under the bar, muted sub size like the
+                // mockup. Absent with user-picked tops.
+                if let rangeCaption {
+                    Text(rangeCaption)
+                        .font(.system(size: PlatonType.sub, weight: .medium))
+                        .foregroundStyle(PlatonColor.muted)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
+                        .padding(.top, 6)
+                }
             } else if showsNoTargetCaption {
                 Text("No target yet")
                     .font(.system(size: PlatonType.footnote, weight: .semibold))
