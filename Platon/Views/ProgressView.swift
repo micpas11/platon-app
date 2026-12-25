@@ -287,7 +287,7 @@ struct ProgressView: View {
         let finishedCount = finishedSessions.count
         summary.workoutsValue = "\(finishedCount)"
         summary.workoutsUnit = finishedCount == 1 ? "session" : "sessions"
-        summary.workoutsPill = "\(personalRecords.count)"
+        summary.workoutsPill = "\(personalRecordCount)"
         return summary
     }
 
@@ -1283,25 +1283,22 @@ struct ProgressView: View {
         }
     }
 
-    /// Structured PR rows (Patch 59, D20): the same global-best
-    /// computation as before, kept structured so the `.pg-pr`
-    /// rows can render name, `W × R` badge, "lbs · best set",
-    /// and date separately instead of one preformatted string.
-    /// The badge carries the best set's weight × reps (the
-    /// reference template's `fmtW(w) × r`); the best set is
-    /// the max-estimated-1RM counting set, as before — the
-    /// reference picks the heaviest set, a computation
-    /// difference outside the V-63 rendering fix.
-    /// Patch 206 (W4-26): memo box — the PR scan over every set
-    /// ran on every render for the pill count. Signature-keyed
-    /// like Dashboard's task-days memo; veto-flagged there.
+    /// Patch 521: the Workouts pill counts the same Recent
+    /// PRs records the expanded card lists
+    /// (`analysisPersonalRecords`, the one both-count PR
+    /// engine), so the pill and the list can never disagree
+    /// — the old duplicate global-best scan here counted a
+    /// different definition and excluded bodyweight lifts.
+    /// Patch 206 (W4-26): memo box — the PR scan over every
+    /// set ran on every render for the pill count.
+    /// Signature-keyed like Dashboard's task-days memo.
     private final class PRMemo {
         var signature = ""
-        var records: [(name: String, estimate: Double, date: Date, weight: Double, reps: Int)] = []
+        var count = 0
     }
     @State private var prMemo = PRMemo()
 
-    private var personalRecords: [(name: String, estimate: Double, date: Date, weight: Double, reps: Int)] {
+    private var personalRecordCount: Int {
         // Patch 261: O(1) signature (count + latest; sessions
         // are reverse-sorted). The old signature reduced over
         // every exercise/set on every access, defeating the
@@ -1316,45 +1313,11 @@ struct ProgressView: View {
         // dated tomorrow becomes a record at midnight, and
         // the memo must not serve yesterday's PRs past it.
         let signature = "\(Date().dayStart.timeIntervalSince1970)|\(sessions.count)|\(sessions.first?.date.timeIntervalSince1970 ?? 0)|\(sessions.reduce(0) { $0 + $1.exercisesData.count })|\(sessions.reduce(0.0) { $0 + $1.date.timeIntervalSince1970 })"
-        if prMemo.signature == signature { return prMemo.records }
-        let records = computePersonalRecords
+        if prMemo.signature == signature { return prMemo.count }
+        let count = analysisPersonalRecords(sessions: sessions).count
         prMemo.signature = signature
-        prMemo.records = records
-        return records
-    }
-
-    private var computePersonalRecords: [(name: String, estimate: Double, date: Date, weight: Double, reps: Int)] {
-        // Keyed by exerciseId (sessions carry it): same-named
-        // exercises from different library entries no longer merge
-        // into one record. The displayed name is the name on the
-        // entry that set the best, and the date is the session date
-        // that set it (sets carry no date of their own).
-        var best: [String: (name: String, estimate: Double, date: Date, weight: Double, reps: Int)] = [:]
-        // Patch 206 (F156/F199): future sessions never set records;
-        // the display name is the NEWEST spelling (sessions arrive
-        // newest-first, so the first name seen per exercise wins).
-        var newestName: [String: String] = [:]
-        for session in sessions where session.date.dayStart <= Date().dayStart {
-            for exercise in session.exercises {
-                // Patch 516: canonical id, matching
-                // `analysisPersonalRecords` — the pill
-                // count and Recent PRs must agree.
-                let canonicalId = ExerciseLibrary.canonicalExerciseId(exercise.exerciseId)
-                if newestName[canonicalId] == nil {
-                    newestName[canonicalId] = exercise.exerciseName
-                }
-                for set in exercise.sets where set.isComplete && (set.type == .working || set.type == .drop) {
-                    // PRs count completed working + drop sets only: warmup and
-                    // light-deload sets never set records, and neither do
-                    // unticked sets (H-9: unticked sets count for nothing).
-                    let estimate = estimated1RM(weight: set.weight, reps: set.reps)
-                    if estimate > (best[canonicalId]?.estimate ?? 0) {
-                        best[canonicalId] = (name: ExerciseLibrary.entry(forId: canonicalId)?.name ?? newestName[canonicalId] ?? exercise.exerciseName, estimate: estimate, date: session.date, weight: set.weight, reps: set.reps)
-                    }
-                }
-            }
-        }
-        return best.values.sorted { $0.name < $1.name }
+        prMemo.count = count
+        return count
     }
 
     /// Patch 392 (user, Dec 20, 2026): the shared Bonus

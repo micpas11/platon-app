@@ -320,12 +320,84 @@ func analysisMonthlyCountingSets(sessions: [WorkoutSession], today: Date = Date(
     return monthSets.filter { $0.isComplete && ($0.type == .working || $0.type == .drop) }.count
 }
 
-// MARK: - Personal records (Q4, recommended default)
+// MARK: - Personal records (Patch 521: one PR definition)
 
-/// One global-best record per exercise, with the previous-best
-/// (second-best) estimate for the delta pill. Best = max Epley
-/// estimate over completed working/drop sets; the date is the
-/// session date that set it. Sorted newest first (Q4, option a).
+/// Patch 521 (Michael, Dec 25, 2026): ONE PR definition
+/// app-wide, the both-count rule — "if prior is 100x5, and
+/// i do 100x6 thats a PR, but if also do 105X5 thats also
+/// a PR". A counting set is a PR when, against the history
+/// from EARLIER DAYS, it beats the best reps ever done at
+/// that exact weight OR beats the heaviest weight ever
+/// done (reps > 0). Bodyweight counts the same way: more
+/// reps at zero added weight beats the best reps at zero.
+/// A tie is not a PR. The first-ever performance of a lift
+/// sets the baseline and is NOT a PR (nothing was beaten;
+/// veto-able, flagged in the fix log). Sets in the same
+/// session never set the bar for each other, and sessions
+/// on the same calendar day are judged against the history
+/// before that day (intra-day order is not stored), so a
+/// PR earned in March still counts in March after April
+/// beats it. One PR per exercise per session: the trophy
+/// sits on the session's heaviest PR set (then most reps,
+/// then earliest). Merged exercise ids are canonicalized
+/// (Patches 510/512/516), so merged history is one lift.
+/// Counting sets are completed working/drop sets with
+/// reps > 0 and weight >= 0; warmup, light/deload,
+/// unticked, zero-rep, and timed-hold sets never earn or
+/// establish a PR. Every PR surface (live trophy and
+/// header badge, wrap-up badge, schedule counts, Progress
+/// counts/records/Highlights, exercise-history trophy)
+/// reads this one engine.
+
+/// The bar a new set must beat for one exercise: the
+/// heaviest weight ever done and the best reps at each
+/// weight ever done, from earlier days only.
+struct PRBaseline {
+    var heaviestWeight: Double?
+    var bestRepsByWeight: [Double: Int] = [:]
+
+    func isPR(weight: Double, reps: Int) -> Bool {
+        guard reps > 0, weight >= 0, weight.isFinite,
+              let heaviestWeight else { return false }
+        if weight > heaviestWeight { return true }
+        guard let bestReps = bestRepsByWeight[weight] else {
+            return false
+        }
+        return reps > bestReps
+    }
+
+    mutating func record(weight: Double, reps: Int) {
+        guard reps > 0, weight >= 0, weight.isFinite else { return }
+        heaviestWeight = max(heaviestWeight ?? weight, weight)
+        bestRepsByWeight[weight] = max(bestRepsByWeight[weight] ?? reps, reps)
+    }
+}
+
+/// Whether a set can earn or establish a PR.
+func prCountingSet(_ set: LoggedSet) -> Bool {
+    set.isComplete
+        && (set.type == .working || set.type == .drop)
+        && set.reps > 0
+        && set.weight >= 0
+        && set.weight.isFinite
+}
+
+/// Timed holds keep their own longest-time record; they
+/// never earn a weight/reps PR (Patch 185).
+func prExerciseIsTimedHold(_ exercise: LoggedExercise) -> Bool {
+    if let entry = ExerciseLibrary.entry(forId: exercise.exerciseId) {
+        return isTimedHold(entry: entry)
+    }
+    return isTimedHold(name: exercise.exerciseName)
+}
+
+/// One exercise's most recent PR: the representative PR
+/// set (heaviest, then most reps) from the latest day a
+/// PR was earned on that lift. `estimate` is that set's
+/// Epley estimate and `previousBest` the best estimate
+/// from earlier days, kept only for the row's delta
+/// subline — the PR itself is decided by the both-count
+/// rule above, never by the estimate.
 struct AnalysisPR: Identifiable {
     let id: String
     let exerciseId: String
@@ -337,164 +409,167 @@ struct AnalysisPR: Identifiable {
     let reps: Int
 }
 
-func analysisPersonalRecords(sessions: [WorkoutSession]) -> [AnalysisPR] {
-    // Patch 206 (F156/F199): future sessions excluded; display
-    // name is the NEWEST spelling; previousBest is the best from
-    // a DIFFERENT session than the record's (two sets in one
-    // workout are not progress over time); ties for best resolve
-    // to the EARLIEST session that set it.
-    let past = sessions.filter { $0.date.dayStart <= Date().dayStart }
+/// Everything the PR surfaces need from one chronological
+/// pass over history.
+struct PRHistoryResult {
+    var countsBySession: [PersistentIdentifier: Int] = [:]
+    var namesBySession: [PersistentIdentifier: [String]] = [:]
+    /// Session -> canonical exercise id -> the set id that
+    /// carries the session's one trophy for that exercise.
+    var trophySetIdBySession: [PersistentIdentifier: [String: UUID]] = [:]
+    var latestRecordByExercise: [String: AnalysisPR] = [:]
+}
+
+/// The one PR engine. Sessions are walked day by day,
+/// oldest first; each day is judged against the baseline
+/// built from earlier days, then folded into it. Future
+/// sessions never count yet.
+func prHistory(sessions: [WorkoutSession]) -> PRHistoryResult {
+    let today = Date().dayStart
+    let past = sessions
+        .filter { $0.date.dayStart <= today }
+        .sorted { a, b in
+            if a.date.dayStart != b.date.dayStart {
+                return a.date.dayStart < b.date.dayStart
+            }
+            if a.workoutName != b.workoutName {
+                return a.workoutName < b.workoutName
+            }
+            return a.exercises.count < b.exercises.count
+        }
+    // Display name is the newest spelling logged.
     var newestName: [String: String] = [:]
     var newestDate: [String: Date] = [:]
-    var values: [String: [(estimate: Double, date: Date, weight: Double, reps: Int, sessionId: PersistentIdentifier)]] = [:]
     for session in past {
         for exercise in session.exercises {
-            // Patch 516: merged ids share one record (Low
-            // Incline Smith counts toward Smith Machine
-            // Incline Bench Press), matching Patch 512's
-            // live/schedule PRs. Definition unchanged.
             let canonicalId = ExerciseLibrary.canonicalExerciseId(exercise.exerciseId)
             if session.date >= (newestDate[canonicalId] ?? .distantPast) {
                 newestDate[canonicalId] = session.date
                 newestName[canonicalId] = exercise.exerciseName
             }
-            for set in exercise.sets where set.isComplete && (set.type == .working || set.type == .drop) {
-                let estimate = estimated1RM(weight: set.weight, reps: set.reps)
-                // Patch 480: a zero-weight set estimates 0, so
-                // every such exercise became a "record" tied
-                // at 0 and resolved to its earliest session —
-                // Recent PRs counted 53 while the header pill
-                // (which requires estimate > 0) counted 47.
-                // Same > 0 rule as analysisPRCounts/PRsSet.
-                guard estimate > 0 else { continue }
-                values[canonicalId, default: []].append((
-                    estimate: estimate, date: session.date,
-                    weight: set.weight, reps: set.reps,
-                    sessionId: session.persistentModelID
-                ))
+        }
+    }
+    var result = PRHistoryResult()
+    var baselines: [String: PRBaseline] = [:]
+    var bestEstimateBeforeDay: [String: Double] = [:]
+    var index = 0
+    while index < past.count {
+        let day = past[index].dayStart
+        var daySessions: [WorkoutSession] = []
+        while index < past.count, past[index].date.dayStart == day {
+            daySessions.append(past[index])
+            index += 1
+        }
+        // Judged against earlier days only: snapshot the
+        // bar before any of today's sessions fold in.
+        let dayBaselines = baselines
+        let dayBestEstimates = bestEstimateBeforeDay
+        // Representative PR set per exercise for the whole
+        // day, for the Recent PRs record row.
+        var dayRecords: [String: (set: LoggedSet, date: Date)] = [:]
+        for session in daySessions {
+            var earned: [String: LoggedSet] = [:]
+            var names: [String] = []
+            for exercise in session.exercises
+            where !prExerciseIsTimedHold(exercise) {
+                let canonicalId = ExerciseLibrary.canonicalExerciseId(exercise.exerciseId)
+                guard let baseline = dayBaselines[canonicalId] else {
+                    continue
+                }
+                for set in exercise.sets where prCountingSet(set) {
+                    guard baseline.isPR(weight: set.weight, reps: set.reps)
+                    else { continue }
+                    if earned[canonicalId] == nil {
+                        names.append(exercise.exerciseName)
+                    }
+                    if let current = earned[canonicalId] {
+                        if (set.weight, set.reps) > (current.weight, current.reps) {
+                            earned[canonicalId] = set
+                        }
+                    } else {
+                        earned[canonicalId] = set
+                    }
+                }
+            }
+            result.countsBySession[session.persistentModelID] = earned.count
+            result.namesBySession[session.persistentModelID] = names
+            result.trophySetIdBySession[session.persistentModelID] =
+                earned.mapValues(\.id)
+            for (canonicalId, set) in earned {
+                if let current = dayRecords[canonicalId] {
+                    if (set.weight, set.reps)
+                        > (current.set.weight, current.set.reps) {
+                        dayRecords[canonicalId] = (set, session.date)
+                    }
+                } else {
+                    dayRecords[canonicalId] = (set, session.date)
+                }
+            }
+        }
+        for (canonicalId, record) in dayRecords {
+            let previous = dayBestEstimates[canonicalId]
+            result.latestRecordByExercise[canonicalId] = AnalysisPR(
+                id: canonicalId,
+                exerciseId: canonicalId,
+                name: ExerciseLibrary.entry(forId: canonicalId)?.name
+                    ?? newestName[canonicalId] ?? canonicalId,
+                estimate: estimated1RM(weight: record.set.weight, reps: record.set.reps),
+                previousBest: (previous ?? 0) > 0 ? previous : nil,
+                date: record.date,
+                weight: record.set.weight,
+                reps: record.set.reps
+            )
+        }
+        // Fold the day into the bar for later days.
+        for session in daySessions {
+            for exercise in session.exercises
+            where !prExerciseIsTimedHold(exercise) {
+                let canonicalId = ExerciseLibrary.canonicalExerciseId(exercise.exerciseId)
+                var baseline = baselines[canonicalId] ?? PRBaseline()
+                for set in exercise.sets where prCountingSet(set) {
+                    baseline.record(weight: set.weight, reps: set.reps)
+                    let estimate = estimated1RM(weight: set.weight, reps: set.reps)
+                    if estimate > (bestEstimateBeforeDay[canonicalId] ?? 0) {
+                        bestEstimateBeforeDay[canonicalId] = estimate
+                    }
+                }
+                baselines[canonicalId] = baseline
             }
         }
     }
-    return values.compactMap { exerciseId, entries in
-        guard let bestEstimate = entries.map(\.estimate).max() else { return nil }
-        let best = entries.filter { $0.estimate == bestEstimate }
-            .min(by: { $0.date < $1.date })!
-        let previous = entries
-            .filter { $0.sessionId != best.sessionId }
-            .map(\.estimate).max()
-        return AnalysisPR(
-            id: exerciseId,
-            exerciseId: exerciseId,
-            name: ExerciseLibrary.entry(forId: exerciseId)?.name ?? newestName[exerciseId] ?? exerciseId,
-            estimate: best.estimate,
-            previousBest: previous,
-            date: best.date,
-            weight: best.weight,
-            reps: best.reps
-        )
-    }.sorted { $0.date > $1.date }
+    return result
 }
 
-/// Exercise names whose best set in `session` equals the global
-/// best — the PRs set during that session. Used for the
-/// Highlights line and the per-row PR-count trophies.
+/// Recent PRs: one row per lift, its most recent PR,
+/// newest first. A lift performed once has a baseline,
+/// not a PR, so it appears here only after a later
+/// performance beats that baseline.
+func analysisPersonalRecords(sessions: [WorkoutSession]) -> [AnalysisPR] {
+    prHistory(sessions: sessions).latestRecordByExercise.values
+        .sorted { a, b in
+            a.date != b.date ? a.date > b.date : a.name < b.name
+        }
+}
+
+/// Exercise names that earned a PR in `session`, judged
+/// against earlier days only, so a later session beating
+/// it never takes the name away. Used for the Highlights
+/// line.
 func analysisPRsSet(in session: WorkoutSession, allSessions: [WorkoutSession]) -> [String] {
-    // Patch 206 (F199): a PR is set only by BEATING every other
-    // session's best (tying the global best is not a new PR),
-    // duplicate entries of one exercise are read together, and
-    // each exercise is listed once.
-    guard session.date.dayStart <= Date().dayStart else { return [] }
-    var bestElsewhere: [String: Double] = [:]
-    for other in allSessions where other.persistentModelID != session.persistentModelID
-        && other.date.dayStart <= Date().dayStart {
-        for exercise in other.exercises {
-            // Patch 516: canonical id, as in
-            // `analysisPersonalRecords` above.
-            let canonicalId = ExerciseLibrary.canonicalExerciseId(exercise.exerciseId)
-            for set in exercise.sets where set.isComplete && (set.type == .working || set.type == .drop) {
-                let estimate = estimated1RM(weight: set.weight, reps: set.reps)
-                bestElsewhere[canonicalId] = max(bestElsewhere[canonicalId] ?? 0, estimate)
-            }
-        }
-    }
-    var names: [String] = []
-    var seen: Set<String> = []
-    for exercise in session.exercises
-    where !seen.contains(ExerciseLibrary.canonicalExerciseId(exercise.exerciseId)) {
-        let canonicalId = ExerciseLibrary.canonicalExerciseId(exercise.exerciseId)
-        seen.insert(canonicalId)
-        let bestInSession = session.exercises
-            .filter { ExerciseLibrary.canonicalExerciseId($0.exerciseId) == canonicalId }
-            .flatMap(\.sets)
-            .filter { $0.isComplete && ($0.type == .working || $0.type == .drop) }
-            .map { estimated1RM(weight: $0.weight, reps: $0.reps) }
-            .max()
-        if let best = bestInSession, best > (bestElsewhere[canonicalId] ?? 0) {
-            names.append(exercise.exerciseName)
-        }
-    }
-    return names
+    prHistory(sessions: allSessions)
+        .namesBySession[session.persistentModelID] ?? []
 }
 
-/// Patch 264: PR counts for many sessions in ONE history pass.
-/// Same rule as `analysisPRsSet` (beat every OTHER session's
-/// best; ties are not PRs; future sessions excluded; duplicate
-/// entries of one exercise read together), but the per-row
-/// call rescanned all history for every visible row on every
-/// render. Here each exercise's top two session-bests are
-/// computed once; a session's count is the exercises whose
-/// best-in-session beats the best held by any other session.
+/// PR counts for many sessions in one history pass: one
+/// per exercise per session, however many PR sets it had.
 func analysisPRCounts(sessions: [WorkoutSession], allSessions: [WorkoutSession]) -> [PersistentIdentifier: Int] {
-    let today = Date().dayStart
-    // Per exercise: best session-best, and the best held by a
-    // different session than that one.
-    var top: [String: (sessionId: PersistentIdentifier, best: Double)] = [:]
-    var secondBest: [String: Double] = [:]
-    var sessionBests: [PersistentIdentifier: [String: Double]] = [:]
-    for session in allSessions where session.date.dayStart <= today {
-        var bests: [String: Double] = [:]
-        for exercise in session.exercises {
-            // Patch 516: canonical id (Patch 512 flagged
-            // this surface as still exact-id).
-            let canonicalId = ExerciseLibrary.canonicalExerciseId(exercise.exerciseId)
-            for set in exercise.sets where set.isComplete && (set.type == .working || set.type == .drop) {
-                let estimate = estimated1RM(weight: set.weight, reps: set.reps)
-                if estimate > (bests[canonicalId] ?? 0) {
-                    bests[canonicalId] = estimate
-                }
-            }
-        }
-        sessionBests[session.persistentModelID] = bests
-        for (exerciseId, best) in bests {
-            if let current = top[exerciseId] {
-                if best > current.best {
-                    secondBest[exerciseId] = max(secondBest[exerciseId] ?? 0, current.best)
-                    top[exerciseId] = (session.persistentModelID, best)
-                } else if session.persistentModelID != current.sessionId {
-                    secondBest[exerciseId] = max(secondBest[exerciseId] ?? 0, best)
-                }
-            } else {
-                top[exerciseId] = (session.persistentModelID, best)
-            }
-        }
-    }
-    var counts: [PersistentIdentifier: Int] = [:]
+    let counts = prHistory(sessions: allSessions).countsBySession
+    var result: [PersistentIdentifier: Int] = [:]
     for session in sessions {
-        guard session.date.dayStart <= today,
-              let bests = sessionBests[session.persistentModelID] else {
-            counts[session.persistentModelID] = 0
-            continue
-        }
-        var count = 0
-        for (exerciseId, best) in bests {
-            let bestElsewhere = top[exerciseId]?.sessionId == session.persistentModelID
-                ? (secondBest[exerciseId] ?? 0)
-                : (top[exerciseId]?.best ?? 0)
-            if best > bestElsewhere { count += 1 }
-        }
-        counts[session.persistentModelID] = count
+        result[session.persistentModelID] =
+            counts[session.persistentModelID] ?? 0
     }
-    return counts
+    return result
 }
 
 // MARK: - Top 5 Foods (Q7, rank-number tiles)
@@ -2989,9 +3064,9 @@ struct LastCompletedCardView: View {
     }
 }
 
-/// The Highlights line: the exercise names whose best set in
-/// `session` equals the global best (PRs set during the
-/// session), or "No new PRs" when none.
+/// The Highlights line: the exercise names that earned a
+/// PR in `session` (Patch 521 both-count rule, judged
+/// against earlier days), or "No new PRs" when none.
 struct HighlightsLineView: View {
     var session: WorkoutSession
     @Query(sort: \WorkoutSession.date, order: .reverse) private var allSessions: [WorkoutSession]
@@ -3100,7 +3175,7 @@ struct RecentWorkoutRowView: View {
 /// Exercise Progress: picker with search over exercises WITH
 /// logged history (default: most recently logged), Weight /
 /// Volume / 1RM selector + range selector, progression chart
-/// with a PR trophy marker at the global-best session, Max
+/// with a PR trophy marker at the most recent PR session, Max
 /// Weight / Max Volume / Est. 1RM tiles with dates, and the
 /// "Full <Exercise> History →" button (Q6).
 struct ExerciseProgressSectionView: View {
@@ -3250,16 +3325,18 @@ struct ExerciseProgressSectionView: View {
         return isMetric ? lbsToKg(raw) : raw
     }
 
-    /// Index of the ranged point holding the global best (the
-    /// PR marker); nil when the global best falls outside the
-    /// selected range.
+    /// Index of the ranged point on the day the lift's most
+    /// recent PR was earned (Patch 521; the record is that
+    /// PR, not a global-best estimate); nil when that day
+    /// falls outside the selected range.
     private func markerIndex(
         ranged: [ExerciseProgressPoint],
         record: AnalysisPR?
     ) -> Int? {
         guard let record else { return nil }
-        let candidates = ranged.enumerated().filter { $0.element.oneRM == record.estimate }
-        return candidates.max(by: { $0.element.date < $1.element.date })?.offset
+        return ranged.enumerated()
+            .filter { $0.element.date.dayStart == record.date.dayStart }
+            .max(by: { $0.element.date < $1.element.date })?.offset
     }
 
     private func maxTile(title: String, value: Double?, date: Date?, unit: String) -> AnalysisStatTile {

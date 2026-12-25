@@ -2174,20 +2174,18 @@ struct WorkoutView: View {
     /// session nor a plan resolves (unreachable in practice:
     /// the week always builds 7 plans), a blank fresh workout
     /// opens rather than a dead button.
-    /// Patch 512: schedule PR counts, memoized. The count
-    /// rule is `analysisPRCounts`' (beat every OTHER
-    /// session's best estimated 1RM; ties are not PRs;
-    /// future sessions excluded) with one correction:
-    /// exercise ids are canonicalized, so merged history
-    /// (Low Incline Smith) counts toward the canonical
-    /// exercise (Smith Machine Incline Bench Press)
-    /// instead of holding a separate PR. The full-history
-    /// pass used to rerun on every render (expand a day,
-    /// open a menu); now it reruns only when the history
-    /// signature moves. The signature hashes each
-    /// session's stored blob, so a same-size edit still
-    /// busts the memo — hashing bytes is far cheaper
-    /// than decoding every session's exercises.
+    /// Patch 512: schedule PR counts, memoized. Patch 521:
+    /// the count itself is the one both-count engine
+    /// (`analysisPRCounts` — beat the best reps at that
+    /// weight or the heaviest weight from earlier days;
+    /// merged ids canonicalized; a PR beaten later still
+    /// counts on its own day). The full-history pass used
+    /// to rerun on every render (expand a day, open a
+    /// menu); now it reruns only when the history signature
+    /// moves. The signature hashes each session's stored
+    /// blob, so a same-size edit still busts the memo —
+    /// hashing bytes is far cheaper than decoding every
+    /// session's exercises.
     private func weekPRCounts(
         sessions targetSessions: [WorkoutSession],
         allSessions: [WorkoutSession]
@@ -2205,51 +2203,8 @@ struct WorkoutView: View {
         if weekPRCountsCache.signature == signature {
             return weekPRCountsCache.counts
         }
-        let today = Date().dayStart
-        var top: [String: (sessionId: PersistentIdentifier, best: Double)] = [:]
-        var secondBest: [String: Double] = [:]
-        var sessionBests: [PersistentIdentifier: [String: Double]] = [:]
-        for session in allSessions where session.date.dayStart <= today {
-            var bests: [String: Double] = [:]
-            for exercise in session.exercises {
-                let canonicalId = ExerciseLibrary.canonicalExerciseId(exercise.exerciseId)
-                for set in exercise.sets where set.isComplete && (set.type == .working || set.type == .drop) {
-                    let estimate = estimated1RM(weight: set.weight, reps: set.reps)
-                    if estimate > (bests[canonicalId] ?? 0) {
-                        bests[canonicalId] = estimate
-                    }
-                }
-            }
-            sessionBests[session.persistentModelID] = bests
-            for (exerciseId, best) in bests {
-                if let current = top[exerciseId] {
-                    if best > current.best {
-                        secondBest[exerciseId] = max(secondBest[exerciseId] ?? 0, current.best)
-                        top[exerciseId] = (session.persistentModelID, best)
-                    } else if session.persistentModelID != current.sessionId {
-                        secondBest[exerciseId] = max(secondBest[exerciseId] ?? 0, best)
-                    }
-                } else {
-                    top[exerciseId] = (session.persistentModelID, best)
-                }
-            }
-        }
-        var counts: [PersistentIdentifier: Int] = [:]
-        for session in targetSessions {
-            guard session.date.dayStart <= today,
-                  let bests = sessionBests[session.persistentModelID] else {
-                counts[session.persistentModelID] = 0
-                continue
-            }
-            var count = 0
-            for (exerciseId, best) in bests {
-                let bestElsewhere = top[exerciseId]?.sessionId == session.persistentModelID
-                    ? (secondBest[exerciseId] ?? 0)
-                    : (top[exerciseId]?.best ?? 0)
-                if best > bestElsewhere { count += 1 }
-            }
-            counts[session.persistentModelID] = count
-        }
+        let counts = analysisPRCounts(
+            sessions: targetSessions, allSessions: allSessions)
         weekPRCountsCache.signature = signature
         weekPRCountsCache.counts = counts
         return counts
@@ -5742,6 +5697,12 @@ final class LiveHistoryCache {
 
     var fingerprint: Int?
     var entries: [String: Entry] = [:]
+    /// Patch 521: the PR bar for every lift (earlier days
+    /// only), built in one history pass per fingerprint —
+    /// the live trophy is judged against all prior history,
+    /// not just the previous session.
+    var prBaselines: [String: PRBaseline] = [:]
+    var prBaselinesComputed = false
 }
 
 /// Patch 512: exercise-library entry by id, resolved
@@ -9024,8 +8985,8 @@ struct LiveWorkoutView: View {
             if lastSet.isComplete, lastSet.weight > 0, lastSet.reps > 0 {
                 // Shared Epley rule (Patch 93.4): the inline
                 // formula overstated 1-rep sets (100 lb × 1 read
-                // "Estimated 1RM: 103 lbs") while the PR/badge
-                // rule counts a 1-rep set as the max itself.
+                // "Estimated 1RM: 103 lbs"); a 1-rep set's
+                // estimate is the weight itself.
                 let estimate = cappedInt(estimated1RM(weight: lastSet.weight, reps: lastSet.reps))
                 (Text("Estimated 1RM: \(estimate) lbs")
                     .font(.system(size: PlatonType.sub, weight: .bold))
@@ -9060,37 +9021,26 @@ struct LiveWorkoutView: View {
         // (a hold's "best" is its longest time, shown as
         // Previous, never a poundage PR).
         let isHold = isTimedHoldExercise(exercises[exerciseIndex])
-        // Previous best: completed working/drop sets only. An
-        // unticked or warmup/deload set never sets the bar.
-        let previousBest1RM = isHold ? 0 : (previous
-            .filter { ($0.type == .working || $0.type == .drop) && $0.isComplete }
-            .map { estimated1RM(weight: $0.weight, reps: $0.reps) }.max() ?? 0)
         // Working-set numbers count WORKING sets only (W-33):
         // warmup/drop/deload sets show their letter, never a
-        // number. The PR circle replaces the badge only on the
-        // record set: completed, counting, and beating the
-        // previous best.
+        // number. The PR circle replaces the badge only on
+        // the trophy set.
         let workingNumber: Int? = set.type == .working
             ? exercises[exerciseIndex].sets.prefix(setIndex).filter { $0.type == .working }.count + 1
             : nil
-        let sessionBest1RM = isHold ? 0 : (exercises[exerciseIndex].sets
-            .filter { ($0.type == .working || $0.type == .drop) && $0.isComplete }
-            .map { estimated1RM(weight: $0.weight, reps: $0.reps) }.max() ?? 0)
-        // Patch 394: ONE PR trophy per exercise per session,
-        // on the FIRST set that reaches the new best.
-        // Identical later sets tie the session best but are
-        // not new PRs (Michael, Dec 21: 95×8 twice vs
-        // previous 95×7 showed two trophies). A later set
-        // that beats the best outright takes the trophy —
-        // still exactly one.
-        let firstPRSetIndex: Int? = (!isHold && previousBest1RM > 0
-            && sessionBest1RM > previousBest1RM)
-            ? exercises[exerciseIndex].sets.firstIndex {
-                $0.isComplete && ($0.type == .working || $0.type == .drop)
-                    && estimated1RM(weight: $0.weight, reps: $0.reps) == sessionBest1RM
-            }
-            : nil
-        let isPR = firstPRSetIndex == setIndex
+        // Patch 521: ONE PR trophy per exercise per session
+        // (Patch 394), now under the both-count rule judged
+        // against ALL earlier-days history, not the previous
+        // session's estimated 1RM: prior 100x5, today 100x6
+        // is a PR and 105x5 is also a PR; the trophy sits on
+        // the heaviest PR set (then most reps, then
+        // earliest), so identical PR sets still show exactly
+        // one trophy (Michael, Dec 21: 95x8 twice vs previous
+        // 95x7). Bodyweight reps at zero weight count.
+        let trophy = isHold ? nil : livePRTrophyPosition(
+            exerciseIndex: exerciseIndex, fingerprint: fingerprint)
+        let isPR = trophy?.exerciseIndex == exerciseIndex
+            && trophy?.setIndex == setIndex
 
         // Patch 386: the scaled target runs by week, not by
         // last session. The same exercise Monday and
@@ -9254,7 +9204,7 @@ struct LiveWorkoutView: View {
         // exactly as tall as a DONE-only card (Michael,
         // Dec 21). The remaining badges (PEAK WEEK) keep
         // the row below.
-        let badgeSpecs = liveBadgeSpecs(for: exercise, entry: entry, previous: previous)
+        let badgeSpecs = liveBadgeSpecs(index: index, fingerprint: fingerprint)
         let prBadge = badgeSpecs.first { $0.style == .pr }
         return HStack(alignment: .top, spacing: PlatonLayout.gap) {
             ExerciseThumbnailView(exerciseId: exercise.exerciseId, size: 46)
@@ -9595,24 +9545,23 @@ struct LiveWorkoutView: View {
     /// and PR. The range/deload text moved to the rep-range
     /// subline and DONE moved to the subline slot, so neither
     /// renders in the badge row anymore.
-    private func liveBadgeSpecs(for exercise: LoggedExercise, entry: ExerciseEntry?, previous: [LoggedSet]) -> [LiveBadgeSpec] {
+    private func liveBadgeSpecs(index: Int, fingerprint: Int) -> [LiveBadgeSpec] {
         var specs: [LiveBadgeSpec] = []
         if currentMesoPhase() == .peak {
             specs.append(LiveBadgeSpec(text: "PEAK WEEK — 0–2 RIR", style: .peak))
         }
+        let exercise = exercises[index]
         let isDone = isExerciseDone(exercise)
         // Patch 185: no PR badge for timed holds — a hold's
         // best is its longest time, never a poundage PR.
-        if isDone, !isTimedHoldExercise(exercise) {
-            let previousBest = previous
-                .filter { ($0.type == .working || $0.type == .drop) && $0.isComplete }
-                .map { estimated1RM(weight: $0.weight, reps: $0.reps) }.max() ?? 0
-            let sessionBest = exercise.sets
-                .filter { ($0.type == .working || $0.type == .drop) && $0.isComplete }
-                .map { estimated1RM(weight: $0.weight, reps: $0.reps) }.max() ?? 0
-            if previousBest > 0, sessionBest > previousBest {
-                specs.append(LiveBadgeSpec(text: "PR", style: .pr, systemImage: "trophy.fill"))
-            }
+        // Patch 521: the badge follows the set trophy (the
+        // both-count rule against earlier-days history),
+        // on the card that carries it, once the card is
+        // done — the same timing as before.
+        if isDone, !isTimedHoldExercise(exercise),
+           livePRTrophyPosition(exerciseIndex: index, fingerprint: fingerprint)?
+               .exerciseIndex == index {
+            specs.append(LiveBadgeSpec(text: "PR", style: .pr, systemImage: "trophy.fill"))
         }
         return specs
     }
@@ -10640,6 +10589,74 @@ struct LiveWorkoutView: View {
         historyEntry(for: exercise, fingerprint: fingerprint).previous
     }
 
+    /// Patch 521: the PR bar for one exercise — heaviest
+    /// weight and best reps at each weight from sessions
+    /// on EARLIER days than this workout's day (the same
+    /// bar `prHistory` judges saved sessions against, so
+    /// the live trophy, wrap-up, schedule, and Progress
+    /// agree). Same-day sessions do not set the bar for
+    /// each other; the session under review never does.
+    /// Built for every lift in one pass per fingerprint.
+    private func prBaseline(for exercise: LoggedExercise, fingerprint: Int) -> PRBaseline {
+        if historyCache.fingerprint != fingerprint {
+            historyCache.fingerprint = fingerprint
+            historyCache.entries = [:]
+            historyCache.prBaselines = [:]
+            historyCache.prBaselinesComputed = false
+        }
+        if !historyCache.prBaselinesComputed {
+            historyCache.prBaselinesComputed = true
+            let currentDay = Calendar.current.startOfDay(for: date)
+            for session in sessions
+            where session.id != existingSession?.id
+                && Calendar.current.startOfDay(for: session.date) < currentDay {
+                for logged in session.exercises
+                where !prExerciseIsTimedHold(logged) {
+                    let canonicalId = ExerciseLibrary.canonicalExerciseId(logged.exerciseId)
+                    var baseline = historyCache.prBaselines[canonicalId] ?? PRBaseline()
+                    for set in logged.sets where prCountingSet(set) {
+                        baseline.record(weight: set.weight, reps: set.reps)
+                    }
+                    historyCache.prBaselines[canonicalId] = baseline
+                }
+            }
+        }
+        let canonicalId = ExerciseLibrary.canonicalExerciseId(exercise.exerciseId)
+        return historyCache.prBaselines[canonicalId] ?? PRBaseline()
+    }
+
+    /// Patch 521: where this exercise's ONE live PR trophy
+    /// sits — the heaviest PR set in the session (then most
+    /// reps, then earliest), across duplicate cards of the
+    /// same lift read together. Nil when no completed
+    /// counting set beats the earlier-days bar (including
+    /// the first-ever performance, which sets the bar).
+    private func livePRTrophyPosition(
+        exerciseIndex: Int, fingerprint: Int
+    ) -> (exerciseIndex: Int, setIndex: Int)? {
+        let exercise = exercises[exerciseIndex]
+        guard !isTimedHoldExercise(exercise) else { return nil }
+        let canonicalId = ExerciseLibrary.canonicalExerciseId(exercise.exerciseId)
+        let baseline = prBaseline(for: exercise, fingerprint: fingerprint)
+        var best: (exerciseIndex: Int, setIndex: Int, weight: Double, reps: Int)?
+        for (candidateIndex, candidate) in exercises.enumerated()
+        where ExerciseLibrary.canonicalExerciseId(candidate.exerciseId) == canonicalId {
+            for (setIndex, set) in candidate.sets.enumerated()
+            where prCountingSet(set)
+                && baseline.isPR(weight: set.weight, reps: set.reps) {
+                if let current = best {
+                    if (set.weight, set.reps) > (current.weight, current.reps) {
+                        best = (candidateIndex, setIndex, set.weight, set.reps)
+                    }
+                } else {
+                    best = (candidateIndex, setIndex, set.weight, set.reps)
+                }
+            }
+        }
+        guard let best else { return nil }
+        return (best.exerciseIndex, best.setIndex)
+    }
+
     /// Patch 238: everything a history result depends on,
     /// as one cheap hash: the workout scope (name, day,
     /// reviewed session) and, per history session, identity
@@ -10706,6 +10723,8 @@ struct LiveWorkoutView: View {
         if historyCache.fingerprint != fingerprint {
             historyCache.fingerprint = fingerprint
             historyCache.entries = [:]
+            historyCache.prBaselines = [:]
+            historyCache.prBaselinesComputed = false
         }
         // Patch 512: merged ids share one history — Low
         // Incline Smith sessions count toward Smith Machine
@@ -11000,7 +11019,7 @@ struct LiveWorkoutView: View {
         // Patch 261: fingerprint once for the whole finish
         // pass, not once per exercise.
         let fingerprint = historyFingerprint
-        for exercise in exercises {
+        for (exerciseOffset, exercise) in exercises.enumerated() {
             let previous = previousSets(for: exercise, fingerprint: fingerprint)
             let previousWorking = previous.filter { ($0.type == .working || $0.type == .drop) && $0.isComplete }
             let currentWorking = exercise.sets.filter { ($0.type == .working || $0.type == .drop) && $0.isComplete }
@@ -11011,19 +11030,20 @@ struct LiveWorkoutView: View {
             // Reference-faithful row (see above): every
             // exercise with counting sets gets one, including
             // new exercises and ones with no previous volume.
-            // PR test is the reference's weight-then-reps
-            // best-set comparison.
+            // Patch 521: the PR badge follows the live trophy
+            // (both-count rule against earlier-days history),
+            // on the row carrying it — not the old
+            // weight-then-reps comparison against the
+            // previous session alone. Duplicate rows of one
+            // lift share the one badge.
             if !currentWorking.isEmpty {
                 let vol = currentWorking.reduce(0) { $0 + $1.weight * Double($1.reps) }
                 let prevVol: Double? = previousWorking.isEmpty
                     ? nil
                     : previousWorking.reduce(0) { $0 + $1.weight * Double($1.reps) }
-                let previousBestSet = previousWorking.max(by: { a, b in
-                    a.weight != b.weight ? a.weight < b.weight : a.reps < b.reps
-                })
-                let hasPR = previousBestSet.map { pb in
-                    currentWorking.contains { $0.weight > pb.weight || ($0.weight == pb.weight && $0.reps > pb.reps) }
-                } ?? false
+                let hasPR = livePRTrophyPosition(
+                    exerciseIndex: exerciseOffset,
+                    fingerprint: fingerprint)?.exerciseIndex == exerciseOffset
                 // Patch 186: set detail for the expandable
                 // wrap-up rows — completed counting sets
                 // paired BY POSITION with the previous
@@ -14736,42 +14756,61 @@ struct ExerciseDetailView: View {
     /// re-derived the best set (full history scan) for EVERY
     /// set row of every history card.
     private struct HistorySnapshot {
-        var items: [(date: Date, workoutName: String, logged: LoggedExercise)] = []
+        var items: [(date: Date, workoutName: String, logged: LoggedExercise, sessionId: PersistentIdentifier)] = []
         var countingEmpty = true
         var bestWeight: (weight: Double, reps: Int, date: Date)?
         var bestVolume: (volume: Double, weight: Double, reps: Int, date: Date)?
         var bestHold: (seconds: Double, date: Date)?
         var totalHoldSeconds: Double = 0
+        /// Patch 521: session -> the set carrying that
+        /// session's one PR trophy for this lift, from the
+        /// one both-count engine. A PR beaten later keeps
+        /// its trophy on its own day.
+        var trophySetIdBySession: [PersistentIdentifier: UUID] = [:]
     }
 
     private var historySnapshot: HistorySnapshot {
         var snap = HistorySnapshot()
+        // Patch 521: merged history is one lift here too
+        // (Patches 510/512/516) — sessions logged under a
+        // merged duplicate id show under the canonical
+        // exercise and count toward its records.
+        let canonicalId = ExerciseLibrary.canonicalExerciseId(displayEntry.id)
         snap.items = sessions.flatMap { session in
             session.exercises
-                .filter { $0.exerciseId == displayEntry.id }
-                .map { (date: session.date, workoutName: session.workoutName, logged: $0) }
+                .filter { ExerciseLibrary.canonicalExerciseId($0.exerciseId) == canonicalId }
+                .map { (date: session.date, workoutName: session.workoutName, logged: $0, sessionId: session.persistentModelID) }
         }
         // Counting sets for records: completed working/drop
         // sets only. Warmup and light/deload sets stay in
-        // history but never set records (W-24).
+        // history but never set records (W-24). Patch 521:
+        // weight/reps records also require reps > 0 and
+        // weight >= 0, so a completed 100x0 is never the
+        // heaviest lift.
         let counting: [(date: Date, set: LoggedSet)] = snap.items.flatMap { item in
             item.logged.sets
                 .filter { $0.isComplete && ($0.type == .working || $0.type == .drop) }
                 .map { (date: item.date, set: $0) }
         }
-        snap.countingEmpty = counting.isEmpty
+        let eligible = counting.filter { prCountingSet($0.set) }
+        snap.bestHold = counting
+            .compactMap { item in
+                item.set.seconds.flatMap { $0 > 0 ? (seconds: $0, date: item.date) : nil }
+            }
+            .max(by: { $0.seconds < $1.seconds })
+        snap.countingEmpty = eligible.isEmpty && snap.bestHold == nil
         // Heaviest completed counting set (weight, then reps).
-        snap.bestWeight = counting
+        snap.bestWeight = eligible
             .map { (weight: $0.set.weight, reps: $0.set.reps, date: $0.date) }
             .max(by: { ($0.weight, $0.reps) < ($1.weight, $1.reps) })
         // Highest-volume completed counting set.
-        snap.bestVolume = counting
+        snap.bestVolume = eligible
             .map { (volume: $0.set.weight * Double($0.set.reps), weight: $0.set.weight, reps: $0.set.reps, date: $0.date) }
             .max(by: { ($0.volume, $0.weight, $0.reps) < ($1.volume, $1.weight, $1.reps) })
-        snap.bestHold = counting
-            .compactMap { item in item.set.seconds.map { (seconds: $0, date: item.date) } }
-            .max(by: { $0.seconds < $1.seconds })
         snap.totalHoldSeconds = counting.compactMap(\.set.seconds).reduce(0, +)
+        snap.trophySetIdBySession = prHistory(sessions: sessions)
+            .trophySetIdBySession
+            .compactMapValues { $0[canonicalId] }
         return snap
     }
 
@@ -14843,7 +14882,7 @@ struct ExerciseDetailView: View {
                             }
                             sectionHeading("Exercise history")
                             ForEach(history.items.indices, id: \.self) { index in
-                                histCard(item: history.items[index], bestWeight: history.bestWeight, bestHold: history.bestHold)
+                                histCard(item: history.items[index], trophySetId: history.trophySetIdBySession[history.items[index].sessionId], bestHold: history.bestHold)
                             }
                         }
                     } else {
@@ -15153,13 +15192,16 @@ struct ExerciseDetailView: View {
     private func histRows(
         for logged: LoggedExercise,
         date: Date,
-        bestWeight: (weight: Double, reps: Int, date: Date)?,
+        trophySetId: UUID?,
         bestHold: (seconds: Double, date: Date)?
     ) -> [HistRowData] {
         var workingNumber = 0
         // Patch 394: one PR trophy per exercise per session
-        // here too — the first row matching the best; an
-        // identical later set is not another PR.
+        // here too. Patch 521: it is the trophy set the
+        // both-count engine picked for that session (the
+        // heaviest PR set), so an old PR keeps its trophy
+        // after a later session beats it, and a reps PR
+        // (100x6 after 100x5) trophies like a weight PR.
         var prAwarded = false
         return logged.sets.filter(\.isComplete).map { set in
             let badge: String
@@ -15178,15 +15220,18 @@ struct ExerciseDetailView: View {
             case .deload:
                 badge = "L"; typeLabel = "LIGHT / DELOAD"; isMuted = true
             }
-            // Only a WORKING row can carry the PR trophy: the
-            // reference renders the trophy inside the working
-            // `.setn` only (drop rows show the D badge + DROP
-            // label, never a trophy), even though its PR test
-            // counts drop sets too.
-            let isPR = !prAwarded && set.type == .working
+            // Patch 521: a drop set that earned the PR
+            // carries the trophy beside its D badge, the
+            // same set the live workout trophied — the old
+            // working-only rule could leave a session with
+            // a PR count but no trophy anywhere. Timed
+            // holds keep the longest-hold trophy, working
+            // rows only, as before.
+            let isPR = !prAwarded
                 && (isHold
-                    ? (bestHold.map { set.seconds == $0.seconds && Calendar.current.isDate($0.date, inSameDayAs: date) } ?? false)
-                    : (bestWeight.map { $0.weight == set.weight && $0.reps == set.reps && Calendar.current.isDate($0.date, inSameDayAs: date) } ?? false))
+                    ? (set.type == .working
+                        && (bestHold.map { set.seconds == $0.seconds && Calendar.current.isDate($0.date, inSameDayAs: date) } ?? false))
+                    : set.id == trophySetId)
             if isPR { prAwarded = true }
             return HistRowData(set: set, badge: badge, typeLabel: typeLabel, isMuted: isMuted, isPR: isPR)
         }
@@ -15200,11 +15245,11 @@ struct ExerciseDetailView: View {
     /// peak marker in native data (flagged). A session with
     /// no completed sets keeps the honest empty line.
     private func histCard(
-        item: (date: Date, workoutName: String, logged: LoggedExercise),
-        bestWeight: (weight: Double, reps: Int, date: Date)?,
+        item: (date: Date, workoutName: String, logged: LoggedExercise, sessionId: PersistentIdentifier),
+        trophySetId: UUID?,
         bestHold: (seconds: Double, date: Date)?
     ) -> some View {
-        let rows = histRows(for: item.logged, date: item.date, bestWeight: bestWeight, bestHold: bestHold)
+        let rows = histRows(for: item.logged, date: item.date, trophySetId: trophySetId, bestHold: bestHold)
         let completed = item.logged.sets.filter(\.isComplete)
         return VStack(alignment: .leading, spacing: 0) {
             Text(item.date, style: .date)

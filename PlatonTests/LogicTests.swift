@@ -2265,30 +2265,118 @@ final class CombinedEndToEndTests: XCTestCase {
         XCTAssertEqual(shuffled[1], 153, accuracy: 0.001)
     }
 
-    // Patch 264: one-pass PR counts agree with the per-session
-    // rule (beat every other session; a tie is not a PR).
-    func testAnalysisPRCountsMatchesPerSessionRule() throws {
-        let now = try makeTestDate(year: 2026, month: 12, day: 16)
-        func session(daysAgo: Int, weight: Double) -> WorkoutSession {
-            WorkoutSession(
-                date: now.addingTimeInterval(-Double(daysAgo) * 86400),
-                workoutName: "Push", durationMinutes: 60,
-                exercises: [LoggedExercise(
-                    exerciseId: "bench", exerciseName: "Bench",
-                    sets: [LoggedSet(weight: weight, reps: 5, isComplete: true)])])
-        }
-        let first = session(daysAgo: 14, weight: 100)
-        let tie = session(daysAgo: 7, weight: 100)
-        let pr = session(daysAgo: 1, weight: 110)
-        let all = [first, tie, pr]
+    // Patch 521: one PR definition app-wide — the both-count
+    // rule (Michael, Dec 25, 2026). Dates are relative to
+    // today so the future-session exclusion cannot age the
+    // fixtures out.
+    private func prSession(
+        daysAgo: Int, exerciseId: String = "bench",
+        exerciseName: String = "Bench",
+        sets: [(weight: Double, reps: Int)]
+    ) -> WorkoutSession {
+        WorkoutSession(
+            date: Date().addingTimeInterval(-Double(daysAgo) * 86400),
+            workoutName: "Push", durationMinutes: 60,
+            exercises: [LoggedExercise(
+                exerciseId: exerciseId, exerciseName: exerciseName,
+                sets: sets.map {
+                    LoggedSet(weight: $0.weight, reps: $0.reps, isComplete: true)
+                })])
+    }
+
+    func testPRBothCountRule() {
+        // Prior 100x5. Next day 100x6 (more reps at that
+        // weight) AND 105x5 (heavier) are both PRs, counted
+        // once for the exercise. A later tie at 105x5 is not
+        // a PR, and beating it later still does not take the
+        // earlier day's PR away.
+        let baseline = prSession(daysAgo: 21, sets: [(100, 5)])
+        let both = prSession(daysAgo: 14, sets: [(100, 6), (105, 5)])
+        let tie = prSession(daysAgo: 7, sets: [(105, 5), (100, 6)])
+        let later = prSession(daysAgo: 1, sets: [(110, 5)])
+        let all = [baseline, both, tie, later]
         let counts = analysisPRCounts(sessions: all, allSessions: all)
+        XCTAssertEqual(counts[baseline.persistentModelID], 0)
+        XCTAssertEqual(counts[both.persistentModelID], 1)
+        XCTAssertEqual(counts[tie.persistentModelID], 0)
+        XCTAssertEqual(counts[later.persistentModelID], 1)
         for candidate in all {
             XCTAssertEqual(
                 counts[candidate.persistentModelID] ?? -1,
                 analysisPRsSet(in: candidate, allSessions: all).count)
         }
-        XCTAssertEqual(counts[pr.persistentModelID], 1)
-        XCTAssertEqual(counts[tie.persistentModelID], 0)
+        // Recent PRs: the lift's most recent PR is the later
+        // 110x5; before that day it was the heaviest PR set
+        // of the both-count day, 105x5.
+        let records = analysisPersonalRecords(sessions: all)
+        XCTAssertEqual(records.count, 1)
+        XCTAssertEqual(records.first?.weight, 110)
+        XCTAssertEqual(records.first?.reps, 5)
+        let earlierRecords = analysisPersonalRecords(
+            sessions: [baseline, both, tie])
+        XCTAssertEqual(earlierRecords.first?.weight, 105)
+        XCTAssertEqual(earlierRecords.first?.reps, 5)
+    }
+
+    func testPRFirstPerformanceBodyweightAndZeroReps() {
+        // First-ever performance sets the baseline, not a PR.
+        // Pull-ups 8 -> 10 at zero added weight is a PR.
+        // A completed 100x0 never earns or establishes one.
+        let first = prSession(
+            daysAgo: 14, exerciseId: "pull-up",
+            exerciseName: "Pull-Up", sets: [(0, 8)])
+        let more = prSession(
+            daysAgo: 7, exerciseId: "pull-up",
+            exerciseName: "Pull-Up", sets: [(0, 10)])
+        let zeroReps = prSession(daysAgo: 3, sets: [(100, 0)])
+        let firstBench = prSession(daysAgo: 1, sets: [(100, 5)])
+        let all = [first, more, zeroReps, firstBench]
+        let counts = analysisPRCounts(sessions: all, allSessions: all)
+        XCTAssertEqual(counts[first.persistentModelID], 0)
+        XCTAssertEqual(counts[more.persistentModelID], 1)
+        XCTAssertEqual(counts[zeroReps.persistentModelID], 0)
+        XCTAssertEqual(counts[firstBench.persistentModelID], 0)
+        let records = analysisPersonalRecords(sessions: all)
+        XCTAssertEqual(records.count, 1)
+        XCTAssertEqual(records.first?.weight, 0)
+        XCTAssertEqual(records.first?.reps, 10)
+    }
+
+    func testPRMergedHistoryAndSameDay() {
+        // Merged ids are one lift: Low Incline Smith history
+        // is the bar for Smith Machine Incline Bench Press.
+        let merged = prSession(
+            daysAgo: 14,
+            exerciseId: "low-incline-smith-machine-press",
+            exerciseName: "Low Incline Smith Machine Press",
+            sets: [(100, 5)])
+        let canonical = prSession(
+            daysAgo: 7,
+            exerciseId: "smith-machine-incline-bench-press",
+            exerciseName: "Smith Machine Incline Bench Press",
+            sets: [(100, 5)])
+        let beat = prSession(
+            daysAgo: 1,
+            exerciseId: "smith-machine-incline-bench-press",
+            exerciseName: "Smith Machine Incline Bench Press",
+            sets: [(100, 6)])
+        let all = [merged, canonical, beat]
+        let counts = analysisPRCounts(sessions: all, allSessions: all)
+        XCTAssertEqual(counts[canonical.persistentModelID], 0)
+        XCTAssertEqual(counts[beat.persistentModelID], 1)
+        XCTAssertEqual(analysisPersonalRecords(sessions: all).count, 1)
+
+        // Same-day sessions are judged against earlier days
+        // only (intra-day order is not stored): both can
+        // earn, and neither takes the other's PR away.
+        let prior = prSession(daysAgo: 7, sets: [(100, 5)])
+        let morning = prSession(daysAgo: 1, sets: [(100, 6)])
+        let evening = prSession(daysAgo: 1, sets: [(105, 5)])
+        let sameDay = [prior, morning, evening]
+        let sameDayCounts = analysisPRCounts(
+            sessions: sameDay, allSessions: sameDay)
+        XCTAssertEqual(sameDayCounts[morning.persistentModelID], 1)
+        XCTAssertEqual(sameDayCounts[evening.persistentModelID], 1)
     }
 
     // Patch 284: visual check-in due window + slot resolver.
