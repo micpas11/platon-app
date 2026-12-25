@@ -782,4 +782,161 @@ final class Patch206DataTests: XCTestCase {
         XCTAssertEqual(salt?.servingWeightGrams, 1.5)
     }
 
+    // MARK: Patch 522 same-day same-name session identity
+
+    private func pushSession(date: Date, weight: Double,
+                             sessionUUID: UUID? = nil) -> WorkoutSession {
+        WorkoutSession(
+            date: date, workoutName: "Push", durationMinutes: 60,
+            exercises: [LoggedExercise(
+                exerciseId: "bench-press", exerciseName: "Bench Press",
+                sets: [LoggedSet(weight: weight, reps: 8, type: .working,
+                                 effort: nil, note: nil, isComplete: true)])],
+            sessionUUID: sessionUUID)
+    }
+
+    func testTwoSameNameSessionsSameDayRoundTripAsTwo() throws {
+        // Two "Push" sessions, same day, same timestamp
+        // (the plan date both finishes stamp): export and
+        // a fresh restore keep two sessions, each with
+        // its own identity and its own sets.
+        let date = Date(timeIntervalSince1970: 1_765_000_000)
+        let morning = pushSession(date: date, weight: 135)
+        let evening = pushSession(date: date, weight: 185)
+        XCTAssertNotNil(morning.sessionUUID)
+        XCTAssertNotEqual(morning.sessionUUID, evening.sessionUUID)
+        let csv = CSVExportService.workoutsCSV([morning, evening])
+        let rows = try CSVImportService.parseRows(csv)
+        let outcome = CSVImportService.importWorkouts(rows, existing: [])
+        XCTAssertEqual(outcome.counts.inserted, 2)
+        XCTAssertEqual(outcome.counts.updated, 0)
+        let byID = Dictionary(uniqueKeysWithValues:
+            outcome.toInsert.compactMap { session in
+                session.sessionUUID.map { ($0, session) }
+            })
+        XCTAssertEqual(byID[morning.sessionUUID!]?.exercises.first?.sets.first?.weight, 135)
+        XCTAssertEqual(byID[evening.sessionUUID!]?.exercises.first?.sets.first?.weight, 185)
+    }
+
+    func testReimportMatchesSameNameSessionsByIdentityNotOrder() throws {
+        // Re-importing over the stored pair, presented in
+        // reverse order, updates each session with its
+        // own contents — identical timestamps make
+        // position matching unspecified, identity is not.
+        let date = Date(timeIntervalSince1970: 1_765_000_000)
+        let morning = pushSession(date: date, weight: 135)
+        let evening = pushSession(date: date, weight: 185)
+        let csv = CSVExportService.workoutsCSV([morning, evening])
+        let rows = try CSVImportService.parseRows(csv)
+        let outcome = CSVImportService.importWorkouts(
+            rows, existing: [evening, morning])
+        XCTAssertEqual(outcome.counts.inserted, 0)
+        XCTAssertEqual(outcome.counts.updated, 2)
+        for update in outcome.toUpdate {
+            update.apply(update.existing)
+        }
+        XCTAssertEqual(morning.exercises.first?.sets.first?.weight, 135)
+        XCTAssertEqual(evening.exercises.first?.sets.first?.weight, 185)
+    }
+
+    func testOccurrenceOnlyBackupStillRestoresTwoSessions() throws {
+        // A Patch 514 backup (session_occurrence, no
+        // session_id) restores two same-name sessions and
+        // each adopts an identity for the next round-trip.
+        let date = Date(timeIntervalSince1970: 1_765_000_000)
+        let iso = ISO8601DateFormatter().string(from: date)
+        func row(_ occurrence: String, _ weight: String) -> [String: String] {
+            ["date": iso, "workout_name": "Push",
+             "duration_minutes": "60", "exercise": "Bench Press",
+             "set_index": "1", "set_type": "working",
+             "weight_lbs": weight, "reps": "8", "is_complete": "true",
+             "session_occurrence": occurrence]
+        }
+        let outcome = CSVImportService.importWorkouts(
+            [row("1", "135"), row("2", "185")], existing: [])
+        XCTAssertEqual(outcome.counts.inserted, 2)
+        let weights = outcome.toInsert.compactMap {
+            $0.exercises.first?.sets.first?.weight
+        }.sorted()
+        XCTAssertEqual(weights, [135, 185])
+        XCTAssertEqual(Set(outcome.toInsert.compactMap(\.sessionUUID)).count, 2)
+    }
+
+    func testOldBackupWithoutOccurrenceOrIdentityImportsAsBefore() {
+        // A pre-514 backup: one Push group, no occurrence,
+        // no identity — it updates the stored session
+        // exactly as it always did.
+        let date = Date(timeIntervalSince1970: 1_765_000_000)
+        let existing = pushSession(date: date, weight: 100)
+        let iso = ISO8601DateFormatter().string(from: date)
+        let rows: [[String: String]] = [[
+            "date": iso, "workout_name": "Push",
+            "duration_minutes": "45", "exercise": "Bench Press",
+            "set_index": "1", "set_type": "working",
+            "weight_lbs": "135", "reps": "8", "is_complete": "true",
+        ]]
+        let outcome = CSVImportService.importWorkouts(rows, existing: [existing])
+        XCTAssertEqual(outcome.counts.updated, 1)
+        XCTAssertEqual(outcome.counts.inserted, 0)
+        outcome.toUpdate.first?.apply(existing)
+        XCTAssertEqual(existing.exercises.first?.sets.first?.weight, 135)
+    }
+
+    func testDuplicateSessionIDInFileInsertsSecondAsItsOwn() throws {
+        // A hand-duplicated backup carrying one identity
+        // twice must not write both sessions into one
+        // record: the second inserts separately with a
+        // fresh identity.
+        let date = Date(timeIntervalSince1970: 1_765_000_000)
+        let sharedID = UUID()
+        let first = pushSession(date: date, weight: 135, sessionUUID: sharedID)
+        let second = pushSession(date: date, weight: 185, sessionUUID: sharedID)
+        let csv = CSVExportService.workoutsCSV([first, second])
+        let rows = try CSVImportService.parseRows(csv)
+        let outcome = CSVImportService.importWorkouts(rows, existing: [])
+        XCTAssertEqual(outcome.counts.inserted, 2)
+        XCTAssertEqual(Set(outcome.toInsert.compactMap(\.sessionUUID)).count, 2)
+        let weights = outcome.toInsert.compactMap {
+            $0.exercises.first?.sets.first?.weight
+        }.sorted()
+        XCTAssertEqual(weights, [135, 185])
+    }
+
+    func testReviewSnapshotMatchesOnlyItsOwnSession() {
+        // The morning Push's Review snapshot matches the
+        // morning session and not its same-day twin; a
+        // pre-522 snapshot with no identity is ambiguous
+        // between the twins and resolves to neither.
+        let date = Date(timeIntervalSince1970: 1_765_000_000)
+        let morning = pushSession(date: date, weight: 135)
+        let evening = pushSession(date: date, weight: 185)
+        let snapshot = InProgressWorkoutSnapshot(
+            workoutName: "Push", date: date, startTime: date,
+            exercises: morning.exercises,
+            reviewedSessionDate: morning.date,
+            reviewedSessionID: morning.sessionUUID)
+        XCTAssertTrue(snapshot.matches(
+            workoutName: "Push", date: date, isAccessory: false,
+            reviewedSessionDate: morning.date,
+            reviewedSessionID: morning.sessionUUID))
+        XCTAssertFalse(snapshot.matches(
+            workoutName: "Push", date: date, isAccessory: false,
+            reviewedSessionDate: evening.date,
+            reviewedSessionID: evening.sessionUUID))
+        XCTAssertFalse(snapshot.matches(
+            workoutName: "Push", date: date, isAccessory: false,
+            reviewedSessionDate: nil))
+        XCTAssertTrue(snapshot.resolveReviewedSession(
+            in: [evening, morning]) === morning)
+
+        let legacy = InProgressWorkoutSnapshot(
+            workoutName: "Push", date: date, startTime: date,
+            exercises: morning.exercises,
+            reviewedSessionDate: morning.date)
+        XCTAssertTrue(legacy.isAmbiguousLegacyReview(in: [morning, evening]))
+        XCTAssertNil(legacy.resolveReviewedSession(in: [morning, evening]))
+        XCTAssertFalse(legacy.isAmbiguousLegacyReview(in: [morning]))
+        XCTAssertTrue(legacy.resolveReviewedSession(in: [morning]) === morning)
+    }
+
 }

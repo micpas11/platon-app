@@ -1179,6 +1179,37 @@ final class WorkoutSession {
     /// Patch 279 (QA W1): accessory routine session.
     /// Optional/nil-default for migration; nil = main.
     var isAccessoryWorkout: Bool? = nil
+    /// Patch 522: stable identity for THIS session, so two
+    /// workouts with the same name on the same day (two
+    /// "Push" sessions, Michael's Dec 25 call) are two
+    /// records, never one overwriting the other. Before
+    /// this, identity was day + name only: a fresh Finish
+    /// reused the same-day same-name record, a Review
+    /// snapshot matched either session, and a restore
+    /// matched by position. Optional/nil-default for
+    /// migration, like `isAccessoryWorkout`: existing
+    /// on-device stores migrate without a custom plan and
+    /// existing sessions read nil until one is assigned
+    /// (new sessions get one in `init`; a legacy session
+    /// gets one when it is opened in Review or matched on
+    /// import — see `ensureSessionUUID`). Nil never means
+    /// "same session as another nil": every comparison
+    /// treats nil as unknown and falls back to the old
+    /// day + name rule only where that is unambiguous.
+    var sessionUUID: UUID? = nil
+
+    /// Patch 522: assign this session its stable identity
+    /// if it does not have one yet (a pre-522 record), and
+    /// return it. Never changes an existing identity.
+    /// Callers that need the assignment durable save the
+    /// context themselves.
+    @discardableResult
+    func ensureSessionUUID() -> UUID {
+        if let sessionUUID { return sessionUUID }
+        let assigned = UUID()
+        sessionUUID = assigned
+        return assigned
+    }
 
     var removedExerciseIds: [String] {
         get {
@@ -1202,11 +1233,20 @@ final class WorkoutSession {
 
     init(date: Date = Date(), workoutName: String, isOutsideWorkout: Bool = false,
          durationMinutes: Int? = nil, exercises: [LoggedExercise] = [],
-         removedExerciseIds: [String] = [], isAccessoryWorkout: Bool? = nil) {
+         removedExerciseIds: [String] = [], isAccessoryWorkout: Bool? = nil,
+         sessionUUID: UUID? = nil) {
         self.date = date
         self.workoutName = workoutName
         self.isOutsideWorkout = isOutsideWorkout
         self.isAccessoryWorkout = isAccessoryWorkout
+        // Patch 522: every NEW session is born with its
+        // stable identity. Import passes the backup's
+        // `session_id` so a restore keeps the identity it
+        // exported; nil (a fresh finish, an old backup)
+        // mints a new one. Existing stored sessions are
+        // untouched by this — they keep reading nil until
+        // `ensureSessionUUID` assigns one.
+        self.sessionUUID = sessionUUID ?? UUID()
         self.durationMinutes = durationMinutes
         self.exercisesData = JSONStore.encode(exercises)
         // Patch 206 (F213): CSV import restores Patch 204

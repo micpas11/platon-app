@@ -697,7 +697,17 @@ struct WorkoutView: View {
                                                    programWeekday: nil)
                         showOverwriteWarning = true
                     } else {
-                        liveResumeSnapshot = nil
+                        // Patch 522: a MATCHING accessory
+                        // snapshot resumes, the same rule
+                        // the fresh main start got in Patch
+                        // 206 (F148). This branch used to
+                        // pass nil, so relaunching the
+                        // routine opened it fresh and the
+                        // first edit silently overwrote the
+                        // saved accessory sets instead of
+                        // resuming them. No snapshot still
+                        // passes nil — a plain fresh start.
+                        liveResumeSnapshot = inProgressSnapshot
                         showLiveWorkout = true
                     }
                 }
@@ -2044,8 +2054,18 @@ struct WorkoutView: View {
     /// Patch 295: the full cost of Delete Workout.
     private func deleteWorkoutWarning(plan: WeekDayPlan, dayName: String, workoutLabel: String) -> String {
         var parts = ["the scheduled workout"]
-        if sessions.contains(where: { $0.date.isSameDay(as: plan.date) && $0.isAccessoryWorkout != true && !$0.exercises.isEmpty }) {
+        // Patch 522: Delete removes EVERY non-accessory
+        // session that day, and two same-name sessions can
+        // now both be real — the warning counts them
+        // instead of naming one workout while deleting
+        // two. Text only; what Delete does is unchanged.
+        let recordedCount = sessions.filter {
+            $0.date.isSameDay(as: plan.date) && $0.isAccessoryWorkout != true && !$0.exercises.isEmpty
+        }.count
+        if recordedCount == 1 {
             parts.append("the workout recorded that day")
+        } else if recordedCount > 1 {
+            parts.append("the \(recordedCount) workouts recorded that day")
         }
         if dayAdditions.contains(where: { $0.date.isSameDay(as: plan.date) })
             || dayNames.contains(where: { $0.date.isSameDay(as: plan.date) }) {
@@ -2256,16 +2276,28 @@ struct WorkoutView: View {
         // recorded workout in Review reopens AS Review — the
         // fresh cover compared Previous against the edited
         // session itself, ran the live timer/rest, and Finish
-        // overwrote the recorded duration. Resolve the
-        // reviewed session by its stored date + workout name
-        // (preferring a non-empty record); if it no longer
-        // exists, fall back to the fresh resume so the
-        // snapshot's edits are not lost.
-        if let reviewedDate = snapshot.reviewedSessionDate,
-           let session = sessions
-               .filter({ $0.date.isSameDay(as: reviewedDate) && $0.workoutName == snapshot.workoutName })
-               .sorted(by: { !$0.exercises.isEmpty && $1.exercises.isEmpty })
-               .first {
+        // overwrote the recorded duration. Patch 522:
+        // resolve the reviewed session by its stable
+        // identity (`resolveReviewedSession`), not date +
+        // name alone — with two same-name sessions that
+        // day, date + name could reopen the OTHER one and
+        // Finish would write these edits into it. If the
+        // session no longer exists, or a pre-522 snapshot
+        // cannot be told apart from a same-name twin, fall
+        // back to the fresh resume so the snapshot's edits
+        // are not lost and neither recorded session is
+        // overwritten (a fresh Finish inserts its own).
+        if snapshot.reviewedSessionDate != nil,
+           let session = snapshot.resolveReviewedSession(in: sessions) {
+            // Durable identity before the Review opens, so
+            // the snapshot this Review writes names this
+            // exact session (see `ensureSessionUUID`;
+            // adoption inside `resolveReviewedSession`
+            // counts too, a no-change save is harmless).
+            if session.sessionUUID == nil {
+                session.ensureSessionUUID()
+            }
+            modelContext.platonSaveChecked()
             liveSessionToReview = session
         } else {
             showLiveWorkout = true
@@ -2325,11 +2357,27 @@ struct WorkoutView: View {
             // workout and must neither seed this Review
             // nor be overwritten/cleared by it (the
             // persist/Finish guards below enforce that).
+            // Patch 522: "this Review" is the session's
+            // stable identity, assigned here for a pre-522
+            // record and saved at once, so a Review
+            // snapshot of the OTHER same-name session that
+            // day never seeds this one. A pre-522 snapshot
+            // carries no identity; when a same-name twin
+            // makes it ambiguous it seeds neither Review
+            // (it still resumes through the return bar's
+            // safe fallback, and this Review's edits get
+            // no marker while it holds the slot).
+            if session.sessionUUID == nil {
+                session.ensureSessionUUID()
+                modelContext.platonSaveChecked()
+            }
             if let snapshot = inProgressSnapshot,
                snapshot.matches(workoutName: session.workoutName,
                                 date: session.date,
                                 isAccessory: false,
-                                reviewedSessionDate: session.date) {
+                                reviewedSessionDate: session.date,
+                                reviewedSessionID: session.sessionUUID),
+               !snapshot.isAmbiguousLegacyReview(in: sessions) {
                 liveResumeSnapshot = snapshot
             } else {
                 liveResumeSnapshot = nil
@@ -3108,7 +3156,7 @@ struct WorkoutView: View {
             SwapDaySheet(
                 plan: weekPlans.first(where: { $0.id == plan.id }) ?? plan,
                 plans: weekPlans,
-                hasRecordedWorkout: sessions.contains { $0.date.isSameDay(as: plan.date) && $0.isAccessoryWorkout != true && !$0.exercises.isEmpty }
+                recordedWorkoutCount: sessions.filter { $0.date.isSameDay(as: plan.date) && $0.isAccessoryWorkout != true && !$0.exercises.isEmpty }.count
             ) { newName in
                 if let index = weekPlans.firstIndex(where: { $0.id == plan.id }) {
                     // Reference `buildWkSwap` deletes the day's
@@ -4036,8 +4084,12 @@ private struct SwapDaySheet: View {
     var plans: [WeekDayPlan]
     /// Patch 295: swapping deletes the day's recorded
     /// workout — when one exists, picking confirms first,
-    /// naming that cost.
-    var hasRecordedWorkout: Bool = false
+    /// naming that cost. Patch 522: a count, not a flag —
+    /// two same-name sessions can both be recorded that
+    /// day and the swap deletes both, so the warning
+    /// says how many.
+    var recordedWorkoutCount: Int = 0
+    private var hasRecordedWorkout: Bool { recordedWorkoutCount > 0 }
     var onSwap: (String) -> Void
     @Environment(\.dismiss) private var dismiss
     @State private var pendingName: String?
@@ -4102,7 +4154,9 @@ private struct SwapDaySheet: View {
             if let name = pendingName {
                 PlatonPopDialog(title: "Replace this day's workout?", onClose: { pendingName = nil }) {
                     VStack(alignment: .leading, spacing: 0) {
-                        Text("This day already has a recorded workout. Swapping in \(name) deletes that recorded workout — its exercises belong to the workout being replaced. Accessory workouts and other logged activities that day are kept. This cannot be undone.")
+                        Text(recordedWorkoutCount > 1
+                             ? "This day already has \(recordedWorkoutCount) recorded workouts. Swapping in \(name) deletes those recorded workouts — their exercises belong to the workout being replaced. Accessory workouts and other logged activities that day are kept. This cannot be undone."
+                             : "This day already has a recorded workout. Swapping in \(name) deletes that recorded workout — its exercises belong to the workout being replaced. Accessory workouts and other logged activities that day are kept. This cannot be undone.")
                             .font(.system(size: PlatonType.body))
                             .lineSpacing(16 * 0.55)
                             .padding(.top, 8)
@@ -5330,11 +5384,22 @@ struct InProgressWorkoutSnapshot: Codable, Equatable {
     var exercises: [LoggedExercise]
     /// Patch 206 (F149): when the snapshot was taken while
     /// editing a recorded workout in Review, the reviewed
-    /// session's date (its identity with `workoutName` — the
-    /// model has no UUID field). Nil for a fresh workout.
-    /// Optional with a nil default, so snapshots written
-    /// before this field existed still decode.
+    /// session's date. Nil for a fresh workout. Optional
+    /// with a nil default, so snapshots written before
+    /// this field existed still decode.
     var reviewedSessionDate: Date? = nil
+    /// Patch 522: the reviewed session's stable identity
+    /// (`WorkoutSession.sessionUUID`). Date + name stopped
+    /// being an identity once two same-name sessions can
+    /// exist on one day: a Review snapshot of the morning
+    /// "Push" matched the evening "Push" too, so it could
+    /// seed — and on Finish overwrite — the wrong one.
+    /// Nil for a fresh workout, and nil in a snapshot
+    /// written before this patch (lenient decode below);
+    /// a nil identity falls back to date + name only
+    /// where that is unambiguous (see
+    /// `isAmbiguousLegacyReview`).
+    var reviewedSessionID: UUID? = nil
     var isAccessory: Bool = false
     /// Patch 438: exercise order/links as seeded, and the
     /// edited signature the user already answered
@@ -5350,7 +5415,7 @@ extension InProgressWorkoutSnapshot {
     // isAccessory existed failed to decode and resume vanished.
     // In an extension so the memberwise initializer survives.
     enum CodingKeys: String, CodingKey {
-        case workoutName, date, startTime, restSeconds, exercises, reviewedSessionDate, isAccessory, structureBaselineSignature, saveScopeAnsweredSignature
+        case workoutName, date, startTime, restSeconds, exercises, reviewedSessionDate, reviewedSessionID, isAccessory, structureBaselineSignature, saveScopeAnsweredSignature
     }
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -5360,6 +5425,7 @@ extension InProgressWorkoutSnapshot {
         restSeconds = try c.decodeIfPresent(Int.self, forKey: .restSeconds) ?? 90
         exercises = try c.decodeIfPresent([LoggedExercise].self, forKey: .exercises) ?? []
         reviewedSessionDate = try c.decodeIfPresent(Date.self, forKey: .reviewedSessionDate)
+        reviewedSessionID = try c.decodeIfPresent(UUID.self, forKey: .reviewedSessionID)
         isAccessory = try c.decodeIfPresent(Bool.self, forKey: .isAccessory) ?? false
         structureBaselineSignature = try c.decodeIfPresent(String.self, forKey: .structureBaselineSignature)
         saveScopeAnsweredSignature = try c.decodeIfPresent(String.self, forKey: .saveScopeAnsweredSignature)
@@ -5373,23 +5439,96 @@ extension InProgressWorkoutSnapshot {
     /// Matching on day + name alone let a main "Push"
     /// and an accessory "Push" replace each other, and
     /// let reviewing Monday overwrite or clear Tuesday's
-    /// in-progress workout. Same-day same-name main
-    /// workouts still share an identity (the model has
-    /// no session UUID) — whether two real sessions may
-    /// exist that day is Michael's call, not invented here.
+    /// in-progress workout.
+    /// Patch 522: two same-name main sessions on one day
+    /// are two real workouts (Michael, Dec 25), so a
+    /// Review identity is the session's stable
+    /// `sessionUUID` when both sides carry one — the
+    /// morning Push's snapshot no longer matches the
+    /// evening Push's Review. A side without an identity
+    /// (a pre-522 snapshot, or a session not yet
+    /// assigned one) falls back to the Patch 512
+    /// reviewed-day rule; callers with the session list
+    /// additionally refuse the ambiguous legacy case
+    /// (`isAmbiguousLegacyReview`). Fresh snapshots carry
+    /// no reviewed identity and match a fresh start of
+    /// the same day + name + kind, as before: an
+    /// unfinished workout resumes, it does not fork.
     func matches(workoutName: String, date: Date,
-                 isAccessory: Bool, reviewedSessionDate: Date?) -> Bool {
+                 isAccessory: Bool, reviewedSessionDate: Date?,
+                 reviewedSessionID: UUID? = nil) -> Bool {
         guard self.workoutName == workoutName,
               self.date.isSameDay(as: date),
               self.isAccessory == isAccessory else { return false }
         switch (self.reviewedSessionDate, reviewedSessionDate) {
         case (nil, nil):
-            return true
+            return self.reviewedSessionID == nil && reviewedSessionID == nil
         case let (stored?, reviewed?):
-            return stored.isSameDay(as: reviewed)
+            guard stored.isSameDay(as: reviewed) else { return false }
+            if let storedID = self.reviewedSessionID,
+               let reviewedID = reviewedSessionID {
+                return storedID == reviewedID
+            }
+            return true
         default:
             return false
         }
+    }
+
+    /// Patch 522: a pre-522 Review snapshot (no
+    /// `reviewedSessionID`) whose day + name fits more
+    /// than one recorded session cannot be told apart
+    /// from its same-name twin. Seeding, overwriting, or
+    /// clearing it from either twin's Review could put
+    /// one session's edits into the other, so those
+    /// paths treat it as a different workout's snapshot.
+    /// With zero or one candidate the Patch 512 rule is
+    /// exact and this is false.
+    func isAmbiguousLegacyReview(in sessions: [WorkoutSession]) -> Bool {
+        guard reviewedSessionID == nil,
+              let reviewedDate = reviewedSessionDate else { return false }
+        let candidates = sessions.filter {
+            $0.date.isSameDay(as: reviewedDate)
+                && $0.workoutName == workoutName
+                && $0.isAccessoryWorkout != true
+                && !$0.exercises.isEmpty
+        }
+        return candidates.count > 1
+    }
+
+    /// Patch 522: the recorded session this Review
+    /// snapshot belongs to, or nil when it cannot be
+    /// known safely. Identity first; a snapshot identity
+    /// that no stored session carries (a restore minted
+    /// fresh identities, or the assignment never saved)
+    /// and a pre-522 snapshot with no identity both fall
+    /// back to day + name — but only when exactly one
+    /// non-empty candidate fits. Two same-name twins and
+    /// no identity match resolve to nil, and the caller
+    /// resumes the snapshot as a fresh workout instead:
+    /// its edits survive, and Finish inserts a new
+    /// session rather than overwriting either twin.
+    /// When the single candidate has no identity yet and
+    /// the snapshot carries one, the candidate adopts
+    /// the snapshot's identity (the caller saves), so
+    /// the live view's identity checks line up.
+    func resolveReviewedSession(in sessions: [WorkoutSession]) -> WorkoutSession? {
+        guard let reviewedDate = reviewedSessionDate else { return nil }
+        if let reviewedSessionID,
+           let identified = sessions.first(where: { $0.sessionUUID == reviewedSessionID }) {
+            return identified
+        }
+        let candidates = sessions.filter {
+            $0.date.isSameDay(as: reviewedDate)
+                && $0.workoutName == workoutName
+                && $0.isAccessoryWorkout != true
+                && !$0.exercises.isEmpty
+        }
+        guard candidates.count == 1, let only = candidates.first else { return nil }
+        if only.sessionUUID == nil, let reviewedSessionID {
+            only.sessionUUID = reviewedSessionID
+        }
+        return only
     }
 }
 
@@ -5789,7 +5928,8 @@ struct LiveWorkoutView: View {
         if let snapshot = resumeSnapshot,
            snapshot.matches(workoutName: workoutName, date: date,
                             isAccessory: isAccessory,
-                            reviewedSessionDate: existingSession?.date) {
+                            reviewedSessionDate: existingSession?.date,
+                            reviewedSessionID: existingSession?.sessionUUID) {
             _exercises = State(initialValue: snapshot.exercises)
             _startTime = State(initialValue: snapshot.startTime)
             _restSeconds = State(initialValue: snapshot.restSeconds)
@@ -6281,10 +6421,16 @@ struct LiveWorkoutView: View {
             // view of the same name/day); another workout's
             // marker is untouched. A rest-only pick in an
             // untouched workout writes no snapshot.
+            // Patch 522: an ambiguous pre-522 Review
+            // snapshot (same-name twin, no identity) is
+            // not cleared here either — it may belong to
+            // the other session.
             if let stored = decodeInProgressSnapshot(from: inProgressWorkoutJSON),
                stored.matches(workoutName: workoutName, date: date,
                               isAccessory: isAccessory,
-                              reviewedSessionDate: existingSession?.date) {
+                              reviewedSessionDate: existingSession?.date,
+                              reviewedSessionID: existingSession?.sessionUUID),
+               !stored.isAmbiguousLegacyReview(in: sessions) {
                 inProgressWorkoutJSON = ""
             }
             return
@@ -6296,16 +6442,22 @@ struct LiveWorkoutView: View {
         // simply get no resume marker while the slot is
         // held). A confirmed Discard clears the slot first,
         // so a warned fresh start still persists normally.
+        // Patch 522: the ambiguous pre-522 Review
+        // snapshot above is likewise never overwritten
+        // from either twin's Review.
         if let stored = decodeInProgressSnapshot(from: inProgressWorkoutJSON),
            !stored.matches(workoutName: workoutName, date: date,
                            isAccessory: isAccessory,
-                           reviewedSessionDate: existingSession?.date) {
+                           reviewedSessionDate: existingSession?.date,
+                           reviewedSessionID: existingSession?.sessionUUID)
+               || stored.isAmbiguousLegacyReview(in: sessions) {
             return
         }
         let snapshot = InProgressWorkoutSnapshot(
             workoutName: workoutName, date: date, startTime: startTime,
             restSeconds: restSeconds, exercises: exercises,
             reviewedSessionDate: existingSession?.date,
+            reviewedSessionID: existingSession?.sessionUUID,
             isAccessory: isAccessory,
             structureBaselineSignature: structureBaselineSignature,
             saveScopeAnsweredSignature: saveScopeAnsweredSignature
@@ -6464,7 +6616,8 @@ struct LiveWorkoutView: View {
                     if let snapshot = resumeSnapshot,
                        snapshot.matches(workoutName: workoutName, date: date,
                                         isAccessory: isAccessory,
-                                        reviewedSessionDate: existingSession?.date) {
+                                        reviewedSessionDate: existingSession?.date,
+                                        reviewedSessionID: existingSession?.sessionUUID) {
                         structureBaselineSignature = snapshot.structureBaselineSignature
                             ?? programStructureSignature
                             ?? structureSignature(exercises)
@@ -6499,7 +6652,8 @@ struct LiveWorkoutView: View {
                     if let snapshot = resumeSnapshot,
                        snapshot.matches(workoutName: workoutName, date: date,
                                         isAccessory: isAccessory,
-                                        reviewedSessionDate: existingSession?.date) {
+                                        reviewedSessionDate: existingSession?.date,
+                                        reviewedSessionID: existingSession?.sessionUUID) {
                         exercises = snapshot.exercises
                         startTime = snapshot.startTime
                         restSeconds = snapshot.restSeconds
@@ -10667,7 +10821,7 @@ struct LiveWorkoutView: View {
     /// editable while this view is open is the reviewed one
     /// (excluded from every lookup, and its identity is in
     /// the fingerprint), a Review removal writes only that
-    /// session, and Finish's same-day reuse mutates history
+    /// session, and Finish's insert mutates history
     /// only after its last `previousSets` call, with the
     /// view dismissing via the wrap-up. Any @Query refresh
     /// delivering new instances changes identities and
@@ -11072,40 +11226,35 @@ struct LiveWorkoutView: View {
         }
 
         if let existingSession {
+            // Review: edit THIS session, by identity. Its
+            // same-name twin that day is a different
+            // workout and is never touched here.
             existingSession.exercises = exercises
             existingSession.durationMinutes = duration
             justFinishedSession = existingSession
         } else {
-            // Patch 279 (QA W1): a fresh finish reuses only
-            // a same-day record with the SAME workout name
-            // (or an empty placeholder). A different workout
-            // that day — e.g. an accessory routine after the
-            // main session — is inserted alongside, never
-            // overwriting or deleting the recorded session.
-            let sameDay = sessions.filter { $0.date.isSameDay(as: date) && $0.isAccessoryWorkout != true }
-            if !isAccessory, let existing = sameDay.first(where: {
-                $0.workoutName == workoutName && !$0.exercises.isEmpty
-            }) ?? sameDay.first(where: { $0.exercises.isEmpty }) {
-                // Patch 206 (F218): a fresh finish reusing the
-                // same-day record resets its identity fields —
-                // the old workout name, outside flag, and
-                // removal tombstones must not be inherited.
-                existing.workoutName = workoutName
-                existing.date = date
-                existing.isOutsideWorkout = false
-                existing.removedExerciseIds = []
-                existing.exercises = exercises
-                existing.durationMinutes = duration
-                justFinishedSession = existing
-            } else {
-                let session = WorkoutSession(
-                    date: date, workoutName: workoutName,
-                    durationMinutes: duration, exercises: exercises,
-                    isAccessoryWorkout: isAccessory ? true : nil
-                )
-                modelContext.insert(session)
-                justFinishedSession = session
-            }
+            // Patch 522 (Michael, Dec 25: two separate
+            // "Push" workouts can exist on the same day):
+            // a fresh Finish ALWAYS inserts its own
+            // session, main or accessory. Before, a fresh
+            // main finish reused the same-day same-name
+            // record (Patch 279) — finishing "Push" again
+            // later that day silently overwrote the
+            // morning session, sets and all, with no
+            // warning. An empty same-day record is kept
+            // too: it is a session the user confirmed
+            // finishing empty, not a placeholder this
+            // finish may claim. The new session is born
+            // with its stable identity (`sessionUUID`),
+            // so Review, the snapshot slot, and backup
+            // restore can tell the twins apart.
+            let session = WorkoutSession(
+                date: date, workoutName: workoutName,
+                durationMinutes: duration, exercises: exercises,
+                isAccessoryWorkout: isAccessory ? true : nil
+            )
+            modelContext.insert(session)
+            justFinishedSession = session
         }
         do {
             try modelContext.save()
@@ -11130,10 +11279,16 @@ struct LiveWorkoutView: View {
         // Live Activity ends. Patch 512: only THIS workout's
         // snapshot clears — finishing a Review must not
         // delete a different in-progress workout's marker.
+        // Patch 522: "this workout" includes the reviewed
+        // session's identity, and an ambiguous pre-522
+        // Review snapshot is left alone — it may be the
+        // same-name twin's marker.
         if let stored = decodeInProgressSnapshot(from: inProgressWorkoutJSON),
            stored.matches(workoutName: workoutName, date: date,
                           isAccessory: isAccessory,
-                          reviewedSessionDate: existingSession?.date) {
+                          reviewedSessionDate: existingSession?.date,
+                          reviewedSessionID: existingSession?.sessionUUID),
+           !stored.isAmbiguousLegacyReview(in: sessions) {
             inProgressWorkoutJSON = ""
         }
         RestLiveActivity.end()

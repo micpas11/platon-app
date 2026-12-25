@@ -204,7 +204,20 @@ enum CSVExportService {
         // indistinguishable row groups and restored merged
         // into ONE session. Older exports lack the column
         // and import exactly as before (occurrence 1).
-        var rows = ["date,workout_name,duration_minutes,exercise,set_index,set_type,weight_lbs,reps,effort,is_complete,set_note,exercise_note,is_superset_with_next,is_outside_workout,removed_exercise_ids,exercise_id,exercise_feedback,is_accessory_workout,session_occurrence"]
+        // Patch 522: `session_id` append-only — the
+        // session's stable identity (`WorkoutSession
+        // .sessionUUID`), repeated on every row, empty for
+        // a pre-522 session that has none yet. Occurrence
+        // alone matched by position in date order, and two
+        // same-day same-name main sessions share one
+        // timestamp (the plan date), so their order — and
+        // which restored contents landed in which record
+        // on a re-import — was unspecified. Import now
+        // matches by `session_id` first and keeps
+        // occurrence as the fallback, so older exports
+        // (no column, or an empty cell) import exactly as
+        // before.
+        var rows = ["date,workout_name,duration_minutes,exercise,set_index,set_type,weight_lbs,reps,effort,is_complete,set_note,exercise_note,is_superset_with_next,is_outside_workout,removed_exercise_ids,exercise_id,exercise_feedback,is_accessory_workout,session_occurrence,session_id"]
         // Same day definition the importer groups by
         // (gregorian calendar, local time zone).
         let exportCalendar = Calendar(identifier: .gregorian)
@@ -219,7 +232,8 @@ enum CSVExportService {
                              optionalInt(session.durationMinutes), "", "", "", "", "", "", "", "", "", "",
                              session.isOutsideWorkout ? "true" : "false", removedIds, "", "",
                              session.isAccessoryWorkout == true ? "true" : "false",
-                             String(occurrence)]
+                             String(occurrence),
+                             session.sessionUUID?.uuidString ?? ""]
                     .map(escape).joined(separator: ","))
             }
             for exercise in session.exercises {
@@ -235,7 +249,8 @@ enum CSVExportService {
                                  session.isOutsideWorkout ? "true" : "false", removedIds,
                                  exercise.exerciseId, exercise.feedback?.rawValue ?? "",
                                  session.isAccessoryWorkout == true ? "true" : "false",
-                                 String(occurrence)]
+                                 String(occurrence),
+                                 session.sessionUUID?.uuidString ?? ""]
                         .map(escape).joined(separator: ","))
                 }
                 for (index, set) in exercise.sets.enumerated() {
@@ -259,6 +274,7 @@ enum CSVExportService {
                         exercise.feedback?.rawValue ?? "",
                         session.isAccessoryWorkout == true ? "true" : "false",
                         String(occurrence),
+                        session.sessionUUID?.uuidString ?? "",
                     ].map(escape).joined(separator: ","))
                 }
             }
@@ -2354,6 +2370,13 @@ enum CSVImportService {
         // column absent (older export), keep stored value.
         var isAccessoryWorkout: Bool? = nil
         var hasAccessoryValue: Bool = false
+        // Patch 522: stable session identity from the
+        // file's `session_id`, first row wins; nil =
+        // column absent (older export), empty cell
+        // (pre-522 session), or unparseable — import then
+        // matches by occurrence exactly as before.
+        var sessionUUID: UUID? = nil
+        var hasSessionUUIDValue: Bool = false
     }
 
     static func importWorkouts(_ rows: [[String: String]], existing: [WorkoutSession]) -> ImportOutcome<WorkoutSession> {
@@ -2452,6 +2475,18 @@ enum CSVImportService {
                 sessions[sessionIndex].isAccessoryWorkout =
                     parseBool(row["is_accessory_workout"]) ?? false
             }
+            // Patch 522: first row wins for the session
+            // identity, captured before the exercise guard
+            // so an exercise-less session's placeholder row
+            // still carries it. An absent column, empty
+            // cell, or unparseable value stays nil and the
+            // occurrence match below decides, as before.
+            if !sessions[sessionIndex].hasSessionUUIDValue {
+                sessions[sessionIndex].hasSessionUUIDValue = true
+                if let raw = nonEmptyString(row, "session_id") {
+                    sessions[sessionIndex].sessionUUID = UUID(uuidString: raw)
+                }
+            }
             guard let exerciseName = nonEmptyString(row, "exercise") else {
                 // Placeholder row for a session with no exercises.
                 continue
@@ -2543,19 +2578,51 @@ enum CSVImportService {
             sessions[sessionIndex].exercises[exerciseIndex].sets.append(
                 PendingSet(sortIndex: setIndex, order: order, set: set))
         }
+        // Patch 522: a stored session is claimed by at
+        // most one pending session in this import. Two
+        // file sessions carrying the same identity (a
+        // hand-edited or duplicated backup) must not both
+        // write into one record — the second inserts as
+        // its own session instead of overwriting the
+        // first. Identities already stored, and identities
+        // inserted by this import, are tracked so an
+        // insert never duplicates one either.
+        var claimedSessionIDs: Set<ObjectIdentifier> = []
+        var storedSessionUUIDs = Set(existing.compactMap(\.sessionUUID))
         for pending in sessions {
-            // Patch 514: match the occurrence-th stored
-            // same-day, same-name session in date order —
-            // the order the exporter numbered them in. An
-            // occurrence beyond the stored count inserts a
-            // new session instead of merging into the
-            // first; occurrence 1 (every older export)
-            // matches the first, exactly as before.
+            // Patch 522: identity first. A `session_id`
+            // match must still be the same day + name (a
+            // hand-edited file pointing an identity at a
+            // different workout falls through to the
+            // occurrence match instead of overwriting it).
+            // Patch 514: otherwise match the occurrence-th
+            // stored same-day, same-name session in date
+            // order — the order the exporter numbered them
+            // in. An occurrence beyond the stored count
+            // inserts a new session instead of merging
+            // into the first; occurrence 1 (every older
+            // export) matches the first, exactly as
+            // before. A candidate already claimed by an
+            // earlier pending session is never reused.
             let sameDayName = existing
                 .filter { startOfDay($0.date) == pending.day && $0.workoutName == pending.name }
                 .sorted { $0.date < $1.date }
-            let match = pending.occurrence <= sameDayName.count
-                ? sameDayName[pending.occurrence - 1] : nil
+            var match: WorkoutSession? = nil
+            if let pendingUUID = pending.sessionUUID {
+                match = sameDayName.first {
+                    $0.sessionUUID == pendingUUID
+                        && !claimedSessionIDs.contains(ObjectIdentifier($0))
+                }
+            }
+            if match == nil, pending.occurrence <= sameDayName.count {
+                let candidate = sameDayName[pending.occurrence - 1]
+                if !claimedSessionIDs.contains(ObjectIdentifier(candidate)) {
+                    match = candidate
+                }
+            }
+            if let match {
+                claimedSessionIDs.insert(ObjectIdentifier(match))
+            }
             // Patch 206 (W6-12): same-named occurrences match
             // existing same-named exercises by occurrence
             // order, not all against the first.
@@ -2660,6 +2727,22 @@ enum CSVImportService {
                 let outsideWorkout = isOutsideWorkout
                 let accessory = pending.isAccessoryWorkout
                 let finalExercises = mergedExercises
+                // Patch 522: complete a missing identity,
+                // never change an existing one. A matched
+                // pre-522 session adopts the file's
+                // `session_id` when it has one, so the next
+                // export/restore matches by identity; with
+                // no file identity it mints one here for
+                // the same reason. Content and counts are
+                // exactly as before either way.
+                let identityToAssign: UUID? = match.sessionUUID == nil
+                    ? (pending.sessionUUID.flatMap {
+                        storedSessionUUIDs.contains($0) ? nil : $0
+                    } ?? UUID())
+                    : nil
+                if let identityToAssign {
+                    storedSessionUUIDs.insert(identityToAssign)
+                }
                 outcome.toUpdate.append((existing: match, apply: { session in
                     // Same day by construction; keep the
                     // stored timestamp and duration when the
@@ -2673,14 +2756,31 @@ enum CSVImportService {
                     if let removedIds {
                         session.removedExerciseIds = removedIds
                     }
+                    if session.sessionUUID == nil, let identityToAssign {
+                        session.sessionUUID = identityToAssign
+                    }
                 }))
                 outcome.counts.updated += 1
             } else {
+                // Patch 522: the restored session keeps
+                // the identity it exported, so re-importing
+                // the same backup matches it instead of
+                // inserting a twin. An identity already
+                // stored (claimed above, or under a
+                // different day/name) is never duplicated:
+                // the insert mints a fresh one instead.
+                let insertUUID: UUID? = pending.sessionUUID.flatMap {
+                    storedSessionUUIDs.contains($0) ? nil : $0
+                }
                 let session = WorkoutSession(date: pending.firstDate, workoutName: pending.name,
                                              isOutsideWorkout: isOutsideWorkout,
                                              durationMinutes: pending.durationMinutes, exercises: exercises,
                                              removedExerciseIds: removedIds ?? [],
-                                             isAccessoryWorkout: pending.isAccessoryWorkout == true ? true : nil)
+                                             isAccessoryWorkout: pending.isAccessoryWorkout == true ? true : nil,
+                                             sessionUUID: insertUUID)
+                if let assigned = session.sessionUUID {
+                    storedSessionUUIDs.insert(assigned)
+                }
                 outcome.toInsert.append(session)
                 outcome.counts.inserted += 1
             }

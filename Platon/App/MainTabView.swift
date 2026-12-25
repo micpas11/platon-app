@@ -515,11 +515,18 @@ struct MainTabView: View {
     /// root live cover in the same tap, no tab switch, no
     /// delay, no notification round-trip through the
     /// schedule. A snapshot taken in Review resolves its
-    /// recorded session here (same date + name match,
-    /// preferring a non-empty record, as WorkoutView's
-    /// resume did) so it reopens as Review; the fetch runs
-    /// only on tap. Corrupt/empty storage falls back to the
-    /// Workout tab, where there is nothing to resume.
+    /// recorded session here so it reopens as Review; the
+    /// fetch runs only on tap. Corrupt/empty storage falls
+    /// back to the Workout tab, where there is nothing to
+    /// resume. Patch 522: resolution is by the session's
+    /// stable identity (`resolveReviewedSession`, shared
+    /// with WorkoutView's resume) — date + name alone
+    /// could reopen the OTHER same-name session that day
+    /// and Finish would write these edits into it. An
+    /// unresolvable snapshot (session gone, or a pre-522
+    /// snapshot with a same-name twin) resumes as a fresh
+    /// workout instead: edits survive, neither recorded
+    /// session is overwritten.
     private func returnToWorkout() {
         // Patch 355: the snapshot was pre-decoded when the
         // bar rendered (see `returnBarInfo`); only decode
@@ -529,12 +536,21 @@ struct MainTabView: View {
             selectTabWithoutCrossFade(3)
             return
         }
-        if let reviewedDate = snapshot.reviewedSessionDate {
+        if snapshot.reviewedSessionDate != nil {
             let sessions = (try? modelContext.fetch(FetchDescriptor<WorkoutSession>())) ?? []
-            returnReviewedSession = sessions
-                .filter { $0.date.isSameDay(as: reviewedDate) && $0.workoutName == snapshot.workoutName }
-                .sorted(by: { !$0.exercises.isEmpty && $1.exercises.isEmpty })
-                .first
+            returnReviewedSession = snapshot.resolveReviewedSession(in: sessions)
+            // Patch 522: durable identity before the
+            // Review opens (adoption inside
+            // `resolveReviewedSession`, or first
+            // assignment for a pre-522 record), so the
+            // snapshot this Review writes names this
+            // exact session.
+            if let session = returnReviewedSession {
+                if session.sessionUUID == nil {
+                    session.ensureSessionUUID()
+                }
+                modelContext.platonSaveChecked()
+            }
         } else {
             returnReviewedSession = nil
         }
