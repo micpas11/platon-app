@@ -622,7 +622,7 @@ private struct ReturnToWorkoutBar: View {
                 .fixedSize(horizontal: true, vertical: false)
                 .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(PlatonPressOpacityStyle())
             .accessibilityLabel("Return to \(info.workoutName), \(info.doneExercises) of \(info.totalExercises) exercise\(info.totalExercises == 1 ? "" : "s") done")
             Button(action: onDiscard) {
                 Image(systemName: "trash")
@@ -630,7 +630,7 @@ private struct ReturnToWorkoutBar: View {
                     .frame(width: PlatonLayout.hitTarget, height: PlatonLayout.hitTarget)
                     .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(PlatonPressOpacityStyle())
             .accessibilityLabel("Discard in-progress workout")
         }
         .foregroundStyle(PlatonColor.buttonInk)
@@ -809,7 +809,7 @@ private struct PlatonFloatingTabBar: View {
             )
             .contentShape(Capsule())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PlatonPressOpacityStyle())
         .accessibilityLabel(item.label)
         // Patch 206 (W4-25): announce the selected tab.
         .accessibilityAddTraits(isSelected ? .isSelected : [])

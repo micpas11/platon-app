@@ -8907,10 +8907,12 @@ struct LiveWorkoutView: View {
     /// Patch 378: one toggle for the group chevron and the
     /// SUPERSET pill, so both surfaces fold/unfold identically.
     private func toggleGroupCollapse(groupKey: UUID, isCollapsed: Bool) {
-        if isCollapsed {
-            collapsedGroupIDs.remove(groupKey)
-        } else {
-            collapsedGroupIDs.insert(groupKey)
+        withAnimation(PlatonMotion.spring) {
+            if isCollapsed {
+                collapsedGroupIDs.remove(groupKey)
+            } else {
+                collapsedGroupIDs.insert(groupKey)
+            }
         }
     }
 
@@ -8926,7 +8928,8 @@ struct LiveWorkoutView: View {
     /// button, so their chevrons get the same full target.
     private func collapseChevronButton(isCollapsed: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Image(systemName: isCollapsed ? "chevron.down" : "chevron.up")
+            Image(systemName: "chevron.down")
+                .rotationEffect(.degrees(isCollapsed ? 0 : 180))
                 // Patch 206 (F221): shared chevron glyph size.
                 .font(.system(size: PlatonLayout.glyphChevron, weight: .semibold))
                 .foregroundStyle(PlatonColor.text)
@@ -9346,10 +9349,12 @@ struct LiveWorkoutView: View {
             // singles (and never to header-only variants).
             if groupLetter == nil && !headerOnly {
                 collapseChevronButton(isCollapsed: collapsedExerciseIDs.contains(exercise.id)) {
-                    if collapsedExerciseIDs.contains(exercise.id) {
-                        collapsedExerciseIDs.remove(exercise.id)
-                    } else {
-                        collapsedExerciseIDs.insert(exercise.id)
+                    withAnimation(PlatonMotion.spring) {
+                        if collapsedExerciseIDs.contains(exercise.id) {
+                            collapsedExerciseIDs.remove(exercise.id)
+                        } else {
+                            collapsedExerciseIDs.insert(exercise.id)
+                        }
                     }
                 }
                 .accessibilityLabel(collapsedExerciseIDs.contains(exercise.id) ? "Expand exercise" : "Collapse exercise")
@@ -10269,6 +10274,7 @@ struct LiveWorkoutView: View {
                     Image(systemName: "checkmark")
                         .font(.system(size: PlatonType.body, weight: .bold))
                         .foregroundStyle(.white)
+                        .transition(.scale(scale: 0.5).combined(with: .opacity))
                 }
             }
             .frame(width: 32, height: 32)
@@ -10507,16 +10513,20 @@ struct LiveWorkoutView: View {
                     VStack(spacing: 8) {
                         ForEach([Effort.easy, Effort.ideal, Effort.max], id: \.self) { effort in
                             EffOptRow(effort: effort, isSelected: set.isComplete && set.effort == effort) {
-                                applyEffort(effort, exerciseIndex: exerciseIndex, setIndex: setIndex)
-                                closeLiveOverlays()
+                                withAnimation(PlatonMotion.spring) {
+                                    applyEffort(effort, exerciseIndex: exerciseIndex, setIndex: setIndex)
+                                    closeLiveOverlays()
+                                }
                             }
                         }
                     }
                     .padding(.top, 12)
                     if set.isComplete {
                         Button("Mark set not done") {
-                            applyEffort(nil, exerciseIndex: exerciseIndex, setIndex: setIndex)
-                            closeLiveOverlays()
+                            withAnimation(PlatonMotion.spring) {
+                                applyEffort(nil, exerciseIndex: exerciseIndex, setIndex: setIndex)
+                                closeLiveOverlays()
+                            }
                         }
                         .platonDanger()
                         .padding(.top, 11)
@@ -10595,6 +10605,9 @@ struct LiveWorkoutView: View {
             focusedSetField = nil
             let wasComplete = exercises[exerciseIndex].sets[setIndex].isComplete
             exercises[exerciseIndex].sets[setIndex].isComplete = true
+            if !wasComplete {
+                UIImpactFeedbackGenerator(style: .light).impactOccurred()
+            }
             if !wasComplete, restRemaining == nil, existingSession == nil {
                 startRestCountdown(exerciseIndex: exerciseIndex)
             }

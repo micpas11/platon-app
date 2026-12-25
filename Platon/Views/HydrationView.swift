@@ -849,7 +849,7 @@ struct HydrationView: View {
                             // lives in an overlay above it, so every tap on the pill
                             // toggles except taps on the "+" circle itself.
                             Button {
-                                drinksExpanded.toggle()
+                                withAnimation(PlatonMotion.spring) { drinksExpanded.toggle() }
                             } label: {
                                 // Patch 307: title/chevron nudged
                                 // 2pt in from the card edge (the
@@ -861,7 +861,8 @@ struct HydrationView: View {
                                         .font(.system(size: PlatonType.body, weight: .bold))
                                         .tracking(PlatonType.trackingSection)
                                         .foregroundStyle(PlatonColor.text)
-                                    Image(systemName: drinksExpanded ? "chevron.up" : "chevron.down")
+                                    Image(systemName: "chevron.down")
+                                        .rotationEffect(.degrees(drinksExpanded ? 180 : 0))
                                         .font(.system(size: PlatonLayout.glyphChevron, weight: .medium))
                                         .foregroundStyle(PlatonColor.faint)
                                     Spacer()
@@ -1461,7 +1462,7 @@ private struct HydrationRow: View {
                     Text(entry.drinkName)
                         .font(.system(size: PlatonType.body, weight: .semibold))
                         .foregroundStyle(PlatonColor.text)
-                        .lineLimit(1)
+                        .fixedSize(horizontal: false, vertical: true)
                     // Log time (user preference, Nov 30, 2026 — keep):
                     // the reference shows the drink kind here, but
                     // the user wants the time. Kept everywhere,

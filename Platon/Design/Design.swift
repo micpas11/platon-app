@@ -262,6 +262,14 @@ enum PlatonLayout {
 /// one-shot intro, not a micro-interaction).
 enum PlatonMotion {
     static let spring: Animation = .spring(response: 0.35, dampingFraction: 0.8, blendDuration: 0)
+    /// Patch 519: press feedback is shorter than layout motion
+    /// so a tap answers instantly and release settles fast.
+    static let press: Animation = .spring(response: 0.18, dampingFraction: 0.9, blendDuration: 0)
+    /// Patch 519: Reduce Motion turns travel/bounce into a cut;
+    /// callers that read the environment pass it here.
+    static func spring(reduceMotion: Bool) -> Animation? {
+        reduceMotion ? nil : spring
+    }
     /// Patch 206 (W7-33): the ONE documented exception to the
     /// spring — keyboard-lift overlays (the floating
     /// action/Done pills) ride `easeOut 0.25` to match the
@@ -1657,6 +1665,8 @@ struct PlatonButtonStyle: ButtonStyle {
             .foregroundStyle(isPrimary ? PlatonColor.buttonInk : (isGhost ? PlatonColor.text : PlatonColor.accent))
             .clipShape(Capsule())
             .opacity(isEnabled ? (configuration.isPressed ? PlatonOpacity.pressed : 1) : PlatonOpacity.disabled)
+            .scaleEffect(configuration.isPressed && isEnabled ? 0.98 : 1)
+            .animation(PlatonMotion.press, value: configuration.isPressed)
     }
 }
 
@@ -3174,6 +3184,8 @@ struct PlatonOptionRowStyle: ButtonStyle {
                 }
             }
             .opacity(configuration.isPressed ? PlatonOpacity.pressed : 1)
+            .animation(PlatonMotion.press, value: configuration.isPressed)
+            .animation(PlatonMotion.spring, value: isSelected)
     }
 }
 
@@ -3545,6 +3557,18 @@ struct PlatonPressedWashStyle: ButtonStyle {
                     .fill(PlatonColor.surface2)
                     .opacity(configuration.isPressed ? 1 : 0)
             }
+            .animation(PlatonMotion.press, value: configuration.isPressed)
+    }
+}
+
+/// Patch 519: shared press feedback for plain buttons — the
+/// label dims to the pressed token while held, identical at
+/// rest, so headers/pills/icons answer the tap.
+struct PlatonPressOpacityStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .opacity(configuration.isPressed ? PlatonOpacity.pressed : 1)
+            .animation(PlatonMotion.press, value: configuration.isPressed)
     }
 }
 
@@ -4654,12 +4678,16 @@ struct PlatonSegmentControl<Value: Hashable>: View {
     // protecting the Patch 211 squeeze beside other pills.
     private var padH: CGFloat { size == .regular ? PlatonLayout.pillPadH : PlatonLayout.gap }
     private var segmentMinHeight: CGFloat { size == .regular ? 36 : 32 }
+    @Namespace private var segmentNamespace
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         HStack(spacing: 2) {
             ForEach(options, id: \.self) { option in
                 let isActive = selection == option
-                Button { selection = option } label: {
+                Button {
+                    withAnimation(PlatonMotion.spring(reduceMotion: reduceMotion)) { selection = option }
+                } label: {
                     HStack(spacing: 6) {
                         if let iconName = icon?(option) {
                             Image(systemName: iconName)
@@ -4691,7 +4719,12 @@ struct PlatonSegmentControl<Value: Hashable>: View {
                         maxWidth: fillsWidth ? .infinity : nil,
                         minHeight: segmentMinHeight
                     )
-                    .background(isActive ? PlatonColor.linkSoft2 : .clear)
+                    .background {
+                        if isActive {
+                            Capsule().fill(PlatonColor.linkSoft2)
+                                .matchedGeometryEffect(id: "segmentPill", in: segmentNamespace)
+                        }
+                    }
                     .foregroundStyle(isActive ? PlatonColor.accent : PlatonColor.muted)
                     .clipShape(Capsule())
                 }
@@ -4812,6 +4845,8 @@ struct PlatonPopDialog<Content: View>: View {
     /// rows/footnote; every other dialog is unchanged.
     var subtitleSize: CGFloat = PlatonType.sub
     let content: Content
+    @State private var appeared = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     init(
         title: String,
@@ -4837,7 +4872,7 @@ struct PlatonPopDialog<Content: View>: View {
 
     var body: some View {
         ZStack {
-            PlatonColor.scrim.ignoresSafeArea()
+            PlatonColor.scrim.opacity(appeared ? 1 : 0).ignoresSafeArea()
                 .contentShape(Rectangle())
                 .onTapGesture {
                     if dismissOnScrimTap {
@@ -4889,8 +4924,13 @@ struct PlatonPopDialog<Content: View>: View {
                 }
             }
             .padding(20)
+            .opacity(appeared ? 1 : 0)
+            .scaleEffect(appeared || reduceMotion ? 1 : 0.97)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .onAppear {
+            withAnimation(PlatonMotion.spring(reduceMotion: reduceMotion)) { appeared = true }
+        }
     }
 }
 /// `.pop-start` action button (reference §3.5, D-45): full
@@ -4915,6 +4955,8 @@ struct PlatonPopStartButtonStyle: ButtonStyle {
             .foregroundStyle(PlatonColor.buttonInk)
             .clipShape(Capsule())
             .opacity(configuration.isPressed ? PlatonOpacity.pressed : 1)
+            .scaleEffect(configuration.isPressed ? 0.98 : 1)
+            .animation(PlatonMotion.press, value: configuration.isPressed)
     }
 }
 
@@ -4940,6 +4982,8 @@ struct PlatonDangerButtonStyle: ButtonStyle {
             )
             .contentShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusM, style: .continuous))
             .opacity(configuration.isPressed ? PlatonOpacity.pressed : 1)
+            .scaleEffect(configuration.isPressed ? 0.98 : 1)
+            .animation(PlatonMotion.press, value: configuration.isPressed)
     }
 }
 
@@ -4950,6 +4994,7 @@ extension Button {
 /// A bar whose fill is value / top-of-range, plus one contrasting
 /// remainder segment. No range-band shading.
 struct PlatonBar: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     var value: Double
     var topOfRange: Double
     var fillColor: Color
@@ -4967,6 +5012,7 @@ struct PlatonBar: View {
             }
         }
         .frame(height: height)
+        .animation(PlatonMotion.spring(reduceMotion: reduceMotion), value: value)
     }
 }
 

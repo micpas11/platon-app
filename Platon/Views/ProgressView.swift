@@ -790,10 +790,12 @@ struct ProgressView: View {
         PlatonCard {
             VStack(alignment: .leading, spacing: 0) {
                 Button {
-                    if expanded {
-                        expandedCheckInIDs.remove(record.persistentModelID)
-                    } else {
-                        expandedCheckInIDs.insert(record.persistentModelID)
+                    withAnimation(PlatonMotion.spring) {
+                        if expanded {
+                            expandedCheckInIDs.remove(record.persistentModelID)
+                        } else {
+                            expandedCheckInIDs.insert(record.persistentModelID)
+                        }
                     }
                 } label: {
                     HStack(spacing: PlatonLayout.gap) {
@@ -827,7 +829,8 @@ struct ProgressView: View {
                                     .foregroundStyle(PlatonColor.faint)
                             }
                         }
-                        Image(systemName: expanded ? "chevron.up" : "chevron.down")
+                        Image(systemName: "chevron.down")
+                            .rotationEffect(.degrees(expanded ? 180 : 0))
                             .font(.system(size: PlatonLayout.glyphChevron, weight: .semibold))
                             .foregroundStyle(PlatonColor.faint)
                     }
@@ -1088,7 +1091,7 @@ struct ProgressView: View {
         PlatonCard {
             VStack(alignment: .leading, spacing: 0) {
                 Button {
-                    isExpanded.wrappedValue.toggle()
+                    withAnimation(PlatonMotion.spring) { isExpanded.wrappedValue.toggle() }
                 } label: {
                     HStack(spacing: PlatonLayout.gapRow) {
                         ZStack {
@@ -1154,6 +1157,7 @@ struct ProgressView: View {
                 if isExpanded.wrappedValue {
                     content()
                         .padding(.top, PlatonLayout.gap)
+                        .transition(.identity)
                 }
             }
         }

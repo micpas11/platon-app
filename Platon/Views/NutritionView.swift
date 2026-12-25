@@ -1097,7 +1097,7 @@ struct NutritionView: View {
         let day = Calendar.current.startOfDay(for: selectedDate)
         var meals = expandedMealsByDay[day] ?? []
         if meals.contains(meal) { meals.remove(meal) } else { meals.insert(meal) }
-        expandedMealsByDay[day] = meals
+        withAnimation(PlatonMotion.spring) { expandedMealsByDay[day] = meals }
         // Session memory stays bounded: drop days older than
         // two weeks behind the viewed day.
         if let cutoff = Calendar.current.date(byAdding: .day, value: -14, to: day) {
@@ -1152,7 +1152,8 @@ struct NutritionView: View {
                         // Patch 106 (F29): no priority on the
                         // chips — the meal name keeps its room.
                     }
-                    Image(systemName: isExpanded ? "chevron.up" : "chevron.down")
+                    Image(systemName: "chevron.down")
+                        .rotationEffect(.degrees(isExpanded ? 180 : 0))
                         .font(.system(size: PlatonLayout.glyphChevron, weight: .semibold))
                         .foregroundStyle(PlatonColor.faint)
                         // Patch 91.10: breathing room between the
@@ -1185,7 +1186,7 @@ struct NutritionView: View {
                 // as one full rectangle.
                 .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(PlatonPressOpacityStyle())
             .padding(.vertical, 5)
             // Patch 120 (N-13): the header tap target is 54pt
             // total (5pt vertical padding included) — the
@@ -1213,6 +1214,7 @@ struct NutritionView: View {
             // actually collapsed. Expanding brings it back.
             if isExpanded, mealEntries.isEmpty, !previousEntries.isEmpty {
                 repeatMealRow(meal, previousEntries: previousEntries, dayLabel: previousDayLabel)
+                    .transition(.identity)
             }
             // Patch 415: expanded-but-empty with a repeat pill
             // shows the pill alone — no empty block under it.
@@ -1301,8 +1303,10 @@ struct NutritionView: View {
                 }
                 .padding(.top, 2)
                 .padding(.bottom, PlatonLayout.gap)
+                .transition(.identity)
             }
         }
+        .clipped()
         // Patch 267: a collapsed (or empty) meal section is a
         // drop target — highlighted while hovered — so a food
         // can move Breakfast -> Lunch without expanding Lunch
@@ -1360,7 +1364,7 @@ struct NutritionView: View {
         let calories = previousEntries.reduce(0) { $0 + $1.calories }
         let itemWord = previousEntries.count == 1 ? "item" : "items"
         return Button {
-            repeatMeal(meal)
+            withAnimation(PlatonMotion.spring) { repeatMeal(meal) }
         } label: {
             HStack(spacing: PlatonLayout.gapRow) {
                 Image(systemName: "arrow.counterclockwise")
@@ -1385,7 +1389,7 @@ struct NutritionView: View {
             )
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PlatonPressOpacityStyle())
         .padding(.top, 2)
         .padding(.bottom, PlatonLayout.gap)
         .accessibilityLabel(
@@ -2157,7 +2161,8 @@ private struct CopyMealsPage: View {
                 Button {
                     toggleExpanded(meal)
                 } label: {
-                    Image(systemName: isExpanded ? "chevron.up" : "chevron.down")
+                    Image(systemName: "chevron.down")
+                        .rotationEffect(.degrees(isExpanded ? 180 : 0))
                         .font(.system(size: PlatonLayout.glyphChevron, weight: .semibold))
                         .foregroundStyle(PlatonColor.faint)
                         .frame(width: 32, height: 32)
