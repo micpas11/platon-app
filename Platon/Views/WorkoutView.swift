@@ -346,6 +346,16 @@ struct WorkoutView: View {
     /// Day whose assignments the tap-to-swap reorder panel (W-08)
     /// swaps with. Set together with `showReorder` from the menu.
     @State private var reorderDay: WeekDayPlan?
+    /// Patch 529 (mockup B): long-press drag reorder on the
+    /// Schedule itself. Non-nil = reorder mode, holding the
+    /// DRAFT assignments (dates fixed, workouts trade days);
+    /// nothing persists until the floating Done commits it
+    /// as this-week-only date overrides.
+    @State private var scheduleReorderDraft: [WeekDayPlan]?
+    /// Patch 529: draft held while the recorded-day
+    /// confirmation is up (mockup B path; the drag page
+    /// confirms inside itself).
+    @State private var pendingScheduleReorderDraft: [WeekDayPlan]?
 
     private var profile: Profile? { profiles.first }
 
@@ -470,11 +480,11 @@ struct WorkoutView: View {
                         .accessibilityLabel("Schedule options")
                     }
 
-                    if profile?.mesocycleEnabled == true, let profile {
+                    if scheduleReorderDraft == nil, profile?.mesocycleEnabled == true, let profile {
                         mesocycleBlock(profile: profile)
                     }
 
-                    if activeProgram == nil {
+                    if scheduleReorderDraft == nil, activeProgram == nil {
                         // Patch 206 (F165): the shared `PlatonCard`
                         // (was the bespoke `.pgm-setup` surface).
                         // Title title3 bold; subtitle sub medium
@@ -527,13 +537,33 @@ struct WorkoutView: View {
                         let weekPRCounts = weekPRCounts(
                             sessions: scheduleData.values.compactMap(\.session),
                             allSessions: sessions)
-                        ForEach(weekPlans) { plan in
-                            let dayData = scheduleData[plan.date.dayStart]
-                            dayRow(plan, data: dayData,
-                                   prCount: dayData?.session.map { weekPRCounts[$0.persistentModelID] ?? 0 } ?? 0)
+                        if scheduleReorderDraft != nil {
+                            // Patch 529 (mockup B): the Schedule
+                            // itself becomes the drag list —
+                            // same rows as the drag page,
+                            // floating Done below commits.
+                            Text("Drag a workout onto the day you want it. This week only.")
+                                .font(.system(size: PlatonType.sub, weight: .medium))
+                                .foregroundStyle(PlatonColor.muted)
+                            ReorderDragList(
+                                plans: Binding(
+                                    get: { scheduleReorderDraft ?? weekPlans },
+                                    set: { scheduleReorderDraft = $0 }
+                                ),
+                                statusText: { plan in
+                                    reorderStatusText(for: plan, data: scheduleData[plan.date.dayStart])
+                                }
+                            )
+                        } else {
+                            ForEach(weekPlans) { plan in
+                                let dayData = scheduleData[plan.date.dayStart]
+                                dayRow(plan, data: dayData,
+                                       prCount: dayData?.session.map { weekPRCounts[$0.persistentModelID] ?? 0 } ?? 0)
+                            }
                         }
                     }
 
+                    if scheduleReorderDraft == nil {
                     // Reference bottom card (Patch 41): the SAME
                     // exercise-library destination as the old plain
                     // button, with the count computed from the
@@ -573,6 +603,7 @@ struct WorkoutView: View {
                                     .foregroundStyle(PlatonColor.faint)
                             }
                         }
+                    }
                     }
                     .buttonStyle(PlatonPressOpacityStyle())
                 }
@@ -994,23 +1025,26 @@ struct WorkoutView: View {
             }
             .navigationDestination(isPresented: $showReorder) {
                 if let day = reorderDay {
-                    // Patch 295: the parent performs the swap
-                    // (plan + day-only names move together;
-                    // recorded sessions stay on their dates).
+                    // Patch 529: the drag page drafts the
+                    // whole week; Done commits it here as
+                    // this-week-only overrides (recorded
+                    // sessions stay on their dates).
+                    let reorderData = scheduleDayData
                     ReorderSheet(
                         plans: weekPlans,
                         sourceDay: day,
-                        recordedPlanIds: Set(weekPlans.filter { plan in
-                            sessions.contains { $0.date.isSameDay(as: plan.date) && $0.isAccessoryWorkout != true && !$0.exercises.isEmpty }
-                        }.map(\.id))
-                    ) { other in
-                        swapReorderAssignments(source: day, other: other)
+                        recordedPlanIds: recordedReorderPlanIds,
+                        statusText: { plan in
+                            reorderStatusText(for: plan, data: reorderData[plan.date.dayStart])
+                        }
+                    ) { draft in
+                        commitReorderDraft(draft)
                     }
                 }
             }
             .onChange(of: showReorder) { _, isShowing in
-                // Collapse the day on return (P-05). The swap
-                // itself persists in `swapReorderAssignments`.
+                // Collapse the day on return (P-05). Done
+                // itself persists in `commitReorderDraft`.
                 if !isShowing { expandedDay = nil }
             }
             .onChange(of: swapDay?.id) { _, newId in
@@ -1090,6 +1124,10 @@ struct WorkoutView: View {
             // the 99.9 preview kebab).
             .overlayPreferenceValue(DayMenuAnchorKey.self) { anchors in dayMenuOverlay(anchors: anchors) }
             .overlayPreferenceValue(HeaderMenuAnchorKey.self) { anchors in headerMenuOverlay(anchors: anchors) }
+            // Patch 529 (mockup B): floating Done while
+            // long-press reorder mode is up, plus its
+            // recorded-day confirmation.
+            .overlay { scheduleReorderOverlay }
             // Patch 270: the resume bar moved to MainTabView
             // as the floating return-to-workout bar (every
             // tab, above the tab bar); this tab no longer
@@ -1288,7 +1326,29 @@ struct WorkoutView: View {
             // this date only, and turns a rest day into a
             // training day for this date only. The repeating
             // template is untouched.
-            let dayOnlyName = dayNames.first { $0.date.isSameDay(as: date) }?.name
+            let dayNameRecord = dayNames.first { $0.date.isSameDay(as: date) }
+            let dayOnlyName = dayNameRecord?.name
+            // Patch 529: a replaces-template record is the
+            // date's whole assignment (drag reorder, this
+            // week only) — template name/rest/exercises are
+            // ignored for this date, and the date's
+            // day-only rows are its exercises, in plan
+            // order. Next week has no such record, so the
+            // program stands as written.
+            if let dayNameRecord, dayNameRecord.replacesTemplate == true {
+                // planIndex is the written order; rows
+                // without one keep insertion order after.
+                let ordered = dayOnlyPairs.filter { $0.planIndex != nil }
+                    .sorted { ($0.planIndex ?? 0) < ($1.planIndex ?? 0) }
+                    .map(\.row)
+                    + dayOnlyPairs.filter { $0.planIndex == nil }.map(\.row)
+                return WeekDayPlan(
+                    date: date,
+                    workoutName: dayNameRecord.name,
+                    isRest: dayNameRecord.isRestOverride ?? false,
+                    exercises: ordered
+                )
+            }
             if let day = activeProgram?.day(forWeekday: weekday) {
                 return WeekDayPlan(
                     date: date,
@@ -1399,7 +1459,7 @@ struct WorkoutView: View {
     /// rebuilt week already stands, so a caller must not
     /// roll it back.
     @discardableResult
-    private func savePlanEdits(ignoringDayOnlyNameFor forcedDate: Date? = nil) -> Bool {
+    private func savePlanEdits(ignoringDayOnlyNameFor forcedDate: Date? = nil, skippingDates: Set<Date> = []) -> Bool {
         guard let program = activeProgram else { return true }
         guard activeProgram?.persistentModelID == builtForProgramID else {
             builtWeekStart = nil
@@ -1408,6 +1468,18 @@ struct WorkoutView: View {
         }
         var days = program.days
         for plan in weekPlans {
+            // Patch 529: a replaces-template date (drag
+            // reorder, this week only) never writes the
+            // repeating template — name, rest and exercises
+            // all belong to the date override, so an
+            // unrelated schedule edit cannot make the
+            // one-week move permanent.
+            if skippingDates.contains(Calendar.current.startOfDay(for: plan.date))
+                || dayNames.contains(where: {
+                    $0.date.isSameDay(as: plan.date) && $0.replacesTemplate == true
+                }) {
+                continue
+            }
             let weekday = Calendar.current.component(.weekday, from: plan.date)
             // Patch 99.11: day-only rows never reach the
             // template — only the repeating rows are written
@@ -2017,38 +2089,200 @@ struct WorkoutView: View {
             date: date)
     }
 
-    /// Patch 295: schedule reorder swap. The two days'
-    /// assignments AND their day-only names trade places, so
-    /// a rebuild cannot resurrect the old name on either
-    /// date (the divergence the audit found). Recorded
-    /// sessions stay on the dates they were performed —
-    /// history never moves — which the sheet confirms when
-    /// either day has one. Save failure rolls the week back.
-    private func swapReorderAssignments(source: WeekDayPlan, other: WeekDayPlan) {
-        guard let sourceIndex = weekPlans.firstIndex(where: { $0.id == source.id }),
-              let otherIndex = weekPlans.firstIndex(where: { $0.id == other.id }),
-              sourceIndex != otherIndex else { return }
-        let beforePlans = weekPlans
-        let sourceAssignment = (weekPlans[sourceIndex].workoutName, weekPlans[sourceIndex].isRest, weekPlans[sourceIndex].exercises)
-        weekPlans[sourceIndex].workoutName = weekPlans[otherIndex].workoutName
-        weekPlans[sourceIndex].isRest = weekPlans[otherIndex].isRest
-        weekPlans[sourceIndex].exercises = weekPlans[otherIndex].exercises
-        weekPlans[otherIndex].workoutName = sourceAssignment.0
-        weekPlans[otherIndex].isRest = sourceAssignment.1
-        weekPlans[otherIndex].exercises = sourceAssignment.2
-        // Day-only names follow the workout, not the date.
-        let calendar = Calendar.current
-        let sourceStart = calendar.startOfDay(for: source.date)
-        let otherStart = calendar.startOfDay(for: other.date)
-        for record in dayNames {
-            let recordStart = calendar.startOfDay(for: record.date)
-            if recordStart == sourceStart {
-                record.date = otherStart
-            } else if recordStart == otherStart {
-                record.date = sourceStart
+    /// Patch 529: days carrying a recorded workout, for
+    /// the reorder confirmation (either drag surface).
+    private var recordedReorderPlanIds: Set<UUID> {
+        Set(weekPlans.filter { plan in
+            sessions.contains { $0.date.isSameDay(as: plan.date) && $0.isAccessoryWorkout != true && !$0.exercises.isEmpty }
+        }.map(\.id))
+    }
+
+    /// Patch 529: the drag rows' status line (mockups A/B):
+    /// "Complete · 9 exercises", "Today · 6 exercises",
+    /// "Missed · 8 exercises", "6 exercises", "Rest day".
+    /// Status follows the DATE (recorded history stays put
+    /// while assignments trade days); the count follows the
+    /// draft assignment on that date.
+    private func reorderStatusText(
+        for plan: WeekDayPlan,
+        data: (session: WorkoutSession?, activities: [ActivityLog])?
+    ) -> String {
+        if plan.isRest { return "Rest day" }
+        let count = plan.exercises.count
+        let countText = count == 1 ? "1 exercise" : "\(count) exercises"
+        let isCompleted = (data?.session.map { !$0.exercises.isEmpty } ?? false)
+            || (data?.activities.contains { $0.kind == .fullWorkout } ?? false)
+        if isCompleted { return "Complete · \(countText)" }
+        if Calendar.current.isDateInToday(plan.date) { return "Today · \(countText)" }
+        if Calendar.current.startOfDay(for: plan.date) < Calendar.current.startOfDay(for: Date()) {
+            return "Missed · \(countText)"
+        }
+        return countText
+    }
+
+    /// Patch 529: whether two assignments are the same
+    /// workout (name, rest, and exercise rows by content —
+    /// row ids and day-only flags are storage, not identity).
+    private func sameAssignment(_ a: WeekDayPlan, _ b: WeekDayPlan) -> Bool {
+        guard a.workoutName == b.workoutName, a.isRest == b.isRest,
+              a.exercises.count == b.exercises.count else { return false }
+        for (x, y) in zip(a.exercises, b.exercises) {
+            if x.exerciseId != y.exerciseId || x.sets != y.sets
+                || x.repRangeLower != y.repRangeLower
+                || x.repRangeUpper != y.repRangeUpper
+                || x.note != y.note
+                || x.isSupersetWithNext != y.isSupersetWithNext {
+                return false
             }
         }
-        persistPlanMutation(before: beforePlans)
+        return true
+    }
+
+    /// Patch 529: commit a drag-reorder draft (either
+    /// surface) as THIS-WEEK-ONLY date overrides. Changed
+    /// dates get a replaces-template `DayPlanName` record
+    /// plus their exercises as day-only rows; the repeating
+    /// program template is never written, so next week the
+    /// program stands as written. (The pre-529 tap-to-swap
+    /// wrote the template through `savePlanEdits`, making
+    /// the move every-week — Michael picked this week
+    /// only, Dec 26, 2026.) Recorded sessions stay on the
+    /// dates they were performed; the caller confirms first
+    /// when a changed date has one. Save failure rolls the
+    /// week and the override records back.
+    @discardableResult
+    private func commitReorderDraft(_ draft: [WeekDayPlan]) -> Bool {
+        guard draft.count == weekPlans.count else { return false }
+        let changedIndices = weekPlans.indices.filter {
+            !sameAssignment(weekPlans[$0], draft[$0])
+        }
+        guard !changedIndices.isEmpty else { return true }
+        let calendar = Calendar.current
+        let beforePlans = weekPlans
+        // Snapshot the override/name records being replaced,
+        // for rollback.
+        var beforeRecords: [(date: Date, name: String, isRestOverride: Bool?, replacesTemplate: Bool?)] = []
+        for index in changedIndices {
+            let dayStart = calendar.startOfDay(for: weekPlans[index].date)
+            for record in dayNames where calendar.startOfDay(for: record.date) == dayStart {
+                beforeRecords.append((dayStart, record.name, record.isRestOverride, record.replacesTemplate))
+            }
+        }
+        var nextPlans = weekPlans
+        for index in changedIndices {
+            let dayStart = calendar.startOfDay(for: weekPlans[index].date)
+            for record in dayNames where calendar.startOfDay(for: record.date) == dayStart {
+                modelContext.delete(record)
+            }
+            modelContext.insert(DayPlanName(
+                date: dayStart,
+                name: draft[index].workoutName,
+                isRestOverride: draft[index].isRest,
+                replacesTemplate: true
+            ))
+            nextPlans[index].workoutName = draft[index].workoutName
+            nextPlans[index].isRest = draft[index].isRest
+            // Fresh row ids: the copied rows are this date's
+            // own, never the template rows they came from.
+            nextPlans[index].exercises = draft[index].exercises.map { row in
+                var copy = row
+                copy.id = UUID()
+                copy.isDayOnly = true
+                return copy
+            }
+        }
+        weekPlans = nextPlans
+        // savePlanEdits skips the changed dates outright
+        // (the dayNames query may lag the insert above);
+        // syncDayOnlyAdditions writes the changed dates'
+        // exercises as day-only rows.
+        let changedDayStarts = Set(changedIndices.map {
+            calendar.startOfDay(for: beforePlans[$0].date)
+        })
+        let savedPlan = savePlanEdits(skippingDates: changedDayStarts)
+        let savedDayOnly = syncDayOnlyAdditions()
+        if !savedPlan || !savedDayOnly {
+            weekPlans = beforePlans
+            for index in changedIndices {
+                let dayStart = calendar.startOfDay(for: beforePlans[index].date)
+                for record in dayNames where calendar.startOfDay(for: record.date) == dayStart {
+                    modelContext.delete(record)
+                }
+            }
+            for snapshot in beforeRecords {
+                modelContext.insert(DayPlanName(
+                    date: snapshot.date,
+                    name: snapshot.name,
+                    isRestOverride: snapshot.isRestOverride,
+                    replacesTemplate: snapshot.replacesTemplate
+                ))
+            }
+            savePlanEdits(skippingDates: changedDayStarts)
+            syncDayOnlyAdditions()
+            return false
+        }
+        return true
+    }
+
+    /// Patch 529 (mockup B): floating Done + recorded-day
+    /// confirmation for long-press reorder on the Schedule.
+    @ViewBuilder
+    private var scheduleReorderOverlay: some View {
+        if let draft = pendingScheduleReorderDraft {
+            PlatonPopDialog(title: "Swap these days?", onClose: { pendingScheduleReorderDraft = nil }) {
+                VStack(alignment: .leading, spacing: 0) {
+                    Text("The scheduled workouts swap days, this week only. A workout already recorded stays on the day it was performed — so a completed day will show its recorded workout under the other day's plan. Nothing recorded is deleted.")
+                        .font(.system(size: PlatonType.body))
+                        .lineSpacing(16 * 0.55)
+                        .padding(.top, 8)
+                    Button("Swap days") {
+                        pendingScheduleReorderDraft = nil
+                        if commitReorderDraft(draft) {
+                            scheduleReorderDraft = nil
+                            expandedDay = nil
+                        }
+                    }
+                    .platonPopStart()
+                    .padding(.top, 11)
+                    Button("Cancel") { pendingScheduleReorderDraft = nil }
+                        .font(.system(size: PlatonType.sub, weight: .semibold))
+                        .foregroundStyle(PlatonColor.text)
+                        .padding(PlatonLayout.dialogButtonPad)
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                        .overlay(RoundedRectangle(cornerRadius: PlatonLayout.radiusM, style: .continuous).stroke(PlatonColor.line, lineWidth: 1))
+                        .padding(.top, 11)
+                }
+            }
+        } else if scheduleReorderDraft != nil {
+            VStack {
+                Spacer()
+                Button("Done") { finishScheduleReorder() }
+                    .font(.system(size: PlatonType.body, weight: .semibold))
+                    .foregroundStyle(.white)
+                    .frame(minWidth: 120, minHeight: 48)
+                    .background(PlatonColor.accent)
+                    .clipShape(Capsule())
+                    .buttonStyle(PlatonPressOpacityStyle())
+                    .accessibilityLabel("Done reordering")
+            }
+            .padding(.bottom, PlatonLayout.bottomClearance)
+        }
+    }
+
+    /// Patch 529 (mockup B): Done commits the draft —
+    /// confirming first when a changed date carries a
+    /// recorded workout, exactly like the drag page.
+    private func finishScheduleReorder() {
+        guard let draft = scheduleReorderDraft else { return }
+        let changed = weekPlans.indices.filter {
+            draft.indices.contains($0) && !sameAssignment(weekPlans[$0], draft[$0])
+        }
+        if changed.contains(where: { recordedReorderPlanIds.contains(weekPlans[$0].id) }) {
+            pendingScheduleReorderDraft = draft
+        } else if commitReorderDraft(draft) {
+            scheduleReorderDraft = nil
+            expandedDay = nil
+        }
     }
 
     /// Patch 295: the full cost of Delete Workout.
@@ -2094,6 +2328,41 @@ struct WorkoutView: View {
     /// the deleted workout.
     private func deleteWorkout(for plan: WeekDayPlan) {
         guard let index = weekPlans.firstIndex(where: { $0.id == plan.id }) else { return }
+        // Patch 529: deleting on a this-week-only override
+        // date makes THAT DATE a rest day — the repeating
+        // template (and next week) is untouched. Recorded
+        // sessions that day delete, as confirmed; accessory
+        // sessions and activities stay.
+        if dayNames.contains(where: {
+            $0.date.isSameDay(as: plan.date) && $0.replacesTemplate == true
+        }) {
+            let beforePlans = weekPlans
+            let beforeSnapshotJSON = inProgressWorkoutJSON
+            for recorded in sessions where recorded.date.isSameDay(as: plan.date) && recorded.isAccessoryWorkout != true {
+                modelContext.delete(recorded)
+            }
+            weekPlans[index].workoutName = ""
+            weekPlans[index].isRest = true
+            weekPlans[index].exercises = []
+            let dayStart = Calendar.current.startOfDay(for: plan.date)
+            for record in dayNames where Calendar.current.startOfDay(for: record.date) == dayStart {
+                record.name = ""
+                record.isRestOverride = true
+                record.replacesTemplate = true
+            }
+            if let snapshot = inProgressSnapshot, snapshot.date.isSameDay(as: plan.date), !snapshot.isAccessory {
+                inProgressWorkoutJSON = ""
+            }
+            let savedPlan = savePlanEdits(skippingDates: [dayStart])
+            let savedDayOnly = syncDayOnlyAdditions()
+            if !savedPlan || !savedDayOnly {
+                weekPlans = beforePlans
+                inProgressWorkoutJSON = beforeSnapshotJSON
+                savePlanEdits(skippingDates: [dayStart])
+                syncDayOnlyAdditions()
+            }
+            return
+        }
         // Patch 295: snapshot for save-failure rollback.
         let beforePlans = weekPlans
         let beforeSnapshotJSON = inProgressWorkoutJSON
@@ -3146,6 +3415,21 @@ struct WorkoutView: View {
                 }
             }
         }
+        // Patch 529 (mockup B): long-press a collapsed day
+        // card to enter drag reorder on the Schedule itself.
+        // The menu page (mockup A) teaches it exists; this is
+        // the shortcut. Expanded cards keep their actions —
+        // collapse first. Nothing persists until Done.
+        .onLongPressGesture(minimumDuration: 0.45) {
+            guard !isExpanded, scheduleReorderDraft == nil else { return }
+            UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+            withAnimation(PlatonMotion.spring) {
+                menuDayPlan = nil
+                showHeaderMenu = false
+                expandedDay = nil
+                scheduleReorderDraft = weekPlans
+            }
+        }
         // PUSHED (Patch 28): SwapDaySheet is defined in this file
         // with no own NavigationStack anymore, so it pushes onto
         // the tab's single NavigationStack. UN-4(e): the
@@ -3158,7 +3442,42 @@ struct WorkoutView: View {
                 plans: weekPlans,
                 recordedWorkoutCount: sessions.filter { $0.date.isSameDay(as: plan.date) && $0.isAccessoryWorkout != true && !$0.exercises.isEmpty }.count
             ) { newName in
-                if let index = weekPlans.firstIndex(where: { $0.id == plan.id }) {
+                // Patch 529: swapping INTO a this-week-only
+                // override date replaces the override, never
+                // the template — the swapped-in workout
+                // becomes that date's assignment (recorded
+                // sessions that day delete, as the sheet
+                // confirmed; accessory sessions stay).
+                if dayNames.contains(where: {
+                    $0.date.isSameDay(as: plan.date) && $0.replacesTemplate == true
+                }), let index = weekPlans.firstIndex(where: { $0.id == plan.id }),
+                   let targetDay = activeProgram?.days.first(where: { $0.workoutName == newName }) {
+                    let beforePlans = weekPlans
+                    for recorded in sessions where recorded.date.isSameDay(as: plan.date) && recorded.isAccessoryWorkout != true {
+                        modelContext.delete(recorded)
+                    }
+                    weekPlans[index].workoutName = newName
+                    weekPlans[index].isRest = false
+                    weekPlans[index].exercises = targetDay.exercises.map { row in
+                        var copy = row
+                        copy.id = UUID()
+                        copy.isDayOnly = true
+                        return copy
+                    }
+                    let dayStart = Calendar.current.startOfDay(for: plan.date)
+                    for record in dayNames where Calendar.current.startOfDay(for: record.date) == dayStart {
+                        record.name = newName
+                        record.isRestOverride = false
+                        record.replacesTemplate = true
+                    }
+                    let savedPlan = savePlanEdits(skippingDates: [dayStart])
+                    let savedDayOnly = syncDayOnlyAdditions()
+                    if !savedPlan || !savedDayOnly {
+                        weekPlans = beforePlans
+                        savePlanEdits(skippingDates: [dayStart])
+                        syncDayOnlyAdditions()
+                    }
+                } else if let index = weekPlans.firstIndex(where: { $0.id == plan.id }) {
                     // Reference `buildWkSwap` deletes the day's
                     // `_session`/`_finished` on swap: the recorded
                     // session is deleted too (its exercises belong
@@ -3997,73 +4316,103 @@ func wkDayLabelString(for date: Date) -> String {
 /// mapping.) Sessions and completion stay with their dates.
 private struct ReorderSheet: View {
     var plans: [WeekDayPlan]
-    /// The day whose workout is being moved (W-08): the panel
-    /// lists every OTHER day; tapping one swaps the two days'
-    /// assignments and the panel closes.
+    /// The day the menu was opened from. The drag page shows
+    /// the whole week (mockup A), so this only seeds nothing
+    /// — kept so both menu entries land on the same page.
     var sourceDay: WeekDayPlan
-    /// Patch 295: days carrying a recorded workout — swapping
-    /// with one confirms first (the plan moves; the recorded
-    /// workout stays on its date).
+    /// Patch 295: days carrying a recorded workout — Done
+    /// confirms first when a changed date has one (the plan
+    /// moves; the recorded workout stays on its date).
     var recordedPlanIds: Set<UUID> = []
-    var onSwap: (WeekDayPlan) -> Void = { _ in }
+    var statusText: (WeekDayPlan) -> String = { _ in "" }
+    /// Patch 529: Done commits the whole draft as
+    /// this-week-only overrides; Back discards it.
+    var onCommit: ([WeekDayPlan]) -> Void = { _ in }
     @Environment(\.dismiss) private var dismiss
-    @State private var pendingOther: WeekDayPlan?
+    @State private var draft: [WeekDayPlan]
+    @State private var showRecordedConfirm = false
+
+    init(
+        plans: [WeekDayPlan],
+        sourceDay: WeekDayPlan,
+        recordedPlanIds: Set<UUID> = [],
+        statusText: @escaping (WeekDayPlan) -> String = { _ in "" },
+        onCommit: @escaping ([WeekDayPlan]) -> Void = { _ in }
+    ) {
+        self.plans = plans
+        self.sourceDay = sourceDay
+        self.recordedPlanIds = recordedPlanIds
+        self.statusText = statusText
+        self.onCommit = onCommit
+        _draft = State(initialValue: plans)
+    }
+
+    private var changedIndices: [Int] {
+        plans.indices.filter { index in
+            draft.indices.contains(index)
+                && (draft[index].workoutName != plans[index].workoutName
+                    || draft[index].isRest != plans[index].isRest
+                    || draft[index].exercises.map(\.exerciseId) != plans[index].exercises.map(\.exerciseId))
+        }
+    }
+
+    private func finish() {
+        if changedIndices.contains(where: { recordedPlanIds.contains(plans[$0].id) }) {
+            showRecordedConfirm = true
+        } else {
+            onCommit(draft)
+            dismiss()
+        }
+    }
 
     // Pushed page: no own NavigationStack — the caller pushes
     // this onto the tab's single NavigationStack, with the
-    // shared pushed-page chrome. Tap-to-swap panel (W-08):
-    // reference `buildWkReorder` — the note plus `.wk-opt` rows
-    // (short day label + workout name), no drag handles, no
-    // Done/EditButton. Sessions stay with their dates (the
-    // reference swaps `_session`/`_finished` with the workout;
-    // native sessions are date-bound, so only the assignments
-    // move — FLAG, see report).
+    // shared pushed-page chrome. Patch 529 (mockup A): the
+    // whole week with ≡ drag handles; drag a workout onto
+    // another day and they trade places, Done commits this
+    // week only, Back discards. Sessions stay with their
+    // dates.
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: PlatonLayout.gapRow) {
-                Text("Pick a day — this workout swaps places with the one scheduled there.")
+                Text("Drag a workout onto the day you want it. This week only.")
                     .font(.system(size: PlatonType.sub, weight: .medium))
                     .foregroundStyle(PlatonColor.muted)
                     .lineSpacing(3)
                     .padding(.top, 8)
                     .padding(.bottom, 6)
-                ForEach(plans.filter { $0.id != sourceDay.id }) { other in
-                    WkOptRow(
-                        title: wkDayLabelString(for: other.date),
-                        description: other.workoutName.isEmpty
-                            ? (other.isRest ? "Rest day" : "No workout")
-                            : other.workoutName
-                    ) {
-                        if recordedPlanIds.contains(sourceDay.id) || recordedPlanIds.contains(other.id) {
-                            pendingOther = other
-                        } else {
-                            onSwap(other)
-                            dismiss()
-                        }
-                    }
-                }
+                ReorderDragList(plans: $draft, statusText: statusText)
             }
             .padding(PlatonLayout.margin)
             .padding(.bottom, PlatonLayout.bottomClearance)
         }
-        .platonSheetTopChrome(title: "Reorder workouts")
+        .platonSheetTopChrome(title: "Reorder workouts") {
+            Button("Done") { finish() }
+                .font(.system(size: PlatonType.body, weight: .semibold))
+                .foregroundStyle(.white)
+                .frame(minWidth: 72, minHeight: 36)
+                .background(PlatonColor.accent)
+                .clipShape(Capsule())
+                .buttonStyle(PlatonPressOpacityStyle())
+                .accessibilityLabel("Done reordering")
+        }
         // Patch 295: recorded-day confirmation.
         .overlay {
-            if let other = pendingOther {
-                PlatonPopDialog(title: "Swap these days?", onClose: { pendingOther = nil }) {
+            if showRecordedConfirm {
+                PlatonPopDialog(title: "Swap these days?", onClose: { showRecordedConfirm = false }) {
                     VStack(alignment: .leading, spacing: 0) {
-                        Text("The scheduled workouts swap days. A workout already recorded stays on the day it was performed — so a completed day will show its recorded workout under the other day's plan. Nothing recorded is deleted.")
+                        Text("The scheduled workouts swap days, this week only. A workout already recorded stays on the day it was performed — so a completed day will show its recorded workout under the other day's plan. Nothing recorded is deleted.")
                             .font(.system(size: PlatonType.body))
                             .lineSpacing(16 * 0.55)
                             .padding(.top, 8)
                         Button("Swap days") {
-                            pendingOther = nil
-                            onSwap(other)
+                            showRecordedConfirm = false
+                            onCommit(draft)
                             dismiss()
                         }
                         .platonPopStart()
                         .padding(.top, 11)
-                        Button("Cancel") { pendingOther = nil }
+                        Button("Cancel") { showRecordedConfirm = false }
                             .font(.system(size: PlatonType.sub, weight: .semibold))
                             .foregroundStyle(PlatonColor.text)
                             .padding(PlatonLayout.dialogButtonPad)
@@ -4074,6 +4423,166 @@ private struct ReorderSheet: View {
                 }
             }
         }
+    }
+}
+
+/// Patch 529: the shared drag list for both reorder
+/// surfaces — mockup A (drag page from the ⋯ menu) and
+/// mockup B (long-press on the Schedule). Dates are fixed
+/// slots; dragging a row by its ≡ handle onto another day
+/// trades the two assignments in the draft. Nothing here
+/// persists: Done on either surface commits, Back / the
+/// recorded-day Cancel leaves the week untouched.
+private struct ReorderDragList: View {
+    @Binding var plans: [WeekDayPlan]
+    var statusText: (WeekDayPlan) -> String
+    @State private var draggingID: UUID?
+    @State private var dragOffsetY: CGFloat = 0
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private let rowHeight: CGFloat = 72
+    private var rowStride: CGFloat { rowHeight + PlatonLayout.gapRow }
+
+    private var draggingIndex: Int? {
+        guard let draggingID else { return nil }
+        return plans.firstIndex { $0.id == draggingID }
+    }
+
+    private var targetIndex: Int? {
+        guard let draggingIndex else { return nil }
+        let steps = Int((dragOffsetY / rowStride).rounded())
+        return min(max(draggingIndex + steps, 0), plans.count - 1)
+    }
+
+    var body: some View {
+        VStack(spacing: PlatonLayout.gapRow) {
+            ForEach(plans.indices, id: \.self) { index in
+                dragRow(index: index)
+            }
+        }
+    }
+
+    private func dragRow(index: Int) -> some View {
+        let plan = plans[index]
+        let isDragging = draggingID == plan.id
+        let isTarget = draggingID != nil && !isDragging && targetIndex == index
+        let isToday = Calendar.current.isDateInToday(plan.date)
+        let name = !plan.workoutName.isEmpty
+            ? scheduleDisplayName(plan.workoutName)
+            : (plan.isRest ? "Rest" : "Workout")
+        return HStack(spacing: PlatonLayout.gap) {
+            Text(plan.date.formatted(.dateTime.weekday(.abbreviated)).uppercased())
+                .lineLimit(1)
+                .font(.system(size: PlatonType.footnote, weight: .bold))
+                .tracking(PlatonType.trackingEyebrow)
+                .foregroundStyle(isToday ? PlatonColor.accent : PlatonColor.text)
+                .frame(width: 40)
+            PlatonCard(density: .row, minHeight: rowHeight - PlatonLayout.rowPadV * 2) {
+                HStack(spacing: 11) {
+                    ZStack {
+                        RoundedRectangle(cornerRadius: PlatonLayout.radiusM, style: .continuous)
+                            .fill(plan.isRest ? PlatonColor.surfaceSecondary : PlatonColor.linkSoft)
+                            .frame(width: 40, height: 40)
+                            .overlay(
+                                RoundedRectangle(cornerRadius: PlatonLayout.radiusM, style: .continuous)
+                                    .stroke(PlatonColor.glassLine, lineWidth: 1)
+                            )
+                        Image(systemName: plan.isRest ? "circle" : "line.3.horizontal")
+                            .font(.system(size: PlatonType.body, weight: .bold))
+                            .foregroundStyle(plan.isRest ? PlatonColor.faint : PlatonColor.accent)
+                    }
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(name)
+                            .font(.system(size: PlatonType.body, weight: .semibold))
+                            .tracking(PlatonType.trackingRow)
+                            .foregroundStyle(plan.isRest ? PlatonColor.muted : PlatonColor.text)
+                            .lineLimit(1)
+                        Text(statusText(plan))
+                            .font(.system(size: PlatonType.sub, weight: .medium))
+                            .foregroundStyle(statusColor(plan))
+                            .lineLimit(1)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    // The ≡ handle (Michael's pick, Dec 26,
+                    // 2026): three lines, 44pt thumb target,
+                    // drag starts here only so scrolling the
+                    // page from anywhere else still scrolls.
+                    Image(systemName: "line.3.horizontal")
+                        .font(.system(size: PlatonType.title3, weight: .semibold))
+                        .foregroundStyle(PlatonColor.muted)
+                        .frame(width: PlatonLayout.hitTarget, height: PlatonLayout.hitTarget)
+                        .contentShape(Rectangle())
+                        .highPriorityGesture(dragGesture(index: index))
+                        .accessibilityLabel("Drag \(name) to another day")
+                }
+            }
+            .overlay {
+                if isDragging || isTarget {
+                    RoundedRectangle(cornerRadius: PlatonLayout.radiusRow, style: .continuous)
+                        .stroke(PlatonColor.accent, lineWidth: 2)
+                }
+            }
+            // Only the card lifts and follows the finger;
+            // the weekday label stays with its date slot.
+            .offset(y: isDragging ? dragOffsetY : 0)
+            .scaleEffect(isDragging && !reduceMotion ? 1.02 : 1)
+        }
+        .frame(height: rowHeight)
+        .zIndex(isDragging ? 1 : 0)
+        .accessibilityActions {
+            Button("Move \(name) up a day") { step(index: index, direction: -1) }
+            Button("Move \(name) down a day") { step(index: index, direction: 1) }
+        }
+    }
+
+    private func statusColor(_ plan: WeekDayPlan) -> Color {
+        let status = statusText(plan)
+        if status.hasPrefix("Complete") { return PlatonColor.volt }
+        if status.hasPrefix("Missed") { return PlatonColor.deleteFill }
+        return PlatonColor.muted
+    }
+
+    private func dragGesture(index: Int) -> some Gesture {
+        DragGesture(minimumDistance: 4)
+            .onChanged { value in
+                if draggingID == nil {
+                    draggingID = plans[index].id
+                    UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+                }
+                dragOffsetY = value.translation.height
+            }
+            .onEnded { _ in
+                let source = draggingIndex
+                let target = targetIndex
+                withAnimation(PlatonMotion.spring(reduceMotion: reduceMotion)) {
+                    if let source, let target, source != target {
+                        swapAssignments(source, target)
+                    }
+                    draggingID = nil
+                    dragOffsetY = 0
+                }
+            }
+    }
+
+    /// VoiceOver path: trade with the neighbouring day.
+    private func step(index: Int, direction: Int) {
+        let target = index + direction
+        guard plans.indices.contains(index), plans.indices.contains(target) else { return }
+        withAnimation(PlatonMotion.spring(reduceMotion: reduceMotion)) {
+            swapAssignments(index, target)
+        }
+    }
+
+    /// Assignments trade days; dates and row identity stay
+    /// with their slots.
+    private func swapAssignments(_ a: Int, _ b: Int) {
+        let assignment = (plans[a].workoutName, plans[a].isRest, plans[a].exercises)
+        plans[a].workoutName = plans[b].workoutName
+        plans[a].isRest = plans[b].isRest
+        plans[a].exercises = plans[b].exercises
+        plans[b].workoutName = assignment.0
+        plans[b].isRest = assignment.1
+        plans[b].exercises = assignment.2
     }
 }
 

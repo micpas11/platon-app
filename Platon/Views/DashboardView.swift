@@ -93,6 +93,10 @@ struct DashboardView: View {
     }
     @Query(sort: \CheckInRecord.weekStartDate, order: .reverse) private var checkIns: [CheckInRecord]
     @Query(sort: \TrainingProgram.createdAt) private var programs: [TrainingProgram]
+    /// Patch 529: this-week-only reorder overrides, so the
+    /// week strip's rest state follows the dragged week,
+    /// not the repeating template.
+    @Query private var dayNames: [DayPlanName]
 
     /// Tab selection, owned by MainTabView: the Workout /
     /// Nutrition checklist rows switch to their tabs instead of
@@ -279,7 +283,13 @@ struct DashboardView: View {
         let weekday = Calendar.current.component(.weekday, from: day)
         let session = sessionByDay[day.dayStart]
         let programDay = program?.day(forWeekday: weekday)
-        let isRest = programDay?.isRest ?? (program == nil ? true : (session == nil && weekday == 1))
+        // Patch 529: a replaces-template override for this
+        // date wins over the weekday template.
+        let override = dayNames.first {
+            $0.date.isSameDay(as: day) && $0.replacesTemplate == true
+        }
+        let isRest = override?.isRestOverride
+            ?? programDay?.isRest ?? (program == nil ? true : (session == nil && weekday == 1))
         // Patch 100 (M33 hardening): same-day comparison,
         // not exact-instant Set membership. `taskCompletedDays`
         // is bucketed by the helper's Gregorian calendar while
@@ -298,6 +308,8 @@ struct DashboardView: View {
             // (Dashboard said Lower A while Workout said
             // Push) — same rule Patch 479 gave the preview.
             whatLabel = session.workoutName
+        } else if let override, !override.name.isEmpty {
+            whatLabel = override.name
         } else if let programDay, !programDay.workoutName.isEmpty {
             whatLabel = programDay.workoutName
         } else {

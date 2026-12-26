@@ -1981,9 +1981,23 @@ final class DEXAResult {
 final class DayPlanName {
     var date: Date
     var name: String
+    /// Patch 529: date-scoped assignment override (drag
+    /// reorder, this week only). When `replacesTemplate` is
+    /// true this record IS the date's whole assignment: the
+    /// name here, `isRestOverride` for rest, and the date's
+    /// `DayPlanAddition` rows as its exercises — the
+    /// repeating weekday template is ignored for this date
+    /// and never written by a reorder. Both optional with
+    /// nil defaults: existing stores migrate lightweight and
+    /// nil reads as the legacy day-only name (name wins,
+    /// template exercises merge underneath).
+    var isRestOverride: Bool? = nil
+    var replacesTemplate: Bool? = nil
 
-    init(date: Date, name: String) {
+    init(date: Date, name: String, isRestOverride: Bool? = nil, replacesTemplate: Bool? = nil) {
         self.date = date
         self.name = name
+        self.isRestOverride = isRestOverride
+        self.replacesTemplate = replacesTemplate
     }
 }

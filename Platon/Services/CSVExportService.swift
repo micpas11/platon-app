@@ -876,7 +876,7 @@ enum CSVExportService {
     /// empty. Sorted by date, names before additions, then
     /// `order_index`, for a stable, diffable export.
     static func dayPlanCSV(_ additions: [DayPlanAddition], _ names: [DayPlanName]) -> String {
-        var rows = ["date,kind,name,row_id,exercise_id,sets,rep_range_lower,rep_range_upper,note,is_superset_with_next,order_index,plan_index"]
+        var rows = ["date,kind,name,row_id,exercise_id,sets,rep_range_lower,rep_range_upper,note,is_superset_with_next,order_index,plan_index,is_rest_override,replaces_template"]
         let sortedNames = names.sorted { $0.date < $1.date }
         let sortedAdditions = additions.sorted {
             if $0.date != $1.date { return $0.date < $1.date }
@@ -896,6 +896,12 @@ enum CSVExportService {
                 rows.append([
                     isoDate(record.date), "name", record.name,
                     "", "", "", "", "", "", "", "", "",
+                    // Patch 529: append-only columns — the
+                    // this-week-only override flags (empty =
+                    // legacy day-only name). Old files without
+                    // them import as nil.
+                    record.isRestOverride.map { $0 ? "true" : "false" } ?? "",
+                    record.replacesTemplate.map { $0 ? "true" : "false" } ?? "",
                 ].map(escape).joined(separator: ","))
             } else {
                 let record = sortedAdditions[additionIndex]
@@ -913,6 +919,7 @@ enum CSVExportService {
                     // the pre-269 rule). Old files without
                     // the column import as empty.
                     record.planIndex.map(String.init) ?? "",
+                    "", "",
                 ].map(escape).joined(separator: ","))
             }
         }
@@ -4523,31 +4530,48 @@ enum CSVImportService {
 
     /// Names upsert by day: a matched day's name is
     /// replaced, a new day inserts. An empty name is
-    /// skipped, never stored as a blank day name.
+    /// skipped, never stored as a blank day name — except
+    /// a Patch 529 replaces-template rest override, whose
+    /// empty name IS the assignment.
     static func importDayPlanNames(
         _ rows: [[String: String]], existing: [DayPlanName]
     ) -> ImportOutcome<DayPlanName> {
         var outcome = ImportOutcome<DayPlanName>()
         var inserted: [DayPlanName] = []
         for row in rows where rawText(row, "kind") == "name" {
-            guard let date = parseDate(row["date"]),
-                  let name = nonEmptyString(row, "name") else {
+            // Patch 529: append-only override flags; absent
+            // or empty reads as nil (legacy day-only name).
+            let isRestOverride = parseBool(row["is_rest_override"])
+            let replacesTemplate = parseBool(row["replaces_template"])
+            guard let date = parseDate(row["date"]) else {
+                outcome.counts.skipped += 1
+                continue
+            }
+            let name = nonEmptyString(row, "name")
+            guard name != nil || replacesTemplate == true else {
                 outcome.counts.skipped += 1
                 continue
             }
             let day = startOfDay(date)
             if let pending = inserted.first(where: { startOfDay($0.date) == day }) {
                 pending.date = day
-                pending.name = name
+                pending.name = name ?? ""
+                pending.isRestOverride = isRestOverride
+                pending.replacesTemplate = replacesTemplate
                 outcome.counts.updated += 1
             } else if let match = existing.first(where: { startOfDay($0.date) == day }) {
                 outcome.toUpdate.append((existing: match, apply: { record in
                     record.date = day
-                    record.name = name
+                    record.name = name ?? ""
+                    record.isRestOverride = isRestOverride
+                    record.replacesTemplate = replacesTemplate
                 }))
                 outcome.counts.updated += 1
             } else {
-                let record = DayPlanName(date: day, name: name)
+                let record = DayPlanName(
+                    date: day, name: name ?? "",
+                    isRestOverride: isRestOverride,
+                    replacesTemplate: replacesTemplate)
                 inserted.append(record)
                 outcome.toInsert.append(record)
                 outcome.counts.inserted += 1

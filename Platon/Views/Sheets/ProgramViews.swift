@@ -3867,7 +3867,7 @@ struct AddWorkoutMenuView: View {
         let calendar = Calendar.current
         let dayStart = calendar.startOfDay(for: date)
         let weekday = calendar.component(.weekday, from: date)
-        let storedName = dayNames.first { calendar.startOfDay(for: $0.date) == dayStart }?.name
+        let storedName = dayNames.first { calendar.startOfDay(for: $0.date) == dayStart }?.name.flatMap { $0.isEmpty ? nil : $0 }
         let storedCount = dayAdditions.filter { calendar.startOfDay(for: $0.date) == dayStart }.count
         if let storedName {
             return "\(storedName) (\(storedCount) day-only \(storedCount == 1 ? "exercise" : "exercises"))"
@@ -3908,11 +3908,29 @@ struct AddWorkoutMenuView: View {
            !templateDay.isRest {
             existingIds.formUnion(templateDay.exercises.map(\.exerciseId))
         }
+        // Patch 529: picking onto a this-week-only override
+        // date (drag reorder) replaces that date's whole
+        // assignment — its stored exercises go, the template
+        // stays ignored, and nothing merges underneath.
+        let replacesTemplate = dayNames.contains {
+            calendar.startOfDay(for: $0.date) == dayStart && $0.replacesTemplate == true
+        }
+        if replacesTemplate {
+            for record in existingDayOnly {
+                modelContext.delete(record)
+            }
+            existingIds = []
+        }
         for record in dayNames where calendar.startOfDay(for: record.date) == dayStart {
             modelContext.delete(record)
         }
         let name = day.workoutName.trimmingCharacters(in: .whitespacesAndNewlines)
-        modelContext.insert(DayPlanName(date: dayStart, name: name.isEmpty ? "Workout" : name))
+        modelContext.insert(DayPlanName(
+            date: dayStart,
+            name: name.isEmpty ? "Workout" : name,
+            isRestOverride: replacesTemplate ? false : nil,
+            replacesTemplate: replacesTemplate ? true : nil
+        ))
         var orderIndex = (existingDayOnly.map(\.orderIndex).max() ?? -1) + 1
         // Patch 505: decide copies first — a copied row
         // keeps its superset link only when the next
@@ -4036,7 +4054,7 @@ struct AddWorkoutBuilderView: View {
     /// Patch 295: the day-only workout already stored for
     /// this date, which Save would replace wholesale.
     private var existingDayOnlyDescription: String? {
-        let storedName = dayNames.first { Calendar.current.startOfDay(for: $0.date) == dayStart }?.name
+        let storedName = dayNames.first { Calendar.current.startOfDay(for: $0.date) == dayStart }?.name.flatMap { $0.isEmpty ? nil : $0 }
         let storedCount = dayAdditions.filter {
             Calendar.current.startOfDay(for: $0.date) == dayStart
                 && !templateRowIds.contains($0.rowId)
@@ -4313,10 +4331,21 @@ struct AddWorkoutBuilderView: View {
     private func persistDayOnly() -> Bool {
         let trimmed = workoutName.trimmingCharacters(in: .whitespaces)
         let name = trimmed.isEmpty ? "Workout" : trimmed
+        // Patch 529: building onto a this-week-only override
+        // date replaces that date's whole assignment (see
+        // pickWorkout) — template stays ignored.
+        let replacesTemplate = dayNames.contains {
+            Calendar.current.startOfDay(for: $0.date) == dayStart && $0.replacesTemplate == true
+        }
         for record in dayNames where Calendar.current.startOfDay(for: record.date) == dayStart {
             modelContext.delete(record)
         }
-        modelContext.insert(DayPlanName(date: dayStart, name: name))
+        modelContext.insert(DayPlanName(
+            date: dayStart,
+            name: name,
+            isRestOverride: replacesTemplate ? false : nil,
+            replacesTemplate: replacesTemplate ? true : nil
+        ))
         // Patch 512: delete only the day-only exercises
         // this Save replaces. Patch 505 superset-link
         // override records (rowId = a template row's id)
@@ -4325,7 +4354,7 @@ struct AddWorkoutBuilderView: View {
         // a superset spanning template + day-only rows.
         for record in dayAdditions
         where Calendar.current.startOfDay(for: record.date) == dayStart
-            && !templateRowIds.contains(record.rowId) {
+            && (replacesTemplate || !templateRowIds.contains(record.rowId)) {
             modelContext.delete(record)
         }
         for (offset, exercise) in exercises.enumerated() {

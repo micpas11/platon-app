@@ -275,3 +275,52 @@ final class Patch269ReorderTests: XCTestCase {
             originatingWeekday: nil))
     }
 }
+
+
+// Patch 529: drag reorder, this week only — the date
+// override flags on DayPlanName and their CSV round-trip.
+// (The drag surfaces and commit live in WorkoutView; the
+// phone tap is their proof.)
+final class Patch529ReorderOverrideTests: XCTestCase {
+
+    func testLegacyNameDefaultsToNoOverride() {
+        let record = DayPlanName(date: Date(), name: "Push")
+        XCTAssertNil(record.isRestOverride)
+        XCTAssertNil(record.replacesTemplate)
+    }
+
+    func testOverrideFlagsRoundTripThroughDayPlanCSV() throws {
+        let day = Calendar.current.startOfDay(for: Date())
+        let rest = DayPlanName(
+            date: day, name: "", isRestOverride: true, replacesTemplate: true)
+        let csv = CSVExportService.dayPlanCSV([], [rest])
+        XCTAssertTrue(csv.contains("is_rest_override,replaces_template"))
+        let rows = try CSVImportService.parseRows(csv)
+        let outcome = CSVImportService.importDayPlanNames(rows, existing: [])
+        XCTAssertEqual(outcome.counts.inserted, 1)
+        XCTAssertEqual(outcome.counts.skipped, 0)
+        let imported = outcome.toInsert.first
+        XCTAssertEqual(imported?.name, "")
+        XCTAssertEqual(imported?.isRestOverride, true)
+        XCTAssertEqual(imported?.replacesTemplate, true)
+    }
+
+    func testLegacyCSVWithoutOverrideColumnsImportsAsLegacy() {
+        let rows: [[String: String]] = [[
+            "date": "2026-12-25", "kind": "name", "name": "Push",
+        ]]
+        let outcome = CSVImportService.importDayPlanNames(rows, existing: [])
+        XCTAssertEqual(outcome.counts.inserted, 1)
+        XCTAssertNil(outcome.toInsert.first?.isRestOverride)
+        XCTAssertNil(outcome.toInsert.first?.replacesTemplate)
+    }
+
+    func testEmptyLegacyNameStillSkipped() {
+        let rows: [[String: String]] = [[
+            "date": "2026-12-25", "kind": "name", "name": "",
+        ]]
+        let outcome = CSVImportService.importDayPlanNames(rows, existing: [])
+        XCTAssertEqual(outcome.counts.skipped, 1)
+        XCTAssertTrue(outcome.toInsert.isEmpty)
+    }
+}
