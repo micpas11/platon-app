@@ -2,6 +2,7 @@ import SwiftUI
 import SwiftData
 import UIKit
 import CoreLocation
+import TipKit
 
 // MARK: - Type scale (body 14.7pt base, Patch 296 +5%)
 
@@ -5591,4 +5592,47 @@ func ensureProfile(in context: ModelContext, existing: [Profile]) -> Profile {
     context.insert(profile)
     context.platonSaveChecked()
     return profile
+}
+
+// MARK: - One-time tips (Patch 530, Apple ideas #1)
+//
+// TipKit teach-in-place tips: Apple's own pattern (Tips,
+// Freeform, Journal) for a hidden gesture. Each tip shows
+// once, is dismissible, and never returns after dismissal
+// or after the user performs the taught action (the call
+// site invalidates it). TipKit is configured once in
+// `PlatonApp.init`. Reusable pattern for later hidden
+// gestures (tap Previous, swipe set delete): add one tip
+// struct here, anchor it with `.popoverTip` at the surface
+// it teaches, and invalidate it where that action happens.
+// Copy and type follow the locked scale; the popover
+// chrome itself is Apple's, so it reads native in both
+// appearances with no layout change at rest.
+
+/// Patch 530: teaches Patch 529's drag reorder on first
+/// Schedule visit. Anchored to the first workout day card
+/// in `WorkoutView`; invalidated there when the user
+/// long-presses a day or opens Reorder workouts from a
+/// menu, and by TipKit itself when dismissed (close button
+/// or "Got it").
+struct ScheduleReorderTip: Tip {
+    var title: Text {
+        Text("New: drag to reorder")
+            .font(.system(size: PlatonType.body, weight: .bold))
+            .foregroundStyle(PlatonColor.text)
+    }
+
+    var message: Text? {
+        Text("Long-press any day and drag it, or use \u{22EF} \u{2192} Reorder workouts.")
+            .font(.system(size: PlatonType.sub, weight: .medium))
+            .foregroundStyle(PlatonColor.muted)
+    }
+
+    var image: Image? {
+        Image(systemName: "arrow.up.arrow.down")
+    }
+
+    var actions: [Action] {
+        Action(id: "got-it", title: "Got it")
+    }
 }

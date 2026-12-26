@@ -4,9 +4,24 @@ import os
 import SwiftUI
 import SwiftData
 import UIKit
+import TipKit
 
 @main
 struct PlatonApp: App {
+    /// Patch 530: TipKit is configured once, at launch,
+    /// before any tip can display. `.immediate` because
+    /// Platón's tips are one-time teaching moments tied to
+    /// first visiting a surface, not a drip campaign to
+    /// throttle; `.applicationDefault` keeps tip state
+    /// on-device in the app container (no App Group, no
+    /// server), matching the on-device-only data rule.
+    init() {
+        try? Tips.configure([
+            .displayFrequency(.immediate),
+            .datastoreLocation(.applicationDefault),
+        ])
+    }
+
     // Patch 80: owns the notification-centre delegate so tapping the
     // weigh-in reminder can bring the user to the Dashboard tab.
     @UIApplicationDelegateAdaptor(PlatonAppDelegate.self) private var appDelegate

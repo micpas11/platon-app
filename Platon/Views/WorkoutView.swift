@@ -2,6 +2,7 @@ import SwiftUI
 import SwiftData
 import UIKit
 import ImageIO
+import TipKit
 
 // MARK: - Week schedule
 //
@@ -356,6 +357,11 @@ struct WorkoutView: View {
     /// confirmation is up (mockup B path; the drag page
     /// confirms inside itself).
     @State private var pendingScheduleReorderDraft: [WeekDayPlan]?
+    /// Patch 530: the one-time TipKit tip teaching drag
+    /// reorder, anchored to the first workout day card
+    /// below. One stored instance so the invalidation at
+    /// each reorder entry point acts on the tip on screen.
+    @State private var scheduleReorderTip = ScheduleReorderTip()
 
     private var profile: Profile? { profiles.first }
 
@@ -555,10 +561,32 @@ struct WorkoutView: View {
                                 }
                             )
                         } else {
+                            // Patch 530: the one-time reorder
+                            // tip anchors to the first workout
+                            // day card (mockup: arrow up into
+                            // the card, tip below it). All-rest
+                            // weeks anchor nowhere, so the tip
+                            // waits for a real schedule. The
+                            // popover floats — no layout, scroll
+                            // or long-press change; entering
+                            // reorder swaps these rows for the
+                            // drag list, which removes the
+                            // anchor and hides the tip.
+                            let tipAnchorID = weekPlans.first(where: { !$0.isRest })?.id
                             ForEach(weekPlans) { plan in
                                 let dayData = scheduleData[plan.date.dayStart]
-                                dayRow(plan, data: dayData,
-                                       prCount: dayData?.session.map { weekPRCounts[$0.persistentModelID] ?? 0 } ?? 0)
+                                if plan.id == tipAnchorID {
+                                    dayRow(plan, data: dayData,
+                                           prCount: dayData?.session.map { weekPRCounts[$0.persistentModelID] ?? 0 } ?? 0)
+                                        .popoverTip(scheduleReorderTip, arrowEdge: .top) { _ in
+                                            // "Got it" — learned;
+                                            // never show again.
+                                            scheduleReorderTip.invalidate(reason: .actionPerformed)
+                                        }
+                                } else {
+                                    dayRow(plan, data: dayData,
+                                           prCount: dayData?.session.map { weekPRCounts[$0.persistentModelID] ?? 0 } ?? 0)
+                                }
                             }
                         }
                     }
@@ -3422,6 +3450,9 @@ struct WorkoutView: View {
         // collapse first. Nothing persists until Done.
         .onLongPressGesture(minimumDuration: 0.45) {
             guard !isExpanded, scheduleReorderDraft == nil else { return }
+            // Patch 530: the taught gesture was used — the
+            // one-time tip never shows again.
+            scheduleReorderTip.invalidate(reason: .actionPerformed)
             UIImpactFeedbackGenerator(style: .medium).impactOccurred()
             withAnimation(PlatonMotion.spring) {
                 menuDayPlan = nil
@@ -3574,6 +3605,9 @@ struct WorkoutView: View {
                 systemImage: "arrow.up.arrow.down"
             ) {
                 menuDayPlan = nil
+                // Patch 530: reorder found via the menu —
+                // the one-time tip never shows again.
+                scheduleReorderTip.invalidate(reason: .actionPerformed)
                 reorderDay = plan
                 showReorder = true
             }
@@ -3643,6 +3677,9 @@ struct WorkoutView: View {
                 // today's day (else the first day), the same
                 // ReorderSheet flow the day menu uses.
                 if let source = weekPlans.first(where: { Calendar.current.isDateInToday($0.date) }) ?? weekPlans.first {
+                    // Patch 530: reorder found via the menu —
+                    // the one-time tip never shows again.
+                    scheduleReorderTip.invalidate(reason: .actionPerformed)
                     reorderDay = source
                     showReorder = true
                 }
