@@ -74,6 +74,16 @@ enum PlatonLayout {
     // Patch 235 (user, Dec 14, 2026): side margin 20 → 12,
     // app felt crammed; noticeably roomier chosen.
     static let margin: CGFloat = 12
+    /// Patch 538 (user, Dec 26, 2026): ONE sheet-header top
+    /// clearance, app-wide. Sheet titles/headers sat 8-12pt
+    /// below the grabber at the 12pt side margin, inside the
+    /// sheet's big rounded corner — "Select exercise" read
+    /// as about to clip the corner. Every sheet header (the
+    /// shared `PlatonSheetTopBar`, the exercise picker/swap
+    /// header, and the custom left-aligned sheet titles)
+    /// now starts 20pt down, clear of the corner curve.
+    /// Side margin stays 12 (locked, Patch 235).
+    static let sheetHeaderTop: CGFloat = 20
     static let gap: CGFloat = 9.5
     /// Patch 300 (user, Dec 17, 2026): ONE tab-top line.
     /// Flipping tabs, the first card/section started at a
@@ -2840,9 +2850,9 @@ struct PlatonSheet<Content: View>: View {
 /// its Save behavior and `@Environment(\.dismiss)` handling
 /// untouched. Content
 /// must carry its own side padding (CycleViews pads 20pt); the
-/// top row pads 20pt horizontally and 20pt on top, matching
-/// `.sheet-in` (20px + safe-area top; the system supplies the
-/// safe-area part).
+/// top row pads `margin` horizontally and `sheetHeaderTop`
+/// (20pt, Patch 538) on top, clear of the sheet corner; the
+/// system supplies the safe-area/grabber part.
 ///
 /// - `onDismiss` is the dismiss action. Cancel runs `onCancel`
 ///   when one is given and otherwise falls back to `onDismiss`.
@@ -3011,7 +3021,10 @@ struct PlatonSheetTopBar<Trailing: View>: View {
         // transparent again: the field gradient shows through,
         // as before Patch 100.
         .padding(.horizontal, PlatonLayout.margin)
-        .padding(.top, PlatonLayout.margin)
+        // Patch 538: 20pt top clearance (was margin 12) so
+        // the back circle clears the sheet corner curve;
+        // pushed pages take the same bar, same values.
+        .padding(.top, PlatonLayout.sheetHeaderTop)
     }
 }
 

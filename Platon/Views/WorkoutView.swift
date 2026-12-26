@@ -4831,6 +4831,12 @@ struct FatigueCheckInSheet: View {
                                 Circle()
                                     .stroke(PlatonColor.glassLine, lineWidth: 1)
                             )
+                            // Patch 538: 44pt hit target like
+                            // the shared bar (visual circle
+                            // unchanged); without it the circle
+                            // sat truly at the 12pt corner.
+                            .frame(width: 44, height: 44)
+                            .contentShape(Rectangle())
                     }
                     .buttonStyle(PlatonPressOpacityStyle())
                     .accessibilityLabel("Back")
@@ -4904,6 +4910,9 @@ struct FatigueCheckInSheet: View {
                 }
             }
             .padding(PlatonLayout.margin)
+            // Patch 538: sheet-header corner clearance on
+            // top of the margin (20 total at the top).
+            .padding(.top, PlatonLayout.sheetHeaderTop - PlatonLayout.margin)
             .padding(.bottom, PlatonLayout.bottomClearance)
         }
         .background(PlatonField())
@@ -10895,7 +10904,8 @@ struct LiveWorkoutView: View {
                 .font(.system(size: PlatonType.body, weight: .semibold))
                 .foregroundStyle(PlatonColor.text)
                 .frame(maxWidth: .infinity, alignment: .center)
-                .padding(.top, 8)
+                // Patch 538: sheet-header corner clearance.
+                .padding(.top, PlatonLayout.sheetHeaderTop)
             ZStack {
                 HStack(spacing: 0) {
                     Picker("Hours", selection: $editTimeHours) {
@@ -14710,7 +14720,9 @@ struct ExerciseBrowserView: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, horizontalPadding)
-        .padding(.top, 8)
+        // Patch 538: was 8 — the title crowded the sheet's
+        // rounded corner (user screenshot, Dec 26, 2026).
+        .padding(.top, PlatonLayout.sheetHeaderTop)
         .padding(.bottom, 6)
     }
 
@@ -14730,7 +14742,11 @@ struct ExerciseBrowserView: View {
             .font(.system(size: PlatonType.body, weight: .semibold))
             .foregroundStyle(PlatonColor.accent)
             .padding(.horizontal, horizontalPadding)
-            .padding(.top, 8)
+            // Patch 538: in pick/swap this row replaces the
+            // sheet header at the sheet top, so it takes the
+            // same corner clearance; browse is a pushed page
+            // under the chrome bar and keeps 8.
+            .padding(.top, mode == .browse ? 8 : PlatonLayout.sheetHeaderTop)
             .padding(.bottom, 4)
             .contentShape(Rectangle())
             .frame(minHeight: 44)
@@ -15154,7 +15170,11 @@ private struct ExerciseLongPressPreview: View {
                     .foregroundStyle(PlatonColor.muted)
             }
         }
-        .padding(PlatonLayout.margin)
+        .padding(.horizontal, PlatonLayout.margin)
+        // Patch 538: preview-card corner clearance (the
+        // thumbnail/name sat 12pt from the rounded corner).
+        .padding(.top, 16)
+        .padding(.bottom, PlatonLayout.margin)
         .frame(width: 280, alignment: .leading)
         .background(PlatonColor.surface)
         // Patch 536: the preview appearing means the

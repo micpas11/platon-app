@@ -141,7 +141,12 @@ struct DayJumpCalendarPopover: View {
                 .font(.system(size: PlatonType.footnote, weight: .medium))
                 .foregroundStyle(PlatonColor.muted)
         }
-        .padding(PlatonLayout.cardPadV)
+        // Patch 538: popover corner clearance — the month
+        // title sat 9.5pt from the popover's rounded corner;
+        // side margin + a little extra on top, bottom as was.
+        .padding(.horizontal, PlatonLayout.margin)
+        .padding(.top, 14)
+        .padding(.bottom, PlatonLayout.cardPadV)
         .frame(width: 300)
         .onAppear {
             // Patch 192 (F137): re-sync on every presentation,

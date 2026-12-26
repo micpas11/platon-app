@@ -2252,7 +2252,9 @@ private struct DailyWeighInSheet: View {
         // Patch 348.2: content sits a few points lower
         // inside the same-sized card (extra top padding;
         // the trailing Spacer absorbs it at the bottom).
-        .padding(.top, PlatonLayout.margin + 6)
+        // Patch 538: that extra is now the shared
+        // sheet-header clearance (18 -> 20, Spacer absorbs).
+        .padding(.top, PlatonLayout.sheetHeaderTop)
         .padding(.bottom, PlatonLayout.margin)
         // Patch 348: sheet height fits the content instead
         // of the fixed .medium detent, which left a large
@@ -2531,7 +2533,10 @@ private struct DailyWeighInSheet: View {
                 .foregroundStyle(PlatonColor.buttonInk)
                 .clipShape(Capsule())
         }
-        .padding(PlatonLayout.margin)
+        .padding(.horizontal, PlatonLayout.margin)
+        // Patch 538: sheet title clears the corner/grabber.
+        .padding(.top, PlatonLayout.sheetHeaderTop)
+        .padding(.bottom, PlatonLayout.margin)
         .presentationDetents([.fraction(0.4)])
         .presentationBackground(PlatonColor.sheetBg)
         .presentationDragIndicator(.visible)

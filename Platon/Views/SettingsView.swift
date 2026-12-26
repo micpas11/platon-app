@@ -1668,7 +1668,9 @@ private struct DexaDetailContent: View {
             Spacer(minLength: 0)
         }
         .padding(.horizontal, PlatonLayout.margin)
-        .padding(.top, PlatonLayout.dialogPad)
+        // Patch 538: same sheet-top clearance as every
+        // other sheet header (was dialogPad 17).
+        .padding(.top, PlatonLayout.sheetHeaderTop)
         .padding(.bottom, PlatonLayout.margin)
         .presentationDetents([.fraction(0.85)])
         .presentationBackground(PlatonColor.sheetBg)
@@ -2453,7 +2455,10 @@ private struct DexaResultEntryView: View {
                     .opacity(isDexaKeyboardUp ? 0 : (parsedWeight == nil ? PlatonOpacity.disabled : 1))
                     .accessibilityHidden(isDexaKeyboardUp)
             }
-            .padding(PlatonLayout.margin)
+            .padding(.horizontal, PlatonLayout.margin)
+            // Patch 538: left-aligned sheet title clears
+            // the sheet corner (was 12 on top).
+            .padding(.top, PlatonLayout.sheetHeaderTop)
             .padding(.bottom, PlatonLayout.margin)
         }
         // Patch 105: the keyboard's overlap with this page and

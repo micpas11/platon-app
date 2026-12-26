@@ -3106,7 +3106,11 @@ private struct StepCountEditSheet: View {
                         .foregroundStyle(PlatonColor.danger)
                 }
             }
-            .padding(PlatonLayout.margin)
+            .padding(.horizontal, PlatonLayout.margin)
+            // Patch 538: left-aligned sheet title clears
+            // the sheet corner (was 12 on top).
+            .padding(.top, PlatonLayout.sheetHeaderTop)
+            .padding(.bottom, PlatonLayout.margin)
         }
         .safeAreaInset(edge: .bottom) {
             VStack(spacing: PlatonLayout.gapRow) {
@@ -3213,7 +3217,11 @@ private struct StepGoalEditSheet: View {
                         .foregroundStyle(PlatonColor.danger)
                 }
             }
-            .padding(PlatonLayout.margin)
+            .padding(.horizontal, PlatonLayout.margin)
+            // Patch 538: left-aligned sheet title clears
+            // the sheet corner (was 12 on top).
+            .padding(.top, PlatonLayout.sheetHeaderTop)
+            .padding(.bottom, PlatonLayout.margin)
         }
         .safeAreaInset(edge: .bottom) {
             VStack(spacing: PlatonLayout.gapRow) {
@@ -6165,7 +6173,12 @@ private struct MeasurementEditSheet: View {
                 .frame(maxWidth: .infinity, minHeight: 44)
             }
         }
-        .padding(PlatonLayout.margin)
+        .padding(.horizontal, PlatonLayout.margin)
+        // Patch 538: site title clears the sheet corner;
+        // the fixed detent grows by the same 8 below so
+        // the Clear button keeps its bottom clearance.
+        .padding(.top, PlatonLayout.sheetHeaderTop)
+        .padding(.bottom, PlatonLayout.margin)
         // Patch 477: content pinned to the top of a
         // fixed-height sheet — the medium detent left
         // the form floating mid-sheet with blank space
@@ -6175,7 +6188,7 @@ private struct MeasurementEditSheet: View {
         // Patch 478: 500, not 477's 460 — the nudge
         // circles make the number row taller and the
         // Clear button must stay inside the detent.
-        .presentationDetents([.height(500), .large])
+        .presentationDetents([.height(508), .large]) // Patch 538: +8 top clearance
         .background(PlatonField())
         // Patch 483: re-seed once on first appearance
         // from the latest reading, so the tape opens
