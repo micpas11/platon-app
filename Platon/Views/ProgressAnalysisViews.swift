@@ -419,6 +419,10 @@ struct PRHistoryResult {
     /// carries the session's one trophy for that exercise.
     var trophySetIdBySession: [PersistentIdentifier: [String: UUID]] = [:]
     var latestRecordByExercise: [String: AnalysisPR] = [:]
+    /// Patch 542: every PR session date per canonical
+    /// exercise id, oldest first — the exercise chart puts
+    /// a trophy at EACH one, not only the most recent.
+    var prDatesByExercise: [String: [Date]] = [:]
 }
 
 /// The one PR engine. Sessions are walked day by day,
@@ -491,6 +495,10 @@ func prHistory(sessions: [WorkoutSession]) -> PRHistoryResult {
                         earned[canonicalId] = set
                     }
                 }
+            }
+            for canonicalId in earned.keys {
+                result.prDatesByExercise[canonicalId, default: []]
+                    .append(session.date)
             }
             result.countsBySession[session.persistentModelID] = earned.count
             result.namesBySession[session.persistentModelID] = names
@@ -1036,6 +1044,12 @@ struct WeightChartView: View {
     }
     /// Patch 206 (F157): plot + callout in the preference unit.
     @Query private var profiles: [Profile]
+    /// Patch 542: chart event annotations — DEXA scans and
+    /// weekly check-ins that changed calories, read here so
+    /// both call sites (card + analysis) get them with no
+    /// new plumbing. Markers show WHEN, never imply because.
+    @Query(sort: \DEXAResult.date) private var dexaResults: [DEXAResult]
+    @Query(sort: \CheckInRecord.weekStartDate) private var checkInRecords: [CheckInRecord]
     private var isMetric: Bool { profiles.first?.unitsWeight == .kilograms }
     private var weightUnit: String { isMetric ? "kg" : "lbs" }
 
@@ -1134,7 +1148,11 @@ struct WeightChartView: View {
     /// included so the Trend line is never clipped, and a
     /// flat series still gets a real span.
     private func yDomain(points: [ChartPoint]) -> ClosedRange<Double> {
-        let values = points.flatMap { [$0.weight, $0.trend] }
+        // Patch 542: DEXA dots sit on the chart, so their
+        // weights join the domain — a scan heavier than
+        // every weigh-in must not clip off the top.
+        let dexaWeights = dexaMarkers(points: points).map(\.weight)
+        let values = points.flatMap { [$0.weight, $0.trend] } + dexaWeights
         guard let low = values.min(), let high = values.max() else { return 0...1 }
         let span = high - low
         let pad = max(span * 0.15, isMetric ? 0.5 : 1.0)
@@ -1143,6 +1161,42 @@ struct WeightChartView: View {
         var ceilValue = ((high + pad) / step).rounded(.up) * step
         if ceilValue <= floorValue { ceilValue = floorValue + step * 2 }
         return floorValue...ceilValue
+    }
+
+    /// Patch 542: DEXA scans inside the plotted window —
+    /// dot at the scan's own weight (display unit) with its
+    /// body-fat % beside it when recorded. A scan outside
+    /// the range simply does not draw; nothing is invented.
+    private func dexaMarkers(points: [ChartPoint]) -> [(date: Date, weight: Double, pctText: String?)] {
+        guard let first = points.first, let last = points.last else { return [] }
+        return dexaResults.compactMap { result in
+            guard result.date.dayStart >= first.date.dayStart,
+                  result.date.dayStart <= last.date.dayStart,
+                  result.weightLbs > 0, result.weightLbs.isFinite
+            else { return nil }
+            let pctText = result.bodyFatPct.flatMap { pct -> String? in
+                guard pct.isFinite, pct > 0 else { return nil }
+                return String(format: "%.1f%%", pct)
+            }
+            return (date: result.date,
+                    weight: displayWeight(result.weightLbs, isMetric: isMetric),
+                    pctText: pctText)
+        }
+    }
+
+    /// Patch 542: weekly check-ins that actually changed
+    /// calories (applied change recorded, non-zero), ticked
+    /// at the check-in's week start — the only date the
+    /// record carries. A hold (no change) draws nothing.
+    private func checkInTicks(points: [ChartPoint]) -> [(date: Date, change: Int)] {
+        guard let first = points.first, let last = points.last else { return [] }
+        return checkInRecords.compactMap { record in
+            guard let change = record.appliedCalorieChange, change != 0,
+                  record.weekStartDate.dayStart >= first.date.dayStart,
+                  record.weekStartDate.dayStart <= last.date.dayStart
+            else { return nil }
+            return (date: record.weekStartDate, change: change)
+        }
     }
 
     /// Patch 262: the callout snaps to the plotted point nearest
@@ -1199,6 +1253,9 @@ struct WeightChartView: View {
         let chartPoints = cachedPoints(ranged: rangedEntries)
         let callout = calloutPoint(points: chartPoints)
         let domain = yDomain(points: chartPoints)
+        // Patch 542: annotation marks, computed once.
+        let dexaMarks = dexaMarkers(points: chartPoints)
+        let tickMarks = checkInTicks(points: chartPoints)
         // Patch 262: callout follows the scrub side — trailing
         // while scrubbing the leading half, and vice versa — so
         // it never covers the point being read.
@@ -1316,6 +1373,45 @@ struct WeightChartView: View {
                                 .symbolSize(46)
                                 .foregroundStyle(PlatonColor.accent)
                             }
+                            // Patch 542: check-in calorie ticks
+                            // — a short tick rising from the
+                            // floor with the applied change.
+                            ForEach(Array(tickMarks.enumerated()), id: \.offset) { _, tick in
+                                RuleMark(
+                                    x: .value("Check-in", tick.date),
+                                    yStart: .value("Floor", domain.lowerBound),
+                                    yEnd: .value("Tick top", domain.lowerBound
+                                        + (domain.upperBound - domain.lowerBound) * 0.14)
+                                )
+                                .foregroundStyle(PlatonColor.volt)
+                                .lineStyle(StrokeStyle(lineWidth: 2, lineCap: .round))
+                                .annotation(position: .top, alignment: .center) {
+                                    Text(tick.change > 0 ? "+\(tick.change) Cal" : "\(tick.change) Cal")
+                                        .font(.system(size: PlatonType.caption, weight: .bold))
+                                        .foregroundStyle(PlatonColor.volt)
+                                        .lineLimit(1)
+                                        .fixedSize()
+                                }
+                            }
+                            // Patch 542: DEXA dot + body-fat %
+                            // at each scan date.
+                            ForEach(Array(dexaMarks.enumerated()), id: \.offset) { _, mark in
+                                PointMark(
+                                    x: .value("DEXA", mark.date),
+                                    y: .value("DEXA weight", mark.weight)
+                                )
+                                .symbolSize(90)
+                                .foregroundStyle(PlatonColor.amber)
+                                .annotation(position: .top, alignment: .center) {
+                                    if let pctText = mark.pctText {
+                                        Text(pctText)
+                                            .font(.system(size: PlatonType.caption, weight: .bold))
+                                            .foregroundStyle(PlatonColor.amber)
+                                            .lineLimit(1)
+                                            .fixedSize()
+                                    }
+                                }
+                            }
                             if let callout {
                                 RuleMark(x: .value("Selected date", callout.date))
                                     .foregroundStyle(PlatonColor.muted.opacity(0.6))
@@ -1405,6 +1501,14 @@ struct WeightChartView: View {
                             label: isBucketed ? "Weekly weigh-ins" : "Scale weight",
                             thickness: 2
                         )
+                        // Patch 542: annotation legend entries
+                        // appear only when their marks do.
+                        if !dexaMarks.isEmpty {
+                            legendItem(color: PlatonColor.amber, label: "DEXA", thickness: 3)
+                        }
+                        if !tickMarks.isEmpty {
+                            legendItem(color: PlatonColor.volt, label: "Calorie change", thickness: 3)
+                        }
                     }
                     .frame(maxWidth: .infinity)
                     .padding(.top, 10)
@@ -3216,7 +3320,8 @@ struct RecentWorkoutRowView: View {
 /// Exercise Progress: picker with search over exercises WITH
 /// logged history (default: most recently logged), Weight /
 /// Volume / 1RM selector + range selector, progression chart
-/// with a PR trophy marker at the most recent PR session, Max
+/// with a PR trophy marker at every PR session (Patch 542;
+/// was most-recent only) and pale deload-week shading, Max
 /// Weight / Max Volume / Est. 1RM tiles with dates, and the
 /// "Full <Exercise> History →" button (Q6).
 struct ExerciseProgressSectionView: View {
@@ -3260,6 +3365,9 @@ struct ExerciseProgressSectionView: View {
         var selected: (exerciseId: String, name: String, latestDate: Date)?
         var points: [ExerciseProgressPoint] = []
         var best: AnalysisPR?
+        /// Patch 542: every PR session date for the selected
+        /// lift, from the one Patch 521 engine.
+        var prDates: [Date] = []
     }
     @State private var snapshotCache = SnapshotCache()
 
@@ -3279,12 +3387,14 @@ struct ExerciseProgressSectionView: View {
         logged: [(exerciseId: String, name: String, latestDate: Date)],
         selected: (exerciseId: String, name: String, latestDate: Date)?,
         points: [ExerciseProgressPoint],
-        best: AnalysisPR?
+        best: AnalysisPR?,
+        prDates: [Date]
     ) {
         let signature = snapshotSignature
         if snapshotCache.signature == signature {
             return (snapshotCache.logged, snapshotCache.selected,
-                    snapshotCache.points, snapshotCache.best)
+                    snapshotCache.points, snapshotCache.best,
+                    snapshotCache.prDates)
         }
         let logged = computeLoggedExercises
         let selected: (exerciseId: String, name: String, latestDate: Date)? = {
@@ -3297,16 +3407,22 @@ struct ExerciseProgressSectionView: View {
         let points = selected.map {
             analysisExercisePoints(sessions: sessions, exerciseId: $0.exerciseId)
         } ?? []
+        // Patch 542: one engine pass feeds both the latest
+        // record and every PR date (was a records-only scan).
+        let history = prHistory(sessions: sessions)
         let best = selected.flatMap { exercise in
-            analysisPersonalRecords(sessions: sessions)
-                .first { $0.exerciseId == exercise.exerciseId }
+            history.latestRecordByExercise[exercise.exerciseId]
         }
+        let prDates = selected.flatMap { exercise in
+            history.prDatesByExercise[exercise.exerciseId]
+        } ?? []
         snapshotCache.signature = signature
         snapshotCache.logged = logged
         snapshotCache.selected = selected
         snapshotCache.points = points
         snapshotCache.best = best
-        return (logged, selected, points, best)
+        snapshotCache.prDates = prDates
+        return (logged, selected, points, best, prDates)
     }
 
     private var computeLoggedExercises: [(exerciseId: String, name: String, latestDate: Date)] {
@@ -3366,18 +3482,47 @@ struct ExerciseProgressSectionView: View {
         return isMetric ? lbsToKg(raw) : raw
     }
 
-    /// Index of the ranged point on the day the lift's most
-    /// recent PR was earned (Patch 521; the record is that
-    /// PR, not a global-best estimate); nil when that day
-    /// falls outside the selected range.
-    private func markerIndex(
+    /// Patch 542: indices of the ranged points on days a PR
+    /// was earned (Patch 521 both-count engine — every PR
+    /// session, not only the most recent). One trophy per
+    /// PR day: the latest point that day carries it.
+    private func markerIndices(
         ranged: [ExerciseProgressPoint],
-        record: AnalysisPR?
-    ) -> Int? {
-        guard let record else { return nil }
-        return ranged.enumerated()
-            .filter { $0.element.date.dayStart == record.date.dayStart }
-            .max(by: { $0.element.date < $1.element.date })?.offset
+        prDates: [Date]
+    ) -> Set<Int> {
+        let prDays = Set(prDates.map(\.dayStart))
+        guard !prDays.isEmpty else { return [] }
+        var latestByDay: [Date: Int] = [:]
+        for (index, point) in ranged.enumerated()
+        where prDays.contains(point.date.dayStart) {
+            if let current = latestByDay[point.date.dayStart],
+               ranged[current].date > point.date {
+                continue
+            }
+            latestByDay[point.date.dayStart] = index
+        }
+        return Set(latestByDay.values)
+    }
+
+    /// Patch 542: deload intervals overlapping the ranged
+    /// window, from the profile's mesocycle settings. Off
+    /// (or no start date) means no shading — never invented.
+    private func deloadIntervals(
+        ranged: [ExerciseProgressPoint]
+    ) -> [(start: Date, end: Date)] {
+        guard let profile = profiles.first,
+              profile.mesocycleEnabled,
+              let start = profile.mesocycleStartDate,
+              let first = ranged.first, let last = ranged.last
+        else { return [] }
+        return mesocycleDeloadIntervals(
+            startDate: start,
+            hardWeeks: profile.mesocycleHardWeeks,
+            deloadWeeks: profile.mesocycleDeloadWeeks,
+            extraDeloadWeeks: max(0, profile.mesocycleDeloadExtensionWeeks ?? 0),
+            rangeStart: first.date,
+            rangeEnd: last.date
+        )
     }
 
     private func maxTile(title: String, value: Double?, date: Date?, unit: String) -> AnalysisStatTile {
@@ -3404,7 +3549,8 @@ struct ExerciseProgressSectionView: View {
         let selected = snapshot.selected
         let filtered = pickerExpanded ? filteredExercises(from: snapshot.logged) : []
         let ranged = rangedPoints(from: snapshot.points)
-        let marker = markerIndex(ranged: ranged, record: snapshot.best)
+        let markers = markerIndices(ranged: ranged, prDates: snapshot.prDates)
+        let deloads = deloadIntervals(ranged: ranged)
         let maxWeightPoint = ranged.max(by: { $0.weight < $1.weight })
         let maxVolumePoint = ranged.max(by: { $0.volume < $1.volume })
         let maxOneRMPoint = ranged.max(by: { $0.oneRM < $1.oneRM })
@@ -3519,6 +3665,18 @@ struct ExerciseProgressSectionView: View {
                     }
                     ZStack(alignment: (scrubIndex ?? 0) * 2 < ranged.count ? .topTrailing : .topLeading) {
                         Chart {
+                            // Patch 542: pale deload-week
+                            // shading under everything, so a
+                            // planned dip reads planned.
+                            ForEach(Array(deloads.enumerated()), id: \.offset) { _, interval in
+                                RectangleMark(
+                                    xStart: .value("Deload start", interval.start),
+                                    xEnd: .value("Deload end", interval.end),
+                                    yStart: .value("Floor", domain.lowerBound),
+                                    yEnd: .value("Ceiling", domain.upperBound)
+                                )
+                                .foregroundStyle(PlatonColor.muted.opacity(0.10))
+                            }
                             ForEach(Array(ranged.enumerated()), id: \.offset) { _, point in
                                 AreaMark(
                                     x: .value("Date", point.date),
@@ -3551,7 +3709,10 @@ struct ExerciseProgressSectionView: View {
                                 .symbolSize(PlatonChartStyle.endpointDotSize)
                                 .foregroundStyle(PlatonColor.accent)
                             }
-                            if let marker, ranged.indices.contains(marker) {
+                            // Patch 542: a trophy at EVERY PR
+                            // session in range (Patch 521
+                            // engine), not only the latest.
+                            ForEach(Array(markers).sorted(), id: \.self) { marker in
                                 PointMark(
                                     x: .value("Date", ranged[marker].date),
                                     y: .value(metric.label, chartValue(from: ranged[marker]))
@@ -3596,7 +3757,7 @@ struct ExerciseProgressSectionView: View {
                         if let scrubIndex {
                             PlatonChartCallout(
                                 title: ranged[scrubIndex].date.formatted(date: .abbreviated, time: .omitted),
-                                detail: scrubIndex == marker ? "Personal record" : nil,
+                                detail: markers.contains(scrubIndex) ? "Personal record" : nil,
                                 rows: [
                                     PlatonChartCalloutRow(
                                         color: PlatonColor.accent,
@@ -3612,6 +3773,35 @@ struct ExerciseProgressSectionView: View {
             .onChange(of: metric) { _, _ in selectedDate = nil }
             .onChange(of: range) { _, _ in selectedDate = nil }
             .onChange(of: selectedExerciseId) { _, _ in selectedDate = nil }
+
+            // Patch 542: annotation caption, only the marks
+            // actually on the chart. Markers show when,
+            // never imply because.
+            if !markers.isEmpty || !deloads.isEmpty {
+                HStack(spacing: 18) {
+                    if !markers.isEmpty {
+                        HStack(spacing: 6) {
+                            Image(systemName: "trophy.fill")
+                                .font(.system(size: PlatonType.caption, weight: .bold))
+                                .foregroundStyle(PlatonColor.amber)
+                            Text("PR session")
+                                .font(.system(size: PlatonType.footnote, weight: .semibold))
+                                .foregroundStyle(PlatonColor.muted)
+                        }
+                    }
+                    if !deloads.isEmpty {
+                        HStack(spacing: 6) {
+                            RoundedRectangle(cornerRadius: 3, style: .continuous)
+                                .fill(PlatonColor.muted.opacity(0.25))
+                                .frame(width: 18, height: 10)
+                            Text("Deload week")
+                                .font(.system(size: PlatonType.footnote, weight: .semibold))
+                                .foregroundStyle(PlatonColor.muted)
+                        }
+                    }
+                    Spacer()
+                }
+            }
 
             HStack(spacing: PlatonLayout.gap) {
                 maxTile(

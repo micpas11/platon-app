@@ -2769,3 +2769,58 @@ final class Patch541LetterRailTests: XCTestCase {
         XCTAssertNil(ExerciseLetterRail.letter(atY: 10, height: 400, letters: []))
     }
 }
+
+
+// MARK: - Patch 542 chart annotations
+
+final class Patch542DeloadIntervalTests: XCTestCase {
+    // Anchor Mon Mar 1 2027, 5 hard weeks + 1 deload:
+    // deload Apr 5-12, next cycle Apr 12, deload May 17-24.
+    func testDeloadIntervalsRepeat() throws {
+        let anchor = try makeTestDate(year: 2027, month: 3, day: 1)
+        let intervals = mesocycleDeloadIntervals(
+            startDate: anchor, hardWeeks: 5,
+            rangeStart: try makeTestDate(year: 2027, month: 3, day: 1),
+            rangeEnd: try makeTestDate(year: 2027, month: 6, day: 1))
+        XCTAssertEqual(intervals.count, 2)
+        XCTAssertEqual(intervals[0].start, try makeTestDate(year: 2027, month: 4, day: 5).dayStart)
+        XCTAssertEqual(intervals[0].end, try makeTestDate(year: 2027, month: 4, day: 12).dayStart)
+        XCTAssertEqual(intervals[1].start, try makeTestDate(year: 2027, month: 5, day: 17).dayStart)
+    }
+
+    func testDeloadIntervalsClampAndEmpty() throws {
+        let anchor = try makeTestDate(year: 2027, month: 3, day: 1)
+        // Range inside the deload clamps to the range.
+        let clamped = mesocycleDeloadIntervals(
+            startDate: anchor, hardWeeks: 5,
+            rangeStart: try makeTestDate(year: 2027, month: 4, day: 7),
+            rangeEnd: try makeTestDate(year: 2027, month: 4, day: 9))
+        XCTAssertEqual(clamped.count, 1)
+        XCTAssertEqual(clamped[0].start, try makeTestDate(year: 2027, month: 4, day: 7))
+        XCTAssertEqual(clamped[0].end, try makeTestDate(year: 2027, month: 4, day: 9))
+        // Before the anchor / hard weeks only: none.
+        XCTAssertTrue(mesocycleDeloadIntervals(
+            startDate: anchor, hardWeeks: 5,
+            rangeStart: try makeTestDate(year: 2027, month: 2, day: 1),
+            rangeEnd: try makeTestDate(year: 2027, month: 3, day: 20)).isEmpty)
+        XCTAssertTrue(mesocycleDeloadIntervals(
+            startDate: anchor, hardWeeks: 0,
+            rangeStart: anchor,
+            rangeEnd: try makeTestDate(year: 2027, month: 6, day: 1)).isEmpty)
+    }
+
+    // Extension weeks stretch only the first deload.
+    func testDeloadExtensionFirstCycleOnly() throws {
+        let anchor = try makeTestDate(year: 2027, month: 3, day: 1)
+        let intervals = mesocycleDeloadIntervals(
+            startDate: anchor, hardWeeks: 5, extraDeloadWeeks: 1,
+            rangeStart: anchor,
+            rangeEnd: try makeTestDate(year: 2027, month: 6, day: 15))
+        XCTAssertEqual(intervals.count, 2)
+        XCTAssertEqual(intervals[0].end, try makeTestDate(year: 2027, month: 4, day: 19).dayStart)
+        // Second cycle starts Apr 19; its plain deload is
+        // May 24-31 (no extension).
+        XCTAssertEqual(intervals[1].start, try makeTestDate(year: 2027, month: 5, day: 24).dayStart)
+        XCTAssertEqual(intervals[1].end, try makeTestDate(year: 2027, month: 5, day: 31).dayStart)
+    }
+}

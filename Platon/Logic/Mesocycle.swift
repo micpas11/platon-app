@@ -223,6 +223,49 @@ public func mesocycleDeloadEndDate(
         to: cycleStart)
 }
 
+/// Patch 542: every deload interval overlapping
+/// the given range, for pale chart shading. Cycles
+/// repeat from the anchor exactly as `phase` computes them
+/// (fatigue extension weeks on the anchored first cycle
+/// only). Intervals are clamped to the range; a range
+/// entirely before the anchor, or hardWeeks below 1, yields
+/// none. Pure and unit-tested.
+public func mesocycleDeloadIntervals(
+    startDate: Date, hardWeeks: Int, deloadWeeks: Int = 1,
+    extraDeloadWeeks: Int = 0,
+    rangeStart: Date, rangeEnd: Date
+) -> [(start: Date, end: Date)] {
+    guard hardWeeks >= 1, rangeEnd > rangeStart else { return [] }
+    let anchor = mesocycleCalendar.startOfDay(for: startDate)
+    let deload = max(1, deloadWeeks)
+    let extra = max(0, extraDeloadWeeks)
+    var intervals: [(start: Date, end: Date)] = []
+    var cycleStart = anchor
+    var isFirstCycle = true
+    // Bounded walk: at most one interval per cycle, and the
+    // loop stops once a cycle starts past the range.
+    while cycleStart <= rangeEnd {
+        let cycleDeloadWeeks = deload + (isFirstCycle ? extra : 0)
+        guard let deloadStart = mesocycleCalendar.date(
+                byAdding: .day, value: 7 * hardWeeks, to: cycleStart),
+              let deloadEnd = mesocycleCalendar.date(
+                byAdding: .day, value: 7 * cycleDeloadWeeks, to: deloadStart),
+              let nextCycle = mesocycleCalendar.date(
+                byAdding: .day, value: 7 * (hardWeeks + cycleDeloadWeeks),
+                to: cycleStart)
+        else { break }
+        if deloadEnd > rangeStart, deloadStart < rangeEnd {
+            intervals.append((
+                start: max(deloadStart, rangeStart),
+                end: min(deloadEnd, rangeEnd)
+            ))
+        }
+        cycleStart = nextCycle
+        isFirstCycle = false
+    }
+    return intervals
+}
+
 /// Deload rep range: each bound of `repRange` scaled by `repsPct`
 /// (for example 0.6) and rounded to the nearest whole rep. The lower
 /// bound is at least 1, and the upper bound is at least the lower
