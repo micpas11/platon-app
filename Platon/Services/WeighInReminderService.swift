@@ -19,6 +19,27 @@ enum WeighInReminderService {
     /// The single request identifier for the weigh-in reminder.
     static let requestIdentifier = "platon.weighInReminder"
 
+    /// Patch 539: category + long-press action identifiers.
+    /// The action opens the same weigh-in sheet as a tap.
+    static let categoryIdentifier = "platon.weighInReminder.category"
+    static let logWeightActionIdentifier = "platon.weighInReminder.logWeight"
+
+    /// Patch 539: set when the reminder is tapped before the
+    /// Dashboard listener exists (cold launch); consumed once
+    /// by DashboardView on appear / on the opened post.
+    private static let pendingOpenKey = "platon.weighInReminder.pendingOpen"
+
+    static func markPendingOpen() {
+        UserDefaults.standard.set(true, forKey: pendingOpenKey)
+    }
+
+    static func consumePendingOpen() -> Bool {
+        let defaults = UserDefaults.standard
+        let pending = defaults.bool(forKey: pendingOpenKey)
+        if pending { defaults.removeObject(forKey: pendingOpenKey) }
+        return pending
+    }
+
     /// Exact copy confirmed by the user: title + body, default
     /// sound, no badge (badge is left unset).
     static let notificationTitle = "Time to weigh in"
@@ -83,6 +104,8 @@ enum WeighInReminderService {
         content.title = notificationTitle
         content.body = notificationBody
         content.sound = .default
+        // Patch 539: long-press "Log weight" action.
+        content.categoryIdentifier = categoryIdentifier
         var components = DateComponents()
         components.hour = minutes / 60
         components.minute = minutes % 60
@@ -204,6 +227,13 @@ enum WeighInReminderService {
 enum RestTimerNotificationService {
     nonisolated static let requestIdentifier = "platon.restTimerDone"
 
+    /// Patch 539: category + long-press action identifiers.
+    /// "+30 sec" starts a fresh 30-second rest; "Done" (not
+    /// "Skip" — the banner fires AT the deadline) clears it.
+    nonisolated static let categoryIdentifier = "platon.restTimerDone.category"
+    nonisolated static let extendActionIdentifier = "platon.restTimerDone.extend30"
+    nonisolated static let doneActionIdentifier = "platon.restTimerDone.done"
+
     /// Incremented by every schedule/cancel so an async
     /// permission request from a superseded timer can never
     /// land after the user has skipped or moved that timer.
@@ -237,6 +267,8 @@ enum RestTimerNotificationService {
             content.body = body
             content.sound = .default
             content.relevanceScore = 1
+            // Patch 539: long-press "+30 sec" / "Done".
+            content.categoryIdentifier = categoryIdentifier
             let interval = max(0.5, deadline.timeIntervalSinceNow)
             let trigger = UNTimeIntervalNotificationTrigger(
                 timeInterval: interval,
@@ -260,9 +292,42 @@ enum RestTimerNotificationService {
         }
     }
 
+    /// Patch 539: "+30 sec" tapped on the rest-done banner.
+    /// The banner fired at the deadline, so this is a fresh
+    /// 30-second rest from the tap: schedule its alert with
+    /// the same body and record the deadline where the live
+    /// workout already looks for Lock Screen moves
+    /// (`RestActivityPending`), so the in-app bar adopts it
+    /// on return instead of disagreeing with the banner.
+    static func extendFromNotification(body: String) {
+        let deadline = Date().addingTimeInterval(30)
+        RestActivityPending.record(deadline: deadline)
+        schedule(deadline: deadline, body: body)
+    }
+
+    /// Patch 539: ask for notification permission at a calm
+    /// moment — live workout opening — instead of first rest
+    /// mid-workout. Only ever prompts while undetermined;
+    /// an answered status (either way) is left alone, so
+    /// this fires at most once in the app's life. The rest
+    /// banner + haptic work regardless of the answer.
+    static func primePermissionIfNeeded() {
+        Task { @MainActor in
+            let center = UNUserNotificationCenter.current()
+            let status = await center.notificationSettings().authorizationStatus
+            if status == .notDetermined {
+                _ = try? await center.requestAuthorization(options: [.alert, .sound])
+            }
+        }
+    }
+
     /// Skip/stop: no pending alert and no stale delivered one.
     static func cancel() {
         generation += 1
+        // Patch 539: a Done/skip also drops any recorded
+        // +30 deadline, so it cannot resurrect a rest bar
+        // on return after the user acknowledged it.
+        RestActivityPending.clear()
         let center = UNUserNotificationCenter.current()
         center.removePendingNotificationRequests(withIdentifiers: [requestIdentifier])
         center.removeDeliveredNotifications(withIdentifiers: [requestIdentifier])
@@ -275,5 +340,45 @@ enum RestTimerNotificationService {
         generation += 1
         UNUserNotificationCenter.current()
             .removePendingNotificationRequests(withIdentifiers: [requestIdentifier])
+    }
+}
+
+/// Patch 539: the two notification categories (Apple round-2
+/// idea 2). Registered once at launch by the app delegate.
+/// Actions carry no `.foreground` option where the whole point
+/// is acting without unlocking (+30 sec / Done); "Log weight"
+/// foregrounds because it opens the weigh-in sheet. No new
+/// reminders: these finish the two flows the user opted into.
+enum PlatonNotificationCategories {
+    static func register() {
+        let logWeight = UNNotificationAction(
+            identifier: WeighInReminderService.logWeightActionIdentifier,
+            title: "Log weight",
+            options: [.foreground]
+        )
+        let weighIn = UNNotificationCategory(
+            identifier: WeighInReminderService.categoryIdentifier,
+            actions: [logWeight],
+            intentIdentifiers: [],
+            options: []
+        )
+        let extend = UNNotificationAction(
+            identifier: RestTimerNotificationService.extendActionIdentifier,
+            title: "+30 sec",
+            options: []
+        )
+        let done = UNNotificationAction(
+            identifier: RestTimerNotificationService.doneActionIdentifier,
+            title: "Done",
+            options: []
+        )
+        let restDone = UNNotificationCategory(
+            identifier: RestTimerNotificationService.categoryIdentifier,
+            actions: [extend, done],
+            intentIdentifiers: [],
+            options: []
+        )
+        UNUserNotificationCenter.current()
+            .setNotificationCategories([weighIn, restDone])
     }
 }

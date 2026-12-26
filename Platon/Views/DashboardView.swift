@@ -193,6 +193,11 @@ struct DashboardView: View {
     @AppStorage("platon.firstRunNeedsProgram") private var firstRunNeedsProgram = false
     @State private var showFirstRunWizard = false
     @State private var showWeighIn = false
+    /// Patch 539: true only when the sheet was opened from
+    /// the weigh-in reminder — it then opens with the
+    /// keyboard up. A checklist-row tap keeps the calm
+    /// stepper-first open.
+    @State private var weighInOpensKeyboard = false
     /// Patch 253: the daily mesocycle check-in sheet, opened
     /// from its checklist row. Completed days persist as day
     /// keys (Mesocycle.swift); the row renders only while
@@ -1212,6 +1217,7 @@ struct DashboardView: View {
                     // The sheet logs the VIEWED day's weight
                     // (Patch 93.3) — the selection is passed in
                     // at presentation and untouched by the save.
+                    weighInOpensKeyboard = false
                     showWeighIn = true
                 }
                 checklistDivider
@@ -1416,6 +1422,16 @@ struct DashboardView: View {
         }
     }
 
+    /// Patch 539: the reminder always means TODAY's weigh-in,
+    /// whatever day was being browsed, keyboard up.
+    private func openWeighInFromReminder() {
+        selectedDay = Date()
+        followingToday = true
+        weekOffset = 0
+        weighInOpensKeyboard = true
+        showWeighIn = true
+    }
+
     /// Sheet/alert/onAppear/onChange wiring for the Dashboard
     /// root (SH-4): the same modifiers the body used to carry,
     /// applied to the ScrollView content so the body stays a
@@ -1458,7 +1474,8 @@ struct DashboardView: View {
                     day: selectedDay,
                     dayWeighIn: selectedDayWeighIn,
                     profile: profile,
-                    cycleState: cycleState
+                    cycleState: cycleState,
+                    opensKeyboard: weighInOpensKeyboard
                 )
                 // Patch 348: the detent lives in
                 // DailyWeighInSheet, sized to its content —
@@ -1517,6 +1534,15 @@ struct DashboardView: View {
                     weekOffset = 0
                 }
             }
+            // Patch 539: reminder tap/action lands here —
+            // today's weigh-in sheet, keyboard up, instead of
+            // the Dashboard one step short. MainTabView has
+            // already selected this tab.
+            .onReceive(NotificationCenter.default.publisher(for: .platonWeighInReminderOpened)) { _ in
+                if WeighInReminderService.consumePendingOpen() {
+                    openWeighInFromReminder()
+                }
+            }
             .onAppear {
                 // Patch 304.2: Patch 304.1's desync self-heal
                 // (clear the path when root appears non-empty)
@@ -1548,6 +1574,12 @@ struct DashboardView: View {
                 // First-run program wizard: check on appear, and on
                 // change below (flag, setup dismissal, program list).
                 updateFirstRunWizard()
+                // Patch 539: cold-launch reminder tap — the
+                // post can fire before this listener exists,
+                // so the pending flag is consumed here too.
+                if WeighInReminderService.consumePendingOpen() {
+                    openWeighInFromReminder()
+                }
             }
             .onChange(of: firstRunNeedsProgram) { _, _ in updateFirstRunWizard() }
             .onChange(of: showProfileSetup) { _, _ in updateFirstRunWizard() }
@@ -1788,7 +1820,7 @@ private struct DailyWeighInSheet: View {
     @State private var showDeleteWeighInConfirm = false
     @State private var showRemovePeriodConfirm = false
 
-    init(lastWeighIn: WeighIn?, day: Date, dayWeighIn: WeighIn?, profile: Profile?, cycleState: CycleState?) {
+    init(lastWeighIn: WeighIn?, day: Date, dayWeighIn: WeighIn?, profile: Profile?, cycleState: CycleState?, opensKeyboard: Bool = false) {
         self.lastWeighIn = lastWeighIn
         _day = State(initialValue: day)
         _dayWeighIn = State(initialValue: dayWeighIn)
@@ -1806,6 +1838,14 @@ private struct DailyWeighInSheet: View {
         let prefillLbs = dayWeighIn?.weightLbs ?? lastWeighIn?.weightLbs ?? profile?.weightLbs
         let prefill = prefillLbs.map { Self.roundToTenth(isKg ? lbsToKg($0) : $0) }
         _weight = State(initialValue: prefill)
+        // Patch 539: opened from the reminder, the sheet
+        // starts in direct entry (seeded like a tap on the
+        // number) so the keyboard is already up; the field's
+        // onAppear asserts focus as it renders.
+        _isEditingWeight = State(initialValue: opensKeyboard)
+        _typedWeightText = State(initialValue: opensKeyboard
+            ? (prefill.map { String(format: "%.1f", $0) } ?? "")
+            : "")
         initialWeight = prefill
         initialPrefillLbs = prefillLbs
         _periodLoggedForDay = State(initialValue: cycleState?.periodStarts.contains { $0.isSameDay(as: day) } ?? false)

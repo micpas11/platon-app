@@ -6,15 +6,19 @@ import UserNotifications
 /// `UNUserNotificationCenterDelegate` has no async/await variants,
 /// so both methods use the completion-handler forms.
 ///
-/// Tap behaviour (user-confirmed): tapping the weigh-in reminder
-/// posts `.platonWeighInReminderOpened`, which MainTabView listens
-/// for and answers by selecting the Dashboard tab. The identifier
-/// check keeps other notifications (none exist today) from moving
-/// the tab. A cold launch already lands on the Dashboard tab
-/// (selection defaults to 2), so the event only matters when the
-/// app foregrounds from the background — where the listener is
-/// already attached. No categories, no custom actions: default
-/// tap behaviour only.
+/// Tap behaviour (Patch 539, Apple round-2 idea 2): tapping the
+/// weigh-in reminder — or its "Log weight" long-press action —
+/// posts `.platonWeighInReminderOpened`; MainTabView selects the
+/// Dashboard tab and DashboardView opens today's weigh-in sheet
+/// with the keyboard up. A pending flag in UserDefaults covers
+/// the cold launch, where this callback can run before the
+/// Dashboard listener exists. The rest-done banner carries
+/// "+30 sec" / "Done" long-press actions that work without
+/// unlocking: +30 schedules a fresh 30-second rest alert and
+/// records the deadline for the live workout to adopt on return;
+/// Done just clears the banner. A plain tap on the rest banner
+/// still returns to the live workout. These finish flows the
+/// user already opted into — no new reminders are created.
 ///
 /// Foreground presentation (judgment call, flagged): when the
 /// reminder fires while the app is already open, it still shows a
@@ -25,6 +29,8 @@ final class PlatonAppDelegate: NSObject, UIApplicationDelegate, UNUserNotificati
         didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil
     ) -> Bool {
         UNUserNotificationCenter.current().delegate = self
+        // Patch 539: long-press actions on both banners.
+        PlatonNotificationCategories.register()
         return true
     }
 
@@ -33,13 +39,39 @@ final class PlatonAppDelegate: NSObject, UIApplicationDelegate, UNUserNotificati
         didReceive response: UNNotificationResponse,
         withCompletionHandler completionHandler: @escaping () -> Void
     ) {
-        if response.notification.request.identifier == WeighInReminderService.requestIdentifier {
+        let identifier = response.notification.request.identifier
+        if identifier == WeighInReminderService.requestIdentifier {
+            // Default tap and the "Log weight" action land in
+            // the same place: today's weigh-in sheet, keyboard
+            // up (Patch 539). The pending flag survives a cold
+            // launch race; the post covers the warm case.
+            WeighInReminderService.markPendingOpen()
             NotificationCenter.default.post(name: .platonWeighInReminderOpened, object: nil)
-        } else if response.notification.request.identifier == RestTimerNotificationService.requestIdentifier {
-            // Patch 381: tapping the Lock Screen rest alert
-            // returns to the live workout, same as tapping the
-            // rest Live Activity.
-            NotificationCenter.default.post(name: .platonOpenRestWorkout, object: nil)
+        } else if identifier == RestTimerNotificationService.requestIdentifier {
+            switch response.actionIdentifier {
+            case RestTimerNotificationService.extendActionIdentifier:
+                // +30 sec without unlocking (Patch 539): a
+                // fresh 30-second rest from the tap, same
+                // "Next:" body, deadline recorded for the
+                // live workout bar to adopt on return.
+                let body = response.notification.request.content.body
+                Task { @MainActor in
+                    RestTimerNotificationService.extendFromNotification(body: body)
+                }
+            case RestTimerNotificationService.doneActionIdentifier:
+                // Done = acknowledged. The banner fired AT the
+                // deadline, so there is nothing to skip; just
+                // clear it (and any pending +30) without
+                // opening the app.
+                Task { @MainActor in
+                    RestTimerNotificationService.cancel()
+                }
+            default:
+                // Patch 381: tapping the Lock Screen rest alert
+                // returns to the live workout, same as tapping
+                // the rest Live Activity.
+                NotificationCenter.default.post(name: .platonOpenRestWorkout, object: nil)
+            }
         }
         completionHandler()
     }
@@ -65,8 +97,10 @@ final class PlatonAppDelegate: NSObject, UIApplicationDelegate, UNUserNotificati
 }
 
 extension Notification.Name {
-    /// Posted when the user taps the weigh-in reminder notification.
-    /// MainTabView selects the Dashboard tab on receipt.
+    /// Posted when the user taps the weigh-in reminder notification
+    /// (or its "Log weight" action, Patch 539). MainTabView selects
+    /// the Dashboard tab; DashboardView opens today's weigh-in
+    /// sheet with the keyboard up.
     static let platonWeighInReminderOpened = Notification.Name("platon.weighInReminderOpened")
     /// Posted by the check-in flow's "Review Food Logs" button
     /// (Patch 119, P1) after the flow dismisses itself.

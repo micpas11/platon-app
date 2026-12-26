@@ -2695,3 +2695,33 @@ final class Patch462TransitionTests: XCTestCase {
             keepBandLbsPerWeek: 0.35))
     }
 }
+
+
+// MARK: - Patch 539 notification actions
+
+final class Patch539NotificationTests: XCTestCase {
+    // The cold-launch pending flag: unset reads false, set
+    // reads true exactly once, then false again.
+    func testWeighInPendingOpenConsumedOnce() {
+        _ = WeighInReminderService.consumePendingOpen()
+        XCTAssertFalse(WeighInReminderService.consumePendingOpen())
+        WeighInReminderService.markPendingOpen()
+        XCTAssertTrue(WeighInReminderService.consumePendingOpen())
+        XCTAssertFalse(WeighInReminderService.consumePendingOpen())
+    }
+
+    // Category/action identifiers are distinct, so a rest
+    // action can never be read as a weigh-in action.
+    func testNotificationIdentifiersDistinct() {
+        let ids = [
+            WeighInReminderService.requestIdentifier,
+            WeighInReminderService.categoryIdentifier,
+            WeighInReminderService.logWeightActionIdentifier,
+            RestTimerNotificationService.requestIdentifier,
+            RestTimerNotificationService.categoryIdentifier,
+            RestTimerNotificationService.extendActionIdentifier,
+            RestTimerNotificationService.doneActionIdentifier,
+        ]
+        XCTAssertEqual(Set(ids).count, ids.count)
+    }
+}

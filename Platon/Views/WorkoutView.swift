@@ -7207,6 +7207,13 @@ struct LiveWorkoutView: View {
                 // remainder from the persisted deadline (which
                 // also corrects for time spent backgrounded).
                 restoreRestCountdownIfNeeded()
+                // Patch 539: prime notification permission at
+                // this calm moment (workout opening) instead
+                // of first rest mid-workout. Prompts only
+                // while undetermined — at most once ever.
+                if existingSession == nil {
+                    RestTimerNotificationService.primePermissionIfNeeded()
+                }
             }
             .onAppear {
                 // Seed once (Patch 93.4): `onAppear` re-fires on
@@ -8714,6 +8721,18 @@ struct LiveWorkoutView: View {
                 state.deadline = pendingDeadline
                 lastRestActivityState = state
             }
+        } else if let pendingDeadline = pending.deadline,
+                  pendingDeadline > Date(),
+                  pendingDeadline.timeIntervalSinceNow <= 600 {
+            // Patch 539: "+30 sec" tapped on the rest-done
+            // banner while away — the in-app rest had already
+            // finished, so there is no deadline to move; the
+            // recorded one starts the bar again. The 10-minute
+            // bound keeps a stale record from resurrecting a
+            // rest long after the fact.
+            restDeadline = pendingDeadline
+            restRemaining = Int(ceil(pendingDeadline.timeIntervalSinceNow))
+            restBannerVisible = false
         }
         guard let deadline = restDeadline else { return }
         let remaining = Int(ceil(deadline.timeIntervalSinceNow))
