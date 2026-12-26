@@ -803,7 +803,7 @@ struct NutritionView: View {
             // prefills from the one meal they all came
             // from, else the plain day + "Meal". Saving
             // returns to the tab and ends selection.
-            let picked = selectedEntries(ids: entryIDs, on: capturedDate)
+            let picked = selectedEntries(ids: Set(entryIDs), on: capturedDate) // Patch 549: route carries [PersistentIdentifier]; selectedEntries takes a Set
             SavedMealEditorView(
                 initialName: selectionMealNamePrefill(entries: picked, on: capturedDate),
                 initialItems: snapshotItems(entries: picked),

@@ -1445,10 +1445,18 @@ struct HydrationView: View {
                         }
                     }
                 }
-                }
                 // Patch 307: matches cardPadV
                 // above the header, centring it.
+                // Patch 549: this padding sat after the
+                // if/else above, where Swift read it as a
+                // dangling `.padding` with no receiver
+                // ("cannot be resolved without a
+                // contextual type"). It belongs on the
+                // rows VStack in this branch; the reorder
+                // branch carries its own identical top
+                // padding, so each state gets exactly one.
                 .padding(.top, PlatonLayout.cardPadV)
+                }
             }
             // Reference count line (Patch 45): at
             // the BOTTOM of the expanded card, not

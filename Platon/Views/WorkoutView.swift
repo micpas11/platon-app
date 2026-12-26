@@ -456,7 +456,28 @@ struct WorkoutView: View {
     }
 
     var body: some View {
+        // Patch 549: the schedule root's modifier chain
+        // (sheets, destinations, covers, onChange handlers,
+        // overlays) had grown into one expression the
+        // compiler timed out type-checking, even after the
+        // Patch 548 extractions. The chain is now staged:
+        // each stage below is its own function applying the
+        // next slice of the SAME modifiers in the SAME
+        // order to the previous stage, all inside the
+        // navigation stack exactly as before. Layout,
+        // presentation, and state handling are identical;
+        // only the type-checking is split.
         PlatonInstantNavigationStack {
+            scheduleChainStage4(
+                scheduleChainStage3(
+                    scheduleChainStage2(
+                        scheduleChainStage1(scheduleScrollContent))))
+        }
+    }
+
+    // Patch 549: scroll content + background + first
+    // onAppear, verbatim from `body` (see above).
+    private var scheduleScrollContent: some View {
             ScrollView {
                 VStack(alignment: .leading, spacing: PlatonLayout.gap) {
                     // Tab header (Patch 91.12): the shared
@@ -530,6 +551,12 @@ struct WorkoutView: View {
                 // Collapsed by default whenever the tab is opened.
                 expandedDay = nil
             }
+    }
+
+    // Patch 549: chain stage 1 of 4 — programs sheet,
+    // program wizard, reviews, evolves, accessory sheet.
+    private func scheduleChainStage1<Content: View>(_ content: Content) -> some View {
+        content
             // RETAINED as sheets (Patch 28, flagged): ProgramsView,
             // ProgressReviewsView, PlanEvolvesView, and
             // AccessoryWorkoutsView each own their own
@@ -645,6 +672,12 @@ struct WorkoutView: View {
                 }
             }
             .platonInstantTransition(value: showAccessory) // Patch 324
+    }
+
+    // Patch 549: chain stage 2 of 4 — Add Workout sheet,
+    // day editor, add activity, live workout cover.
+    private func scheduleChainStage2<Content: View>(_ content: Content) -> some View {
+        content
             // Patch 100: Add Workout menu as a partial sheet
             // (the reference partial-sheet height: the same
             // [.fraction(0.8), .large] detents as the
@@ -780,6 +813,12 @@ struct WorkoutView: View {
                     .presentationBackground(PlatonColor.sheetBg)
             }
             .platonInstantTransition(value: showLiveWorkout) // Patch 324
+    }
+
+    // Patch 549: chain stage 3 of 4 — review cover,
+    // check-in sheet, library and preview destinations.
+    private func scheduleChainStage3<Content: View>(_ content: Content) -> some View {
+        content
             // Patch 183.1 (F125): the Review cover takes the
             // same resume snapshot the fresh cover takes, so a
             // Review edited and left unfinished reopens with
@@ -888,6 +927,12 @@ struct WorkoutView: View {
             .onChange(of: showLibrary) { _, isShowing in
                 if !isShowing { expandedDay = nil }
             }
+    }
+
+    // Patch 549: chain stage 4 of 4 — reorder destination,
+    // change/receive handlers, menu and dialog overlays.
+    private func scheduleChainStage4<Content: View>(_ content: Content) -> some View {
+        content
             .navigationDestination(isPresented: $showReorder) {
                 if let day = reorderDay {
                     // Patch 529: the drag page drafts the
@@ -1016,8 +1061,8 @@ struct WorkoutView: View {
             .overlay {
                 scheduleDeleteDialog
             }
-        }
     }
+
 
     // Patch 548: destination + dialogs extracted from
     // `body` for the same type-check split; identical.
@@ -1329,8 +1374,14 @@ struct WorkoutView: View {
                 }
             }
         }
-        }
+        // Patch 549: this buttonStyle sat after the
+        // `if scheduleReorderDraft == nil` block, where
+        // Swift read it as a dangling `.buttonStyle` with
+        // no receiver ("cannot be resolved without a
+        // contextual type"). It belongs on the Button
+        // inside the if, as before Patch 548 extracted it.
         .buttonStyle(PlatonPressOpacityStyle())
+        }
     }
 
     /// Patch 100 (M28): the session for a date, preferring
@@ -3174,6 +3225,240 @@ struct WorkoutView: View {
                         // is replaced by the status / name / meta
                         // stack, exactly as the reference renders
                         // an open card. Chevron + kebab stay.
+                        // Patch 549: expanded header extracted
+                        // below (dayRowExpandedHeader) — dayRow
+                        // was the second type-check timeout.
+                        dayRowExpandedHeader(
+                            plan: plan, statusText: statusText,
+                            expandedName: expandedName,
+                            completedMeta: completedMeta, metaText: metaText,
+                            prCount: prCount, isCompleted: isCompleted,
+                            isMissed: isMissed, statusMuted: statusMuted)
+                        // Expanded body (W-10): the `.wk-activity`
+                        // container carries the top divider,
+                        // 16px top margin and 15px top padding,
+                        // and holds the activity rows AND the
+                        // actions — so the divider renders even
+                        // with no logged activities.
+                        Rectangle()
+                            .fill(PlatonColor.line)
+                            .frame(height: 1)
+                            .padding(.top, 13)
+                        if plan.isRest {
+                            // Rest-day note (`.wk-day-note`, L1247:
+                            // muted, 14, line-height 1.55, border-top
+                            // 1px, margin-top 16, padding-top 15).
+                            // The divider above is the note's border;
+                            // the divider below is the `.wk-activity`
+                            // border, so rest days carry two hairlines
+                            // exactly as the reference renders.
+                            Text(isCompleted
+                                ? "Rest day — nothing was scheduled, but what you logged still counts."
+                                : "Rest day — nothing scheduled. Recovery matters, but you can still add a workout or log an activity below; anything you log counts.")
+                                .font(.system(size: PlatonType.sub, weight: .medium))
+                                .foregroundStyle(PlatonColor.muted)
+                                .lineSpacing(3)
+                                .padding(.top, 15)
+                            Rectangle()
+                                .fill(PlatonColor.line)
+                                .frame(height: 1)
+                                .padding(.top, 13)
+                        }
+                        // (Patch 68: the `.tm-row` block was
+                        // removed here — it lives only on the
+                        // workout preview now.)
+                        // Patch 445: no exercise list here —
+                        // that is what the Preview workout
+                        // menu is for (Michael, Dec 22). The
+                        // expanded card is status + actions;
+                        // Patch 442's Preview gate below stays.
+                        dayRowExpandedActions(plan: plan, session: session, daySessions: daySessions, dayActivities: dayActivities, isToday: isToday, prCounts: prCounts)
+                    } else {
+                        // Collapsed header: icon tile (W-03),
+                        // `.wk-status` line (14/600 volt) when
+                        // today or done, `.wk-name` (16/600,
+                        // muted when done), `+N more` chip,
+                        // rotating chevron (W-11), kebab (W-06).
+                        // No "Completed" pill — the reference has
+                        // none (removed Patch 66).
+                        // Collapsed row (`.wk-card` gap 11): icon
+                        // tile 40×40/r12, glyph 22px (the
+                        // `wkDbIcon`/`wkRunIcon` SVG size).
+                        // Patch 99.8: the whole pill expands — one
+                        // Button spans icon + name + chevron, so a
+                        // tap anywhere on the pill body expands it.
+                        // The kebab stays a sibling control with
+                        // its own tap (never nested, UH-4).
+                        // Patch 549: collapsed row extracted
+                        // below (dayRowCollapsedContent).
+                        dayRowCollapsedContent(
+                            plan: plan, expandedName: expandedName,
+                            prCount: prCount,
+                            daySessionCount: daySessions.count,
+                            dayActivityCount: dayActivities.count,
+                            isToday: isToday, isCompleted: isCompleted,
+                            isMissed: isMissed)
+                    }
+                }
+            }
+        }
+        // Patch 529 (mockup B): long-press a collapsed day
+        // card to enter drag reorder on the Schedule itself.
+        // The menu page (mockup A) teaches it exists; this is
+        // the shortcut. Expanded cards keep their actions —
+        // collapse first. Nothing persists until Done.
+        .onLongPressGesture(minimumDuration: 0.45) {
+            guard !isExpanded, scheduleReorderDraft == nil else { return }
+            // Patch 530: the taught gesture was used — the
+            // one-time tip never shows again.
+            scheduleReorderTip.invalidate(reason: .actionPerformed)
+            UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+            withAnimation(PlatonMotion.spring) {
+                menuDayPlan = nil
+                showHeaderMenu = false
+                expandedDay = nil
+                scheduleReorderDraft = weekPlans
+            }
+        }
+        // PUSHED (Patch 28): SwapDaySheet is defined in this file
+        // with no own NavigationStack anymore, so it pushes onto
+        // the tab's single NavigationStack. UN-4(e): the
+        // destination reads the CURRENT plan at navigation time —
+        // `plan` is the ForEach snapshot from when the row was
+        // built and may be stale after a reorder/swap edit.
+        .navigationDestination(isPresented: swapDayBinding(for: plan)) {
+            SwapDaySheet(
+                plan: weekPlans.first(where: { $0.id == plan.id }) ?? plan,
+                plans: weekPlans,
+                recordedWorkoutCount: sessions.filter { $0.date.isSameDay(as: plan.date) && $0.isAccessoryWorkout != true && !$0.exercises.isEmpty }.count
+            ) { newName in
+                // Patch 549: swap-pick handling extracted
+                // below (applySwapDayPick); identical logic.
+                applySwapDayPick(plan: plan, newName: newName)
+            }
+        }
+    }
+
+    // Patch 548: expanded-day actions extracted from
+    // dayRow for the same type-check split; identical.
+    // Patch 549: prCounts threaded in from dayRow — the
+    // Patch 548 extraction used it (recorded-row PR text)
+    // without declaring it ("Cannot find 'prCounts'").
+    private func dayRowExpandedActions(plan: WeekDayPlan, session: WorkoutSession?, daySessions: [WorkoutSession], dayActivities: [ActivityLog], isToday: Bool, prCounts: [PersistentIdentifier: Int]) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            // Patch 549: activity list extracted below
+            // (dayRowActivityList) for the same split.
+            dayRowActivityList(plan: plan, dayActivities: dayActivities)
+            // Patch 281 (QA W24): "Synced
+            // activities" placeholder removed —
+            // HealthKit is dormant, so it could
+            // only ever claim sync needs the
+            // iPhone app (this is the iPhone
+            // app). Logged activities above are
+            // the real list.
+
+            // Action sets and order (JS L34848–34861,
+            // one matching `.wk-actions` pair): a
+            // completed day offers Review + Add
+            // activity; a rest day offers Add
+            // activity first, then Add workout
+            // (exactly two actions, no Open
+            // workout); any other day offers Add
+            // activity first, then Open workout
+            // (today only) / Preview workout (every
+            // other day, Patch 106 F10 + 131 F63).
+            // The `.wk-actions` 12px top margin
+            // applies ALWAYS (with the container's
+            // 15px top padding above it).
+            VStack(spacing: PlatonLayout.gapRow) {
+                // Reference actions rule (JS
+                // L34848–34861): done AND hasSession
+                // → Review; the Review gate is session
+                // presence, so an outside-Full-only
+                // day gets the open/rest pair.
+                // Patch 99.11: Review only when the
+                // session holds recorded exercises —
+                // an empty session takes the rest-day
+                // pair, so a 0-exercise day offers
+                // Add workout instead of reviewing
+                // nothing.
+                if let session, !session.exercises.isEmpty {
+                    // Patch 547: each recorded
+                    // session its own row (ordinal
+                    // label for same-name twins),
+                    // each Review opens its own
+                    // session. Completed workouts
+                    // never hidden or merged.
+                    // Patch 549: recorded-session rows
+                    // extracted below (dayRowRecordedRows).
+                    dayRowRecordedRows(plan: plan, daySessions: daySessions, prCounts: prCounts)
+                    // Patch 100 (N14): no full-width
+                    // Review pill on a completed day —
+                    // Review is the inline link in the
+                    // subline above. Add activity stays.
+                    WkActionButton(label: "Add activity", systemImage: "plus") {
+                        addActivityDay = plan.date
+                        showAddActivity = true
+                    }
+                    // Patch 547 (mockup A): button
+                    // on the completed day — any
+                    // workout + Repeat shortcut in
+                    // the menu it opens.
+                    WkActionButton(label: "Start another workout", systemImage: "plus", isPrimary: true) {
+                        addWorkoutMenuIsSecond = true
+                        addWorkoutMenuDate = plan.date
+                    }
+                } else if plan.isRest || (session != nil && plan.exercises.isEmpty) {
+                    // Patch 442: an EMPTY session (left
+                    // behind by previewing/starting the
+                    // day — the 0/8 return pill) must
+                    // not mask a planned day: Wednesday
+                    // Lower A read "8 exercises" but
+                    // offered Add workout instead of
+                    // Preview, and the add dialog then
+                    // claimed the day already had it
+                    // with 0 day-only exercises. The
+                    // rest-day pair is only for a day
+                    // with nothing planned.
+                    WkActionButton(label: "Add activity", systemImage: "plus") {
+                        addActivityDay = plan.date
+                        showAddActivity = true
+                    }
+                    WkActionButton(label: "Add workout", systemImage: "plus", isPrimary: true) {
+                        openAddWorkoutMenu(for: plan)
+                    }
+                } else {
+                    WkActionButton(label: "Add activity", systemImage: "plus") {
+                        addActivityDay = plan.date
+                        showAddActivity = true
+                    }
+                    // Patch 106 (F10) + Patch 131
+                    // (F63): every day except today
+                    // previews; only the current day
+                    // opens the workout.
+                    WkActionButton(label: isToday ? "Open workout" : "Preview workout", systemImage: "play.fill", imageSize: 12, isPrimary: true) {
+                        // Patch 68: Open workout opens
+                        // the workout preview; the
+                        // preview's button opens the
+                        // live view.
+                        previewSessionID = nil
+                        previewDate = plan.date
+                    }
+                }
+            }
+            .padding(.top, 12)
+        }
+        .padding(.top, 15)
+    }
+
+    // Patch 549: expanded-day header, verbatim from dayRow
+    // (see the call site). State writes (expandedDay,
+    // preview, menu) are the same view's, as before.
+    private func dayRowExpandedHeader(
+        plan: WeekDayPlan, statusText: String, expandedName: String,
+        completedMeta: String?, metaText: String?, prCount: Int,
+        isCompleted: Bool, isMissed: Bool, statusMuted: Bool
+    ) -> some View {
                         HStack(alignment: .top, spacing: PlatonLayout.gapRow) {
                             Button {
                                 expandedDay = nil
@@ -3260,61 +3545,15 @@ struct WorkoutView: View {
                             .buttonStyle(PlatonPressOpacityStyle())
                             .accessibilityLabel("Options for \(expandedName)")
                         }
-                        // Expanded body (W-10): the `.wk-activity`
-                        // container carries the top divider,
-                        // 16px top margin and 15px top padding,
-                        // and holds the activity rows AND the
-                        // actions — so the divider renders even
-                        // with no logged activities.
-                        Rectangle()
-                            .fill(PlatonColor.line)
-                            .frame(height: 1)
-                            .padding(.top, 13)
-                        if plan.isRest {
-                            // Rest-day note (`.wk-day-note`, L1247:
-                            // muted, 14, line-height 1.55, border-top
-                            // 1px, margin-top 16, padding-top 15).
-                            // The divider above is the note's border;
-                            // the divider below is the `.wk-activity`
-                            // border, so rest days carry two hairlines
-                            // exactly as the reference renders.
-                            Text(isCompleted
-                                ? "Rest day — nothing was scheduled, but what you logged still counts."
-                                : "Rest day — nothing scheduled. Recovery matters, but you can still add a workout or log an activity below; anything you log counts.")
-                                .font(.system(size: PlatonType.sub, weight: .medium))
-                                .foregroundStyle(PlatonColor.muted)
-                                .lineSpacing(3)
-                                .padding(.top, 15)
-                            Rectangle()
-                                .fill(PlatonColor.line)
-                                .frame(height: 1)
-                                .padding(.top, 13)
-                        }
-                        // (Patch 68: the `.tm-row` block was
-                        // removed here — it lives only on the
-                        // workout preview now.)
-                        // Patch 445: no exercise list here —
-                        // that is what the Preview workout
-                        // menu is for (Michael, Dec 22). The
-                        // expanded card is status + actions;
-                        // Patch 442's Preview gate below stays.
-                        dayRowExpandedActions(plan: plan, session: session, daySessions: daySessions, dayActivities: dayActivities, isToday: isToday)
-                    } else {
-                        // Collapsed header: icon tile (W-03),
-                        // `.wk-status` line (14/600 volt) when
-                        // today or done, `.wk-name` (16/600,
-                        // muted when done), `+N more` chip,
-                        // rotating chevron (W-11), kebab (W-06).
-                        // No "Completed" pill — the reference has
-                        // none (removed Patch 66).
-                        // Collapsed row (`.wk-card` gap 11): icon
-                        // tile 40×40/r12, glyph 22px (the
-                        // `wkDbIcon`/`wkRunIcon` SVG size).
-                        // Patch 99.8: the whole pill expands — one
-                        // Button spans icon + name + chevron, so a
-                        // tap anywhere on the pill body expands it.
-                        // The kebab stays a sibling control with
-                        // its own tap (never nested, UH-4).
+    }
+
+    // Patch 549: collapsed-day row, verbatim from dayRow
+    // (see the call site); counts arrive as Ints.
+    private func dayRowCollapsedContent(
+        plan: WeekDayPlan, expandedName: String, prCount: Int,
+        daySessionCount: Int, dayActivityCount: Int,
+        isToday: Bool, isCompleted: Bool, isMissed: Bool
+    ) -> some View {
                         HStack(spacing: 11) {
                             Button {
                                 expandedDay = plan.date
@@ -3335,7 +3574,7 @@ struct WorkoutView: View {
                                     VStack(alignment: .leading, spacing: 1) {
                                     if isToday || isCompleted || isMissed {
                                         HStack(spacing: 5) {
-                                            Text(isToday ? (isCompleted ? "Today · Complete" : "Today") : (isCompleted ? (daySessions.count > 1 ? "Complete · \(daySessions.count) workouts" : "Complete") : "Missed"))
+                                            Text(isToday ? (isCompleted ? "Today · Complete" : "Today") : (isCompleted ? (daySessionCount > 1 ? "Complete · \(daySessionCount) workouts" : "Complete") : "Missed"))
                                                 .font(.system(size: PlatonType.sub, weight: .semibold))
                                                 .lineLimit(1)
                                                 .foregroundStyle(isMissed ? PlatonColor.deleteFill : PlatonColor.volt)
@@ -3386,9 +3625,9 @@ struct WorkoutView: View {
                                             .tracking(PlatonType.trackingRow)
                                             .foregroundStyle(isCompleted ? PlatonColor.muted : PlatonColor.text)
                                     }
-                                    if !dayActivities.isEmpty {
+                                    if dayActivityCount > 0 {
                                         // Patch 206 (F228): shared chip.
-                                        PlatonChip(text: "+ \(dayActivities.count) more", color: PlatonColor.muted, background: .clear)
+                                        PlatonChip(text: "+ \(dayActivityCount) more", color: PlatonColor.muted, background: .clear)
                                             .overlay(
                                                 Capsule()
                                                     .stroke(PlatonColor.line, lineWidth: 1)
@@ -3425,40 +3664,11 @@ struct WorkoutView: View {
                             .buttonStyle(PlatonPressOpacityStyle())
                             .accessibilityLabel("Options for \(expandedName)")
                         }
-                    }
-                }
-            }
-        }
-        // Patch 529 (mockup B): long-press a collapsed day
-        // card to enter drag reorder on the Schedule itself.
-        // The menu page (mockup A) teaches it exists; this is
-        // the shortcut. Expanded cards keep their actions —
-        // collapse first. Nothing persists until Done.
-        .onLongPressGesture(minimumDuration: 0.45) {
-            guard !isExpanded, scheduleReorderDraft == nil else { return }
-            // Patch 530: the taught gesture was used — the
-            // one-time tip never shows again.
-            scheduleReorderTip.invalidate(reason: .actionPerformed)
-            UIImpactFeedbackGenerator(style: .medium).impactOccurred()
-            withAnimation(PlatonMotion.spring) {
-                menuDayPlan = nil
-                showHeaderMenu = false
-                expandedDay = nil
-                scheduleReorderDraft = weekPlans
-            }
-        }
-        // PUSHED (Patch 28): SwapDaySheet is defined in this file
-        // with no own NavigationStack anymore, so it pushes onto
-        // the tab's single NavigationStack. UN-4(e): the
-        // destination reads the CURRENT plan at navigation time —
-        // `plan` is the ForEach snapshot from when the row was
-        // built and may be stale after a reorder/swap edit.
-        .navigationDestination(isPresented: swapDayBinding(for: plan)) {
-            SwapDaySheet(
-                plan: weekPlans.first(where: { $0.id == plan.id }) ?? plan,
-                plans: weekPlans,
-                recordedWorkoutCount: sessions.filter { $0.date.isSameDay(as: plan.date) && $0.isAccessoryWorkout != true && !$0.exercises.isEmpty }.count
-            ) { newName in
+    }
+
+    // Patch 549: SwapDaySheet pick handling, verbatim from
+    // dayRow's destination closure (see the call site).
+    private func applySwapDayPick(plan: WeekDayPlan, newName: String) {
                 // Patch 529: swapping INTO a this-week-only
                 // override date replaces the override, never
                 // the template — the swapped-in workout
@@ -3529,14 +3739,12 @@ struct WorkoutView: View {
                     }
                 }
                 swapDay = nil
-            }
-        }
     }
 
-    // Patch 548: expanded-day actions extracted from
-    // dayRow for the same type-check split; identical.
-    private func dayRowExpandedActions(plan: WeekDayPlan, session: WorkoutSession?, daySessions: [WorkoutSession], dayActivities: [ActivityLog], isToday: Bool) -> some View {
-        VStack(alignment: .leading, spacing: 0) {
+    // Patch 549: expanded-day activity list, verbatim from
+    // dayRowExpandedActions (see the call site).
+    @ViewBuilder
+    private func dayRowActivityList(plan: WeekDayPlan, dayActivities: [ActivityLog]) -> some View {
             if !dayActivities.isEmpty {
                 Text("Activity")
                     .font(.system(size: PlatonType.sub, weight: .medium))
@@ -3596,46 +3804,12 @@ struct WorkoutView: View {
                     .accessibilityHint("Edit activity")
                 }
             }
-            // Patch 281 (QA W24): "Synced
-            // activities" placeholder removed —
-            // HealthKit is dormant, so it could
-            // only ever claim sync needs the
-            // iPhone app (this is the iPhone
-            // app). Logged activities above are
-            // the real list.
+    }
 
-            // Action sets and order (JS L34848–34861,
-            // one matching `.wk-actions` pair): a
-            // completed day offers Review + Add
-            // activity; a rest day offers Add
-            // activity first, then Add workout
-            // (exactly two actions, no Open
-            // workout); any other day offers Add
-            // activity first, then Open workout
-            // (today only) / Preview workout (every
-            // other day, Patch 106 F10 + 131 F63).
-            // The `.wk-actions` 12px top margin
-            // applies ALWAYS (with the container's
-            // 15px top padding above it).
-            VStack(spacing: PlatonLayout.gapRow) {
-                // Reference actions rule (JS
-                // L34848–34861): done AND hasSession
-                // → Review; the Review gate is session
-                // presence, so an outside-Full-only
-                // day gets the open/rest pair.
-                // Patch 99.11: Review only when the
-                // session holds recorded exercises —
-                // an empty session takes the rest-day
-                // pair, so a 0-exercise day offers
-                // Add workout instead of reviewing
-                // nothing.
-                if let session, !session.exercises.isEmpty {
-                    // Patch 547: each recorded
-                    // session its own row (ordinal
-                    // label for same-name twins),
-                    // each Review opens its own
-                    // session. Completed workouts
-                    // never hidden or merged.
+    // Patch 549: recorded-session rows for multi-session
+    // days, verbatim from dayRowExpandedActions.
+    @ViewBuilder
+    private func dayRowRecordedRows(plan: WeekDayPlan, daySessions: [WorkoutSession], prCounts: [PersistentIdentifier: Int]) -> some View {
                     if daySessions.count > 1 {
                         ForEach(Array(daySessions.enumerated()), id: \.element.persistentModelID) { _, recorded in
                             let occurrence = daySessions
@@ -3669,63 +3843,6 @@ struct WorkoutView: View {
                             }
                         }
                     }
-                    // Patch 100 (N14): no full-width
-                    // Review pill on a completed day —
-                    // Review is the inline link in the
-                    // subline above. Add activity stays.
-                    WkActionButton(label: "Add activity", systemImage: "plus") {
-                        addActivityDay = plan.date
-                        showAddActivity = true
-                    }
-                    // Patch 547 (mockup A): button
-                    // on the completed day — any
-                    // workout + Repeat shortcut in
-                    // the menu it opens.
-                    WkActionButton(label: "Start another workout", systemImage: "plus", isPrimary: true) {
-                        addWorkoutMenuIsSecond = true
-                        addWorkoutMenuDate = plan.date
-                    }
-                } else if plan.isRest || (session != nil && plan.exercises.isEmpty) {
-                    // Patch 442: an EMPTY session (left
-                    // behind by previewing/starting the
-                    // day — the 0/8 return pill) must
-                    // not mask a planned day: Wednesday
-                    // Lower A read "8 exercises" but
-                    // offered Add workout instead of
-                    // Preview, and the add dialog then
-                    // claimed the day already had it
-                    // with 0 day-only exercises. The
-                    // rest-day pair is only for a day
-                    // with nothing planned.
-                    WkActionButton(label: "Add activity", systemImage: "plus") {
-                        addActivityDay = plan.date
-                        showAddActivity = true
-                    }
-                    WkActionButton(label: "Add workout", systemImage: "plus", isPrimary: true) {
-                        openAddWorkoutMenu(for: plan)
-                    }
-                } else {
-                    WkActionButton(label: "Add activity", systemImage: "plus") {
-                        addActivityDay = plan.date
-                        showAddActivity = true
-                    }
-                    // Patch 106 (F10) + Patch 131
-                    // (F63): every day except today
-                    // previews; only the current day
-                    // opens the workout.
-                    WkActionButton(label: isToday ? "Open workout" : "Preview workout", systemImage: "play.fill", imageSize: 12, isPrimary: true) {
-                        // Patch 68: Open workout opens
-                        // the workout preview; the
-                        // preview's button opens the
-                        // live view.
-                        previewSessionID = nil
-                        previewDate = plan.date
-                    }
-                }
-            }
-            .padding(.top, 12)
-        }
-        .padding(.top, 15)
     }
 
     // MARK: - Patch 100 kebab popovers
