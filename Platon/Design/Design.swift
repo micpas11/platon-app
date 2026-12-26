@@ -6763,3 +6763,32 @@ struct EntryReorderTip: Tip {
         Action(id: "got-it", title: "Got it")
     }
 }
+
+/// Patch 546: teaches superset creation in the +New
+/// builder and accessory editor (mockup A — Edit day's
+/// ⋮ menu, now on both draft surfaces). Anchored to
+/// the first draft row once grouping is possible;
+/// invalidated when the superset menu is used on any
+/// surface (builder, accessory, Edit day), and by
+/// "Got it"/close here.
+struct SupersetCreationTip: Tip {
+    var title: Text {
+        Text("Group a superset")
+            .font(.system(size: PlatonType.body, weight: .bold))
+            .foregroundStyle(PlatonColor.text)
+    }
+
+    var message: Text? {
+        Text("Use an exercise's \u{22EF} menu \u{2192} Create superset with next. One card, one rest.")
+            .font(.system(size: PlatonType.sub, weight: .medium))
+            .foregroundStyle(PlatonColor.muted)
+    }
+
+    var image: Image? {
+        Image(systemName: "bolt")
+    }
+
+    var actions: [Action] {
+        Action(id: "got-it", title: "Got it")
+    }
+}

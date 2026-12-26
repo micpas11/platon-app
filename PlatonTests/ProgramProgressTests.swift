@@ -363,3 +363,52 @@ final class SavedMealItemDecodeTests: XCTestCase {
         XCTAssertEqual(decoded.foodKey, "test-key")
     }
 }
+
+// Patch 546: the draft superset link rule shared by the
+// +New builder and accessory editor (mockup A). Links are
+// `isSupersetWithNext` flags, Edit day's positional rule.
+final class Patch546SupersetDraftLinkTests: XCTestCase {
+
+    func testCreateLinksForwardOnly() {
+        XCTAssertEqual(
+            SupersetDraftLink.toggling([false, false, false], at: 0),
+            [true, false, false])
+        // Chain of three: group A-B, then B-C.
+        XCTAssertEqual(
+            SupersetDraftLink.toggling([true, false, false], at: 1),
+            [true, true, false])
+    }
+
+    func testLastRowCannotCreate() {
+        XCTAssertEqual(
+            SupersetDraftLink.toggling([false, false], at: 1),
+            [false, false])
+        XCTAssertEqual(
+            SupersetDraftLink.toggling([false], at: 0),
+            [false])
+    }
+
+    func testRemoveClearsBothAdjacentLinks() {
+        // Middle member of a chain leaves two singles.
+        XCTAssertEqual(
+            SupersetDraftLink.toggling([true, true, false], at: 1),
+            [false, false, false])
+        // Last member removes via its back link.
+        XCTAssertEqual(
+            SupersetDraftLink.toggling([true, false], at: 1),
+            [false, false])
+        // First member removes via its forward link.
+        XCTAssertEqual(
+            SupersetDraftLink.toggling([true, false], at: 0),
+            [false, false])
+    }
+
+    func testIsLinkedAndOutOfRange() {
+        XCTAssertTrue(SupersetDraftLink.isLinked([true, false], at: 0))
+        XCTAssertTrue(SupersetDraftLink.isLinked([true, false], at: 1))
+        XCTAssertFalse(SupersetDraftLink.isLinked([false, false], at: 1))
+        XCTAssertFalse(SupersetDraftLink.isLinked([], at: 0))
+        XCTAssertEqual(SupersetDraftLink.toggling([true, false], at: 5),
+                       [true, false])
+    }
+}

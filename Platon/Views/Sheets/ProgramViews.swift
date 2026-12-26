@@ -1311,6 +1311,108 @@ private struct PgmAnchoredMenu<Content: View>: View {
     }
 }
 
+/// Patch 546: the one superset link rule for draft
+/// exercise lists (+New builder, accessory editor) —
+/// Edit day's positional rule (Patch 295/331) as a pure
+/// function over the `isSupersetWithNext` flags, so both
+/// draft surfaces group identically and the rule is
+/// unit-tested. Grouped = either adjacent link; removing
+/// clears BOTH adjacent links (a middle member leaves
+/// two singles, never a phantom pair); creating links
+/// forward to the next row only, and the last row can
+/// never create.
+enum SupersetDraftLink {
+    static func isLinked(_ links: [Bool], at index: Int) -> Bool {
+        guard links.indices.contains(index) else { return false }
+        let forward = index + 1 < links.count && links[index]
+        let back = index > 0 && links[index - 1]
+        return forward || back
+    }
+
+    static func toggling(_ links: [Bool], at index: Int) -> [Bool] {
+        guard links.indices.contains(index) else { return links }
+        var result = links
+        if isLinked(links, at: index) {
+            if index + 1 < result.count { result[index] = false }
+            if index > 0 { result[index - 1] = false }
+        } else if index + 1 < result.count {
+            result[index] = true
+        }
+        return result
+    }
+}
+
+/// Patch 546: the draft-row ⋮ button (+New builder,
+/// accessory editor) — Edit day's kebab, reporting its
+/// bounds under the same anchor key so the shared
+/// `PgmAnchoredMenu` popover positions it identically.
+private struct DraftSupersetKebabButton: View {
+    var index: Int
+    var onTap: () -> Void
+
+    var body: some View {
+        Button {
+            withAnimation(PlatonMotion.spring) { onTap() }
+        } label: {
+            PlatonKebabGlyph()
+        }
+        .buttonStyle(PlatonPressOpacityStyle())
+        .anchorPreference(key: PgmExerciseMenuAnchorKey.self, value: .bounds) { [index: $0] }
+        .accessibilityLabel("Exercise options")
+    }
+}
+
+/// Patch 546: the draft-row ⋮ menu — Edit day's
+/// superset row (bolt, same titles) plus Delete, and
+/// nothing else. The create description names the next
+/// exercise, as approved in mockup A. The last row
+/// shows no create row (nothing to group with); a
+/// grouped last row still shows Remove. Delete keeps
+/// today's instant draft behaviour (no confirmation —
+/// nothing is saved yet on either surface).
+private struct DraftSupersetMenuCard: View {
+    var linked: Bool
+    var nextName: String?
+    var deleteDescription: String
+    var onToggle: () -> Void
+    var onDelete: () -> Void
+
+    var body: some View {
+        PlatonMenuCard {
+            if linked || nextName != nil {
+                PlatonMenuRow(
+                    title: linked ? "Remove from superset" : "Create superset with next",
+                    description: linked
+                        ? "Ungroup this exercise from its superset."
+                        : "Group with \(nextName ?? "the next exercise") \u{2014} one card, one rest.",
+                    systemImage: "bolt"
+                ) {
+                    onToggle()
+                }
+            }
+            PlatonMenuRow(
+                title: "Delete",
+                description: deleteDescription,
+                systemImage: "trash",
+                isDanger: true
+            ) {
+                onDelete()
+            }
+        }
+    }
+}
+
+/// Patch 546: the grouped-row badge — the reorder
+/// list's SUPERSET chip (Patch 543 colours/symbol), so
+/// a grouped draft row reads the same everywhere.
+private struct DraftSupersetBadge: View {
+    var body: some View {
+        PlatonChip(
+            text: "SUPERSET", color: PlatonColor.accent,
+            uppercase: true, systemImage: "link", kind: .soft)
+    }
+}
+
 // MARK: - Programs list
 
 /// Active program + saved programs. Starting one deactivates the
@@ -3019,6 +3121,9 @@ struct ProgramDayEditorView: View {
                         systemImage: "bolt"
                     ) {
                         withAnimation(PlatonMotion.spring) { menuExerciseIndex = nil }
+                        // Patch 546: using the superset menu
+                        // anywhere retires its first-use tip.
+                        SupersetCreationTip().invalidate(reason: .actionPerformed)
                         let before = exercises
                         if linked {
                             if index + 1 < exercises.count { exercises[index].isSupersetWithNext = false }
@@ -4027,6 +4132,9 @@ struct AddWorkoutBuilderView: View {
     @State private var exercises: [ProgramExercise] = []
     @State private var showPicker = false
     @State private var showWarmup = false
+    /// Patch 546: the exercise row whose ⋮ superset
+    /// menu is open (mockup A — Edit day's menu).
+    @State private var menuExerciseIndex: Int?
     /// Patch 295: Save/Start staged while the overwrite
     /// confirmation is up (the date already has a day-only
     /// workout this draft would replace).
@@ -4261,15 +4369,69 @@ struct AddWorkoutBuilderView: View {
                 }
             }
         }
+        // Patch 546: the exercise-row ⋮ anchored popover,
+        // Edit day's mechanism. The index is re-checked on
+        // every render, so a menu can never address a
+        // removed row.
+        .overlayPreferenceValue(PgmExerciseMenuAnchorKey.self) { anchors in
+            if let index = menuExerciseIndex,
+               let anchor = anchors[index],
+               exercises.indices.contains(index) {
+                PgmAnchoredMenu(anchor: anchor, onDismiss: {
+                    withAnimation(PlatonMotion.spring) { menuExerciseIndex = nil }
+                }) {
+                    builderMenuCard(index: index)
+                }
+            }
+        }
+    }
+
+    /// Patch 546: the builder row menu — Create/Remove
+    /// superset with next + Delete (mockup A). Draft-only:
+    /// nothing persists until Save/Start, as before.
+    private func builderMenuCard(index: Int) -> some View {
+        let links = exercises.map(\.isSupersetWithNext)
+        let nextName = index + 1 < exercises.count
+            ? ExerciseLibrary.entry(forId: exercises[index + 1].exerciseId)?.name
+                ?? exercises[index + 1].exerciseId
+            : nil
+        return DraftSupersetMenuCard(
+            linked: SupersetDraftLink.isLinked(links, at: index),
+            nextName: nextName,
+            deleteDescription: "Remove this exercise from the workout.",
+            onToggle: {
+                withAnimation(PlatonMotion.spring) { menuExerciseIndex = nil }
+                SupersetCreationTip().invalidate(reason: .actionPerformed)
+                guard exercises.indices.contains(index) else { return }
+                let toggled = SupersetDraftLink.toggling(
+                    exercises.map(\.isSupersetWithNext), at: index)
+                for position in exercises.indices {
+                    exercises[position].isSupersetWithNext = toggled[position]
+                }
+            },
+            onDelete: {
+                withAnimation(PlatonMotion.spring) { menuExerciseIndex = nil }
+                guard exercises.indices.contains(index) else { return }
+                // Patch 505: deleting a group's last
+                // member clears the link into it, or
+                // the previous exercise groups with
+                // whatever follows.
+                if !exercises[index].isSupersetWithNext, index > 0 {
+                    exercises[index - 1].isSupersetWithNext = false
+                }
+                exercises.remove(at: index)
+            }
+        )
     }
 
     /// One builder exercise row: the day-editor `.exrow`
     /// geometry (surface, radius 24, 60×60 thumb tile, name +
     /// "muscle · equipment" subline) with the same steppers
-    /// (sets 1...8, reps 1...30, clamped) and delete control —
-    /// the delete circle keeps its 36pt look inside a 44pt
-    /// touch frame. Draft-only: stepper/delete changes do NOT
-    /// persist until Save/Start.
+    /// (sets 1...8, reps 1...30, clamped) and, Patch 546,
+    /// the ⋮ superset menu (Create/Remove with next +
+    /// Delete, mockup A) replacing the × delete circle.
+    /// Draft-only: stepper/menu changes do NOT persist
+    /// until Save/Start.
     private func builderExerciseRow(index: Int) -> some View {
         let exercise = exercises[index]
         // Patch 512: entry(forId:) resolves removed/merged
@@ -4280,6 +4442,10 @@ struct AddWorkoutBuilderView: View {
             let muscle = entry.group.capitalized
             return entry.equipment.isEmpty ? muscle : "\(muscle) · \(entry.equipment)"
         }()
+        // Patch 546: grouped rows carry the SUPERSET
+        // badge + accent outline (mockup A).
+        let linked = SupersetDraftLink.isLinked(
+            exercises.map(\.isSupersetWithNext), at: index)
         return PlatonCard(density: .row, minHeight: PlatonLayout.rowCardHeight) {
         VStack(alignment: .leading, spacing: PlatonLayout.gapRow) {
             HStack(spacing: PlatonLayout.gap) {
@@ -4303,27 +4469,18 @@ struct AddWorkoutBuilderView: View {
                             .font(.system(size: PlatonType.sub, weight: .medium))
                             .foregroundStyle(PlatonColor.muted)
                     }
+                    if linked {
+                        DraftSupersetBadge()
+                            .padding(.top, 2)
+                    }
                 }
                 Spacer()
-                Button(role: .destructive) {
-                    // Patch 505: deleting a group's last
-                    // member clears the link into it, or
-                    // the previous exercise groups with
-                    // whatever follows.
-                    if !exercises[index].isSupersetWithNext, index > 0 {
-                        exercises[index - 1].isSupersetWithNext = false
-                    }
-                    exercises.remove(at: index)
-                } label: {
-                    Text("×")
-                        .font(.system(size: PlatonLayout.glyphChevron, weight: .semibold))
-                        .foregroundStyle(PlatonColor.muted)
-                        .frame(width: PlatonLayout.iconButtonSize, height: PlatonLayout.iconButtonSize)
-                        .background(PlatonColor.surface2)
-                        .clipShape(Circle())
+                // Patch 546: the ⋮ menu replaces the ×
+                // delete circle (mockup A, Edit day's
+                // language) — Delete lives in the menu.
+                DraftSupersetKebabButton(index: index) {
+                    menuExerciseIndex = index
                 }
-                .buttonStyle(PlatonPressOpacityStyle())
-                .frame(width: 44, height: 44)
             }
             // Patch 504: same one-row pills as Edit day
             // (mockup A layout, mockup C colors) — the two
@@ -4341,6 +4498,26 @@ struct AddWorkoutBuilderView: View {
                 }
             }
         }
+        }
+        // Patch 546: accent outline on grouped cards.
+        .overlay {
+            if linked {
+                RoundedRectangle(cornerRadius: PlatonLayout.radiusRow, style: .continuous)
+                    .stroke(PlatonColor.accent.opacity(0.55), lineWidth: 1.5)
+                    .allowsHitTesting(false)
+            }
+        }
+        // Patch 546: first-use tip teaches the ⋮ menu
+        // (app-wide first-use tips, Patch 536). Anchored
+        // to the first row once grouping is possible;
+        // never while a menu is open.
+        .platonTipAnchor(
+            SupersetCreationTip(),
+            isActive: index == 0 && exercises.count > 1
+                && menuExerciseIndex == nil,
+            arrowEdge: .top
+        ) {
+            SupersetCreationTip().invalidate(reason: .actionPerformed)
         }
     }
 
@@ -5434,6 +5611,9 @@ struct AccessoryRoutineEditorView: View {
     @State private var showSetsError = false
     @State private var showRepsError = false
     @State private var loaded = false
+    /// Patch 546: the exercise row whose ⋮ superset
+    /// menu is open (mockup A — Edit day's menu).
+    @State private var menuExerciseIndex: Int?
 
     private var library: [ExerciseEntry] { ExerciseLibrary.loadAll() }
 
@@ -5552,7 +5732,60 @@ struct AccessoryRoutineEditorView: View {
             }
             .onChange(of: name) { showError = false }
             .onChange(of: items) { showError = false }
+            // Patch 546: the exercise-row ⋮ anchored
+            // popover, Edit day's mechanism. The index
+            // is re-checked on every render, so a menu
+            // can never address a removed row.
+            .overlayPreferenceValue(PgmExerciseMenuAnchorKey.self) { anchors in
+                if let index = menuExerciseIndex,
+                   let anchor = anchors[index],
+                   items.indices.contains(index) {
+                    PgmAnchoredMenu(anchor: anchor, onDismiss: {
+                        withAnimation(PlatonMotion.spring) { menuExerciseIndex = nil }
+                    }) {
+                        accessoryMenuCard(index: index)
+                    }
+                }
+            }
         }
+    }
+
+    /// Patch 546: the accessory row menu — Create/Remove
+    /// superset with next + Delete (mockup A). Draft-only:
+    /// nothing persists until Save routine, as before.
+    private func accessoryMenuCard(index: Int) -> some View {
+        let links = items.map(\.isSupersetWithNext)
+        let nextName = index + 1 < items.count
+            ? ExerciseLibrary.entry(forId: items[index + 1].exerciseId)?.name
+                ?? items[index + 1].exerciseId
+            : nil
+        return DraftSupersetMenuCard(
+            linked: SupersetDraftLink.isLinked(links, at: index),
+            nextName: nextName,
+            deleteDescription: "Remove this exercise from the routine.",
+            onToggle: {
+                withAnimation(PlatonMotion.spring) { menuExerciseIndex = nil }
+                SupersetCreationTip().invalidate(reason: .actionPerformed)
+                guard items.indices.contains(index) else { return }
+                let toggled = SupersetDraftLink.toggling(
+                    items.map(\.isSupersetWithNext), at: index)
+                for position in items.indices {
+                    items[position].isSupersetWithNext = toggled[position]
+                }
+            },
+            onDelete: {
+                withAnimation(PlatonMotion.spring) { menuExerciseIndex = nil }
+                guard items.indices.contains(index) else { return }
+                // Patch 505: deleting a group's last
+                // member clears the link into it — the
+                // previous exercise must not group with
+                // whatever follows.
+                if !items[index].isSupersetWithNext, index > 0 {
+                    items[index - 1].isSupersetWithNext = false
+                }
+                items.remove(at: index)
+            }
+        )
     }
 
     /// One `pgmItemRow` (v.126 L43199–43208, `.pgm-edrow`
@@ -5561,14 +5794,22 @@ struct AccessoryRoutineEditorView: View {
     /// here too — `group` stands in for the reference's
     /// display muscle `ex.m`); Sets number input 52px and Reps
     /// text input 64px, surface-2 r10, 14/600 centered, with
-    /// 12/600 muted labels; × delete, 36px surface-2 circle,
-    /// 17pt; 9px vertical padding + bottom divider. Steppers
+    /// 12/600 muted labels; Patch 546: ⋮ superset menu
+    /// (Create/Remove with next + Delete, mockup A)
+    /// replacing the × delete circle; 9px vertical
+    /// padding + bottom divider. Steppers
     /// are NOT retained here: W-54 prefers pgmItemRow parity,
     /// and the UM-26 retention was for the day editor. The
     /// old note line is dropped (no reference counterpart).
     private func accessoryItemRow(item: Binding<AccessoryItemDraft>) -> some View {
         let entry = ExerciseLibrary.entry(forId: item.wrappedValue.exerciseId)
         let meta = entry.map { "\($0.group.capitalized) · \($0.equipment)" } ?? ""
+        // Patch 546: this row's index/link state for the
+        // ⋮ superset menu, badge and connector (mockup A).
+        let rowIndex = items.firstIndex(where: { $0.id == item.wrappedValue.id })
+        let linked = rowIndex.map {
+            SupersetDraftLink.isLinked(items.map(\.isSupersetWithNext), at: $0)
+        } ?? false
         // Patch 144 (F-26): the VStack wrapper carries the
         // out-of-range Sets caption under the row.
         return VStack(alignment: .leading, spacing: 4) {
@@ -5581,6 +5822,10 @@ struct AccessoryRoutineEditorView: View {
                     Text(meta)
                         .font(.system(size: PlatonType.footnote, weight: .medium))
                         .foregroundStyle(PlatonColor.muted)
+                }
+                if linked {
+                    DraftSupersetBadge()
+                        .padding(.top, 2)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -5632,29 +5877,14 @@ struct AccessoryRoutineEditorView: View {
                         item.wrappedValue = draft
                     }
             }
-            Button {
-                // Patch 505: deleting a group's last member
-                // clears the link into it — the previous
-                // exercise must not group with whatever
-                // follows (this editor preserves links on
-                // save, so the phantom persisted).
-                if let index = items.firstIndex(where: { $0.id == item.wrappedValue.id }) {
-                    if !items[index].isSupersetWithNext, index > 0 {
-                        items[index - 1].isSupersetWithNext = false
-                    }
-                    items.remove(at: index)
+            // Patch 546: the ⋮ menu replaces the × delete
+            // circle (mockup A, Edit day's language) —
+            // Delete lives in the menu.
+            if let rowIndex {
+                DraftSupersetKebabButton(index: rowIndex) {
+                    menuExerciseIndex = rowIndex
                 }
-            } label: {
-                Text("×")
-                    .font(.system(size: PlatonLayout.glyphChevron))
-                    .foregroundStyle(PlatonColor.muted)
-                    .frame(width: PlatonLayout.iconButtonSize, height: PlatonLayout.iconButtonSize)
-                    .background(PlatonColor.surface2)
-                    .clipShape(Circle())
-                    .frame(width: PlatonLayout.hitTarget, height: PlatonLayout.hitTarget)
-                    .contentShape(Rectangle())
             }
-            .buttonStyle(PlatonPressOpacityStyle())
             }
             // Patch 144 (F-26): the visible feedback for a
             // reverted Sets value — the rule and the value
@@ -5675,6 +5905,31 @@ struct AccessoryRoutineEditorView: View {
             Rectangle()
                 .fill(PlatonColor.line)
                 .frame(height: 1)
+        }
+        // Patch 546: accent connector in the margin on
+        // grouped rows (mockup A) — offset into the
+        // page margin so row content never shifts.
+        .overlay(alignment: .leading) {
+            if linked {
+                Capsule()
+                    .fill(PlatonColor.accent.opacity(0.55))
+                    .frame(width: 3)
+                    .padding(.vertical, PlatonLayout.rowPadV)
+                    .offset(x: -8)
+                    .allowsHitTesting(false)
+            }
+        }
+        // Patch 546: first-use tip teaches the ⋮ menu
+        // (app-wide first-use tips, Patch 536). Anchored
+        // to the first row once grouping is possible;
+        // never while a menu is open.
+        .platonTipAnchor(
+            SupersetCreationTip(),
+            isActive: rowIndex == 0 && items.count > 1
+                && menuExerciseIndex == nil,
+            arrowEdge: .top
+        ) {
+            SupersetCreationTip().invalidate(reason: .actionPerformed)
         }
         .onDisappear {
             var draft = item.wrappedValue
