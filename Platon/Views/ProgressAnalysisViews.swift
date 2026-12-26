@@ -898,7 +898,14 @@ struct WorkoutProgressSummaryView: View {
                 }
             }
             if records.isEmpty {
-                PlatonEmptyState(message: "No personal records yet.", compact: true, showsIcon: false)
+                // Patch 535: proper empty state (compact —
+                // it sits inside the Workouts card).
+                PlatonEmptyState(
+                    icon: "trophy",
+                    title: "No personal records yet",
+                    message: "Personal records from your finished workouts will show up here.",
+                    compact: true
+                )
             } else {
                 // Patch 306: newest five only until Show all —
                 // records arrive newest-first from
@@ -1834,9 +1841,12 @@ struct WeeklyCheckInHistoryView: View {
             if let latest = checkIns.first {
                 AnyView(historyRow(latest))
             } else {
+                // Patch 535: proper empty state.
                 PlatonEmptyState(
-                    message: "No check-ins yet. Weekly check-ins start from the Dashboard row when one is due.",
-                    compact: true, showsIcon: false)
+                    icon: "checkmark.circle",
+                    title: "No check-ins yet",
+                    message: "Weekly check-ins start from the Dashboard row when one is due."
+                )
             }
         }
         .platonPushedPage()
@@ -4125,7 +4135,12 @@ struct WorkoutsAnalysisView: View {
         }
         return VStack(alignment: .leading, spacing: PlatonLayout.gap) {
             if finished.isEmpty {
-                PlatonEmptyState(message: "No finished workouts yet.", compact: true, showsIcon: false)
+                // Patch 535: proper empty state.
+                PlatonEmptyState(
+                    icon: "dumbbell",
+                    title: "No finished workouts yet",
+                    message: "Finish a workout and your history, personal records, and muscle coverage will show up here."
+                )
             } else {
                 AnyView(AnalysisSectionDisclosure(
                     title: "HISTORY",
@@ -4205,7 +4220,12 @@ struct ExerciseHistoryView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: PlatonLayout.gap) {
             if matching.isEmpty {
-                PlatonEmptyState(message: "No logged sessions for this exercise yet.", compact: true, showsIcon: false)
+                // Patch 535: proper empty state.
+                PlatonEmptyState(
+                    icon: "clock.arrow.circlepath",
+                    title: "No logged sessions yet",
+                    message: "Sessions where you trained this exercise will show up here."
+                )
             } else {
                 ForEach(matching) { session in
                     // Patch 206 (F199): duplicate entries read together.

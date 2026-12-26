@@ -2091,8 +2091,19 @@ struct TemplateWorkoutPickerView: View {
                                     PlatonEmptyState(icon: "philosopher", title: "No workouts to pick", message: "This program has no other workouts yet, and no other saved programs have workouts to pick — create a new workout to get started.")
                                     .padding(.top, PlatonLayout.gap)
                                 } else {
-                                    PlatonEmptyState(message: "No workouts match that search.", compact: true, showsIcon: false)
-                                        .padding(.top, PlatonLayout.gap)
+                                    // Patch 535: proper empty state;
+                                    // Clear search clears the query
+                                    // only (the filtered lists
+                                    // recompute from it).
+                                    PlatonEmptyState(
+                                        icon: "magnifyingglass",
+                                        title: "No workouts match \"\(query.trimmingCharacters(in: .whitespacesAndNewlines))\"",
+                                        message: "Check the spelling, or try fewer words.",
+                                        compact: true,
+                                        actionTitle: "Clear search",
+                                        action: { query = "" }
+                                    )
+                                    .padding(.top, PlatonLayout.gap)
                                 }
                             } else {
                                 VStack(alignment: .leading, spacing: PlatonLayout.gap) {
@@ -3693,8 +3704,19 @@ struct AddWorkoutMenuView: View {
                                 PlatonEmptyState(icon: "philosopher", title: "No saved programs", message: "No saved programs yet — create a new workout to get started.")
                                 .padding(.top, PlatonLayout.gap)
                             } else if filteredPrograms.isEmpty {
-                                PlatonEmptyState(message: "No workouts match that search.", compact: true, showsIcon: false)
-                                    .padding(.top, PlatonLayout.gap)
+                                // Patch 535: proper empty state;
+                                // Clear search clears the query
+                                // only (the filtered list
+                                // recomputes from it).
+                                PlatonEmptyState(
+                                    icon: "magnifyingglass",
+                                    title: "No workouts match \"\(query.trimmingCharacters(in: .whitespacesAndNewlines))\"",
+                                    message: "Check the spelling, or try fewer words.",
+                                    compact: true,
+                                    actionTitle: "Clear search",
+                                    action: { query = "" }
+                                )
+                                .padding(.top, PlatonLayout.gap)
                             } else {
                                 VStack(spacing: PlatonLayout.gap) {
                                     ForEach(filteredPrograms) { program in

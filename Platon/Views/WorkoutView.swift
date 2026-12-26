@@ -7760,16 +7760,21 @@ struct LiveWorkoutView: View {
             }
             if exercises.isEmpty {
                 // Empty live workout: a card holding the
-                // shared message-only empty state (Patch 206,
-                // F223) plus the "+ Add exercise" button in
-                // shared secondary geometry (F166).
+                // shared proper empty state (Patch 535)
+                // with its Add exercise action pill.
                 PlatonCard {
-                    VStack(alignment: .leading, spacing: 0) {
-                        PlatonEmptyState(message: "No exercises in this workout yet. Add the first one from the Exercise Library.", compact: true, showsIcon: false)
-                        Button("+ Add exercise") { showAddExercise = true }
-                            .platonSecondary()
-                            .padding(.top, 13)
-                    }
+                    // Patch 535: proper empty state; the
+                    // existing Add exercise destination is
+                    // now the empty state's action pill
+                    // (same `showAddExercise`, nothing new).
+                    PlatonEmptyState(
+                        icon: "dumbbell",
+                        title: "No exercises yet",
+                        message: "Add the first one from the Exercise Library.",
+                        compact: true,
+                        actionTitle: "Add exercise",
+                        action: { showAddExercise = true }
+                    )
                     .padding(.vertical, 2)
                 }
             } else {
@@ -12430,6 +12435,12 @@ private struct AddExerciseSheet: View {
         ExerciseLibrary.search(query)
     }
 
+    /// Patch 535: the no-results empty state names the
+    /// search it could not match.
+    private var trimmedQuery: String {
+        query.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
     /// Selection is membership: an exercise is selected when
     /// it was already in the session and not toggled off, or
     /// toggled on during this visit. Selection can never
@@ -12516,9 +12527,22 @@ private struct AddExerciseSheet: View {
                     CreateCustomExerciseRow { showCreateCustom = true }
                         .padding(.bottom, PlatonLayout.gapRow)
                     if results.isEmpty {
-                        // `#lib-empty` (W-24): plain `.sheet-note`.
-                        PlatonEmptyState(message: "No exercises match that search.", compact: true, showsIcon: false)
-                            .padding(.bottom, PlatonLayout.bottomClearance)
+                        // Patch 535: proper empty state — icon,
+                        // the unmatched search named, and a
+                        // Clear search pill that clears the
+                        // query only (results recompute from
+                        // the same `query`, so empty and
+                        // results still never co-show). The
+                        // create-custom row above stays the
+                        // add-your-own path.
+                        PlatonEmptyState(
+                            icon: "magnifyingglass",
+                            title: trimmedQuery.isEmpty ? "No exercises yet" : "No exercises match \"\(trimmedQuery)\"",
+                            message: "Check the spelling, or try fewer words.",
+                            actionTitle: trimmedQuery.isEmpty ? nil : "Clear search",
+                            action: { query = "" }
+                        )
+                        .padding(.bottom, PlatonLayout.bottomClearance)
                     } else {
                         LazyVStack(spacing: PlatonLayout.gapRow) {
                             ForEach(results, id: \.id) { entry in
@@ -14303,6 +14327,12 @@ struct ExerciseBrowserView: View {
 
     private var isSearching: Bool { !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
 
+    /// Patch 535: the no-results empty state names the
+    /// search it could not match.
+    private var trimmedQuery: String {
+        query.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
     /// Token-ranked search (the shared `searchMatchRank`):
     /// browse/swap rank over name/equipment/muscles with no
     /// cap; pick ranks over name/group/primaries with the
@@ -14734,7 +14764,12 @@ struct ExerciseBrowserView: View {
         let reasonsById = swapReasonsById(from: ranked)
         return Group {
             if recommended.isEmpty && other.isEmpty {
-                PlatonEmptyState(message: "No other exercise in the library works the \(swapGroupName) group — nothing honest to recommend here.", compact: true, showsIcon: false)
+                PlatonEmptyState(
+                    icon: "arrow.left.arrow.right",
+                    title: "No alternatives to recommend",
+                    message: "No other exercise in the library works the \(swapGroupName) group — nothing honest to recommend here.",
+                    compact: true
+                )
                     .padding(.horizontal, horizontalPadding)
                     .padding(.top, 12)
             } else {
@@ -14814,7 +14849,7 @@ struct ExerciseBrowserView: View {
         .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusRow, style: .continuous))
     }
 
-    private func cardList(_ entries: [ExerciseEntry], emptyText: String = "No exercises match that search.") -> some View {
+    private func cardList(_ entries: [ExerciseEntry], emptyText: String = "No exercises yet.") -> some View {
         // Patch 512: one ranked pass per list, not per row.
         let reasonsById: [String: [String]] = {
             if case .swap = mode { return swapReasonsById(from: rankedSuggestions) }
@@ -14822,9 +14857,30 @@ struct ExerciseBrowserView: View {
         }()
         return Group {
             if entries.isEmpty {
-                PlatonEmptyState(message: emptyText, compact: true, showsIcon: false)
-                    .padding(.horizontal, horizontalPadding)
-                    .padding(.top, 12)
+                // Patch 535: proper empty state. Searching
+                // names the unmatched search and offers
+                // Clear search, which goes through
+                // `setQuery` so the query and its results
+                // still change in the same update (Patch
+                // 527 — empty and results never co-show,
+                // search still runs once per change). Not
+                // searching, `emptyText` is the title and
+                // the create-custom row above is the way
+                // forward, so no action pill.
+                PlatonEmptyState(
+                    icon: isSearching ? "magnifyingglass" : "dumbbell",
+                    title: isSearching ? "No exercises match \"\(trimmedQuery)\"" : emptyText,
+                    message: isSearching
+                        ? (emptyText == "No exercises match that search."
+                            ? "Check the spelling, or try fewer words."
+                            : emptyText)
+                        : "Create a custom exercise above, or try another group.",
+                    compact: true,
+                    actionTitle: isSearching ? "Clear search" : nil,
+                    action: { setQuery("") }
+                )
+                .padding(.horizontal, horizontalPadding)
+                .padding(.top, 12)
             } else {
                 LazyVStack(spacing: PlatonLayout.gapRow) {
                     ForEach(entries, id: \.id) { entry in
@@ -15781,7 +15837,13 @@ struct ExerciseDetailView: View {
                             // `.hist-empty` copy — both headings
                             // appear only when sessions exist.
                             sectionHeading("Exercise history")
-                            PlatonEmptyState(message: "No sessions logged for this exercise yet.\nYour history and personal records will appear here once you've trained it.", compact: true, showsIcon: false)
+                            // Patch 535: proper empty state for
+                            // the empty History tab.
+                            PlatonEmptyState(
+                                icon: "clock.arrow.circlepath",
+                                title: "No sessions logged yet",
+                                message: "Your history and personal records will appear here once you've trained this exercise."
+                            )
                         } else {
                             // `.wo-sec` headings (W-43): "Personal
                             // Records" above the PR cards (or the

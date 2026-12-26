@@ -739,7 +739,13 @@ struct ProgressView: View {
             Text("WEEKLY CHECK-INS")
                 .platonEyebrow()
             if checkIns.isEmpty {
-                PlatonEmptyState(message: "No check-ins yet. Weekly check-ins start from the Dashboard row when one is due.", compact: true, showsIcon: false)
+                // Patch 535: proper empty state.
+                PlatonEmptyState(
+                    icon: "checkmark.circle",
+                    title: "No check-ins yet",
+                    message: "Weekly check-ins start from the Dashboard row when one is due.",
+                    compact: true
+                )
             } else {
                 // Patch 487 (user, Dec 23, 2026): now that
                 // check-ins have their own window, keep a
@@ -1269,7 +1275,13 @@ struct ProgressView: View {
         let finished = finishedSessions
         return Group {
             if finished.isEmpty {
-                PlatonEmptyState(message: "No finished workouts yet.", compact: true, showsIcon: false)
+                // Patch 535: proper empty state.
+                PlatonEmptyState(
+                    icon: "dumbbell",
+                    title: "No finished workouts yet",
+                    message: "Finish a workout and it will show up here with your personal records.",
+                    compact: true
+                )
             } else {
                 AnyView(WorkoutProgressSummaryView(
                     consistency: analysisConsistency(sessions: finished, weekStart: profile?.weekStart ?? .monday),
@@ -3889,8 +3901,13 @@ private struct ProgressEntriesListView: View {
             }
 
             if photoSets.isEmpty {
-                PlatonEmptyState(message: "No progress entries yet.", compact: true, showsIcon: false)
-                    .padding(.top, 8)
+                // Patch 535: proper empty state.
+                PlatonEmptyState(
+                    icon: "camera",
+                    title: "No progress entries yet",
+                    message: "Your photos and measurements will show up here once you add a progress entry."
+                )
+                .padding(.top, 8)
             } else {
                 ForEach(photoSets) { set in
                     PlatonCard(density: .flat, flatFill: PlatonColor.surface, verticalPadding: 16, horizontalPadding: 16) {
@@ -6358,9 +6375,13 @@ private struct DailyCheckInTrendCard: View {
         // Patch 392/486: chart content only — it sits at
         // the top of the combined Check-ins page.
         if recent.isEmpty {
+            // Patch 535: proper empty state.
             PlatonEmptyState(
-                message: "No daily check-ins yet. Answer the Dashboard check-in and your soreness and sleep trend will show here.",
-                compact: true, showsIcon: false)
+                icon: "checkmark.circle",
+                title: "No daily check-ins yet",
+                message: "Answer the Dashboard check-in and your soreness and sleep trend will show here.",
+                compact: true
+            )
         } else {
             PlatonCard {
                 VStack(alignment: .leading, spacing: PlatonLayout.gap) {

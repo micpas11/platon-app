@@ -3194,65 +3194,63 @@ private struct BeverageSearchView: View {
         PlatonSectionHeader(title: title)
     }
 
-    /// Empty-picker note for a typed search with no matches
-    /// (Patch 117): the first line keeps the reference wording
-    /// ("No beverages match that search."), with the
-    /// search-plan guidance on the second line. No "search
-    /// online" option: drinks are bundled-only, and the
-    /// create-custom button below stays the add-custom path.
-    /// Patch 283 (reversing Patch 121, F58): filter-aware —
-    /// when matches exist but the active Favorites/Custom
-    /// filter hides them all, the note names the filter
-    /// instead of claiming no beverage matched, and
-    /// `clearTypedDrinkFilterButton` offers the way out. A
-    /// genuine no-match keeps the original wording.
-    private var emptyDrinksNote: String {
+    /// Patch 535: the drink picker's proper empty state —
+    /// title, one plain line, and one action pill. A typed
+    /// search names the unmatched search and offers Clear
+    /// search (query only; the existing `onChange(of: query)`
+    /// schedule runs exactly as for a manual clear, so empty
+    /// and results still never co-show). When the active
+    /// Favorites/Custom filter hid every match (Patch 283),
+    /// the title names the filter instead of claiming no
+    /// beverage matched, and the pill is "Show all results"
+    /// (one tap back to Smart, which passes every match in
+    /// ranked order; the filter change reruns the typed
+    /// search, backfilling the full list — the old
+    /// clear-filter button, folded into the pill). Idle
+    /// (no query) the filter hid every browse row, so the
+    /// title/message say which list is empty and there is
+    /// no pill — the search field and filter control above
+    /// are already the way out. Drinks are bundled-only, so
+    /// no "search online" is promised; the create-custom
+    /// row below stays the add-custom path.
+    private var emptyDrinkTitle: String {
+        if trimmedQuery.isEmpty {
+            switch drinkFilter {
+            case .favorites: return "No favorite beverages yet"
+            case .custom: return "No custom beverages yet"
+            case .smart, .all: return "No beverages to show yet"
+            }
+        }
         switch drinkFilter {
         case .favorites where typedDrinksAreFilterHidden:
-            return "No favorite beverages match that search.\nShow all results to see every match."
+            return "No favorite beverages match that search"
         case .custom where typedDrinksAreFilterHidden:
-            return "No custom beverages match that search.\nShow all results to see every match."
+            return "No custom beverages match that search"
         default:
-            return "No beverages match that search.\nCheck the spelling, or try fewer words."
+            return "No beverages match \"\(trimmedQuery)\""
         }
     }
 
-    /// Clear-filter affordance for the filter-hidden empty
-    /// state (Patch 283): one tap back to Smart, which passes
-    /// every match in ranked order (the filter change reruns
-    /// the typed search, backfilling the full list). The
-    /// header filter control stays reachable too; this is
-    /// the in-place shortcut. Food-sheet mirror:
-    /// `clearTypedFilterButton`.
-    private var clearTypedDrinkFilterButton: some View {
-        Button {
-            drinkFilter = .smart
-        } label: {
-            Text("Show all results")
-                .font(.system(size: PlatonType.sub, weight: .semibold))
-                .foregroundStyle(PlatonColor.accent)
-                .frame(minHeight: 44)
-                .contentShape(Rectangle())
+    private var emptyDrinkMessage: String {
+        if trimmedQuery.isEmpty {
+            switch drinkFilter {
+            case .favorites:
+                return "Tap the star on any beverage to save it here."
+            case .custom:
+                return "Custom drinks you create will show up here."
+            case .smart, .all:
+                // Patch 279 (QA D28): never a blank empty state.
+                return "Search above, or create a custom drink."
+            }
         }
-        .buttonStyle(PlatonPressOpacityStyle())
-        .accessibilityLabel("Clear filter and show all results")
+        return typedDrinksAreFilterHidden
+            ? "Show all results to see every match."
+            : "Check the spelling, or try fewer words."
     }
 
-    /// The note under the browse header when the active filter
-    /// hides every idle row (Patch 121, F58 — the idle list is
-    /// filtered now, so this branch is reachable). Mirrors the
-    /// food sheet's `filterEmptyBrowseNote`. Only reachable
-    /// for Favorites/Custom: Smart and All pass everything.
-    private var filterEmptyDrinkNote: String {
-        switch drinkFilter {
-        case .favorites:
-            return "No favorite beverages yet. Tap the star on any beverage to save it here."
-        case .custom:
-            return "No custom beverages yet."
-        case .smart, .all:
-            // Patch 279 (QA D28): never a blank empty state.
-            return "No beverages to show yet. Search above, or create a custom drink."
-        }
+    private var emptyDrinkActionTitle: String? {
+        if trimmedQuery.isEmpty { return nil }
+        return typedDrinksAreFilterHidden ? "Show all results" : "Clear search"
     }
 
     /// One picker row (Patch 117): extracted so the Previously
@@ -3349,9 +3347,8 @@ private struct BeverageSearchView: View {
                 // take the spinner branch above) that either
                 // genuinely matched nothing or matched only
                 // rows the active filter hides —
-                // `emptyDrinksNote` tells the two apart and
-                // the clear-filter button below covers the
-                // second.
+                // the Patch 535 empty state tells the two
+                // apart and its pill covers the second.
                 // Patch 130 (F62): the empty-state create row
                 // lives here now (moved from the body, where it
                 // sat below this list in the old scrolling
@@ -3367,13 +3364,23 @@ private struct BeverageSearchView: View {
                 // history of this row lives on
                 // `createCustomDrinkRow`'s doc comment.
                 VStack(alignment: .leading, spacing: PlatonLayout.gap) {
-                    sheetNote(trimmedQuery.isEmpty ? filterEmptyDrinkNote : emptyDrinksNote)
-                    // Patch 283: the filter hid every typed
-                    // match — offer the way out in place,
-                    // above the create-custom row.
-                    if typedDrinksAreFilterHidden {
-                        clearTypedDrinkFilterButton
-                    }
+                    // Patch 535: proper empty state (see
+                    // `emptyDrinkTitle`); its pill is Clear
+                    // search, or Show all results when the
+                    // filter hid every match.
+                    PlatonEmptyState(
+                        icon: trimmedQuery.isEmpty ? "drop" : "magnifyingglass",
+                        title: emptyDrinkTitle,
+                        message: emptyDrinkMessage,
+                        actionTitle: emptyDrinkActionTitle,
+                        action: {
+                            if typedDrinksAreFilterHidden {
+                                drinkFilter = .smart
+                            } else {
+                                query = ""
+                            }
+                        }
+                    )
                     // Patch 206.4 (user verdict, Dec 13, 2026):
                     // the create row shows only after a search —
                     // typed no-match here, bottom of typed
@@ -3432,12 +3439,6 @@ private struct BeverageSearchView: View {
 
     private func toggleStar(_ name: String) {
         favoriteNamesJSON = encodeFavoriteDrinkNames(toggleFavoriteDrinkName(favoriteNames, name: name))
-    }
-
-    /// Empty note (Patch 59, D-03; Patch 206 F223: the shared
-    /// message-only compact `PlatonEmptyState`).
-    private func sheetNote(_ text: String) -> some View {
-        PlatonEmptyState(message: text, compact: true, showsIcon: false)
     }
 
     var body: some View {

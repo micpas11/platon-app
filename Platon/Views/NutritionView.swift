@@ -3487,7 +3487,12 @@ private struct SavedMealsManagePage: View {
         // whether the list is empty or not.
             VStack(spacing: PlatonLayout.gap) {
                 if savedMeals.isEmpty {
-                    PlatonEmptyState(message: "No saved meals yet.", compact: true, showsIcon: false)
+                    // Patch 535: proper empty state.
+                    PlatonEmptyState(
+                        icon: "bookmark",
+                        title: "No saved meals yet",
+                        message: "Save a meal from the Nutrition tab and it will show up here, ready to log."
+                    )
                 } else {
                     // PATCH28: card rows (the one card-row style
                     // used across Nutrition/food search) instead
@@ -3700,9 +3705,11 @@ struct RecipesPage: View {
     var body: some View {
         VStack(spacing: PlatonLayout.gap) {
             if recipes.isEmpty {
+                // Patch 535: proper empty state.
                 PlatonEmptyState(
-                    message: "No recipes yet. Recipes arrive by CSV import (Settings → Import/Export) and will show up here, ready to log to a meal. Recipes cannot be created in the app yet.",
-                    compact: true, showsIcon: false
+                    icon: "book",
+                    title: "No recipes yet",
+                    message: "Recipes arrive by CSV import (Settings → Import/Export) and will show up here, ready to log to a meal. Recipes cannot be created in the app yet."
                 )
             } else {
                 ForEach(recipes) { recipe in
@@ -3839,9 +3846,13 @@ struct LogRecipePage: View {
         VStack(alignment: .leading, spacing: PlatonLayout.gap) {
             header
             if items.isEmpty {
+                // Patch 535: proper empty state (compact —
+                // it sits under the recipe header).
                 PlatonEmptyState(
+                    icon: "book",
+                    title: "No ingredients",
                     message: "This recipe has no ingredients, so there's nothing to log.",
-                    compact: true, showsIcon: false
+                    compact: true
                 )
             } else {
                 PlatonSectionHeader(title: "Macros")

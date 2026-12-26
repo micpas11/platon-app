@@ -220,6 +220,11 @@ enum PlatonLayout {
     /// Visual glyphs/circles may stay smaller (iconButtonSize
     /// 36 is the settled look); the tappable frame reaches 44.
     static let hitTarget: CGFloat = 44
+    /// Patch 535: the soft circle behind an empty state's
+    /// icon (the iOS 17 ContentUnavailableView pattern,
+    /// Platón-styled). The compact form reuses `hitTarget`
+    /// (44) as its diameter; the full form is 56.
+    static let emptyStateIconCircle: CGFloat = 56
     /// Patch 326 (user, Dec 19, 2026): ONE single-line row-card
     /// height app-wide — a 44pt control (stepper circles,
     /// toggle hit frame, date field) plus `cardPadV` top and
@@ -4656,6 +4661,22 @@ final class SwipeRowHostCoordinator: NSObject, UIGestureRecognizerDelegate, Swip
     }
 }
 
+/// Patch 535 (Apple idea 6, approved Dec 26, 2026): the ONE
+/// proper empty state — the iOS 17 ContentUnavailableView
+/// pattern in Platón tokens instead of the stock view, so
+/// every empty surface reads as one app (gold rule): icon in
+/// a soft `linkSoft` circle, a plain title, one plain line,
+/// and an optional action pill (44pt, opaque `surfaceSecondary`
+/// fill so it never ghosts over scrolling content — the
+/// Patch 527 lesson). The philosopher-avatar form keeps the
+/// 64pt avatar circle (brand mark, settled); every SF Symbol
+/// now sits in the soft circle instead of floating bare.
+/// The compact message-only form (`showsIcon: false`) is
+/// unchanged for in-card notes, where a full empty state
+/// would bloat the card. Dark follows the tokens. No
+/// animation of its own: empty/results swaps stay the
+/// instant cuts Patch 527 settled, so the empty state can
+/// never cross-fade over incoming results.
 struct PlatonEmptyState: View {
     let message: String
     var systemImage: String = "tray"
@@ -4676,17 +4697,15 @@ struct PlatonEmptyState: View {
     /// the centred message. Default true preserves every
     /// existing call site.
     var showsIcon: Bool = true
+    /// Patch 535: optional action pill under the message
+    /// (e.g. "Clear search"). Both must be supplied for the
+    /// pill to render; nil (the default) preserves every
+    /// existing call site exactly. The action must stay on
+    /// the same surface (clear the query, show all results)
+    /// — never an invented destination.
+    var actionTitle: String? = nil
+    var action: (() -> Void)? = nil
 
-    // Patch 59 (D-37): ONLY the message color changed — muted
-    // instead of system secondary ink (Patch 206: the icon
-    // ink is `faint` too; no system ink remains here). No
-    // single reference empty
-    // state exists, so NO one geometry was forced on the 28 call
-    // sites: the icon, sizes, spacing, and padding are left
-    // exactly as they were (the icon is an assistant-chosen
-    // addition; removing icons app-wide is a product decision).
-    // Per-surface empty-state geometry is a Phase 2 / per-tab
-    // decision, not a shared-component change.
     var body: some View {
         VStack(spacing: compact ? 6 : PlatonLayout.gapRow) {
             if showsIcon {
@@ -4702,8 +4721,30 @@ struct PlatonEmptyState: View {
                 .font(.system(size: PlatonType.sub, weight: .medium))
                 .foregroundStyle(PlatonColor.muted)
                 .multilineTextAlignment(.center)
+            if let actionTitle, let action {
+                Button {
+                    action()
+                } label: {
+                    Text(actionTitle)
+                        .font(.system(size: PlatonType.body, weight: .semibold))
+                        .foregroundStyle(PlatonColor.accent)
+                        .padding(.horizontal, PlatonLayout.pillPadH)
+                        .frame(minHeight: PlatonLayout.hitTarget)
+                        .background(PlatonColor.surfaceSecondary)
+                        .clipShape(Capsule())
+                        .overlay(Capsule().stroke(PlatonColor.glassLine, lineWidth: 1))
+                        .contentShape(Capsule())
+                }
+                .buttonStyle(PlatonPressOpacityStyle())
+                .padding(.top, PlatonLayout.gapRow)
+            }
         }
         .frame(maxWidth: .infinity)
+        // Patch 535: the proper (icon) form carries the
+        // margin-12 inset itself, so it never touches a sheet
+        // edge; the compact message-only in-card form keeps
+        // its exact pre-535 geometry (its card already pads).
+        .padding(.horizontal, showsIcon ? PlatonLayout.margin : 0)
         .padding(.vertical, compact ? PlatonLayout.gap : PlatonLayout.margin)
     }
 
@@ -4712,35 +4753,35 @@ struct PlatonEmptyState: View {
     /// already loaded by the launch screen and the Dashboard
     /// philosopher button) renders as a 64pt circle when the
     /// caller passes that asset name; every other name renders
-    /// as an SF Symbol, exactly as this component always has.
-    /// No asset name is invented here, and no image file is
-    /// added. If the avatar asset ever fails to load at
-    /// runtime, the avatar form degrades to the
-    /// `person.crop.circle` SF Symbol rather than rendering
-    /// nothing.
+    /// as an SF Symbol in the Patch 535 soft circle. No asset
+    /// name is invented here, and no image file is added. If
+    /// the avatar asset ever fails to load at runtime, the
+    /// avatar form degrades to the `person.crop.circle`
+    /// SF Symbol in the same soft circle rather than
+    /// rendering nothing.
     private var emptyStateIcon: some View {
         Group {
-            if systemImage == "philosopher" {
-                if let uiImage = UIImage(named: "philosopher") {
-                    Image(uiImage: uiImage)
-                        .resizable()
-                        .scaledToFill()
-                        .frame(width: 64, height: 64)
-                        .clipShape(Circle())
-                } else {
-                    Image(systemName: "person.crop.circle")
-                        .font(.system(size: compact ? PlatonType.body : PlatonType.title2))
-                        .foregroundStyle(PlatonColor.faint)
-                }
+            if systemImage == "philosopher", let uiImage = UIImage(named: "philosopher") {
+                Image(uiImage: uiImage)
+                    .resizable()
+                    .scaledToFill()
+                    .frame(width: 64, height: 64)
+                    .clipShape(Circle())
             } else {
-                Image(systemName: systemImage)
-                    // Patch 31 (UN-1e): the 22pt literal is now the
-                    // `title2` token (20pt) — assistant-chosen nearest
-                    // token; no 22pt token exists.
-                    .font(.system(size: compact ? PlatonType.body : PlatonType.title2))
-                    .foregroundStyle(PlatonColor.faint)
+                ZStack {
+                    Circle()
+                        .fill(PlatonColor.linkSoft)
+                        .frame(
+                            width: compact ? PlatonLayout.hitTarget : PlatonLayout.emptyStateIconCircle,
+                            height: compact ? PlatonLayout.hitTarget : PlatonLayout.emptyStateIconCircle
+                        )
+                    Image(systemName: systemImage == "philosopher" ? "person.crop.circle" : systemImage)
+                        .font(.system(size: compact ? PlatonLayout.glyphIconButton : PlatonLayout.tileLargeGlyph, weight: .semibold))
+                        .foregroundStyle(PlatonColor.accent)
+                }
             }
         }
+        .accessibilityHidden(true)
     }
 }
 
@@ -4752,16 +4793,18 @@ struct PlatonEmptyState: View {
 // existing call sites are untouched, and new empty states are
 // built as `PlatonEmptyState(icon:title:message:)`. `icon` is an
 // SF Symbol name, or `"philosopher"` for the verified avatar
-// asset (see `emptyStateIcon`). No button: the component
-// carries no action, so the 44pt minimum does not apply here;
-// callers that need an action place their own button below it.
+// asset (see `emptyStateIcon`). Patch 535 adds the optional
+// action pill (`actionTitle:`/`action:`, both defaulted nil);
+// callers that need no action pass neither, exactly as before.
 extension PlatonEmptyState {
-    init(icon: String, title: String, message: String, compact: Bool = false) {
+    init(icon: String, title: String, message: String, compact: Bool = false, actionTitle: String? = nil, action: (() -> Void)? = nil) {
         self.message = message
         self.systemImage = icon
         self.title = title
         self.compact = compact
         self.showsIcon = true
+        self.actionTitle = actionTitle
+        self.action = action
     }
 }
 

@@ -707,7 +707,8 @@ struct FoodSearchView: View {
     /// when matches exist but the active Favorites/Custom
     /// filter hides them all, the message names the filter
     /// instead of claiming the food was not found, and
-    /// `clearTypedFilterButton` below offers the way out.
+    /// Patch 535: the empty state's action pill offers
+    /// the way out ("Show all results").
     /// A genuine no-match keeps the original wording.
     private var emptyResultsMessage: String {
         switch listFilter {
@@ -718,25 +719,6 @@ struct FoodSearchView: View {
         default:
             return "No foods found for \"\(query)\"."
         }
-    }
-
-    /// Clear-filter affordance for the filter-hidden empty
-    /// state (Patch 283): one tap back to Smart, which passes
-    /// every match in ranked order. The header filter control
-    /// stays reachable too; this is the in-place shortcut.
-    private var clearTypedFilterButton: some View {
-        Button {
-            listFilter = .smart
-        } label: {
-            Text("Show all results")
-                .font(.system(size: PlatonType.sub, weight: .semibold))
-                .foregroundStyle(PlatonColor.accent)
-                .frame(minHeight: PlatonLayout.hitTarget)
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(PlatonPressOpacityStyle())
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .accessibilityLabel("Clear filter and show all results")
     }
 
     /// Helpful empty-state guidance (Patch 117, approved search
@@ -1585,22 +1567,49 @@ struct FoodSearchView: View {
                                 // not "no such food".
                                 PlatonEmptyState(icon: "philosopher", title: "Database unavailable", message: "The built-in food database couldn't load, so built-in foods can't be searched right now. Custom foods and live results still work.")
                             } else if liveSearchFailed {
-                                PlatonEmptyState(icon: "philosopher", title: "No results", message: "No local foods found for \"\(trimmedQuery)\", and the live lookup couldn't load — it may exist online. Check your connection and search again.")
+                                // Patch 535: Clear search pill —
+                                // clears the query only; the
+                                // existing `onChange(of: query)`
+                                // schedule runs exactly as it
+                                // does for a manual clear.
+                                PlatonEmptyState(
+                                    icon: "philosopher",
+                                    title: "No results",
+                                    message: "No local foods found for \"\(trimmedQuery)\", and the live lookup couldn't load — it may exist online. Check your connection and search again.",
+                                    actionTitle: "Clear search",
+                                    action: { query = "" }
+                                )
                             } else {
-                                PlatonEmptyState(icon: "philosopher", title: "No results", message: emptyResultsMessage)
+                                // Patch 535: one action pill —
+                                // "Show all results" when the
+                                // filter hid every match (the
+                                // old clear-filter button, folded
+                                // in), otherwise "Clear search"
+                                // (query only, same onChange
+                                // schedule as a manual clear).
+                                PlatonEmptyState(
+                                    icon: "philosopher",
+                                    title: "No results",
+                                    message: emptyResultsMessage,
+                                    actionTitle: typedResultsAreFilterHidden ? "Show all results" : "Clear search",
+                                    action: {
+                                        if typedResultsAreFilterHidden {
+                                            listFilter = .smart
+                                        } else {
+                                            query = ""
+                                        }
+                                    }
+                                )
                             }
                             // Patch 117: helpful empty-state
                             // guidance (approved search plan).
                             // Patch 283: when the filter hid
                             // every match, spelling guidance is
-                            // wrong — the clear-filter button
+                            // wrong — Patch 535: the empty
+                            // state's "Show all results" pill
                             // takes its place.
-                            if !isSearchPending, !liveSearchPending {
-                                if typedResultsAreFilterHidden {
-                                    clearTypedFilterButton
-                                } else {
-                                    searchEmptyGuidance
-                                }
+                            if !isSearchPending, !liveSearchPending, !typedResultsAreFilterHidden {
+                                searchEmptyGuidance
                             }
                             // No bundled or custom match: a search
                             // for an absent food must not dead-end
@@ -2433,8 +2442,13 @@ struct FoodSearchView: View {
                 VStack {
                     // Patch 206 (F223): shared empty state; the
                     // Spacer still pins the branch to the top.
-                    PlatonEmptyState(message: "No saved meals yet.", compact: true, showsIcon: false)
-                        .padding(.top, 24)
+                    // Patch 535: proper empty state.
+                    PlatonEmptyState(
+                        icon: "bookmark",
+                        title: "No saved meals yet",
+                        message: "Save a meal from the Nutrition tab and it will show up here, ready to log."
+                    )
+                    .padding(.top, 24)
                     Spacer()
                 }
             } else {
@@ -2513,8 +2527,13 @@ struct FoodSearchView: View {
         Group {
             if recipes.isEmpty {
                 VStack {
-                    PlatonEmptyState(message: "No recipes yet. Recipes arrive by CSV import (Settings \u{2192} Import/Export) and will show up here, ready to log. Recipes cannot be created in the app yet.", compact: true, showsIcon: false)
-                        .padding(.top, 24)
+                    // Patch 535: proper empty state.
+                    PlatonEmptyState(
+                        icon: "book",
+                        title: "No recipes yet",
+                        message: "Recipes arrive by CSV import (Settings \u{2192} Import/Export) and will show up here, ready to log. Recipes cannot be created in the app yet."
+                    )
+                    .padding(.top, 24)
                     Spacer()
                 }
             } else {
