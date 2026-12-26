@@ -1283,6 +1283,16 @@ private struct DexaSeriesChartView: View {
                 abs($0.date.timeIntervalSince(date)) < abs($1.date.timeIntervalSince(date))
             })
         }
+        // Patch 532: callout flips to the side away from the
+        // scrubbed scan, like every other chart (it used to
+        // pin top-trailing and cover the newest scans).
+        let scrubOnTrailing: Bool = {
+            guard let scrubPoint, let first, let latest,
+                  latest.date > first.date else { return true }
+            let fraction = scrubPoint.date.timeIntervalSince(first.date)
+                / latest.date.timeIntervalSince(first.date)
+            return fraction < 0.5
+        }()
         PlatonCard(density: .flat, flatFill: PlatonColor.surfaceSecondary, verticalPadding: 14, horizontalPadding: 16) {
             VStack(alignment: .leading, spacing: 8) {
                 HStack(alignment: .firstTextBaseline) {
@@ -1302,7 +1312,7 @@ private struct DexaSeriesChartView: View {
                         .font(.system(size: PlatonType.footnote, weight: .medium))
                         .foregroundStyle(PlatonColor.muted)
                 }
-                ZStack(alignment: .topTrailing) {
+                ZStack(alignment: scrubOnTrailing ? .topTrailing : .topLeading) {
                     Chart {
                         ForEach(Array(points.enumerated()), id: \.offset) { _, point in
                             AreaMark(
@@ -1336,7 +1346,12 @@ private struct DexaSeriesChartView: View {
                     .chartYScale(domain: domain)
                     .platonChartYAxis(format: { $0.cleanNumber })
                     .platonChartMonthAxis()
-                    .chartXSelection(value: $selectedDate)
+                    // Patch 532: shared Stocks-style scrub
+                    // (release snaps back, tick per scan).
+                    .platonChartScrub(
+                        selection: $selectedDate,
+                        tick: scrubPoint.map { $0.date }
+                    )
 
                     if let scrubPoint {
                         PlatonChartCallout(

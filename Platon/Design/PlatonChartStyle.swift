@@ -123,6 +123,48 @@ extension View {
             }
         }
     }
+
+    /// Patch 532: Stocks/Health-style chart scrubbing, the ONE
+    /// scrub behaviour every chart shares (gold rule). The
+    /// Patch 262 `chartXSelection` already moves the selection
+    /// with the finger and each chart snaps it to its nearest
+    /// plotted point (rule + dot + `PlatonChartCallout`); what
+    /// it never did was let go — the callout stayed pinned
+    /// after the finger lifted, and crossing a point was
+    /// silent. This wrapper adds exactly those two behaviours
+    /// and changes nothing else:
+    ///
+    /// - Release snaps back: a simultaneous zero-distance drag
+    ///   watches the same touch and clears the selection when
+    ///   it ends, so the chart returns to its default reading.
+    ///   Simultaneous, never exclusive: it cannot trap the
+    ///   page scroll, block a tap, or fight the range segment
+    ///   below the chart — the scroll view and
+    ///   `chartXSelection` keep owning the touch exactly as
+    ///   before, this only hears the lift. A plain tap now
+    ///   flashes the callout and clears on release instead of
+    ///   pinning it (the Stocks pattern).
+    /// - Haptic tick per point: `tick` is the snapped point's
+    ///   date (nil when nothing is selected); the selection
+    ///   haptic fires only when the snapped point actually
+    ///   changes to a new point — never continuously as the
+    ///   raw touch date slides, and not on release. Same
+    ///   `.selection` feedback as the tape ruler and segment
+    ///   controls.
+    ///
+    /// No animation is added, so Reduce Motion needs no gate:
+    /// the callout follows the finger 1:1 and disappears the
+    /// instant the finger lifts, with no travel or bounce.
+    func platonChartScrub(selection: Binding<Date?>, tick: Date?) -> some View {
+        chartXSelection(value: selection)
+            .simultaneousGesture(
+                DragGesture(minimumDistance: 0)
+                    .onEnded { _ in selection.wrappedValue = nil }
+            )
+            .sensoryFeedback(.selection, trigger: tick) { oldTick, newTick in
+                newTick != nil && oldTick != newTick
+            }
+    }
 }
 
 /// One row of a chart callout: color dot, label, value.

@@ -1329,7 +1329,12 @@ struct WeightChartView: View {
                             }
                         }
                         .frame(height: height)
-                        .chartXSelection(value: $selectedDate)
+                        // Patch 532: shared Stocks-style scrub
+                        // (release snaps back, tick per point).
+                        .platonChartScrub(
+                            selection: $selectedDate,
+                            tick: callout.map { $0.date }
+                        )
                         .chartYScale(domain: domain)
                         // Patch 316: Y labels on the right,
                         // date labels pinned to real readings
@@ -2165,7 +2170,12 @@ struct WeeklyMacroChartView: View {
                             }
                         }
                         .platonChartWeekdayAxis()
-                        .chartXSelection(value: $selectedDate)
+                        // Patch 532: shared Stocks-style scrub
+                        // (release snaps back, tick per day).
+                        .platonChartScrub(
+                            selection: $selectedDate,
+                            tick: selectedIndex.map { days[$0] }
+                        )
                         .animation(PlatonChartStyle.animation, value: metric)
                         .animation(PlatonChartStyle.animation, value: weekOffset)
 
@@ -3542,7 +3552,12 @@ struct ExerciseProgressSectionView: View {
                         // date labels.
                         .platonChartXAxis(desiredCount: 4)
                         .platonChartYAxis(format: { $0.cleanNumber })
-                        .chartXSelection(value: $selectedDate)
+                        // Patch 532: shared Stocks-style scrub
+                        // (release snaps back, tick per session).
+                        .platonChartScrub(
+                            selection: $selectedDate,
+                            tick: scrubIndex.map { ranged[$0].date }
+                        )
                         .animation(PlatonChartStyle.animation, value: metric)
                         .animation(PlatonChartStyle.animation, value: range)
                         .frame(height: 168)

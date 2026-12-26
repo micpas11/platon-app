@@ -2879,7 +2879,12 @@ private struct StepGoalDetailView: View {
                     .chartYScale(domain: 0...maxSteps)
                     .platonChartYAxis(format: { groupedInteger($0) })
                     .platonChartWeekdayAxis()
-                    .chartXSelection(value: $selectedTrendDate)
+                    // Patch 532: shared Stocks-style scrub
+                    // (release snaps back, tick per day).
+                    .platonChartScrub(
+                        selection: $selectedTrendDate,
+                        tick: scrubIndex.map { days[$0] }
+                    )
                     .frame(height: 180)
 
                     if let scrubIndex {
@@ -6402,18 +6407,32 @@ private struct DailyCheckInTrendCard: View {
                     .symbolSize(64)
                 }
             }
-            if let selectedDate {
-                RuleMark(x: .value("Day", selectedDate))
-                    .foregroundStyle(PlatonColor.line)
+            // Patch 532: the rule snaps to the selected
+            // entry's day like every other chart (it used to
+            // ride the raw finger date, drifting between
+            // check-ins while the callout snapped), in the
+            // shared muted dashed style.
+            if let scrubDate = selectedEntry?.date {
+                RuleMark(x: .value("Day", scrubDate))
+                    .foregroundStyle(PlatonColor.muted.opacity(0.6))
+                    .lineStyle(StrokeStyle(lineWidth: 1, dash: [5, 4]))
             }
         }
         .chartYScale(domain: yDomain)
         .chartXScale(domain: xDomain ?? Date()...Date())
         .platonChartYAxis()
         .platonChartXAxis()
-        .chartXSelection(value: $selectedDate)
+        // Patch 532: shared Stocks-style scrub (release
+        // snaps back, tick per check-in).
+        .platonChartScrub(
+            selection: $selectedDate,
+            tick: selectedEntry.flatMap { $0.date }
+        )
         .frame(height: 118)
-        .overlay(alignment: .topLeading) {
+        // Patch 532: callout flips to the side away from the
+        // scrubbed check-in, like every other chart (it used
+        // to pin top-leading and cover early check-ins).
+        .overlay(alignment: calloutAlignment) {
             if let selected = selectedEntry {
                 PlatonChartCallout(
                     title: selected.date?.formatted(.dateTime.month(.abbreviated).day()) ?? selected.dayKey,
@@ -6461,6 +6480,21 @@ private struct DailyCheckInTrendCard: View {
         .padding(.vertical, 5)
         .background(PlatonColor.surfaceSecondary)
         .clipShape(Capsule())
+    }
+
+    /// Patch 532: which top corner the scrub callout sits
+    /// in — trailing while scrubbing the leading half of
+    /// the plotted window, leading otherwise, so it never
+    /// covers the check-in being read.
+    private var calloutAlignment: Alignment {
+        guard let scrubDate = selectedEntry?.date,
+              let domain = xDomain,
+              domain.upperBound > domain.lowerBound else {
+            return .topLeading
+        }
+        let fraction = scrubDate.timeIntervalSince(domain.lowerBound)
+            / domain.upperBound.timeIntervalSince(domain.lowerBound)
+        return fraction < 0.5 ? .topTrailing : .topLeading
     }
 
     private var selectedEntry: DailyCheckInEntry? {
