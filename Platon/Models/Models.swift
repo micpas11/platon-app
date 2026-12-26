@@ -1417,6 +1417,15 @@ final class HydrationEntry {
     var drinkName: String
     var amountOz: Double
     var isCustomDrink: Bool
+    /// Patch 545: manual order within the day (long-press
+    /// drag reorder), same rule as FoodEntry.sortOrder
+    /// (Patch 267). 0 = never ordered: sorts after ordered
+    /// entries by date, so new logs append and pre-545
+    /// data keeps log-time order. A reorder renumbers the
+    /// whole day 1...n. The log `date` itself never
+    /// changes — times travel with the drink (Michael,
+    /// Dec 26, 2026). Default = lightweight migration.
+    var sortOrder: Double = 0
 
     init(date: Date = Date(), drinkName: String, amountOz: Double, isCustomDrink: Bool = false) {
         self.date = date

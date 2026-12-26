@@ -1184,16 +1184,33 @@ struct FoodSearchView: View {
     /// verbatim (the Add Food convention), and the edited
     /// amount/unit becomes the food's last-used serving, so a
     /// later Add Food prefill matches what was queued.
+    /// Patch 545: next sortOrder after the target meal's
+    /// current max on the captured day, so batch logs keep
+    /// pick order and append (all-zero same-date ties
+    /// scrambled before).
+    private func nextSortOrder(meal: Meal) -> Double {
+        let interval = Calendar.current.dateInterval(of: .day, for: date)
+        let start = interval?.start ?? Calendar.current.startOfDay(for: date)
+        let end = interval?.end
+            ?? Calendar.current.date(byAdding: .day, value: 1, to: start)
+            ?? start
+        let existing = (try? modelContext.fetch(FetchDescriptor<FoodEntry>())) ?? []
+        return (existing
+            .filter { $0.meal == meal && $0.date >= start && $0.date < end }
+            .map(\.sortOrder).max() ?? 0) + 1
+    }
+
     private func logQueuedItems(_ items: [QueuedFood], to targetMeal: Meal) {
         // Patch 150 (F102): last-used servings are collected
         // here and written only after the save below succeeds,
         // so a failed save records no phantom portions.
         var loggedServings: [(foodKey: String, serving: LastUsedServing)] = []
+        var nextOrder = nextSortOrder(meal: targetMeal)
         for queued in items {
             guard let amount = queued.parsedAmount,
                   let scale = queued.scale else { continue }
             let item = queued.item
-            modelContext.insert(FoodEntry(
+            let entry = FoodEntry(
                 date: date, meal: targetMeal, foodName: item.name, brand: item.brand,
                 calories: scale * item.calories, protein: scale * item.protein,
                 carbs: item.carbs.map { scale * $0 } ?? 0,
@@ -1213,7 +1230,10 @@ struct FoodSearchView: View {
                 magnesium: item.magnesium.map { scale * $0 },
                 potassium: item.potassium.map { scale * $0 },
                 zinc: item.zinc.map { scale * $0 }
-            ))
+            )
+            entry.sortOrder = nextOrder
+            nextOrder += 1
+            modelContext.insert(entry)
             loggedServings.append((
                 foodKey: item.foodKey,
                 serving: LastUsedServing(amount: amount, unit: queued.unit)
@@ -1261,8 +1281,9 @@ struct FoodSearchView: View {
             showEmptyMealAlert = true
             return
         }
+        var nextOrder = nextSortOrder(meal: targetMeal)
         for item in savedMeal.snapshotEntries {
-            modelContext.insert(FoodEntry(
+            let entry = FoodEntry(
                 date: date, meal: targetMeal, foodName: item.name, brand: item.brand,
                 calories: item.calories, protein: item.protein,
                 carbs: item.carbs, fat: item.fat,
@@ -1277,7 +1298,10 @@ struct FoodSearchView: View {
                 calcium: item.calcium, iron: item.iron,
                 magnesium: item.magnesium, potassium: item.potassium,
                 zinc: item.zinc
-            ))
+            )
+            entry.sortOrder = nextOrder
+            nextOrder += 1
+            modelContext.insert(entry)
         }
         // Patch 150 (F102): a failed save does not dismiss as
         // if the meal logged — the Add Meal screen stays open.

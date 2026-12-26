@@ -126,8 +126,18 @@ struct NutritionView: View {
     /// Patch 267: long-press drag targets — the meal section
     /// currently hovered (highlighted, collapsed included) and
     /// the row hovered for an insertion point.
-    @State private var dragTargetMeal: Meal?
-    @State private var dragTargetRowKey: String?
+    /// Patch 545: long-press reorder mode inside one meal
+    /// (press and hold only, no menu — Michael; same style
+    /// as drinks/exercises). Replaces the Patch 267
+    /// hold-the-name system drag. Draft = original indices
+    /// into the meal as captured on entry; Done renumbers
+    /// sortOrder 1...n, dates untouched (times travel).
+    /// Cross-meal moves stay on multi-select Move (540)
+    /// and the VoiceOver actions below.
+    @State private var reorderMeal: Meal?
+    @State private var reorderDraft: [Int]? = nil
+    @State private var reorderBaseIDs: [PersistentIdentifier] = []
+    @State private var entryReorderTip = EntryReorderTip()
     /// Patch 415: last one-tap repeat per meal/day, so a fast
     /// double tap cannot log yesterday's meal twice before
     /// @Query refreshes and the pill disappears.
@@ -331,13 +341,62 @@ struct NutritionView: View {
                 entry.sortOrder = Double(offset + 1)
             }
         }
-        dragTargetMeal = nil
-        dragTargetRowKey = nil
         if !modelContext.platonSave() {
             showSaveFailedAlert = true
             return false
         }
         return true
+    }
+
+    /// Patch 545: enter reorder mode for one meal from a
+    /// long-press on any of its foods.
+    private func beginReorder(meal: Meal) {
+        let mealEntries = entries(for: meal)
+        guard mealEntries.count > 1, reorderDraft == nil, !selectionMode else { return }
+        entryReorderTip.invalidate(reason: .actionPerformed)
+        UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+        reorderMeal = meal
+        reorderBaseIDs = mealEntries.map(\.persistentModelID)
+        withAnimation(PlatonMotion.spring) {
+            reorderDraft = Array(mealEntries.indices)
+        }
+    }
+
+    /// Patch 545: Done commits the meal draft — renumber
+    /// 1...n in draft order, dates untouched. Unchanged
+    /// draft writes nothing; failed save keeps mode up.
+    private func commitReorder() {
+        guard let draft = reorderDraft else { return }
+        let byID = Dictionary(
+            allEntries.map { ($0.persistentModelID, $0) },
+            uniquingKeysWith: { first, _ in first })
+        let orderedEntries = draft.compactMap { index -> FoodEntry? in
+            guard reorderBaseIDs.indices.contains(index) else { return nil }
+            return byID[reorderBaseIDs[index]]
+        }
+        guard orderedEntries.count == reorderBaseIDs.count else {
+            reorderMeal = nil
+            reorderDraft = nil
+            reorderBaseIDs = []
+            return
+        }
+        let unchanged = orderedEntries.enumerated().allSatisfy {
+            $0.element.sortOrder == Double($0.offset + 1)
+        }
+        if !unchanged {
+            for (offset, entry) in orderedEntries.enumerated() {
+                entry.sortOrder = Double(offset + 1)
+            }
+            guard modelContext.platonSaveChecked() else {
+                showSaveFailedAlert = true
+                return
+            }
+        }
+        withAnimation(PlatonMotion.spring) {
+            reorderMeal = nil
+            reorderDraft = nil
+            reorderBaseIDs = []
+        }
     }
 
     var body: some View {
@@ -398,6 +457,11 @@ struct NutritionView: View {
                 // browsing away ends it rather than carrying
                 // checks onto another day's rows.
                 endSelection()
+                // Patch 545: reorder draft belongs to one
+                // day/meal — leaving discards it.
+                reorderMeal = nil
+                reorderDraft = nil
+                reorderBaseIDs = []
             }
             // Patch 256: no onAppear reset. It fired on every
             // reappear — including popping back from Edit food —
@@ -771,6 +835,18 @@ struct NutritionView: View {
                 }
             }
             .animation(PlatonMotion.spring, value: selectionMode)
+            // Patch 545: floating Done while reordering a
+            // meal, same pill as drinks/exercises.
+            .overlay(alignment: .bottom) {
+                if reorderDraft != nil {
+                    ExerciseReorderDonePill(minWidth: 120, minHeight: 44) {
+                        commitReorder()
+                    }
+                    .padding(.bottom, PlatonLayout.bottomClearance + PlatonLayout.gap)
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+                }
+            }
+            .animation(PlatonMotion.spring, value: reorderDraft == nil)
             // Patch 93.3: hide the floating tab bar on any
             // pushed page — the path signal, reported to
             // MainTabView. Also onAppear, so returning to this
@@ -1046,6 +1122,7 @@ struct NutritionView: View {
                         .contentShape(Rectangle())
                         .buttonStyle(PlatonPressOpacityStyle())
                         .accessibilityLabel(selectionMode ? "Done selecting" : "Select foods")
+                                        .disabled(reorderDraft != nil)
                     }
                     Button {
                         // Reference gear tap closes the menu
@@ -1358,8 +1435,8 @@ struct NutritionView: View {
                 .buttonStyle(NutMealAddButtonStyle())
                 // Patch 540: adding mid-selection would
                 // change the list under the checks.
-                .disabled(selectionMode)
-                .opacity(selectionMode ? 0.35 : 1)
+                .disabled(selectionMode || reorderDraft != nil)
+                .opacity(selectionMode || reorderDraft != nil ? 0.35 : 1)
                 .accessibilityLabel("Add food to \(meal.label)")
             }
             // Patch 415: one-tap repeat — an empty meal whose
@@ -1387,7 +1464,25 @@ struct NutritionView: View {
                     // empty meal drops its "Nothing logged yet."
                     // line too; the empty section is obvious and
                     // stays a drop target (Patch 267).
-                    if !mealEntries.isEmpty {
+                    if reorderMeal == meal, reorderDraft != nil {
+                        // Patch 545: drag rows in place inside
+                        // the meal, same shared list as
+                        // drinks/exercises. Never across meals.
+                        ExerciseReorderDragList(
+                            order: Binding(
+                                get: { reorderDraft ?? [] },
+                                set: { reorderDraft = $0 }),
+                            linked: .constant(
+                                [Bool](repeating: false, count: mealEntries.count)),
+                            rows: mealEntries.map { entry in
+                                ExerciseReorderDraftRow(
+                                    id: UUID(),
+                                    title: entry.foodName,
+                                    subtitle: entry.date.formatted(date: .omitted, time: .shortened),
+                                    trailingText: "\(entry.calories.macroWholeNumber) Cal")
+                            }
+                        )
+                    } else if !mealEntries.isEmpty {
                         ForEach(mealEntries) { entry in
                             if selectionMode {
                                 // Patch 540: selecting — check
@@ -1422,47 +1517,23 @@ struct NutritionView: View {
                             ) {
                                 foodSwipeTip.invalidate(reason: .actionPerformed)
                             }
-                            // Patch 267: long-press lifts the row
-                            // (system drag session: preview, edge
-                            // auto-scroll, cancel-returns all
-                            // system-owned, so the Patch 266
-                            // swipe/scroll arbitration is
-                            // untouched — a horizontal swipe still
-                            // reveals Copy/Delete, a vertical drag
-                            // still scrolls, only a held press
-                            // lifts). Drop on a row inserts
-                            // before/after it by drop half; drop
-                            // on a meal section appends there.
-                            .overlay {
-                                if dragTargetRowKey == Self.dragKey(for: entry) {
-                                    RoundedRectangle(cornerRadius: PlatonLayout.radiusS, style: .continuous)
-                                        .stroke(PlatonColor.volt, lineWidth: 2)
-                                }
-                            }
-                            .onDrag {
-                                UIImpactFeedbackGenerator(style: .medium).impactOccurred()
-                                return NSItemProvider(object: Self.dragKey(for: entry) as NSString)
-                            } preview: {
-                                FoodDragPreview(entry: entry)
-                            }
-                            .dropDestination(for: String.self) { items, location in
-                                guard let key = items.first else { return false }
-                                return moveDraggedEntry(
-                                    key: key, to: meal,
-                                    beforeKey: Self.dragKey(for: entry),
-                                    after: location.y > 30)
-                            } isTargeted: { targeted in
-                                let key = Self.dragKey(for: entry)
-                                // Patch 419: guard same-value
-                                // writes — isTargeted refires
-                                // during a hover and each write
-                                // re-rendered the whole tab
-                                // (day snapshot included).
-                                if targeted {
-                                    if dragTargetRowKey != key { dragTargetRowKey = key }
-                                } else if dragTargetRowKey == key {
-                                    dragTargetRowKey = nil
-                                }
+                            // Patch 545: press and hold only —
+                            // no menu, no system drag. Held
+                            // press enters the meal's reorder
+                            // mode; tap/swipe/scroll untouched
+                            // (simultaneous gesture).
+                            .simultaneousGesture(
+                                LongPressGesture(minimumDuration: 0.45)
+                                    .onEnded { _ in beginReorder(meal: meal) }
+                            )
+                            .platonTipAnchor(
+                                entryReorderTip,
+                                isActive: isTipAnchorMeal
+                                    && mealEntries.count > 1
+                                    && entry.persistentModelID == mealEntries.last?.persistentModelID,
+                                arrowEdge: .bottom
+                            ) {
+                                entryReorderTip.invalidate(reason: .actionPerformed)
                             }
                             .accessibilityActions {
                                 ForEach(Meal.allCases.filter { $0 != meal }, id: \.self) { other in
@@ -1483,34 +1554,10 @@ struct NutritionView: View {
             }
         }
         .clipped()
-        // Patch 267: a collapsed (or empty) meal section is a
-        // drop target — highlighted while hovered — so a food
-        // can move Breakfast -> Lunch without expanding Lunch
-        // first; a section drop appends. An expanded meal with
-        // rows takes NO section drop, so row drops always win
-        // for position (nested drop destinations would fight).
-        // Totals/chips follow @Query either way.
-        // Patch 540: no section drop target while selecting.
-        if selectionMode || (isExpanded && !mealEntries.isEmpty) {
-            return AnyView(card)
-        }
-        return AnyView(
-            card
-                .background(
-                    dragTargetMeal == meal ? PlatonColor.voltSoft : Color.clear
-                )
-                .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS, style: .continuous))
-                .dropDestination(for: String.self) { items, _ in
-                    guard let key = items.first else { return false }
-                    return moveDraggedEntry(key: key, to: meal, beforeKey: nil, after: false)
-                } isTargeted: { targeted in
-                    if targeted {
-                        if dragTargetMeal != meal { dragTargetMeal = meal }
-                    } else if dragTargetMeal == meal {
-                        dragTargetMeal = nil
-                    }
-                }
-        )
+        // Patch 545: section drop target gone with the
+        // system drag; cross-meal moves are multi-select
+        // Move (540) / VoiceOver actions.
+        return AnyView(card)
     }
 
     /// Patch 415: the day before the viewed day, start of day.
@@ -1756,6 +1803,9 @@ struct NutritionView: View {
         // copy keeps the same favorite link and the same micros.
         // Patch 540: one shared builder with bulk copy/delete.
         let copy = foodEntryCopy(of: entry, meal: meal)
+        // Patch 545: copy appends at the target meal's end
+        // (was sortOrder 0, sorting by source date).
+        copy.sortOrder = (entries(for: meal, on: entry.date).map(\.sortOrder).max() ?? 0) + 1
         modelContext.insert(copy)
         // Patch 150 (F102): a failed save keeps the Copy dialog
         // open (entryToCopy stays set) instead of dismissing as
@@ -4918,55 +4968,6 @@ private struct MealChips: View {
                 PlatonChip(text: "\(fat.macroWholeNumber) F", color: PlatonColor.fat, uppercase: false, background: PlatonColor.macroFatSoft, minWidth: 38, horizontalPadding: 5)
             }
         }
-    }
-}
-
-/// Patch 267: the lifted drag preview — the row's content
-/// alone (no swipe actions beneath), slightly scaled with a
-/// shadow so the lift reads. Mirrors `FoodRow.content`'s
-/// layout/tokens; kept separate so the drag preview never
-/// hosts the UIKit swipe row.
-private struct FoodDragPreview: View {
-    var entry: FoodEntry
-
-    var body: some View {
-        HStack(alignment: .top, spacing: PlatonLayout.gap) {
-            VStack(alignment: .leading, spacing: 1) {
-                // Patch 470: fixedSize vertical so a long
-                // name wraps to the height the swipe host
-                // measured instead of truncating to one line
-                // inside a taller host (the double gap in
-                // the Dec 22 screenshot). Same for the brand.
-                Text(entry.foodName)
-                    .font(.system(size: PlatonType.body, weight: .semibold))
-                    .foregroundStyle(PlatonColor.text)
-                    .fixedSize(horizontal: false, vertical: true)
-                if let brand = entry.brand, !brand.isEmpty {
-                    Text(brand)
-                        .font(.system(size: PlatonType.footnote, weight: .medium))
-                        .foregroundStyle(PlatonColor.muted)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-            }
-            Spacer()
-            VStack(alignment: .trailing, spacing: 1) {
-                Text("\(entry.calories.macroWholeNumber) Cal")
-                    .font(.system(size: PlatonType.sub, weight: .semibold))
-                    .monospacedDigit()
-                    .foregroundStyle(PlatonColor.text)
-                Text("\(entry.servingAmount.cleanNumber) \(entry.servingUnit)")
-                    .font(.system(size: PlatonType.footnote, weight: .medium))
-                    .foregroundStyle(PlatonColor.muted)
-            }
-        }
-        .padding(.vertical, 11)
-        .padding(.horizontal, PlatonLayout.pillPadH)
-        // Patch 295: 320pt + lift scale overflowed 375pt.
-        .frame(width: 280, alignment: .leading)
-        .background(PlatonColor.surfaceSolid)
-        .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS, style: .continuous))
-        .scaleEffect(1.03)
-        .shadow(color: .black.opacity(0.18), radius: 12, y: 6)
     }
 }
 

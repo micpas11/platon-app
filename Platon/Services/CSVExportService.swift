@@ -283,13 +283,16 @@ enum CSVExportService {
     }
 
     static func hydrationCSV(_ entries: [HydrationEntry]) -> String {
-        var rows = ["date,drink,amount_oz,is_custom_drink"]
+        var rows = ["date,drink,amount_oz,is_custom_drink,sort_order"]
         for entry in entries.sorted(by: { $0.date < $1.date }) {
             rows.append([
                 isoDate(entry.date),
                 entry.drinkName,
                 number(entry.amountOz),
                 entry.isCustomDrink ? "true" : "false",
+                // Patch 545: drag order rides the backup
+                // (append-only column, like food sort_order).
+                String(entry.sortOrder),
             ].map(escape).joined(separator: ","))
         }
         return rows.joined(separator: "\n")
@@ -2826,7 +2829,11 @@ enum CSVImportService {
                 outcome.counts.skipped += 1
                 continue
             }
-            outcome.toInsert.append(HydrationEntry(date: date, drinkName: drink, amountOz: amount, isCustomDrink: isCustom))
+            let entry = HydrationEntry(date: date, drinkName: drink, amountOz: amount, isCustomDrink: isCustom)
+            // Patch 545: restore drag order when the column
+            // is present; older exports leave 0 (log order).
+            entry.sortOrder = optionalDouble(row, "sort_order") ?? 0
+            outcome.toInsert.append(entry)
             outcome.counts.inserted += 1
         }
         return outcome

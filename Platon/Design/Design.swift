@@ -6419,10 +6419,15 @@ struct ExerciseReorderBadge {
 /// their index in the caller's original list.
 struct ExerciseReorderDraftRow: Identifiable {
     var id: UUID
-    var exerciseId: String
+    /// Patch 545: nil for food/drink rows (no thumbnail);
+    /// exercise rows keep their character picture.
+    var exerciseId: String? = nil
     var title: String
     var subtitle: String? = nil
     var badges: [ExerciseReorderBadge] = []
+    /// Patch 545: trailing amount on food/drink rows
+    /// ("12 oz", "173 Cal"), before the handle.
+    var trailingText: String? = nil
 }
 
 /// Patch 543: the shared drag list. `order` lists ORIGINAL
@@ -6495,7 +6500,9 @@ struct ExerciseReorderDragList: View {
                     .monospacedDigit()
                 PlatonCard(density: .row, minHeight: rowHeight - PlatonLayout.rowPadV * 2) {
                     HStack(spacing: 11) {
-                        ExerciseThumbnailView(exerciseId: row.exerciseId, size: 40)
+                        if let exerciseId = row.exerciseId {
+                            ExerciseThumbnailView(exerciseId: exerciseId, size: 40)
+                        }
                         VStack(alignment: .leading, spacing: 3) {
                             Text(row.title)
                                 .font(.system(size: PlatonType.body, weight: .semibold))
@@ -6517,6 +6524,13 @@ struct ExerciseReorderDragList: View {
                             }
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
+                        if let trailingText = row.trailingText {
+                            Text(trailingText)
+                                .font(.system(size: PlatonType.sub, weight: .semibold))
+                                .monospacedDigit()
+                                .foregroundStyle(PlatonColor.text)
+                                .lineLimit(1)
+                        }
                         // The ≡ handle (Michael's pick for
                         // workouts, Patch 529): three lines,
                         // 44pt thumb target, drag starts
@@ -6710,6 +6724,33 @@ struct ExerciseReorderTip: Tip {
 
     var message: Text? {
         Text("Long-press any exercise to drag it, or use its \u{22EF} menu \u{2192} Reorder exercises.")
+            .font(.system(size: PlatonType.sub, weight: .medium))
+            .foregroundStyle(PlatonColor.muted)
+    }
+
+    var image: Image? {
+        Image(systemName: "arrow.up.arrow.down")
+    }
+
+    var actions: [Action] {
+        Action(id: "got-it", title: "Got it")
+    }
+}
+
+/// Patch 545: teaches drink/food long-press reorder
+/// (Michael: press and hold only, no menus; same style
+/// everywhere). Anchored to the first drink row or first
+/// food row, whichever surface he visits first;
+/// invalidated when either reorder mode is entered.
+struct EntryReorderTip: Tip {
+    var title: Text {
+        Text("Drag drinks and foods into order")
+            .font(.system(size: PlatonType.body, weight: .bold))
+            .foregroundStyle(PlatonColor.text)
+    }
+
+    var message: Text? {
+        Text("Long-press any drink or food, then drag it by the handle. Times stay as logged.")
             .font(.system(size: PlatonType.sub, weight: .medium))
             .foregroundStyle(PlatonColor.muted)
     }

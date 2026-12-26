@@ -1152,4 +1152,31 @@ final class Patch351DatabaseMicrosTests: XCTestCase {
         XCTAssertNil(filled.potassium)
         XCTAssertNil(filled.zinc)
     }
+
+    // Patch 545: hydration drag order rides the backup in
+    // the append-only sort_order column; older exports
+    // without it import as 0 (log-time order).
+    func testHydrationSortOrderRoundTrips() {
+        let entry = HydrationEntry(
+            date: Date(timeIntervalSince1970: 1_700_000_000),
+            drinkName: "EAA Water", amountOz: 20)
+        entry.sortOrder = 2
+        let csv = CSVExportService.hydrationCSV([entry])
+        XCTAssertTrue(csv.hasPrefix("date,drink,amount_oz,is_custom_drink,sort_order"))
+        XCTAssertTrue(csv.contains(",2.0"))
+    }
+
+    func testHydrationImportReadsSortOrder() {
+        let row = [
+            "date": "2026-12-26T11:57:00Z", "drink": "EAA Water",
+            "amount_oz": "20", "is_custom_drink": "false",
+            "sort_order": "2",
+        ]
+        let outcome = CSVImportService.importHydration([row], existing: [])
+        XCTAssertEqual(outcome.toInsert.first?.sortOrder, 2)
+        var legacy = row
+        legacy.removeValue(forKey: "sort_order")
+        let legacyOutcome = CSVImportService.importHydration([legacy], existing: [])
+        XCTAssertEqual(legacyOutcome.toInsert.first?.sortOrder, 0)
+    }
 }
