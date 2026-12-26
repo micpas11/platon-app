@@ -2409,6 +2409,13 @@ struct FoodSearchView: View {
             // Patch 349: Done-pill clearance, as in Recents.
             .padding(.bottom, isSearchKeyboardUp ? 56 + (isQueueFooterVisible ? 56 : 0) : 0)
         }
+        // Patch 544: row swaps cut, never cross-fade — typing
+        // replaced the list under an implicit animation and
+        // old/new rows overlapped mid-keystroke (Dec 26, 2026
+        // video; Patch 527 precedent in the exercise picker).
+        .transaction(value: visibleTypedResults.map(\.id) + visibleTypedLiveResults.map(\.id)) { transaction in
+            transaction.animation = nil
+        }
         // Patch 280 (N5): previous query's rows stay visible
         // while searching (Patch 120.2) but cannot be tapped
         // into logging the wrong food. Patch 453: the 0.55
@@ -2854,6 +2861,41 @@ private struct SearchResultRow: View {
         item.brand ?? ""
     }
 
+    /// Patch 544: the meta prices the SHOWN portion from the
+    /// CURRENT food record, through the same scale the queue
+    /// and Item log use — never the stored entry's calories.
+    /// The last logged entry can predate a value correction
+    /// (Sola bagel logged at 120, record later rewritten to
+    /// 173 by the Patch 417 overlay), so the row read 120
+    /// while tapping through logged 173 for the same 85 g
+    /// (Dec 26, 2026 video). Row, queue, Item log and Add
+    /// food now always agree; the stored entry values remain
+    /// only as the fallback when the shown portion cannot
+    /// convert for this record (never a guessed price).
+    private var shownCalories: Double {
+        guard let lastPortion else { return item.calories }
+        guard let scale = scaleForAmount(
+            amount: lastPortion.amount, selectedUnit: lastPortion.unit,
+            serving: item.serving, servingUnit: item.servingUnit,
+            servingWeightGrams: item.servingWeightGrams,
+            gramsPerUnit: gramsPerMassUnit(lastPortion.unit),
+            unitWeightsGrams: effectiveUnitWeights(base: item.unitWeightsGrams, foodKey: item.foodKey)
+        ) else { return lastPortion.calories }
+        return scale * item.calories
+    }
+
+    private var shownProtein: Double {
+        guard let lastPortion else { return item.protein }
+        guard let scale = scaleForAmount(
+            amount: lastPortion.amount, selectedUnit: lastPortion.unit,
+            serving: item.serving, servingUnit: item.servingUnit,
+            servingWeightGrams: item.servingWeightGrams,
+            gramsPerUnit: gramsPerMassUnit(lastPortion.unit),
+            unitWeightsGrams: effectiveUnitWeights(base: item.unitWeightsGrams, foodKey: item.foodKey)
+        ) else { return lastPortion.protein }
+        return scale * item.protein
+    }
+
     var body: some View {
         HStack(spacing: PlatonLayout.gapRow) {
             // `.foodicon`: 44x44, radius 13, `--bg` fill, muted
@@ -2924,11 +2966,16 @@ private struct SearchResultRow: View {
                         .foregroundStyle(isFavorite ? PlatonColor.accent : PlatonColor.muted)
                         .frame(width: 20, height: 20)
                         .background(Circle().fill(PlatonColor.surface))
-                        .shadow(color: Color.black.opacity(0.18), radius: 4, x: 0, y: 1)
+                        // Patch 544: no per-row shadow — a
+                        // shadow on every scrolling row forces
+                        // offscreen compositing per row and
+                        // left ghost trails while scrolling
+                        // results (Dec 26, 2026 video). The
+                        // badge circle fill is unchanged.
                         .frame(width: PlatonLayout.hitTarget, height: PlatonLayout.hitTarget, alignment: .topLeading)
                         .contentShape(Rectangle())
                 }
-                .buttonStyle(PlatonPressOpacityStyle())
+                .buttonStyle(.plain) // Patch 544: scrolling rows never dim (527 precedent)
                 .accessibilityLabel(isFavorite ? "Unstar \(item.name)" : "Star \(item.name)")
                 .offset(x: -3, y: 0)
             }
@@ -2951,7 +2998,7 @@ private struct SearchResultRow: View {
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                     VStack(alignment: .trailing, spacing: 1) {
-                        Text("\((lastPortion?.calories ?? item.calories).macroWholeNumber) Cal • \((lastPortion?.protein ?? item.protein).macroWholeNumber) P")
+                        Text("\(shownCalories.macroWholeNumber) Cal • \(shownProtein.macroWholeNumber) P")
                             .font(.system(size: PlatonType.sub, weight: .semibold))
                             .monospacedDigit()
                             .foregroundStyle(PlatonColor.text)
@@ -2968,7 +3015,7 @@ private struct SearchResultRow: View {
                 .padding(.vertical, 7)
                 .contentShape(Rectangle())
             }
-            .buttonStyle(PlatonPressOpacityStyle())
+            .buttonStyle(.plain) // Patch 544: scrolling rows never dim (527 precedent)
             // Patch 92 (B/C): the circle IS the log affordance.
             // With a queue toggle it is a real Button that adds
             // (or removes) the food; without one it stays the
@@ -3001,7 +3048,7 @@ private struct SearchResultRow: View {
                     .frame(width: PlatonLayout.hitTarget, height: PlatonLayout.hitTarget)
                     .contentShape(Rectangle())
                 }
-                .buttonStyle(PlatonPressOpacityStyle())
+                .buttonStyle(.plain) // Patch 544: scrolling rows never dim (527 precedent)
                 .sensoryFeedback(.selection, trigger: isQueued)
                 .accessibilityLabel(isQueued ? "Remove \(item.name) from selection" : "Add \(item.name) to selection")
                 .accessibilityAddTraits(isQueued ? .isSelected : [])

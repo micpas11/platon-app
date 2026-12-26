@@ -509,6 +509,36 @@ public enum FoodDatabase {
         return decoded
     }()
 
+    /// Patch 544: the overlay must never replace a label that
+    /// already explains itself. High-fiber / low-carb labels
+    /// (Sola Cinnamon & Raisin Bagels: listed 119.85 Cal,
+    /// 14 P / 37 C / 3 F / 29 fiber) price fiber at ~0 Cal/g,
+    /// so listed calories agree with protein + net carbs +
+    /// fat (115). The Patch 417 re-derivation priced fiber
+    /// at 2 Cal/g and rewrote the row to 173 — the search
+    /// row (last logged portion) read 120 while Item log /
+    /// Add food logged 173 for the same 85 g (Dec 26, 2026
+    /// video). When the listed calories already agree with
+    /// the fiber-zero macro energy AND the overlay value is
+    /// exactly that energy plus 2 Cal/g of fiber, the listed
+    /// (box) value wins and the calorie correction is
+    /// skipped; every other overlay field still applies.
+    /// Narrow by construction: 177 of 22,827 overlay rows.
+    public static func overlayCaloriesOverrideListedLabel(
+        listedCalories: Double, overlayCalories: Double,
+        protein: Double, carbs: Double?, fat: Double?,
+        fiber: Double?
+    ) -> Bool {
+        guard let carbs, let fat, let fiber, fiber >= 5,
+              listedCalories > 0, overlayCalories > listedCalories + 20
+        else { return false }
+        let fiberGrams = min(fiber, carbs)
+        let labelEnergy = 4 * protein + 4 * max(carbs - fiber, 0) + 9 * fat
+        let fiberPricedEnergy = labelEnergy + 2 * fiberGrams
+        return abs(labelEnergy - listedCalories) <= max(25, 0.25 * listedCalories)
+            && abs(fiberPricedEnergy - overlayCalories) <= max(15, 0.1 * overlayCalories)
+    }
+
     /// Patch 417: true when the reconciliation overlay marks
     /// this barcode's listed calories as explained by polyol
     /// or alcohol energy the macro columns cannot show.
@@ -551,7 +581,19 @@ public enum FoodDatabase {
             func field(_ index: Int) -> Double? {
                 index < entry.count ? entry[index] : nil
             }
-            if let value = field(0) { item.calories = value }
+            // Patch 544: skip only the calorie field when it
+            // is the fiber-priced rewrite of a self-consistent
+            // label (see overlayCaloriesOverrideListedLabel);
+            // macros below are the overlay-effective values.
+            if let value = field(0),
+               !overlayCaloriesOverrideListedLabel(
+                   listedCalories: item.calories, overlayCalories: value,
+                   protein: field(1) ?? item.protein,
+                   carbs: field(2) ?? item.carbs,
+                   fat: field(3) ?? item.fat,
+                   fiber: field(4) ?? item.fiber) {
+                item.calories = value
+            }
             if let value = field(1) { item.protein = value }
             if let value = field(2) { item.carbs = value }
             if let value = field(3) { item.fat = value }

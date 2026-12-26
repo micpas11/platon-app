@@ -1112,6 +1112,36 @@ final class Patch351DatabaseMicrosTests: XCTestCase {
         XCTAssertEqual(filled.iron ?? 0, 1.8, accuracy: 0.001)
     }
 
+    // Patch 544: Sola Cinnamon & Raisin Bagels — listed
+    // 119.85 Cal / 14 P / 37 C / 3 F / 29 fiber. The label
+    // prices fiber at ~0 (14*4 + 8*4 + 3*9 = 115); the
+    // Patch 417 overlay rewrote it to 173 (115 + 2*29).
+    // That rewrite must be skipped so row, Item log and
+    // Add food all read the box value.
+    func testOverlayFiberPricedRewriteSkipped() {
+        XCTAssertTrue(FoodDatabase.overlayCaloriesOverrideListedLabel(
+            listedCalories: 119.85, overlayCalories: 173,
+            protein: 14, carbs: 37, fat: 3, fiber: 29))
+    }
+
+    func testOverlayRealCorrectionStillApplies() {
+        // Snack Pack shape: listed 0, overlay 5 — not a
+        // fiber rewrite, correction stands.
+        XCTAssertFalse(FoodDatabase.overlayCaloriesOverrideListedLabel(
+            listedCalories: 0, overlayCalories: 5,
+            protein: 0, carbs: 1, fat: 0, fiber: 0))
+        // Basis correction (per-100 g stored on a serving):
+        // overlay far below listed, never skipped.
+        XCTAssertFalse(FoodDatabase.overlayCaloriesOverrideListedLabel(
+            listedCalories: 384.62, overlayCalories: 13.12,
+            protein: 0, carbs: 99.7, fat: 0, fiber: 0))
+        // Label does not explain itself even at fiber-zero:
+        // listed 300 vs label energy 115 — overlay stands.
+        XCTAssertFalse(FoodDatabase.overlayCaloriesOverrideListedLabel(
+            listedCalories: 300, overlayCalories: 173,
+            protein: 14, carbs: 37, fat: 3, fiber: 29))
+    }
+
     func testNoHonestScaleLeavesMissing() {
         // No gram bridge and no calories to price by: the
         // values stay missing rather than being invented.
