@@ -1245,29 +1245,7 @@ struct NutritionView: View {
                             } onCopy: {
                                 entryToCopy = entry
                             } onDelete: {
-                                // Patch 91.8: Delete is immediate —
-                                // no confirmation (matches Hydration,
-                                // H-24, and the 91.3 unification).
-                                // Patch 520: rows below glide up
-                                // on the shared spring instead of
-                                // jumping (stable entry identity,
-                                // plain VStack — no index trap, no
-                                // lazy recycling). A failed save
-                                // rolls back and the row glides
-                                // back the same way.
-                                var saveFailed = false
-                                withAnimation(PlatonMotion.spring) {
-                                    modelContext.delete(entry)
-                                    // Patch 150 (F102): the delete rides
-                                    // the shared save path. Patch 206
-                                    // (F153): a failed save rolls back,
-                                    // so the row is restored by @Query
-                                    // instead of vanishing unsaved.
-                                    saveFailed = !modelContext.platonSave()
-                                }
-                                if saveFailed {
-                                    showSaveFailedAlert = true
-                                }
+                                deleteFoodEntry(entry)
                             }
                             // Patch 267: long-press lifts the row
                             // (system drag session: preview, edge
@@ -1709,17 +1687,109 @@ struct NutritionView: View {
         return modelContext.platonSaveChecked()
     }
 
+    /// Patch 533: deletes one logged food immediately (Patch
+    /// 91.8, no confirmation) and offers Undo on the shared
+    /// pill for five seconds. The snapshot is every stored
+    /// field, captured BEFORE the delete; Undo re-inserts
+    /// those exact values — same date, meal, portion, macros,
+    /// micros, foodKey and sortOrder, so the row returns to
+    /// the same slot in the meal and the day totals, hero and
+    /// Dashboard checklist (all @Query-derived) recompute on
+    /// both delete and undo. The restored row is a new
+    /// SwiftData record (new persistent id; the model has no
+    /// app-level UUID to preserve) — nothing references a
+    /// food entry by id across a delete, and the favorite
+    /// link rides `foodKey`, which is preserved. Patch 520:
+    /// rows glide on the shared spring both ways. A failed
+    /// delete save rolls back (Patch 206, F153), the row
+    /// glides back, the plain alert shows, and NO pill is
+    /// offered — there is nothing to undo.
+    private func deleteFoodEntry(_ entry: FoodEntry) {
+        let context = modelContext
+        let name = entry.foodName
+        let date = entry.date
+        let meal = entry.meal
+        let brand = entry.brand
+        let calories = entry.calories
+        let protein = entry.protein
+        let carbs = entry.carbs
+        let fat = entry.fat
+        let fiber = entry.fiber
+        let sugar = entry.sugar
+        let sodium = entry.sodium
+        let servingAmount = entry.servingAmount
+        let servingUnit = entry.servingUnit
+        let servingWeightGrams = entry.servingWeightGrams
+        let isCustom = entry.isCustom
+        let foodKey = entry.foodKey
+        let cholesterol = entry.cholesterol
+        let vitaminC = entry.vitaminC
+        let vitaminD = entry.vitaminD
+        let vitaminB12 = entry.vitaminB12
+        let calcium = entry.calcium
+        let iron = entry.iron
+        let magnesium = entry.magnesium
+        let potassium = entry.potassium
+        let zinc = entry.zinc
+        let sortOrder = entry.sortOrder
+        var saveFailed = false
+        withAnimation(PlatonMotion.spring) {
+            modelContext.delete(entry)
+            saveFailed = !modelContext.platonSave()
+        }
+        if saveFailed {
+            showSaveFailedAlert = true
+            return
+        }
+        PlatonUndoCenter.shared.show(message: "Deleted \(name)") {
+            let restored = FoodEntry(
+                date: date, meal: meal, foodName: name, brand: brand,
+                calories: calories, protein: protein, carbs: carbs, fat: fat,
+                fiber: fiber, sugar: sugar, sodium: sodium,
+                servingAmount: servingAmount, servingUnit: servingUnit,
+                servingWeightGrams: servingWeightGrams, isCustom: isCustom,
+                foodKey: foodKey,
+                cholesterol: cholesterol, vitaminC: vitaminC,
+                vitaminD: vitaminD, vitaminB12: vitaminB12,
+                calcium: calcium, iron: iron,
+                magnesium: magnesium, potassium: potassium,
+                zinc: zinc
+            )
+            restored.sortOrder = sortOrder
+            context.insert(restored)
+            return context.platonSaveChecked()
+        }
+    }
+
     /// Deletes a saved meal template. Entries already logged from it
-    /// are separate FoodEntry rows and are kept.
+    /// are separate FoodEntry rows and are kept. Patch 533:
+    /// immediate, no confirmation dialog (the manage page's
+    /// dialog is gone); Undo re-inserts the exact name,
+    /// createdAt (so the newest-first list order is
+    /// unchanged) and snapshot bytes. A failed save rolls
+    /// back (Patch 206, F153), restoring the card, and no
+    /// pill is offered.
     private func deleteSavedMeal(_ meal: SavedMeal) {
+        let context = modelContext
+        let name = meal.name
+        let createdAt = meal.createdAt
+        let snapshotData = meal.snapshotData
+        var saved = false
         // Patch 520: remaining saved-meal cards glide up on
         // the shared spring (stable identity, plain VStack).
-        // Patch 150 (F102): the delete rides the shared save
-        // path. Patch 206 (F153): a failed save rolls back,
-        // restoring the row.
         withAnimation(PlatonMotion.spring) {
             modelContext.delete(meal)
-            _ = modelContext.platonSaveChecked()
+            saved = modelContext.platonSaveChecked()
+        }
+        guard saved else { return }
+        PlatonUndoCenter.shared.show(message: "Deleted \(name)") {
+            let restored = SavedMeal(name: name, snapshotEntries: [], createdAt: createdAt)
+            // Exact stored bytes, not a decode/re-encode round
+            // trip; the decode cache validates by data, so the
+            // empty prime from init can never serve stale items.
+            restored.snapshotData = snapshotData
+            context.insert(restored)
+            return context.platonSaveChecked()
         }
     }
 
@@ -3402,14 +3472,14 @@ struct SavedMealEditorView: View {
     }
 }
 
-/// Saved-meals management (pushed page): delete (with confirmation) and rename
+/// Saved-meals management (pushed page): delete (Patch 533:
+/// immediate, with the shared Undo pill — no confirmation) and rename
 /// (trimmed, non-empty name required) saved meal templates. Deleting
 /// a template never deletes entries already logged from it.
 private struct SavedMealsManagePage: View {
     var savedMeals: [SavedMeal]
     var onDelete: (SavedMeal) -> Void
     var onRenameRequest: (SavedMeal) -> Void
-    @State private var mealPendingDelete: SavedMeal?
 
     var body: some View {
         // Pushed-page chrome: shared `platonPushedPage()` (UH-1/UH-9)
@@ -3421,8 +3491,9 @@ private struct SavedMealsManagePage: View {
                 } else {
                     // PATCH28: card rows (the one card-row style
                     // used across Nutrition/food search) instead
-                    // of a plain List. Rename/Delete behaviour
-                    // and the delete confirmation are unchanged.
+                    // of a plain List. Patch 533: Delete is
+                    // immediate with an Undo pill (no dialog);
+                    // Rename is unchanged.
                     ForEach(savedMeals) { meal in
                         // D30: `.librow` geometry — surface fill,
                         // radius 18, padding 14/16, subtitle
@@ -3460,7 +3531,7 @@ private struct SavedMealsManagePage: View {
                                     .font(.system(size: PlatonType.sub, weight: .semibold))
                                     .frame(minHeight: PlatonLayout.hitTarget)
                                     .contentShape(Rectangle())
-                                Button("Delete", role: .destructive) { mealPendingDelete = meal }
+                                Button("Delete", role: .destructive) { onDelete(meal) }
                                     .font(.system(size: PlatonType.sub, weight: .semibold))
                                     .frame(minHeight: PlatonLayout.hitTarget)
                                     .contentShape(Rectangle())
@@ -3474,31 +3545,6 @@ private struct SavedMealsManagePage: View {
                 }
             }
         .platonPushedPage()
-        .overlay {
-            if let meal = mealPendingDelete {
-                PlatonPopDialog(title: "Delete this saved meal?", onClose: { mealPendingDelete = nil }) {
-                    VStack(alignment: .leading, spacing: 0) {
-                        Text("'\(meal.name)' will be removed. Foods already logged from it are kept.")
-                            .font(.system(size: PlatonType.body))
-                            .lineSpacing(16 * 0.55)
-                            .padding(.top, 8)
-                        Button("Delete") {
-                            mealPendingDelete = nil
-                            onDelete(meal)
-                        }
-                        .platonPopStart()
-                        .padding(.top, 11)
-                        Button("Cancel") { mealPendingDelete = nil }
-                            .font(.system(size: PlatonType.sub, weight: .semibold))
-                            .foregroundStyle(PlatonColor.text)
-                            .padding(PlatonLayout.dialogButtonPad)
-                            .frame(maxWidth: .infinity, minHeight: 44)
-                            .overlay(RoundedRectangle(cornerRadius: PlatonLayout.radiusM, style: .continuous).stroke(PlatonColor.line, lineWidth: 1))
-                            .padding(.top, 11)
-                    }
-                }
-            }
-        }
     }
 }
 

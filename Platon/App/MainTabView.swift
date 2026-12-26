@@ -89,6 +89,29 @@ struct MainTabView: View {
         )
     }
 
+    /// Patch 533: how far above the safe-area bottom the
+    /// undo pill floats — one `gap` above whatever chrome is
+    /// already there, never covering it. Tab bar visible: its
+    /// 65pt height (44pt buttons + 5 + 4 padding + 6pt bar
+    /// padding x2, see PlatonFloatingTabBar) plus its own
+    /// bottom `gap`, plus one more `gap`. Pushed page (bar
+    /// hidden): just one `gap` off the bottom. The 48pt
+    /// return pill, when up, adds its height plus one `gap`
+    /// in both cases. The keyboard Done/action pills float
+    /// above the keyboard on pushed pages, far above this
+    /// pill, which stays pinned under the keyboard with the
+    /// rest of the bottom chrome (Patch 91.6) — covered
+    /// deletes happen with the keyboard down.
+    private var undoPillBottomOffset: CGFloat {
+        var offset = tabBarHidden
+            ? PlatonLayout.gap
+            : 65 + PlatonLayout.gap + PlatonLayout.gap
+        if returnBarInfo != nil {
+            offset += 48 + PlatonLayout.gap
+        }
+        return offset
+    }
+
     var body: some View {
         // Patch 49: the TabView carries CONTENT only. The system
         // tab bar is hidden and the custom floating tab bar
@@ -437,6 +460,21 @@ struct MainTabView: View {
             // any content height for it.
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
             .padding(.bottom, geo.safeAreaInsets.bottom)
+            }
+        }
+        // Patch 533: the undo pill floats in its own overlay
+        // above the tab bar / return pill stack (offset math
+        // in `undoPillBottomOffset`), NOT inside that stack:
+        // the stack's Patch 271 nil-animation transaction
+        // would cut the pill's slide-in, and the settled
+        // stack stays byte-untouched. Sheets and covers
+        // present above this overlay, so in-sheet deletes
+        // are not covered (see PlatonUndoCenter).
+        .overlay(alignment: .bottom) {
+            GeometryReader { geo in
+                PlatonUndoPill()
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+                    .padding(.bottom, geo.safeAreaInsets.bottom + undoPillBottomOffset)
             }
         }
         // Patch 428: field behind the WHOLE inset region too.

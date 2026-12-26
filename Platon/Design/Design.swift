@@ -1949,6 +1949,141 @@ struct PlatonDonePill: View {
     }
 }
 
+/// Patch 533: the ONE undo pill (Mail undo-send pattern,
+/// approved Dec 26, 2026). A covered delete (food row, drink
+/// row, saved meal) happens immediately — no "are you sure?"
+/// dialog — and this centre holds ONE pending undo for five
+/// seconds: "Deleted <name>" with an Undo button that
+/// re-inserts the exact snapshot the delete captured. A
+/// second delete while the pill is up REPLACES it: the first
+/// delete becomes permanent (its snapshot is dropped), the
+/// pill names the newest delete, and the five seconds restart
+/// — one pill, one undo, never a queue. The pill is hosted
+/// once in MainTabView above the return pill and tab bar, so
+/// it floats over tab roots and pushed pages alike; sheets
+/// and full-screen covers present above it, which is why
+/// deletes inside them (custom food/drink pickers, live
+/// workout sets) are NOT covered by this patch. Internal,
+/// never private: Nutrition/Hydration/MainTabView use it.
+/// Main-thread only: every entry point is a UI action, and
+/// the timer hops back to the main actor before touching
+/// `item`.
+final class PlatonUndoCenter: ObservableObject {
+    static let shared = PlatonUndoCenter()
+
+    struct Item: Identifiable {
+        let id = UUID()
+        let message: String
+        /// Re-inserts the deleted record; returns whether the
+        /// restore saved (a failed save rolls back and the
+        /// shared save-failure alert says so).
+        let restore: () -> Bool
+    }
+
+    @Published private(set) var item: Item?
+    private var dismissTask: Task<Void, Never>?
+
+    private init() {}
+
+    /// Shows the pill for a delete that has ALREADY saved.
+    /// Callers snapshot before deleting and call this only on
+    /// a successful save, so the pill never offers to undo a
+    /// delete that rolled back.
+    func show(message: String, restore: @escaping () -> Bool) {
+        dismissTask?.cancel()
+        let newItem = Item(message: message, restore: restore)
+        withAnimation(PlatonMotion.spring) { item = newItem }
+        let newID = newItem.id
+        dismissTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 5_000_000_000)
+            guard !Task.isCancelled else { return }
+            await MainActor.run { [weak self] in
+                guard let self, self.item?.id == newID else { return }
+                withAnimation(PlatonMotion.spring) { self.item = nil }
+            }
+        }
+    }
+
+    /// Undo tap: clear the pill first (it can never be tapped
+    /// twice), then restore inside the shared spring so the
+    /// row glides back the way it glided out (Patch 520).
+    func undo() {
+        guard let current = item else { return }
+        dismissTask?.cancel()
+        dismissTask = nil
+        withAnimation(PlatonMotion.spring) {
+            item = nil
+            _ = current.restore()
+        }
+    }
+
+    /// Swipe-away: the delete stands, the pill goes now
+    /// instead of at the five-second mark.
+    func dismiss() {
+        dismissTask?.cancel()
+        dismissTask = nil
+        withAnimation(PlatonMotion.spring) { item = nil }
+    }
+}
+
+/// Patch 533: the undo pill itself — a named child view, so
+/// MainTabView's body gains one line, not another overlay
+/// expression (Patch 514.1 type-check family). One shared
+/// look: `surfaceSolid` capsule, glass-line stroke, the Done
+/// pill's lift shadow, body type, margin-12 side inset, a
+/// 44pt Undo target. Long names truncate in the message;
+/// Undo never shrinks off the pill.
+struct PlatonUndoPill: View {
+    @ObservedObject private var center = PlatonUndoCenter.shared
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        Group {
+            if let item = center.item {
+                HStack(spacing: PlatonLayout.gapRow) {
+                    Text(item.message)
+                        .font(.system(size: PlatonType.body, weight: .semibold))
+                        .tracking(PlatonType.trackingRow)
+                        .foregroundStyle(PlatonColor.text)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                    Spacer(minLength: 0)
+                    Button { center.undo() } label: {
+                        Text("Undo")
+                            .font(.system(size: PlatonType.body, weight: .bold))
+                            .foregroundStyle(PlatonColor.accent)
+                            .padding(.horizontal, PlatonLayout.pillPadH)
+                            .frame(minHeight: PlatonLayout.hitTarget)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(PlatonPressOpacityStyle())
+                    .accessibilityLabel("Undo delete")
+                }
+                .padding(.leading, PlatonLayout.pillPadH)
+                .padding(.trailing, PlatonLayout.gapRow)
+                .frame(maxWidth: .infinity, minHeight: PlatonLayout.hitTarget)
+                .background(PlatonColor.surfaceSolid)
+                .clipShape(Capsule())
+                .overlay(Capsule().stroke(PlatonColor.glassLine, lineWidth: 1))
+                .shadow(color: .black.opacity(0.18), radius: 12, x: 0, y: 4)
+                .padding(.horizontal, PlatonLayout.margin)
+                .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
+                .gesture(
+                    DragGesture(minimumDistance: 16)
+                        .onEnded { value in
+                            if value.translation.height > 24
+                                || abs(value.translation.width) > 64 {
+                                center.dismiss()
+                            }
+                        }
+                )
+                .accessibilityElement(children: .contain)
+            }
+        }
+        .animation(PlatonMotion.spring(reduceMotion: reduceMotion), value: center.item?.id)
+    }
+}
+
 /// Patch 206 (F167): the one picker option row — badge slot,
 /// label (body bold, `trackingRow`), optional description
 /// (sub medium, muted), trailing accent check (20pt bold)

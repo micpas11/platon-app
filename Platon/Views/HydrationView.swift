@@ -990,21 +990,7 @@ struct HydrationView: View {
                                                     path.append(.editEntry(entry.persistentModelID))
                                                 },
                                                 onRequestDelete: {
-                                                    // Delete is
-                                                    // immediate (Patch
-                                                    // 76, H-24): the
-                                                    // reference
-                                                    // deletes with no
-                                                    // confirmation.
-                                                    // Patch 520: rows
-                                                    // below glide up on
-                                                    // the shared spring
-                                                    // (stable identity,
-                                                    // plain VStack).
-                                                    withAnimation(PlatonMotion.spring) {
-                                                        modelContext.delete(entry)
-                                                        _ = modelContext.platonSaveChecked()
-                                                    }
+                                                    deleteDrinkEntry(entry)
                                                 }
                                             )
                                         }
@@ -1351,6 +1337,42 @@ struct HydrationView: View {
     /// 93.3.1): back as far as the Nutrition pager goes —
     /// unbounded. `moveDay` refuses only future days; there
     /// is no "Tomorrow" state.
+    /// Patch 533: deletes one logged drink immediately
+    /// (Patch 76, H-24, no confirmation) and offers Undo on
+    /// the shared pill for five seconds. The snapshot is
+    /// every stored field, captured BEFORE the delete; Undo
+    /// re-inserts those exact values — same date (so the log
+    /// order and the day total recompute identically on
+    /// delete and undo; both are @Query-derived), name,
+    /// amount and custom flag. The restored row is a new
+    /// SwiftData record (new persistent id; the model has no
+    /// app-level UUID to preserve) — nothing references a
+    /// drink entry by id across a delete. Patch 520: rows
+    /// glide on the shared spring both ways. A failed delete
+    /// save rolls back (Patch 206, F153) with the shared
+    /// save-failure alert, the row glides back, and NO pill
+    /// is offered — there is nothing to undo.
+    private func deleteDrinkEntry(_ entry: HydrationEntry) {
+        let context = modelContext
+        let name = entry.drinkName
+        let date = entry.date
+        let amountOz = entry.amountOz
+        let isCustomDrink = entry.isCustomDrink
+        var saved = false
+        withAnimation(PlatonMotion.spring) {
+            modelContext.delete(entry)
+            saved = modelContext.platonSaveChecked()
+        }
+        guard saved else { return }
+        PlatonUndoCenter.shared.show(message: "Deleted \(name)") {
+            context.insert(HydrationEntry(
+                date: date, drinkName: name,
+                amountOz: amountOz, isCustomDrink: isCustomDrink
+            ))
+            return context.platonSaveChecked()
+        }
+    }
+
     private func moveDay(by offset: Int) {
         guard let moved = Calendar.current.date(byAdding: .day, value: offset, to: selectedDate) else { return }
         let days = Calendar.current.dateComponents([.day], from: Calendar.current.startOfDay(for: Date()), to: Calendar.current.startOfDay(for: moved)).day ?? 0
