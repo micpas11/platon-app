@@ -2741,3 +2741,31 @@ final class Patch540SelectionTests: XCTestCase {
         XCTAssertTrue(selection.isEmpty)
     }
 }
+
+
+// MARK: - Patch 541 A-Z rail
+
+final class Patch541LetterRailTests: XCTestCase {
+    func testFirstLetter() {
+        XCTAssertEqual(ExerciseLetterRail.firstLetter(of: "Barbell Squat"), "B")
+        XCTAssertEqual(ExerciseLetterRail.firstLetter(of: "  cable row"), "C")
+        XCTAssertEqual(ExerciseLetterRail.firstLetter(of: "3D Press"), "#")
+        XCTAssertNil(ExerciseLetterRail.firstLetter(of: "   "))
+    }
+
+    func testLettersInOrderUnique() {
+        XCTAssertEqual(
+            ExerciseLetterRail.letters(in: ["Ab crunch", "Arnold press", "Bench", "Curl", "Cable fly"]),
+            ["A", "B", "C"])
+    }
+
+    func testLetterAtY() {
+        let letters = ["A", "B", "C", "D"]
+        XCTAssertEqual(ExerciseLetterRail.letter(atY: 0, height: 400, letters: letters), "A")
+        XCTAssertEqual(ExerciseLetterRail.letter(atY: 150, height: 400, letters: letters), "B")
+        XCTAssertEqual(ExerciseLetterRail.letter(atY: 399, height: 400, letters: letters), "D")
+        XCTAssertEqual(ExerciseLetterRail.letter(atY: 9999, height: 400, letters: letters), "D")
+        XCTAssertNil(ExerciseLetterRail.letter(atY: 10, height: 0, letters: letters))
+        XCTAssertNil(ExerciseLetterRail.letter(atY: 10, height: 400, letters: []))
+    }
+}

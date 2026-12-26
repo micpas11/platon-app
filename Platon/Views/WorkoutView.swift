@@ -14359,6 +14359,10 @@ struct ExerciseBrowserView: View {
     /// dismissal.
     @State private var showCreateCustom = false
     @State private var pendingCreatedEntry: ExerciseEntry? = nil
+    /// Patch 541: A-Z scrubber state (browse-All only) —
+    /// the letter under the finger while rail-dragging,
+    /// driving the big bubble; nil at rest.
+    @State private var scrubLetter: String? = nil
 
     /// Declaration order is the call-site label order (see the
     /// init-order skill): mode, onSelect, addedIds,
@@ -14616,6 +14620,39 @@ struct ExerciseBrowserView: View {
         }
     }
 
+    // MARK: - Patch 541 A-Z rail (browse-All only)
+
+    /// The browse-All list: whole library, alphabetical.
+    private var browseAllEntries: [ExerciseEntry] {
+        ExerciseLibrary.search("").filter { entry in
+            modeEntryIds.contains(entry.id)
+        }
+    }
+
+    /// Rail shows only on the one alphabetical list:
+    /// browse mode, All segment, no search, no drill-down.
+    private var showsLetterRail: Bool {
+        mode == .browse && segment == .all
+            && !isSearching && drillBucket == nil
+    }
+
+    /// Letters present in the browse-All list, in order.
+    private var browseAllLetters: [String] {
+        ExerciseLetterRail.letters(in: browseAllEntries.map(\.name))
+    }
+
+    /// First entry id per letter (the scroll anchor row),
+    /// computed once per list — never per row.
+    private func firstEntryIDByLetter(in entries: [ExerciseEntry]) -> [String: String] {
+        var map: [String: String] = [:]
+        for entry in entries {
+            guard let letter = ExerciseLetterRail.firstLetter(of: entry.name)
+            else { continue }
+            if map[letter] == nil { map[letter] = entry.id }
+        }
+        return map
+    }
+
     // MARK: - Body
 
     /// Patch 206 (F147): typed destination binding.
@@ -14660,6 +14697,8 @@ struct ExerciseBrowserView: View {
                     .padding(.top, 6)
                     .padding(.bottom, 10)
             }
+            ScrollViewReader { scrollProxy in
+            ZStack(alignment: .trailing) {
             ScrollView {
                 VStack(spacing: 0) {
                     // Patch 283 (QA W13): create-custom row at
@@ -14686,6 +14725,47 @@ struct ExerciseBrowserView: View {
             .animation(nil, value: query)
             .animation(nil, value: segment)
             .animation(nil, value: drillBucket)
+            // Patch 541: Contacts-style A-Z rail, browse-All
+            // ONLY (749 alphabetical). Never pick/swap (ranked
+            // lists would lie) and never while searching or
+            // drilled into a bucket. It overlays the trailing
+            // margin — cards keep their full width — with a
+            // 44pt invisible drag strip.
+            if showsLetterRail {
+                ExerciseLetterRail(
+                    letters: browseAllLetters,
+                    scrubLetter: $scrubLetter
+                ) { letter in
+                    let anchor = ExerciseLetterRail.anchorID(for: letter)
+                    scrollProxy.scrollTo(anchor, anchor: .top)
+                    // LazyVStack rows far away do not exist
+                    // yet on the first jump; the second call,
+                    // once rows near the target materialize,
+                    // lands the letter row exactly at top.
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
+                        scrollProxy.scrollTo(anchor, anchor: .top)
+                    }
+                }
+                .padding(.trailing, 0)
+            }
+            if let scrubLetter, showsLetterRail {
+                Text(scrubLetter)
+                    .font(.system(size: PlatonType.hero, weight: .bold))
+                    .foregroundStyle(PlatonColor.text)
+                    .frame(width: 64, height: 64)
+                    .background(PlatonColor.surfaceSolid)
+                    .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS, style: .continuous))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: PlatonLayout.radiusS, style: .continuous)
+                            .stroke(PlatonColor.glassLine, lineWidth: 1)
+                    )
+                    .shadow(color: .black.opacity(0.18), radius: 12, x: 0, y: 4)
+                    .padding(.trailing, 56)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+            }
+            }
+            }
         }
         .navigationDestination(isPresented: selectedEntryBinding) {
             if let entry = selectedEntry {
@@ -14828,8 +14908,9 @@ struct ExerciseBrowserView: View {
         switch mode {
         case .browse:
             // The library search with an empty query: the whole
-            // library, alphabetical, no cap.
-            cardList(ExerciseLibrary.search("").filter { entry in modeEntryIds.contains(entry.id) })
+            // library, alphabetical, no cap. Patch 541: rows
+            // carry first-of-letter anchors for the A-Z rail.
+            cardList(browseAllEntries, letterAnchors: true)
         case .pick:
             // The picker list: file order, 40-cap. Patch 283
             // (QA W13): custom exercises lead (alphabetical),
@@ -14943,7 +15024,7 @@ struct ExerciseBrowserView: View {
         .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusRow, style: .continuous))
     }
 
-    private func cardList(_ entries: [ExerciseEntry], emptyText: String = "No exercises yet.") -> some View {
+    private func cardList(_ entries: [ExerciseEntry], emptyText: String = "No exercises yet.", letterAnchors: Bool = false) -> some View {
         // Patch 512: one ranked pass per list, not per row.
         let reasonsById: [String: [String]] = {
             if case .swap = mode { return swapReasonsById(from: rankedSuggestions) }
@@ -14976,10 +15057,25 @@ struct ExerciseBrowserView: View {
                 .padding(.horizontal, horizontalPadding)
                 .padding(.top, 12)
             } else {
+                let anchorMap = letterAnchors
+                    ? firstEntryIDByLetter(in: entries) : [:]
                 LazyVStack(spacing: PlatonLayout.gapRow) {
                     ForEach(entries, id: \.id) { entry in
-                        entryRow(entry, swapReasonsById: reasonsById,
-                                 isTipAnchor: entry.id == entries.first?.id)
+                        // Patch 541: first row of each letter
+                        // carries that letter's scroll anchor
+                        // (browse-All only; other lists pass
+                        // letterAnchors: false and get plain
+                        // rows exactly as before).
+                        if letterAnchors,
+                           let letter = ExerciseLetterRail.firstLetter(of: entry.name),
+                           entry.id == anchorMap[letter] {
+                            entryRow(entry, swapReasonsById: reasonsById,
+                                     isTipAnchor: entry.id == entries.first?.id)
+                                .id(ExerciseLetterRail.anchorID(for: letter))
+                        } else {
+                            entryRow(entry, swapReasonsById: reasonsById,
+                                     isTipAnchor: entry.id == entries.first?.id)
+                        }
                     }
                 }
                 .padding(.horizontal, horizontalPadding)
@@ -15094,6 +15190,89 @@ struct ExerciseBrowserView: View {
         } label: {
             Label("Form guide", systemImage: "book")
         }
+    }
+}
+
+/// Patch 541: the Contacts-style A-Z scrubber rail.
+/// Letters present in the list only (a letter with no
+/// exercises would jump nowhere — the rail never lies).
+/// The visible letters sit in the trailing margin; the
+/// invisible drag strip is 44pt wide. Dragging reports each
+/// new letter once (haptic tick in the rail), the caller
+/// scrolls and shows the big bubble. Pure letter helpers
+/// are static and unit-tested.
+struct ExerciseLetterRail: View {
+    var letters: [String]
+    @Binding var scrubLetter: String?
+    var onScrub: (String) -> Void
+
+    /// First letter of a name, uppercased; "#" for names
+    /// that do not start with a letter, nil for empty.
+    static func firstLetter(of name: String) -> String? {
+        guard let first = name.trimmingCharacters(in: .whitespaces).first
+        else { return nil }
+        return first.isLetter ? String(first).uppercased() : "#"
+    }
+
+    /// Ordered unique first-letters of an alphabetical list.
+    static func letters(in names: [String]) -> [String] {
+        var seen: [String] = []
+        for name in names {
+            guard let letter = firstLetter(of: name) else { continue }
+            if !seen.contains(letter) { seen.append(letter) }
+        }
+        return seen
+    }
+
+    static func anchorID(for letter: String) -> String {
+        "exercise-letter-\(letter)"
+    }
+
+    /// Which letter a drag y-position (0...height) selects.
+    static func letter(atY y: CGFloat, height: CGFloat, letters: [String]) -> String? {
+        guard height > 0, !letters.isEmpty else { return nil }
+        let fraction = min(max(y / height, 0), 0.999)
+        return letters[Int(fraction * CGFloat(letters.count))]
+    }
+
+    var body: some View {
+        GeometryReader { geo in
+            VStack(spacing: 0) {
+                ForEach(letters, id: \.self) { letter in
+                    Text(letter)
+                        .font(.system(size: PlatonType.caption, weight: .bold))
+                        .foregroundStyle(
+                            scrubLetter == letter
+                                ? PlatonColor.accent : PlatonColor.muted
+                        )
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                }
+            }
+            .frame(width: PlatonLayout.hitTarget, height: geo.size.height)
+            .contentShape(Rectangle())
+            .gesture(
+                DragGesture(minimumDistance: 0)
+                    .onChanged { value in
+                        guard let letter = Self.letter(
+                            atY: value.location.y,
+                            height: geo.size.height,
+                            letters: letters
+                        ) else { return }
+                        if letter != scrubLetter {
+                            scrubLetter = letter
+                            UISelectionFeedbackGenerator().selectionChanged()
+                            onScrub(letter)
+                        }
+                    }
+                    .onEnded { _ in
+                        scrubLetter = nil
+                    }
+            )
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("Exercise index")
+            .accessibilityHint("Drag to jump to a letter")
+        }
+        .frame(width: PlatonLayout.hitTarget)
     }
 }
 
