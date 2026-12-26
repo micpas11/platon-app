@@ -333,6 +333,20 @@ enum ExerciseReorder {
         return (order, linked)
     }
 
+    /// Patch 548: whether a reorder result is safe to
+    /// apply to a list of `count` rows — `order` is a
+    /// permutation of every index exactly once and
+    /// `linked` is parallel to it. The Patch 543 call
+    /// sites (live, plan, recorded session) guard on
+    /// this before indexing rows by the draft order, so
+    /// a stale draft can never drop, duplicate, or
+    /// address a row that no longer exists.
+    static func isValid(order: [Int], linked: [Bool], count: Int) -> Bool {
+        order.count == count
+            && linked.count == count
+            && Set(order) == Set(0..<count)
+    }
+
     /// Links for a permuted order: neighbours stay linked
     /// only when they shared a group before the move.
     private static func relinked(order: [Int], groups: [[Int]]) -> [Bool] {

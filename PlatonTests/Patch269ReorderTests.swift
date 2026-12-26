@@ -424,4 +424,23 @@ final class Patch543ExerciseReorderTests: XCTestCase {
         XCTAssertEqual(result?.order, [2, 0, 1])
         XCTAssertEqual(result?.linked, [false, true, false])
     }
+
+    /// Patch 548: the apply guard the Patch 543 call
+    /// sites use — a true permutation with parallel
+    /// links passes; duplicates, out-of-range indices,
+    /// and mismatched counts never apply.
+    func testIsValidPermutationGuard() {
+        XCTAssertTrue(ExerciseReorder.isValid(
+            order: [2, 0, 1], linked: [false, true, false], count: 3))
+        XCTAssertTrue(ExerciseReorder.isValid(
+            order: [], linked: [], count: 0))
+        XCTAssertFalse(ExerciseReorder.isValid(
+            order: [0, 0, 1], linked: [false, false, false], count: 3))
+        XCTAssertFalse(ExerciseReorder.isValid(
+            order: [0, 1, 3], linked: [false, false, false], count: 3))
+        XCTAssertFalse(ExerciseReorder.isValid(
+            order: [0, 1], linked: [false, false], count: 3))
+        XCTAssertFalse(ExerciseReorder.isValid(
+            order: [0, 1, 2], linked: [false, false], count: 3))
+    }
 }

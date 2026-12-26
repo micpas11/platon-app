@@ -519,188 +519,7 @@ struct NutritionView: View {
             }
             .platonInstantTransition(value: searchRequest?.id) // Patch 332: item identity
             .navigationDestination(for: NutritionPage.self) { page in
-                switch page {
-                case .editEntry(let id):
-                    if let entry = allEntries.first(where: { $0.persistentModelID == id }) {
-                        // Owned by Worker E (AddFoodView), a pushed
-                        // page: no own stack. Rebuild the FoodItem
-                        // from the stored entry for editing. The
-                        // catalog lookup (Patch 93.1, G1) recovers
-                        // the bundled record's verified per-unit
-                        // weights — the entry stores its own values
-                        // but no weights, so without it a re-edit
-                        // would lose grams<->tablespoons conversion.
-                        // Patch 149 (F100): the lookup returns nil
-                        // for "Custom food:<name>" keys (and for
-                        // purged/live-lookup keys), so a relogged
-                        // saved-meal entry falls back to the
-                        // saved-meal snapshot it was relogged from
-                        // (`savedMealItemMatching`), which carried
-                        // the weights — the entry recovers them
-                        // without depending solely on the lookup.
-                        AddFoodView(
-                            food: FoodItem(
-                                id: UUID().uuidString, name: entry.foodName, brand: entry.brand,
-                                serving: entry.servingAmount, servingUnit: entry.servingUnit,
-                                calories: entry.calories, protein: entry.protein,
-                                carbs: entry.carbs, fat: entry.fat,
-                                fiber: entry.fiber, sugar: entry.sugar, sodium: entry.sodium,
-                                barcode: nil, source: "Logged food",
-                                servingWeightGrams: entry.servingWeightGrams,
-                                unitWeightsGrams: entry.foodKey.flatMap { FoodDatabase.lookupByFoodKey($0)?.unitWeightsGrams }
-                                    ?? savedMealItemMatching(entry)?.unitWeightsGrams,
-                                cholesterol: entry.cholesterol, vitaminC: entry.vitaminC,
-                                vitaminD: entry.vitaminD, vitaminB12: entry.vitaminB12,
-                                calcium: entry.calcium, iron: entry.iron,
-                                magnesium: entry.magnesium, potassium: entry.potassium,
-                                zinc: entry.zinc
-                            ),
-                            meal: entry.meal, date: entry.date, existingEntry: entry
-                        )
-                    } else {
-                        PlatonEmptyState(message: "This food entry no longer exists.", systemImage: "fork.knife")
-                            .platonSheetTopChrome(title: "Edit food")
-                    }
-                case .displaySettings:
-                    DisplaySettingsPage(
-                        showCalories: $showCalChip,
-                        showProtein: $showProteinChip,
-                        showCarbs: $showCarbsChip,
-                        showFat: $showFatChip,
-                        showSmartSuggestions: $showSmartSuggestions
-                    )
-                    .platonSheetTopChrome(title: "Display settings")
-                case .breakdown(let capturedDate):
-                    FullBreakdownPage(entries: dayEntries(on: capturedDate), date: capturedDate, calorieTop: snap.heroCalorieTop, macroTop: snap.macroTop, macroRanges: snap.macroRanges, calorieCenter: snap.calorieCenter, sex: profile?.sex, ageYears: profile?.effectiveAgeYears)
-                        .platonSheetTopChrome(title: "Full Breakdown")
-                case .copyMeals(let capturedDate):
-                    CopyMealsPage(
-                        destinationDate: capturedDate,
-                        allEntries: allEntries,
-                        onCopy: { source, meals in copyMealsFromDate(source: source, meals: meals, to: capturedDate) }
-                    )
-                    .platonSheetTopChrome(title: "Copy meals")
-                case .saveMeal(let capturedDate):
-                    SaveMealPage(
-                        meal: $saveMealMeal,
-                        // Patch 120 (N-16): each tuple carries the
-                        // day's calorie + protein sums for the
-                        // trailing `.lm1`/`.lm2` meta.
-                        // Patch 295: counted on the captured day.
-                        mealCounts: Meal.allCases.map { meal in
-                            let mealEntries = entries(for: meal, on: capturedDate)
-                            var calories: Double = 0
-                            var protein: Double = 0
-                            for entry in mealEntries {
-                                calories += entry.calories
-                                protein += entry.protein
-                            }
-                            return (meal, mealEntries.count, calories, protein)
-                        },
-                        onSelectMeal: { path.append(.createSavedMeal($0, capturedDate)) }
-                    )
-                    .platonSheetTopChrome(title: "Save meal")
-                case .createSavedMeal(let meal, let capturedDate):
-                    // Patch 92 (D): the Create New Meal screen.
-                    // The name prefills "{Mon D} {Meal}" from the
-                    // day being saved (the selected Nutrition
-                    // day, which is the device date in the normal
-                    // flow — never hard-coded). Saving inserts
-                    // the edited snapshot and returns to the
-                    // Nutrition tab (the pre-existing landing:
-                    // the old name step dismissed to the tab).
-                    SavedMealEditorView(
-                        initialName: savedMealNamePrefill(for: meal, on: capturedDate),
-                        initialItems: snapshotItems(for: meal, on: capturedDate),
-                        otherNames: savedMeals.map(\.name),
-                        saveButtonTitle: "Create meal",
-                        title: "Create new meal",
-                        meal: meal,
-                        date: capturedDate,
-                        onSave: { name, items in
-                            // Patch 150 (F102): the editor
-                            // dismisses only on a saved insert
-                            // (see `editorSaveButton`); the stack
-                            // returns to the tab only then too.
-                            guard insertSavedMeal(name: name, items: items) else { return false }
-                            path.removeAll()
-                            return true
-                        }
-                    )
-                case .createSavedMealFromSelection(let capturedDate, let entryIDs):
-                    // Patch 540: the picked foods snapshot into
-                    // the same Create New Meal editor. Name
-                    // prefills from the one meal they all came
-                    // from, else the plain day + "Meal". Saving
-                    // returns to the tab and ends selection.
-                    let picked = selectedEntries(ids: entryIDs, on: capturedDate)
-                    SavedMealEditorView(
-                        initialName: selectionMealNamePrefill(entries: picked, on: capturedDate),
-                        initialItems: snapshotItems(entries: picked),
-                        otherNames: savedMeals.map(\.name),
-                        saveButtonTitle: "Create meal",
-                        title: "Create new meal",
-                        meal: picked.first?.meal ?? .breakfast,
-                        date: capturedDate,
-                        onSave: { name, items in
-                            guard insertSavedMeal(name: name, items: items) else { return false }
-                            endSelection()
-                            path.removeAll()
-                            return true
-                        }
-                    )
-                case .savedMeals:
-                    SavedMealsManagePage(
-                        savedMeals: savedMeals,
-                        onDelete: { deleteSavedMeal($0) },
-                        onRenameRequest: { path.append(.renameMeal($0.persistentModelID)) }
-                    )
-                    .platonSheetTopChrome(title: "Saved meals")
-                case .renameMeal(let id):
-                    if let meal = savedMeals.first(where: { $0.persistentModelID == id }) {
-                        RenameSavedMealPage(
-                            meal: meal,
-                            otherNames: savedMeals.filter { $0.persistentModelID != meal.persistentModelID }.map(\.name),
-                            onRename: { name in
-                                // Patch 150 (F102): pop only when
-                                // the rename actually saved.
-                                if renameSavedMeal(meal, to: name), !path.isEmpty { path.removeLast() }
-                            }
-                        )
-                        .platonSheetTopChrome(title: "Rename saved meal")
-                    } else {
-                        PlatonEmptyState(message: "This saved meal no longer exists.", systemImage: "tray")
-                            .platonSheetTopChrome(title: "Rename saved meal")
-                    }
-                case .recipes(let capturedDate):
-                    RecipesPage(
-                        recipes: recipes,
-                        onSelect: { path.append(.logRecipe($0.persistentModelID, capturedDate)) }
-                    )
-                    .platonSheetTopChrome(title: "Recipes")
-                case .logRecipe(let id, let capturedDate):
-                    if let recipe = recipes.first(where: { $0.persistentModelID == id }) {
-                        LogRecipePage(
-                            recipe: recipe,
-                            date: capturedDate,
-                            onLog: { meal, servings in
-                                // Patch 265: pop to the tab (meal
-                                // expanded, so the new entries are
-                                // visible) only when the log
-                                // actually saved; on failure the
-                                // page stays and says so plainly.
-                                guard logRecipe(recipe, to: meal, servings: servings, on: capturedDate) else { return false }
-                                expandMeal(meal, on: capturedDate)
-                                path.removeAll()
-                                return true
-                            }
-                        )
-                        .platonSheetTopChrome(title: "Log recipe")
-                    } else {
-                        PlatonEmptyState(message: "This recipe no longer exists.", systemImage: "tray")
-                            .platonSheetTopChrome(title: "Log recipe")
-                    }
-                }
+                nutritionDestination(page, snap: snap)
             }
             // Patch 120 (N-03): the Copy action is a custom
             // `.pop` sheet (PlatonPopDialog), not a system alert
@@ -712,96 +531,7 @@ struct NutritionView: View {
             // NavigationStack, mirroring the Hydration/Progress
             // pop-dialog call sites.
             .overlay {
-                if showSaveFailedAlert {
-                    // Patch 264: takes precedence over the copy
-                    // dialog; closing it returns there to retry.
-                    PlatonPopDialog(title: "Couldn't save", onClose: { showSaveFailedAlert = false }) {
-                        VStack(alignment: .leading, spacing: 0) {
-                            Text("That didn't save, so nothing changed. Tap again to retry.")
-                                .font(.system(size: PlatonType.body))
-                                .lineSpacing(16 * 0.55)
-                                .padding(.top, 8)
-                            Button("OK") { showSaveFailedAlert = false }
-                                .platonPopStart()
-                                .padding(.top, 11)
-                        }
-                    }
-                } else if let bulkAction = bulkMealAction {
-                    // Patch 540: bulk Move/Copy meal picker —
-                    // the single-copy dialog's shape, naming
-                    // the pick count instead of one food.
-                    PlatonPopDialog(title: bulkAction.title, onClose: { bulkMealAction = nil }) {
-                        VStack(alignment: .leading, spacing: PlatonLayout.gap) {
-                            Text(bulkAction == .move
-                                ? "Move \(selectedEntryIDs.count) selected \(selectedEntryIDs.count == 1 ? "food" : "foods") to another meal."
-                                : "Add copies of \(selectedEntryIDs.count) selected \(selectedEntryIDs.count == 1 ? "food" : "foods") — same portions — to another meal.")
-                                .font(.system(size: PlatonType.sub, weight: .medium))
-                                .foregroundStyle(PlatonColor.muted)
-                            VStack(spacing: PlatonLayout.gapRow) {
-                                ForEach(bulkTargetMeals, id: \.self) { meal in
-                                    Button { performBulkMealAction(bulkAction, to: meal) } label: {
-                                        HStack {
-                                            Text(meal.label)
-                                                .font(.system(size: PlatonType.body, weight: .semibold))
-                                                .foregroundStyle(PlatonColor.text)
-                                            Spacer()
-                                            Image(systemName: "chevron.right")
-                                                .font(.system(size: PlatonLayout.glyphChevron, weight: .semibold))
-                                                .foregroundStyle(PlatonColor.muted)
-                                        }
-                                        .padding(.horizontal, PlatonLayout.cardPadH)
-                                        .padding(.vertical, PlatonLayout.cardPadV)
-                                        .frame(minHeight: PlatonLayout.rowCardHeight)
-                                        .background(PlatonColor.surface)
-                                        .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS, style: .continuous))
-                                    }
-                                    .buttonStyle(PlatonPressOpacityStyle())
-                                }
-                            }
-                        }
-                        .padding(.top, 11)
-                    }
-                } else if let entry = entryToCopy {
-                    PlatonPopDialog(title: "Copy to meal", onClose: { entryToCopy = nil }) {
-                        VStack(alignment: .leading, spacing: PlatonLayout.gap) {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(entry.foodName)
-                                    .font(.system(size: PlatonType.body, weight: .semibold))
-                                    .foregroundStyle(PlatonColor.text)
-                                if let brand = entry.brand, !brand.isEmpty {
-                                    Text(brand)
-                                        .font(.system(size: PlatonType.sub, weight: .medium))
-                                        .foregroundStyle(PlatonColor.muted)
-                                }
-                            }
-                            Text("Add a copy of this food — same portion — to another meal.")
-                                .font(.system(size: PlatonType.sub, weight: .medium))
-                                .foregroundStyle(PlatonColor.muted)
-                            VStack(spacing: PlatonLayout.gapRow) {
-                                ForEach(copyTargetMeals, id: \.self) { meal in
-                                    Button { copyEntryToMeal(meal) } label: {
-                                        HStack {
-                                            Text(meal.label)
-                                                .font(.system(size: PlatonType.body, weight: .semibold))
-                                                .foregroundStyle(PlatonColor.text)
-                                            Spacer()
-                                            Image(systemName: "chevron.right")
-                                                .font(.system(size: PlatonLayout.glyphChevron, weight: .semibold))
-                                                .foregroundStyle(PlatonColor.muted)
-                                        }
-                                        .padding(.horizontal, PlatonLayout.cardPadH)
-                                        .padding(.vertical, PlatonLayout.cardPadV)
-                                        .frame(minHeight: PlatonLayout.rowCardHeight)
-                                        .background(PlatonColor.surface)
-                                        .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS, style: .continuous))
-                                    }
-                                    .buttonStyle(PlatonPressOpacityStyle())
-                                }
-                            }
-                        }
-                        .padding(.top, 11)
-                    }
-                }
+                nutritionPopDialog
             }
             // Patch 540: the bulk-action bar floats above
             // the tab bar while selecting (bottomClearance
@@ -856,6 +586,291 @@ struct NutritionView: View {
             .onAppear { tabBarHidden.wrappedValue = !path.isEmpty }
         }
         .platonInstantTransition(value: path) // Patch 332: full path, same-count swaps cut too
+    }
+
+    // Patch 548: pop-dialog overlay extracted from `body`
+    // for the same type-check split; dialogs identical.
+    @ViewBuilder
+    private var nutritionPopDialog: some View {
+        if showSaveFailedAlert {
+            // Patch 264: takes precedence over the copy
+            // dialog; closing it returns there to retry.
+            PlatonPopDialog(title: "Couldn't save", onClose: { showSaveFailedAlert = false }) {
+                VStack(alignment: .leading, spacing: 0) {
+                    Text("That didn't save, so nothing changed. Tap again to retry.")
+                        .font(.system(size: PlatonType.body))
+                        .lineSpacing(16 * 0.55)
+                        .padding(.top, 8)
+                    Button("OK") { showSaveFailedAlert = false }
+                        .platonPopStart()
+                        .padding(.top, 11)
+                }
+            }
+        } else if let bulkAction = bulkMealAction {
+            // Patch 540: bulk Move/Copy meal picker —
+            // the single-copy dialog's shape, naming
+            // the pick count instead of one food.
+            PlatonPopDialog(title: bulkAction.title, onClose: { bulkMealAction = nil }) {
+                VStack(alignment: .leading, spacing: PlatonLayout.gap) {
+                    Text(bulkAction == .move
+                        ? "Move \(selectedEntryIDs.count) selected \(selectedEntryIDs.count == 1 ? "food" : "foods") to another meal."
+                        : "Add copies of \(selectedEntryIDs.count) selected \(selectedEntryIDs.count == 1 ? "food" : "foods") — same portions — to another meal.")
+                        .font(.system(size: PlatonType.sub, weight: .medium))
+                        .foregroundStyle(PlatonColor.muted)
+                    VStack(spacing: PlatonLayout.gapRow) {
+                        ForEach(bulkTargetMeals, id: \.self) { meal in
+                            Button { performBulkMealAction(bulkAction, to: meal) } label: {
+                                HStack {
+                                    Text(meal.label)
+                                        .font(.system(size: PlatonType.body, weight: .semibold))
+                                        .foregroundStyle(PlatonColor.text)
+                                    Spacer()
+                                    Image(systemName: "chevron.right")
+                                        .font(.system(size: PlatonLayout.glyphChevron, weight: .semibold))
+                                        .foregroundStyle(PlatonColor.muted)
+                                }
+                                .padding(.horizontal, PlatonLayout.cardPadH)
+                                .padding(.vertical, PlatonLayout.cardPadV)
+                                .frame(minHeight: PlatonLayout.rowCardHeight)
+                                .background(PlatonColor.surface)
+                                .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS, style: .continuous))
+                            }
+                            .buttonStyle(PlatonPressOpacityStyle())
+                        }
+                    }
+                }
+                .padding(.top, 11)
+            }
+        } else if let entry = entryToCopy {
+            PlatonPopDialog(title: "Copy to meal", onClose: { entryToCopy = nil }) {
+                VStack(alignment: .leading, spacing: PlatonLayout.gap) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(entry.foodName)
+                            .font(.system(size: PlatonType.body, weight: .semibold))
+                            .foregroundStyle(PlatonColor.text)
+                        if let brand = entry.brand, !brand.isEmpty {
+                            Text(brand)
+                                .font(.system(size: PlatonType.sub, weight: .medium))
+                                .foregroundStyle(PlatonColor.muted)
+                        }
+                    }
+                    Text("Add a copy of this food — same portion — to another meal.")
+                        .font(.system(size: PlatonType.sub, weight: .medium))
+                        .foregroundStyle(PlatonColor.muted)
+                    VStack(spacing: PlatonLayout.gapRow) {
+                        ForEach(copyTargetMeals, id: \.self) { meal in
+                            Button { copyEntryToMeal(meal) } label: {
+                                HStack {
+                                    Text(meal.label)
+                                        .font(.system(size: PlatonType.body, weight: .semibold))
+                                        .foregroundStyle(PlatonColor.text)
+                                    Spacer()
+                                    Image(systemName: "chevron.right")
+                                        .font(.system(size: PlatonLayout.glyphChevron, weight: .semibold))
+                                        .foregroundStyle(PlatonColor.muted)
+                                }
+                                .padding(.horizontal, PlatonLayout.cardPadH)
+                                .padding(.vertical, PlatonLayout.cardPadV)
+                                .frame(minHeight: PlatonLayout.rowCardHeight)
+                                .background(PlatonColor.surface)
+                                .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS, style: .continuous))
+                            }
+                            .buttonStyle(PlatonPressOpacityStyle())
+                        }
+                    }
+                }
+                .padding(.top, 11)
+            }
+        }
+    }
+
+    // Patch 548: destination switch extracted from `body`
+    // so it type-checks as its own expression (the giant
+    // body timed out the compiler). Destinations identical.
+    @ViewBuilder
+    private func nutritionDestination(_ page: NutritionPage, snap: DaySnapshot) -> some View {
+        switch page {
+        case .editEntry(let id):
+            if let entry = allEntries.first(where: { $0.persistentModelID == id }) {
+                // Owned by Worker E (AddFoodView), a pushed
+                // page: no own stack. Rebuild the FoodItem
+                // from the stored entry for editing. The
+                // catalog lookup (Patch 93.1, G1) recovers
+                // the bundled record's verified per-unit
+                // weights — the entry stores its own values
+                // but no weights, so without it a re-edit
+                // would lose grams<->tablespoons conversion.
+                // Patch 149 (F100): the lookup returns nil
+                // for "Custom food:<name>" keys (and for
+                // purged/live-lookup keys), so a relogged
+                // saved-meal entry falls back to the
+                // saved-meal snapshot it was relogged from
+                // (`savedMealItemMatching`), which carried
+                // the weights — the entry recovers them
+                // without depending solely on the lookup.
+                AddFoodView(
+                    food: FoodItem(
+                        id: UUID().uuidString, name: entry.foodName, brand: entry.brand,
+                        serving: entry.servingAmount, servingUnit: entry.servingUnit,
+                        calories: entry.calories, protein: entry.protein,
+                        carbs: entry.carbs, fat: entry.fat,
+                        fiber: entry.fiber, sugar: entry.sugar, sodium: entry.sodium,
+                        barcode: nil, source: "Logged food",
+                        servingWeightGrams: entry.servingWeightGrams,
+                        unitWeightsGrams: entry.foodKey.flatMap { FoodDatabase.lookupByFoodKey($0)?.unitWeightsGrams }
+                            ?? savedMealItemMatching(entry)?.unitWeightsGrams,
+                        cholesterol: entry.cholesterol, vitaminC: entry.vitaminC,
+                        vitaminD: entry.vitaminD, vitaminB12: entry.vitaminB12,
+                        calcium: entry.calcium, iron: entry.iron,
+                        magnesium: entry.magnesium, potassium: entry.potassium,
+                        zinc: entry.zinc
+                    ),
+                    meal: entry.meal, date: entry.date, existingEntry: entry
+                )
+            } else {
+                PlatonEmptyState(message: "This food entry no longer exists.", systemImage: "fork.knife")
+                    .platonSheetTopChrome(title: "Edit food")
+            }
+        case .displaySettings:
+            DisplaySettingsPage(
+                showCalories: $showCalChip,
+                showProtein: $showProteinChip,
+                showCarbs: $showCarbsChip,
+                showFat: $showFatChip,
+                showSmartSuggestions: $showSmartSuggestions
+            )
+            .platonSheetTopChrome(title: "Display settings")
+        case .breakdown(let capturedDate):
+            FullBreakdownPage(entries: dayEntries(on: capturedDate), date: capturedDate, calorieTop: snap.heroCalorieTop, macroTop: snap.macroTop, macroRanges: snap.macroRanges, calorieCenter: snap.calorieCenter, sex: profile?.sex, ageYears: profile?.effectiveAgeYears)
+                .platonSheetTopChrome(title: "Full Breakdown")
+        case .copyMeals(let capturedDate):
+            CopyMealsPage(
+                destinationDate: capturedDate,
+                allEntries: allEntries,
+                onCopy: { source, meals in copyMealsFromDate(source: source, meals: meals, to: capturedDate) }
+            )
+            .platonSheetTopChrome(title: "Copy meals")
+        case .saveMeal(let capturedDate):
+            SaveMealPage(
+                meal: $saveMealMeal,
+                // Patch 120 (N-16): each tuple carries the
+                // day's calorie + protein sums for the
+                // trailing `.lm1`/`.lm2` meta.
+                // Patch 295: counted on the captured day.
+                mealCounts: Meal.allCases.map { meal in
+                    let mealEntries = entries(for: meal, on: capturedDate)
+                    var calories: Double = 0
+                    var protein: Double = 0
+                    for entry in mealEntries {
+                        calories += entry.calories
+                        protein += entry.protein
+                    }
+                    return (meal, mealEntries.count, calories, protein)
+                },
+                onSelectMeal: { path.append(.createSavedMeal($0, capturedDate)) }
+            )
+            .platonSheetTopChrome(title: "Save meal")
+        case .createSavedMeal(let meal, let capturedDate):
+            // Patch 92 (D): the Create New Meal screen.
+            // The name prefills "{Mon D} {Meal}" from the
+            // day being saved (the selected Nutrition
+            // day, which is the device date in the normal
+            // flow — never hard-coded). Saving inserts
+            // the edited snapshot and returns to the
+            // Nutrition tab (the pre-existing landing:
+            // the old name step dismissed to the tab).
+            SavedMealEditorView(
+                initialName: savedMealNamePrefill(for: meal, on: capturedDate),
+                initialItems: snapshotItems(for: meal, on: capturedDate),
+                otherNames: savedMeals.map(\.name),
+                saveButtonTitle: "Create meal",
+                title: "Create new meal",
+                meal: meal,
+                date: capturedDate,
+                onSave: { name, items in
+                    // Patch 150 (F102): the editor
+                    // dismisses only on a saved insert
+                    // (see `editorSaveButton`); the stack
+                    // returns to the tab only then too.
+                    guard insertSavedMeal(name: name, items: items) else { return false }
+                    path.removeAll()
+                    return true
+                }
+            )
+        case .createSavedMealFromSelection(let capturedDate, let entryIDs):
+            // Patch 540: the picked foods snapshot into
+            // the same Create New Meal editor. Name
+            // prefills from the one meal they all came
+            // from, else the plain day + "Meal". Saving
+            // returns to the tab and ends selection.
+            let picked = selectedEntries(ids: entryIDs, on: capturedDate)
+            SavedMealEditorView(
+                initialName: selectionMealNamePrefill(entries: picked, on: capturedDate),
+                initialItems: snapshotItems(entries: picked),
+                otherNames: savedMeals.map(\.name),
+                saveButtonTitle: "Create meal",
+                title: "Create new meal",
+                meal: picked.first?.meal ?? .breakfast,
+                date: capturedDate,
+                onSave: { name, items in
+                    guard insertSavedMeal(name: name, items: items) else { return false }
+                    endSelection()
+                    path.removeAll()
+                    return true
+                }
+            )
+        case .savedMeals:
+            SavedMealsManagePage(
+                savedMeals: savedMeals,
+                onDelete: { deleteSavedMeal($0) },
+                onRenameRequest: { path.append(.renameMeal($0.persistentModelID)) }
+            )
+            .platonSheetTopChrome(title: "Saved meals")
+        case .renameMeal(let id):
+            if let meal = savedMeals.first(where: { $0.persistentModelID == id }) {
+                RenameSavedMealPage(
+                    meal: meal,
+                    otherNames: savedMeals.filter { $0.persistentModelID != meal.persistentModelID }.map(\.name),
+                    onRename: { name in
+                        // Patch 150 (F102): pop only when
+                        // the rename actually saved.
+                        if renameSavedMeal(meal, to: name), !path.isEmpty { path.removeLast() }
+                    }
+                )
+                .platonSheetTopChrome(title: "Rename saved meal")
+            } else {
+                PlatonEmptyState(message: "This saved meal no longer exists.", systemImage: "tray")
+                    .platonSheetTopChrome(title: "Rename saved meal")
+            }
+        case .recipes(let capturedDate):
+            RecipesPage(
+                recipes: recipes,
+                onSelect: { path.append(.logRecipe($0.persistentModelID, capturedDate)) }
+            )
+            .platonSheetTopChrome(title: "Recipes")
+        case .logRecipe(let id, let capturedDate):
+            if let recipe = recipes.first(where: { $0.persistentModelID == id }) {
+                LogRecipePage(
+                    recipe: recipe,
+                    date: capturedDate,
+                    onLog: { meal, servings in
+                        // Patch 265: pop to the tab (meal
+                        // expanded, so the new entries are
+                        // visible) only when the log
+                        // actually saved; on failure the
+                        // page stays and says so plainly.
+                        guard logRecipe(recipe, to: meal, servings: servings, on: capturedDate) else { return false }
+                        expandMeal(meal, on: capturedDate)
+                        path.removeAll()
+                        return true
+                    }
+                )
+                .platonSheetTopChrome(title: "Log recipe")
+            } else {
+                PlatonEmptyState(message: "This recipe no longer exists.", systemImage: "tray")
+                    .platonSheetTopChrome(title: "Log recipe")
+            }
+        }
     }
 
     // MARK: - Body sections (SH-5, Patch 31)
@@ -1453,111 +1468,118 @@ struct NutritionView: View {
                 repeatMealRow(meal, previousEntries: previousEntries, dayLabel: previousDayLabel)
                     .transition(.identity)
             }
-            // Patch 415: expanded-but-empty with a repeat pill
-            // shows the pill alone — no empty block under it.
-            if isExpanded, !(mealEntries.isEmpty && !previousEntries.isEmpty) {
-                // D25: expanded items padding 2 top, uniform
-                // `gap` bottom, row gap `gapRow` (Patch 370);
-                // the extra "N cal total" line is removed.
-                VStack(alignment: .leading, spacing: PlatonLayout.gapRow) {
-                    // Patch 278: same-surface sweep — expanded
-                    // empty meal drops its "Nothing logged yet."
-                    // line too; the empty section is obvious and
-                    // stays a drop target (Patch 267).
-                    if reorderMeal == meal, reorderDraft != nil {
-                        // Patch 545: drag rows in place inside
-                        // the meal, same shared list as
-                        // drinks/exercises. Never across meals.
-                        ExerciseReorderDragList(
-                            order: Binding(
-                                get: { reorderDraft ?? [] },
-                                set: { reorderDraft = $0 }),
-                            linked: .constant(
-                                [Bool](repeating: false, count: mealEntries.count)),
-                            rows: mealEntries.map { entry in
-                                ExerciseReorderDraftRow(
-                                    id: UUID(),
-                                    title: entry.foodName,
-                                    subtitle: entry.date.formatted(date: .omitted, time: .shortened),
-                                    trailingText: "\(entry.calories.macroWholeNumber) Cal")
-                            }
-                        )
-                    } else if !mealEntries.isEmpty {
-                        ForEach(mealEntries) { entry in
-                            if selectionMode {
-                                // Patch 540: selecting — check
-                                // circle row, tap toggles, no
-                                // swipe host and no drag/drop
-                                // modifiers attach at all.
-                                FoodRow(
-                                    entry: entry,
-                                    isSelecting: true,
-                                    isSelected: selectedEntryIDs.contains(entry.persistentModelID),
-                                    onToggleSelect: { toggleSelection(entry) }
-                                ) {} onCopy: {} onDelete: {}
-                            } else {
-                            FoodRow(entry: entry) {
-                                path.append(.editEntry(entry.persistentModelID))
-                            } onCopy: {
-                                // Patch 536: swipe used.
-                                foodSwipeTip.invalidate(reason: .actionPerformed)
-                                entryToCopy = entry
-                            } onDelete: {
-                                deleteFoodEntry(entry)
-                            }
-                            // Patch 536: food-swipe tip on
-                            // the first row of the anchor
-                            // meal only; other rows are
-                            // untouched.
-                            .platonTipAnchor(
-                                foodSwipeTip,
-                                isActive: isTipAnchorMeal
-                                    && entry.persistentModelID == mealEntries.first?.persistentModelID,
-                                arrowEdge: .top
-                            ) {
-                                foodSwipeTip.invalidate(reason: .actionPerformed)
-                            }
-                            // Patch 545: press and hold only —
-                            // no menu, no system drag. Held
-                            // press enters the meal's reorder
-                            // mode; tap/swipe/scroll untouched
-                            // (simultaneous gesture).
-                            .simultaneousGesture(
-                                LongPressGesture(minimumDuration: 0.45)
-                                    .onEnded { _ in beginReorder(meal: meal) }
-                            )
-                            .platonTipAnchor(
-                                entryReorderTip,
-                                isActive: isTipAnchorMeal
-                                    && mealEntries.count > 1
-                                    && entry.persistentModelID == mealEntries.last?.persistentModelID,
-                                arrowEdge: .bottom
-                            ) {
-                                entryReorderTip.invalidate(reason: .actionPerformed)
-                            }
-                            .accessibilityActions {
-                                ForEach(Meal.allCases.filter { $0 != meal }, id: \.self) { other in
-                                    Button("Move to \(other.label)") {
-                                        _ = moveDraggedEntry(
-                                            key: Self.dragKey(for: entry),
-                                            to: other, beforeKey: nil, after: false)
-                                    }
-                                }
-                            }
-                            }
-                        }
-                    }
-                }
-                .padding(.top, 2)
-                .padding(.bottom, PlatonLayout.gap)
-                .transition(.identity)
-            }
+            mealEntriesList(meal, entries: mealEntries, previousEntries: previousEntries, isExpanded: isExpanded, isTipAnchorMeal: isTipAnchorMeal)
         }
         .clipped()
         // Patch 545: section drop target gone with the
         // system drag; cross-meal moves are multi-select
         // Move (540) / VoiceOver actions.
         return AnyView(card)
+    }
+
+    // Patch 548: expanded entries extracted from mealCard
+    // for the same type-check split; rows identical.
+    @ViewBuilder
+    private func mealEntriesList(_ meal: Meal, entries mealEntries: [FoodEntry], previousEntries: [FoodEntry], isExpanded: Bool, isTipAnchorMeal: Bool) -> some View {
+        // Patch 415: expanded-but-empty with a repeat pill
+        // shows the pill alone — no empty block under it.
+        if isExpanded, !(mealEntries.isEmpty && !previousEntries.isEmpty) {
+            // D25: expanded items padding 2 top, uniform
+            // `gap` bottom, row gap `gapRow` (Patch 370);
+            // the extra "N cal total" line is removed.
+            VStack(alignment: .leading, spacing: PlatonLayout.gapRow) {
+                // Patch 278: same-surface sweep — expanded
+                // empty meal drops its "Nothing logged yet."
+                // line too; the empty section is obvious and
+                // stays a drop target (Patch 267).
+                if reorderMeal == meal, reorderDraft != nil {
+                    // Patch 545: drag rows in place inside
+                    // the meal, same shared list as
+                    // drinks/exercises. Never across meals.
+                    ExerciseReorderDragList(
+                        order: Binding(
+                            get: { reorderDraft ?? [] },
+                            set: { reorderDraft = $0 }),
+                        linked: .constant(
+                            [Bool](repeating: false, count: mealEntries.count)),
+                        rows: mealEntries.map { entry in
+                            ExerciseReorderDraftRow(
+                                id: UUID(),
+                                title: entry.foodName,
+                                subtitle: entry.date.formatted(date: .omitted, time: .shortened),
+                                trailingText: "\(entry.calories.macroWholeNumber) Cal")
+                        }
+                    )
+                } else if !mealEntries.isEmpty {
+                    ForEach(mealEntries) { entry in
+                        if selectionMode {
+                            // Patch 540: selecting — check
+                            // circle row, tap toggles, no
+                            // swipe host and no drag/drop
+                            // modifiers attach at all.
+                            FoodRow(
+                                entry: entry,
+                                isSelecting: true,
+                                isSelected: selectedEntryIDs.contains(entry.persistentModelID),
+                                onToggleSelect: { toggleSelection(entry) }
+                            ) {} onCopy: {} onDelete: {}
+                        } else {
+                        FoodRow(entry: entry) {
+                            path.append(.editEntry(entry.persistentModelID))
+                        } onCopy: {
+                            // Patch 536: swipe used.
+                            foodSwipeTip.invalidate(reason: .actionPerformed)
+                            entryToCopy = entry
+                        } onDelete: {
+                            deleteFoodEntry(entry)
+                        }
+                        // Patch 536: food-swipe tip on
+                        // the first row of the anchor
+                        // meal only; other rows are
+                        // untouched.
+                        .platonTipAnchor(
+                            foodSwipeTip,
+                            isActive: isTipAnchorMeal
+                                && entry.persistentModelID == mealEntries.first?.persistentModelID,
+                            arrowEdge: .top
+                        ) {
+                            foodSwipeTip.invalidate(reason: .actionPerformed)
+                        }
+                        // Patch 545: press and hold only —
+                        // no menu, no system drag. Held
+                        // press enters the meal's reorder
+                        // mode; tap/swipe/scroll untouched
+                        // (simultaneous gesture).
+                        .simultaneousGesture(
+                            LongPressGesture(minimumDuration: 0.45)
+                                .onEnded { _ in beginReorder(meal: meal) }
+                        )
+                        .platonTipAnchor(
+                            entryReorderTip,
+                            isActive: isTipAnchorMeal
+                                && mealEntries.count > 1
+                                && entry.persistentModelID == mealEntries.last?.persistentModelID,
+                            arrowEdge: .bottom
+                        ) {
+                            entryReorderTip.invalidate(reason: .actionPerformed)
+                        }
+                        .accessibilityActions {
+                            ForEach(Meal.allCases.filter { $0 != meal }, id: \.self) { other in
+                                Button("Move to \(other.label)") {
+                                    _ = moveDraggedEntry(
+                                        key: Self.dragKey(for: entry),
+                                        to: other, beforeKey: nil, after: false)
+                                }
+                            }
+                        }
+                        }
+                    }
+                }
+            }
+            .padding(.top, 2)
+            .padding(.bottom, PlatonLayout.gap)
+            .transition(.identity)
+        }
     }
 
     /// Patch 415: the day before the viewed day, start of day.

@@ -4039,7 +4039,7 @@ struct AddWorkoutMenuView: View {
         let calendar = Calendar.current
         let dayStart = calendar.startOfDay(for: date)
         let weekday = calendar.component(.weekday, from: date)
-        let storedName = dayNames.first { calendar.startOfDay(for: $0.date) == dayStart }?.name.flatMap { $0.isEmpty ? nil : $0 }
+        let storedName = dayNames.first { calendar.startOfDay(for: $0.date) == dayStart }.flatMap { $0.name.isEmpty ? nil : $0.name }
         let storedCount = dayAdditions.filter { calendar.startOfDay(for: $0.date) == dayStart }.count
         if let storedName {
             return "\(storedName) (\(storedCount) day-only \(storedCount == 1 ? "exercise" : "exercises"))"
@@ -4235,7 +4235,7 @@ struct AddWorkoutBuilderView: View {
     /// Patch 295: the day-only workout already stored for
     /// this date, which Save would replace wholesale.
     private var existingDayOnlyDescription: String? {
-        let storedName = dayNames.first { Calendar.current.startOfDay(for: $0.date) == dayStart }?.name.flatMap { $0.isEmpty ? nil : $0 }
+        let storedName = dayNames.first { Calendar.current.startOfDay(for: $0.date) == dayStart }.flatMap { $0.name.isEmpty ? nil : $0.name }
         let storedCount = dayAdditions.filter {
             Calendar.current.startOfDay(for: $0.date) == dayStart
                 && !templateRowIds.contains($0.rowId)

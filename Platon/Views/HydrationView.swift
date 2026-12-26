@@ -755,355 +755,9 @@ struct HydrationView: View {
                     }
                     .simultaneousGesture(daySwipeGesture)
 
-                    // Hero wrapper (Patch 76, H-09): the swipe
-                    // gesture lives on this wrapper too — pager +
-                    // hero only — so a swipe starting on a
-                    // logged-drink row belongs to the row, as in
-                    // the reference (touch handlers exempt
-                    // `.food` rows). Split from the pager wrapper
-                    // in Patch 93.4 so the pill can sit between
-                    // them; the gesture covers both wrappers.
-                    VStack(alignment: .leading, spacing: PlatonLayout.gap) {
-                        // Hero bar vs goal (reference layout): header row
-                        // with the day label + goal pill, huge total,
-                        // goal subline, bar, axis labels. Gaps are the
-                        // code's
-                    // (Patch 58): header→hero 12 (`.card-head`
-                    // margin-bottom), hero→subline 6 (`.unit`
-                    // margin-top), subline→bar 16 (`.hyd-bar`
-                    // margin-top), bar→scale 8 (`.hyd-scale`
-                    // margin-top) — hence spacing 0 plus explicit
-                    // top paddings, not a uniform VStack spacing.
-                    // Patch 484 (mockup A): same hero height as
-                    // Nutrition (`tabHeroCardHeight`), so Drinks
-                    // starts where Meals starts and flipping
-                    // tabs does not jump. This card measured
-                    // 261.3pt against Nutrition's 250.3pt on his
-                    // phone; the ring below now fits the
-                    // shorter card instead of stretching it.
-                    PlatonCard(minHeight: PlatonLayout.tabHeroCardHeight) {
-                        VStack(alignment: .leading, spacing: 0) {
-                            // Patch 300: back-to-today lives
-                            // inside the hero (trailing, above
-                            // the day/goal row) — it used to
-                            // be a row between pager and hero,
-                            // which pushed the hero down on
-                            // off-today days. The card's top
-                            // edge now never moves.
-                            if !isToday {
-                                HStack {
-                                    Spacer()
-                                    PlatonBackToTodayButton { selectedDate = Date() }
-                                }
-                                .padding(.bottom, PlatonLayout.gapRow)
-                            }
-                            HStack {
-                                Text(relativeDayLabel)
-                                    .font(.system(size: PlatonType.body, weight: .bold))
-                                    .tracking(PlatonType.trackingSection)
-                                    .foregroundStyle(PlatonColor.text)
-                                Spacer()
-                                // Reference form (Patch 45): a LIGHT
-                                // pill with blue text — not the solid
-                                // blue pill this was. Opens the goal
-                                // dialog (an overlay, not a push).
-                                Button {
-                                    // Patch 295: no profile used to
-                                    // make this pill silently dead.
-                                    // Create the singleton (as
-                                    // MainTabView does at launch)
-                                    // and open the editor.
-                                    if profile == nil {
-                                        _ = ensureProfile(in: modelContext, existing: profiles)
-                                    }
-                                    showingGoalDialog = true
-                                } label: {
-                                    // Patch 206 (F228, W3-11): the
-                                    // shared chip (same caption-bold
-                                    // 9/4 capsule, link-soft fill)
-                                    // inside a 44pt hit target; the
-                                    // visual chip is smaller than
-                                    // the old 32pt pill — veto-flagged.
-                                    PlatonChip(text: "Goal \(snap.goalOz.cleanNumber) oz/day · Edit", color: PlatonColor.accent, background: PlatonColor.linkSoft)
-                                        .frame(minHeight: 44)
-                                        .contentShape(Rectangle())
-                                }
-                                .buttonStyle(PlatonPressOpacityStyle())
-                            }
-                            // Patch 485 (mockup A, his pick):
-                            // a water bottle that fills up
-                            // replaces the Patch 481/484 ring.
-                            // Patch 489: bottle dead center,
-                            // stats either side (total left,
-                            // oz to go + % of goal right). Same hero
-                            // area height, so the card still
-                            // matches Nutrition and Drinks
-                            // still starts where Meals starts.
-                            // Aqua under goal, volt at goal,
-                            // same fill rule as the ring.
-                            // Patch 485.1: extracted so the huge body
-                            // type-checks (line 718 timeout).
-                            hydrationBottleStats(snap)
-                        }
-                    }
-                    }
-                    .frame(maxWidth: .infinity)
-                    .simultaneousGesture(daySwipeGesture)
+                    heroCard(snap)
 
-                    // Drinks log, collapsed by default. Header row
-                    // (reference form): "Drinks" + count + chevron
-                    // toggles the list; the white circle "+" beside
-                    // it is an OVERLAY button (not nested in the
-                    // toggle label) opening the same Add Beverage
-                    // page the old full-width button opened.
-                    // Gaps are the code's (Patch 58):
-                    // `.hyd-drinks-head` gap 8px, toggle gap 8px,
-                    // header margin-bottom 0, rows gap 9px
-                    // (`.swipe + .swipe`), footer margin-top 14px
-                    // (inline style) — hence spacing 0 plus
-                    // explicit gaps, not a uniform VStack spacing.
-                    PlatonCard {
-                        VStack(alignment: .leading, spacing: 0) {
-                            // Patch 110.1 (F48): the whole pill toggles. The toggle
-                            // Button's label spans the full header row and the "+"
-                            // lives in an overlay above it, so every tap on the pill
-                            // toggles except taps on the "+" circle itself.
-                            Button {
-                                withAnimation(PlatonMotion.spring) { drinksExpanded.toggle() }
-                            } label: {
-                                // Patch 307: title/chevron nudged
-                                // 2pt in from the card edge (the
-                                // "+" moves 2pt in from its edge
-                                // below), and the row is explicitly
-                                // centre-aligned top-to-bottom.
-                                HStack(alignment: .center, spacing: PlatonLayout.gapRow) {
-                                    Text("Drinks")
-                                        .font(.system(size: PlatonType.body, weight: .bold))
-                                        .tracking(PlatonType.trackingSection)
-                                        .foregroundStyle(PlatonColor.text)
-                                    Image(systemName: "chevron.down")
-                                        .rotationEffect(.degrees(drinksExpanded ? 180 : 0))
-                                        .font(.system(size: PlatonLayout.glyphChevron, weight: .medium))
-                                        .foregroundStyle(PlatonColor.faint)
-                                    Spacer()
-                                    // Patch 110.1: clear spacer reserving the "+" circle's
-                                    // space, so the label layout is unchanged now the "+"
-                                    // lives in the overlay below.
-                                    Color.clear
-                                        .frame(width: PlatonLayout.iconButtonSize, height: PlatonLayout.iconButtonSize)
-                                }
-                                .padding(.leading, 2)
-                                .frame(maxWidth: .infinity, minHeight: PlatonLayout.iconButtonSize, alignment: .leading)
-                                // Patch 110.2 (F48): hit shape INSIDE the label — the
-                                // Button-level contentShape did not make the Spacer gap
-                                // tappable on the phone; the label itself must hit-test
-                                // as one full rectangle.
-                                .contentShape(Rectangle())
-                            }
-                            .buttonStyle(PlatonPressOpacityStyle())
-                            // Patch 307: no extra top inset.
-                            // The card's own vertical padding
-                            // (cardPadV) is now the space above
-                            // the header and, collapsed, below
-                            // it too; expanded, the rows' top
-                            // padding matches cardPadV — so the
-                            // header sits centred top-to-bottom
-                            // in both states instead of low.
-                            .contentShape(Rectangle())
-                            .overlay(alignment: .topTrailing) {
-                                HStack(spacing: PlatonLayout.gapRow) {
-                                    // Patch 540: Select/Done sits
-                                    // left of the + (hidden on an
-                                    // empty day). The + keeps its
-                                    // exact spot via the offset
-                                    // on the whole row below.
-                                    if selectionMode || !snap.entries.isEmpty {
-                                        Button(selectionMode ? "Done" : "Select") {
-                                            if selectionMode {
-                                                endSelection()
-                                            } else {
-                                                drinksExpanded = true
-                                                selectedEntryIDs = []
-                                                withAnimation(PlatonMotion.spring) {
-                                                    selectionMode = true
-                                                }
-                                            }
-                                        }
-                                        .font(.system(size: PlatonType.body, weight: .semibold))
-                                        .foregroundStyle(PlatonColor.accent)
-                                        .frame(minHeight: PlatonLayout.hitTarget)
-                                        .contentShape(Rectangle())
-                                        .buttonStyle(PlatonPressOpacityStyle())
-                                        .accessibilityLabel(selectionMode ? "Done selecting" : "Select drinks")
-                                        .disabled(reorderDraft != nil)
-                                    }
-                                Button { path.append(.beverages(date: selectedDate)) } label: {
-                                    ZStack {
-                                        Circle()
-                                            .fill(PlatonColor.surfaceSecondary)
-                                            .frame(width: PlatonLayout.iconButtonSize, height: PlatonLayout.iconButtonSize)
-                                            .overlay(Circle().stroke(PlatonColor.glassLine, lineWidth: 1))
-                                        Image(systemName: "plus")
-                                            // 19pt glyph (Patch 91.9): the reference
-                                            // `.hyd-add-btn` SVG is 19×19 (L3433);
-                                            // the old 16pt body glyph read smaller
-                                            // than the meal `+` glyph in the same
-                                            // 36pt circle.
-                                            .font(.system(size: PlatonLayout.glyphIconButton, weight: .semibold))
-                                            .foregroundStyle(PlatonColor.accent)
-                                    }
-                                    // Patch 206 (W3-11): 44pt hit
-                                    // target around the smaller
-                                    // circle. Patch 293.2: the hit
-                                    // frame is offset by half the
-                                    // size difference on both axes
-                                    // (below) so the CIRCLE — not
-                                    // the hit frame — sits exactly
-                                    // over the spacer reserved in
-                                    // the header label: flush with
-                                    // the rows' trailing edge and
-                                    // centred on the "Drinks" title.
-                                    // The old fixed 4pt top inset
-                                    // assumed a 36pt circle; after
-                                    // the 293 scale-down (30pt) it
-                                    // left the circle 7pt in from
-                                    // the edge and 3pt low.
-                                    .frame(width: PlatonLayout.hitTarget, height: PlatonLayout.hitTarget)
-                                    .contentShape(Rectangle())
-                                }
-                                .buttonStyle(PlatonPressOpacityStyle())
-                                // Patch 540: adding mid-selection
-                                // would change the list under
-                                // the checks.
-                                .disabled(selectionMode || reorderDraft != nil)
-                                .opacity(selectionMode || reorderDraft != nil ? 0.35 : 1)
-                                .accessibilityLabel("Add a drink")
-                                }
-                                // Patch 307: circle top aligns with the
-                                // header row top, and the circle
-                                // sits 2pt in from the trailing
-                                // edge (was flush with the rows).
-                                .offset(x: (PlatonLayout.hitTarget - PlatonLayout.iconButtonSize) / 2 - 2,
-                                        y: -(PlatonLayout.hitTarget - PlatonLayout.iconButtonSize) / 2)
-                            }
-
-                            if drinksExpanded {
-                                if snap.entries.isEmpty {
-                                    // Reference empty state (Patch 45,
-                                    // Patch 76 H-11): ONE paragraph
-                                    // with a line break
-                                    // (`.drink-empty-note`, v.126
-                                    // L1156: 14px, line-height 1.5 →
-                                    // 21pt line boxes). The 4pt line
-                                    // spacing is the addition over
-                                    // SwiftUI's default leading that
-                                    // lands the 21pt inter-line
-                                    // rhythm (see SH-09's deferred
-                                    // convention note for the
-                                    // ±estimation caveat).
-                                    // Patch 100 Delta 3 (beauty #11):
-                                    // avatar empty state; the title
-                                    // carries the "no drinks" line and
-                                    // the message keeps the + action
-                                    // direction. The + button lives in
-                                    // the log header above — no new
-                                    // destination is invented. The
-                                    // component's own padding replaces
-                                    // the note's 20/8/10 padding.
-                                    PlatonEmptyState(icon: "philosopher", title: "No drinks yet", message: "Tap + to add your first beverage.")
-                                } else {
-                                    // Header-to-first-row gap (Patch
-                                    // 91.11, user-directed): the
-                                    // reference sets
-                                    // `.hyd-drinks-head` margin-bottom
-                                    // 0 (v.126 L1520) and the native
-                                    // code matched it, so the "+"
-                                    // circle's lower quadrant crowded
-                                    // the first pill's corner arc. 9pt
-                                    // is the reference inter-row value
-                                    // (`.swipe + .swipe`, L975) — the
-                                    // first row now sits one row-gap
-                                    // below the header, like every row
-                                    // below its predecessor. The "+"
-                                    // button, its 91.8 inset, and the
-                                    // header are untouched; the empty
-                                    // note keeps its own 20pt top
-                                    // padding. Deliberate deviation
-                                    // from the reference geometry.
-                                    // Patch 364 (ghost sweep):
-                                    // plain VStack — lazy recycling
-                                    // overlapped rows while
-                                    // scrolling (Patch 344/363).
-                                    if reorderDraft != nil {
-                                        // Patch 545: drag rows in
-                                        // place, same shared list
-                                        // as exercises (543).
-                                        ExerciseReorderDragList(
-                                            order: Binding(
-                                                get: { reorderDraft ?? [] },
-                                                set: { reorderDraft = $0 }),
-                                            linked: .constant(
-                                                [Bool](repeating: false, count: snap.entries.count)),
-                                            rows: snap.entries.map { entry in
-                                                ExerciseReorderDraftRow(
-                                                    id: UUID(),
-                                                    title: entry.drinkName,
-                                                    subtitle: entry.date.formatted(date: .omitted, time: .shortened),
-                                                    trailingText: "\(hydrationOzDisplayText(entry.amountOz)) oz")
-                                            }
-                                        )
-                                        .padding(.top, PlatonLayout.cardPadV)
-                                    } else {
-                                    VStack(spacing: PlatonLayout.gapRow) {
-                                        ForEach(snap.entries) { entry in
-                                            HydrationRow(
-                                                entry: entry,
-                                                isSelecting: selectionMode,
-                                                isSelected: selectedEntryIDs.contains(entry.persistentModelID),
-                                                onToggleSelect: { toggleSelection(entry) },
-                                                onTap: {
-                                                    path.append(.editEntry(entry.persistentModelID))
-                                                },
-                                                onRequestDelete: {
-                                                    deleteDrinkEntry(entry)
-                                                }
-                                            )
-                                            // Patch 545: press and
-                                            // hold only — no menu.
-                                            // Simultaneous so tap
-                                            // and swipe still work;
-                                            // only a held press
-                                            // enters reorder.
-                                            .simultaneousGesture(
-                                                LongPressGesture(minimumDuration: 0.45)
-                                                    .onEnded { _ in beginReorder() }
-                                            )
-                                            .platonTipAnchor(
-                                                entryReorderTip,
-                                                isActive: !selectionMode
-                                                    && snap.entries.count > 1
-                                                    && entry.persistentModelID == snap.entries.first?.persistentModelID,
-                                                arrowEdge: .top
-                                            ) {
-                                                entryReorderTip.invalidate(reason: .actionPerformed)
-                                            }
-                                        }
-                                    }
-                                    }
-                                    // Patch 307: matches cardPadV
-                                    // above the header, centring it.
-                                    .padding(.top, PlatonLayout.cardPadV)
-                                }
-                                // Reference count line (Patch 45): at
-                                // the BOTTOM of the expanded card, not
-                                // in the header.
-                                Text(snap.entries.count == 1 ? "1 drink logged" : "\(snap.entries.count) drinks logged")
-                                    .font(.system(size: PlatonType.sub, weight: .medium))
-                                    .foregroundStyle(PlatonColor.muted)
-                                    .padding(.top, 11)
-                            }
-                        }
-                    }
+                    drinksCard(snap)
 
                     // The Drinks log is the single log for the day:
                     // tap-to-edit, swipe delete. (A second "Log"
@@ -1173,196 +827,7 @@ struct HydrationView: View {
                 drinkCatalogue = snapshot
             }
             .navigationDestination(for: HydrationPage.self) { page in
-                switch page {
-                case .beverages(let date):
-                    // Titles live in each page's `.sheet-top` row
-                    // (Patch 67, D-39) — no `.platonPageTitle` here:
-                    // the system navigation bar is hidden on these
-                    // pushed pages.
-                    BeverageSearchView(
-                        date: date,
-                        onCreateCustomDrink: { path.append(.newDrink(date: date)) },
-                        onOpenDrink: { name, oz, isCustom, category, brand in
-                            path.append(.logDrink(name: name, defaultOz: oz, isCustom: isCustom, date: date, category: category, brand: brand))
-                        }
-                    )
-                case .logDrink(let name, let oz, let isCustom, let date, let category, let brand):
-                    BeverageDetailPage(
-                        drinkName: name,
-                        defaultOz: oz,
-                        isCustom: isCustom,
-                        date: date,
-                        goalOz: snap.goalOz,
-                        category: category,
-                        brand: brand,
-                        // Patch 323: expand Drinks on return so
-                        // the drink just logged is visible.
-                        onLogged: {
-                            drinksExpanded = true
-                            path.removeAll()
-                        },
-                        onEditDrink: { id in path.append(.editDrink(id)) }
-                    )
-                case .editEntry(let id):
-                    if let entry = allEntries.first(where: { $0.persistentModelID == id }) {
-                        // Patch 93.4: pass the catalogue category
-                        // ONLY when every bundled row sharing the
-                        // name agrees on it — 59 names span
-                        // several categories, and the first
-                        // name-match could label the entry with a
-                        // category it never came from. No
-                        // agreement (or no match) means no
-                        // subtitle, never a possibly-wrong one.
-                        // Patch 238: from the off-main snapshot;
-                        // empty until it lands (no subtitle,
-                        // never a guessed one), then the same
-                        // agreement rule as before.
-                        let entryRows = drinkCatalogue?.rows.filter { $0.name == entry.drinkName } ?? []
-                        let entryCategories = entryRows.map(\.category)
-                        let entryCategory = Set(entryCategories).count == 1 ? entryCategories.first ?? nil : nil
-                        // Patch 206 (W3-8): same agreement rule
-                        // for the brand, so the edit page can
-                        // show "Brand · Category" like the
-                        // picker row did — never a guessed one.
-                        let entryBrands = entryRows.map(\.brand)
-                        let entryBrand = Set(entryBrands).count == 1 ? entryBrands.first ?? nil : nil
-                        BeverageDetailPage(
-                            drinkName: entry.drinkName,
-                            defaultOz: entry.amountOz,
-                            isCustom: entry.isCustomDrink,
-                            date: entry.date,
-                            goalOz: snap.goalOz,
-                            category: entryCategory,
-                            brand: entryBrand,
-                            entry: entry,
-                            onEditDrink: { id in path.append(.editDrink(id)) },
-                            onRenameEntry: { id in path.append(.renameEntry(id)) }
-                        )
-                    } else {
-                        // The entry was deleted while this page was
-                        // in the stack: say so instead of showing a
-                        // stale editor for a missing entry.
-                        PlatonEmptyState(message: "This drink entry no longer exists.", systemImage: "drop")
-                            .platonSheetTopChrome(title: "Edit drink")
-                    }
-                case .newDrink(let date):
-                    // Post-create navigation (Patch 76, H-32):
-                    // creating a drink opens its detail page —
-                    // the reference `createDrink` closes create
-                    // and calls `openDrinkDetail(bev)`. The top
-                    // of the path is replaced (the create page
-                    // itself), so Back returns to the picker.
-                    NewDrinkPage(onCreated: { name, amountOz in
-                        guard !path.isEmpty else { return }
-                        path[path.count - 1] = .logDrink(name: name, defaultOz: amountOz, isCustom: true, date: date, category: nil, brand: nil)
-                    })
-                case .editDrink(let id):
-                    // Edit a custom-drink definition (Patch 91.2):
-                    // the form reuses NewDrinkPage in edit mode.
-                    // Resolved here, like `.editEntry` above.
-                    if let drink = customDrinks.first(where: { $0.persistentModelID == id }) {
-                        NewDrinkPage(editingDrink: drink, onSaved: { oldName, name, amountOz in
-                            guard !path.isEmpty else { return }
-                            // Patch 295 (save-failure class):
-                            // the logged-entry rename below
-                            // runs BEFORE the pop/migration,
-                            // and a failed save keeps this
-                            // edit page open (draft intact,
-                            // alert visible) instead of
-                            // popping and leaving the entry
-                            // under its old name with only a
-                            // behind-the-stack alert. A retry
-                            // re-runs the whole handler.
-                            if path.count >= 2, case .editEntry(let entryID) = path[path.count - 2],
-                               let entry = allEntries.first(where: { $0.persistentModelID == entryID }),
-                               entry.drinkName != name {
-                                entry.drinkName = name
-                                guard modelContext.platonSaveChecked() else { return }
-                            }
-                            // Favorite migration, AUTHORITATIVE
-                            // site (Patch 91.17): the edit form
-                            // reports the pre-mutation old name
-                            // alongside the new one, and the
-                            // migration runs HERE, in this
-                            // surviving root view, BEFORE the pop
-                            // — in both modes identically. The
-                            // 91.16 claim that the in-form write
-                            // "covers renames launched from BOTH
-                            // modes" was DISPROVED by the phone
-                            // (Dec 2, 2026): renaming via the
-                            // logged-entry flow lost the star
-                            // while the add-drink flow kept it,
-                            // although both run the same edit
-                            // branch. The only code-level
-                            // difference between the modes is the
-                            // post-save refresh: log mode REBUILDS
-                            // the detail page (fresh store read),
-                            // edit-entry mode keeps the covered
-                            // page alive and relies on it
-                            // observing the store change made from
-                            // the about-to-be-popped edit page.
-                            // The exact framework-level propagation
-                            // failure cannot be proven from static
-                            // code; what CAN be proven is that a
-                            // write issued here, by the view that
-                            // owns the stack and survives the pop,
-                            // reaches every observer in both modes.
-                            // The form's own write stays as the
-                            // fallback (and for non-stack callers);
-                            // a second run is a no-op.
-                            favoriteNamesJSON = encodeFavoriteDrinkNames(migrateFavoriteDrinkName(decodeFavoriteDrinkNames(favoriteNamesJSON), from: oldName, to: name))
-                            path.removeLast()
-                            // Refresh the detail page beneath (log
-                            // mode only): the detail holds the name
-                            // and amount as primitives, so a rename
-                            // would otherwise leave it stale. The
-                            // replacement rebuilds it with fresh
-                            // values (fresh @State, amount
-                            // prefilled from the new default).
-                            if let top = path.last, case .logDrink(_, _, let isCustom, let date, let category, let brand) = top, isCustom {
-                                path[path.count - 1] = .logDrink(name: name, defaultOz: amountOz, isCustom: true, date: date, category: category, brand: brand)
-                            }
-                            // Patch 91.16 entry rename: moved above the pop (Patch 295), now guarded.
-                        })
-                    } else {
-                        // The drink was deleted while this page was
-                        // in the stack: say so instead of showing a
-                        // stale editor for a missing definition.
-                        PlatonEmptyState(message: "This drink no longer exists.", systemImage: "drop")
-                            .platonSheetTopChrome(title: "Edit drink")
-                    }
-                case .renameEntry(let id):
-                    // Rename ONE logged entry (Patch 99): the
-                    // entry-only rename for catalog drinks. The
-                    // write runs HERE, in the surviving root
-                    // view (Patch 91.17) — the form only
-                    // collects the name. Patch 206 (W3-6): NO
-                    // favorite migration here — the definition
-                    // is untouched, so the star stays on the
-                    // original drink; only a definition rename
-                    // (`.editDrink` above) migrates it. The
-                    // covered detail page reads the entry's live
-                    // name, so it refreshes without rebuilding
-                    // and the typed amount/unit draft survives.
-                    if let entry = allEntries.first(where: { $0.persistentModelID == id }) {
-                        RenameDrinkEntryPage(currentName: entry.drinkName) { newName in
-                            guard !path.isEmpty else { return }
-                            let oldName = entry.drinkName
-                            if newName != oldName {
-                                entry.drinkName = newName
-                                // Patch 295: stay on the rename
-                                // page when the save fails —
-                                // popping anyway lost the typed
-                                // name behind the alert.
-                                guard modelContext.platonSaveChecked() else { return }
-                            }
-                            path.removeLast()
-                        }
-                    } else {
-                        PlatonEmptyState(message: "This drink entry no longer exists.", systemImage: "drop")
-                            .platonSheetTopChrome(title: "Rename drink")
-                    }
-                }
+                hydrationDestination(page, snap: snap)
             }
             // Patch 93.3: hide the floating tab bar on any
             // pushed page — the path signal, reported to
@@ -1431,6 +896,567 @@ struct HydrationView: View {
         }
         .onDisappear {
             showingGoalDialog = false
+        }
+    }
+
+    // Patch 548: destination switch extracted from `body`
+    // for the same type-check split; destinations identical.
+    @ViewBuilder
+    private func hydrationDestination(_ page: HydrationPage, snap: DaySnapshot) -> some View {
+        switch page {
+        case .beverages(let date):
+            // Titles live in each page's `.sheet-top` row
+            // (Patch 67, D-39) — no `.platonPageTitle` here:
+            // the system navigation bar is hidden on these
+            // pushed pages.
+            BeverageSearchView(
+                date: date,
+                onCreateCustomDrink: { path.append(.newDrink(date: date)) },
+                onOpenDrink: { name, oz, isCustom, category, brand in
+                    path.append(.logDrink(name: name, defaultOz: oz, isCustom: isCustom, date: date, category: category, brand: brand))
+                }
+            )
+        case .logDrink(let name, let oz, let isCustom, let date, let category, let brand):
+            BeverageDetailPage(
+                drinkName: name,
+                defaultOz: oz,
+                isCustom: isCustom,
+                date: date,
+                goalOz: snap.goalOz,
+                category: category,
+                brand: brand,
+                // Patch 323: expand Drinks on return so
+                // the drink just logged is visible.
+                onLogged: {
+                    drinksExpanded = true
+                    path.removeAll()
+                },
+                onEditDrink: { id in path.append(.editDrink(id)) }
+            )
+        case .editEntry(let id):
+            if let entry = allEntries.first(where: { $0.persistentModelID == id }) {
+                // Patch 93.4: pass the catalogue category
+                // ONLY when every bundled row sharing the
+                // name agrees on it — 59 names span
+                // several categories, and the first
+                // name-match could label the entry with a
+                // category it never came from. No
+                // agreement (or no match) means no
+                // subtitle, never a possibly-wrong one.
+                // Patch 238: from the off-main snapshot;
+                // empty until it lands (no subtitle,
+                // never a guessed one), then the same
+                // agreement rule as before.
+                let entryRows = drinkCatalogue?.rows.filter { $0.name == entry.drinkName } ?? []
+                let entryCategories = entryRows.map(\.category)
+                let entryCategory = Set(entryCategories).count == 1 ? entryCategories.first ?? nil : nil
+                // Patch 206 (W3-8): same agreement rule
+                // for the brand, so the edit page can
+                // show "Brand · Category" like the
+                // picker row did — never a guessed one.
+                let entryBrands = entryRows.map(\.brand)
+                let entryBrand = Set(entryBrands).count == 1 ? entryBrands.first ?? nil : nil
+                BeverageDetailPage(
+                    drinkName: entry.drinkName,
+                    defaultOz: entry.amountOz,
+                    isCustom: entry.isCustomDrink,
+                    date: entry.date,
+                    goalOz: snap.goalOz,
+                    category: entryCategory,
+                    brand: entryBrand,
+                    entry: entry,
+                    onEditDrink: { id in path.append(.editDrink(id)) },
+                    onRenameEntry: { id in path.append(.renameEntry(id)) }
+                )
+            } else {
+                // The entry was deleted while this page was
+                // in the stack: say so instead of showing a
+                // stale editor for a missing entry.
+                PlatonEmptyState(message: "This drink entry no longer exists.", systemImage: "drop")
+                    .platonSheetTopChrome(title: "Edit drink")
+            }
+        case .newDrink(let date):
+            // Post-create navigation (Patch 76, H-32):
+            // creating a drink opens its detail page —
+            // the reference `createDrink` closes create
+            // and calls `openDrinkDetail(bev)`. The top
+            // of the path is replaced (the create page
+            // itself), so Back returns to the picker.
+            NewDrinkPage(onCreated: { name, amountOz in
+                guard !path.isEmpty else { return }
+                path[path.count - 1] = .logDrink(name: name, defaultOz: amountOz, isCustom: true, date: date, category: nil, brand: nil)
+            })
+        case .editDrink(let id):
+            // Edit a custom-drink definition (Patch 91.2):
+            // the form reuses NewDrinkPage in edit mode.
+            // Resolved here, like `.editEntry` above.
+            if let drink = customDrinks.first(where: { $0.persistentModelID == id }) {
+                NewDrinkPage(editingDrink: drink, onSaved: { oldName, name, amountOz in
+                    guard !path.isEmpty else { return }
+                    // Patch 295 (save-failure class):
+                    // the logged-entry rename below
+                    // runs BEFORE the pop/migration,
+                    // and a failed save keeps this
+                    // edit page open (draft intact,
+                    // alert visible) instead of
+                    // popping and leaving the entry
+                    // under its old name with only a
+                    // behind-the-stack alert. A retry
+                    // re-runs the whole handler.
+                    if path.count >= 2, case .editEntry(let entryID) = path[path.count - 2],
+                       let entry = allEntries.first(where: { $0.persistentModelID == entryID }),
+                       entry.drinkName != name {
+                        entry.drinkName = name
+                        guard modelContext.platonSaveChecked() else { return }
+                    }
+                    // Favorite migration, AUTHORITATIVE
+                    // site (Patch 91.17): the edit form
+                    // reports the pre-mutation old name
+                    // alongside the new one, and the
+                    // migration runs HERE, in this
+                    // surviving root view, BEFORE the pop
+                    // — in both modes identically. The
+                    // 91.16 claim that the in-form write
+                    // "covers renames launched from BOTH
+                    // modes" was DISPROVED by the phone
+                    // (Dec 2, 2026): renaming via the
+                    // logged-entry flow lost the star
+                    // while the add-drink flow kept it,
+                    // although both run the same edit
+                    // branch. The only code-level
+                    // difference between the modes is the
+                    // post-save refresh: log mode REBUILDS
+                    // the detail page (fresh store read),
+                    // edit-entry mode keeps the covered
+                    // page alive and relies on it
+                    // observing the store change made from
+                    // the about-to-be-popped edit page.
+                    // The exact framework-level propagation
+                    // failure cannot be proven from static
+                    // code; what CAN be proven is that a
+                    // write issued here, by the view that
+                    // owns the stack and survives the pop,
+                    // reaches every observer in both modes.
+                    // The form's own write stays as the
+                    // fallback (and for non-stack callers);
+                    // a second run is a no-op.
+                    favoriteNamesJSON = encodeFavoriteDrinkNames(migrateFavoriteDrinkName(decodeFavoriteDrinkNames(favoriteNamesJSON), from: oldName, to: name))
+                    path.removeLast()
+                    // Refresh the detail page beneath (log
+                    // mode only): the detail holds the name
+                    // and amount as primitives, so a rename
+                    // would otherwise leave it stale. The
+                    // replacement rebuilds it with fresh
+                    // values (fresh @State, amount
+                    // prefilled from the new default).
+                    if let top = path.last, case .logDrink(_, _, let isCustom, let date, let category, let brand) = top, isCustom {
+                        path[path.count - 1] = .logDrink(name: name, defaultOz: amountOz, isCustom: true, date: date, category: category, brand: brand)
+                    }
+                    // Patch 91.16 entry rename: moved above the pop (Patch 295), now guarded.
+                })
+            } else {
+                // The drink was deleted while this page was
+                // in the stack: say so instead of showing a
+                // stale editor for a missing definition.
+                PlatonEmptyState(message: "This drink no longer exists.", systemImage: "drop")
+                    .platonSheetTopChrome(title: "Edit drink")
+            }
+        case .renameEntry(let id):
+            // Rename ONE logged entry (Patch 99): the
+            // entry-only rename for catalog drinks. The
+            // write runs HERE, in the surviving root
+            // view (Patch 91.17) — the form only
+            // collects the name. Patch 206 (W3-6): NO
+            // favorite migration here — the definition
+            // is untouched, so the star stays on the
+            // original drink; only a definition rename
+            // (`.editDrink` above) migrates it. The
+            // covered detail page reads the entry's live
+            // name, so it refreshes without rebuilding
+            // and the typed amount/unit draft survives.
+            if let entry = allEntries.first(where: { $0.persistentModelID == id }) {
+                RenameDrinkEntryPage(currentName: entry.drinkName) { newName in
+                    guard !path.isEmpty else { return }
+                    let oldName = entry.drinkName
+                    if newName != oldName {
+                        entry.drinkName = newName
+                        // Patch 295: stay on the rename
+                        // page when the save fails —
+                        // popping anyway lost the typed
+                        // name behind the alert.
+                        guard modelContext.platonSaveChecked() else { return }
+                    }
+                    path.removeLast()
+                }
+            } else {
+                PlatonEmptyState(message: "This drink entry no longer exists.", systemImage: "drop")
+                    .platonSheetTopChrome(title: "Rename drink")
+            }
+        }
+    }
+
+    // Patch 548: hero + drinks cards extracted from `body`
+    // so each type-checks as its own expression (the giant
+    // body timed out the compiler). Layout, gating, and
+    // state reads are identical; only the split is new.
+    private func heroCard(_ snap: DaySnapshot) -> some View {
+        // Hero wrapper (Patch 76, H-09): the swipe
+        // gesture lives on this wrapper too — pager +
+        // hero only — so a swipe starting on a
+        // logged-drink row belongs to the row, as in
+        // the reference (touch handlers exempt
+        // `.food` rows). Split from the pager wrapper
+        // in Patch 93.4 so the pill can sit between
+        // them; the gesture covers both wrappers.
+        VStack(alignment: .leading, spacing: PlatonLayout.gap) {
+            // Hero bar vs goal (reference layout): header row
+            // with the day label + goal pill, huge total,
+            // goal subline, bar, axis labels. Gaps are the
+            // code's
+        // (Patch 58): header→hero 12 (`.card-head`
+        // margin-bottom), hero→subline 6 (`.unit`
+        // margin-top), subline→bar 16 (`.hyd-bar`
+        // margin-top), bar→scale 8 (`.hyd-scale`
+        // margin-top) — hence spacing 0 plus explicit
+        // top paddings, not a uniform VStack spacing.
+        // Patch 484 (mockup A): same hero height as
+        // Nutrition (`tabHeroCardHeight`), so Drinks
+        // starts where Meals starts and flipping
+        // tabs does not jump. This card measured
+        // 261.3pt against Nutrition's 250.3pt on his
+        // phone; the ring below now fits the
+        // shorter card instead of stretching it.
+        PlatonCard(minHeight: PlatonLayout.tabHeroCardHeight) {
+            VStack(alignment: .leading, spacing: 0) {
+                // Patch 300: back-to-today lives
+                // inside the hero (trailing, above
+                // the day/goal row) — it used to
+                // be a row between pager and hero,
+                // which pushed the hero down on
+                // off-today days. The card's top
+                // edge now never moves.
+                if !isToday {
+                    HStack {
+                        Spacer()
+                        PlatonBackToTodayButton { selectedDate = Date() }
+                    }
+                    .padding(.bottom, PlatonLayout.gapRow)
+                }
+                HStack {
+                    Text(relativeDayLabel)
+                        .font(.system(size: PlatonType.body, weight: .bold))
+                        .tracking(PlatonType.trackingSection)
+                        .foregroundStyle(PlatonColor.text)
+                    Spacer()
+                    // Reference form (Patch 45): a LIGHT
+                    // pill with blue text — not the solid
+                    // blue pill this was. Opens the goal
+                    // dialog (an overlay, not a push).
+                    Button {
+                        // Patch 295: no profile used to
+                        // make this pill silently dead.
+                        // Create the singleton (as
+                        // MainTabView does at launch)
+                        // and open the editor.
+                        if profile == nil {
+                            _ = ensureProfile(in: modelContext, existing: profiles)
+                        }
+                        showingGoalDialog = true
+                    } label: {
+                        // Patch 206 (F228, W3-11): the
+                        // shared chip (same caption-bold
+                        // 9/4 capsule, link-soft fill)
+                        // inside a 44pt hit target; the
+                        // visual chip is smaller than
+                        // the old 32pt pill — veto-flagged.
+                        PlatonChip(text: "Goal \(snap.goalOz.cleanNumber) oz/day · Edit", color: PlatonColor.accent, background: PlatonColor.linkSoft)
+                            .frame(minHeight: 44)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(PlatonPressOpacityStyle())
+                }
+                // Patch 485 (mockup A, his pick):
+                // a water bottle that fills up
+                // replaces the Patch 481/484 ring.
+                // Patch 489: bottle dead center,
+                // stats either side (total left,
+                // oz to go + % of goal right). Same hero
+                // area height, so the card still
+                // matches Nutrition and Drinks
+                // still starts where Meals starts.
+                // Aqua under goal, volt at goal,
+                // same fill rule as the ring.
+                // Patch 485.1: extracted so the huge body
+                // type-checks (line 718 timeout).
+                hydrationBottleStats(snap)
+            }
+        }
+        }
+        .frame(maxWidth: .infinity)
+        .simultaneousGesture(daySwipeGesture)
+    }
+
+    private func drinksCard(_ snap: DaySnapshot) -> some View {
+        // Drinks log, collapsed by default. Header row
+        // (reference form): "Drinks" + count + chevron
+        // toggles the list; the white circle "+" beside
+        // it is an OVERLAY button (not nested in the
+        // toggle label) opening the same Add Beverage
+        // page the old full-width button opened.
+        // Gaps are the code's (Patch 58):
+        // `.hyd-drinks-head` gap 8px, toggle gap 8px,
+        // header margin-bottom 0, rows gap 9px
+        // (`.swipe + .swipe`), footer margin-top 14px
+        // (inline style) — hence spacing 0 plus
+        // explicit gaps, not a uniform VStack spacing.
+        PlatonCard {
+            VStack(alignment: .leading, spacing: 0) {
+                // Patch 110.1 (F48): the whole pill toggles. The toggle
+                // Button's label spans the full header row and the "+"
+                // lives in an overlay above it, so every tap on the pill
+                // toggles except taps on the "+" circle itself.
+                Button {
+                    withAnimation(PlatonMotion.spring) { drinksExpanded.toggle() }
+                } label: {
+                    // Patch 307: title/chevron nudged
+                    // 2pt in from the card edge (the
+                    // "+" moves 2pt in from its edge
+                    // below), and the row is explicitly
+                    // centre-aligned top-to-bottom.
+                    HStack(alignment: .center, spacing: PlatonLayout.gapRow) {
+                        Text("Drinks")
+                            .font(.system(size: PlatonType.body, weight: .bold))
+                            .tracking(PlatonType.trackingSection)
+                            .foregroundStyle(PlatonColor.text)
+                        Image(systemName: "chevron.down")
+                            .rotationEffect(.degrees(drinksExpanded ? 180 : 0))
+                            .font(.system(size: PlatonLayout.glyphChevron, weight: .medium))
+                            .foregroundStyle(PlatonColor.faint)
+                        Spacer()
+                        // Patch 110.1: clear spacer reserving the "+" circle's
+                        // space, so the label layout is unchanged now the "+"
+                        // lives in the overlay below.
+                        Color.clear
+                            .frame(width: PlatonLayout.iconButtonSize, height: PlatonLayout.iconButtonSize)
+                    }
+                    .padding(.leading, 2)
+                    .frame(maxWidth: .infinity, minHeight: PlatonLayout.iconButtonSize, alignment: .leading)
+                    // Patch 110.2 (F48): hit shape INSIDE the label — the
+                    // Button-level contentShape did not make the Spacer gap
+                    // tappable on the phone; the label itself must hit-test
+                    // as one full rectangle.
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(PlatonPressOpacityStyle())
+                // Patch 307: no extra top inset.
+                // The card's own vertical padding
+                // (cardPadV) is now the space above
+                // the header and, collapsed, below
+                // it too; expanded, the rows' top
+                // padding matches cardPadV — so the
+                // header sits centred top-to-bottom
+                // in both states instead of low.
+                .contentShape(Rectangle())
+                .overlay(alignment: .topTrailing) {
+                    HStack(spacing: PlatonLayout.gapRow) {
+                        // Patch 540: Select/Done sits
+                        // left of the + (hidden on an
+                        // empty day). The + keeps its
+                        // exact spot via the offset
+                        // on the whole row below.
+                        if selectionMode || !snap.entries.isEmpty {
+                            Button(selectionMode ? "Done" : "Select") {
+                                if selectionMode {
+                                    endSelection()
+                                } else {
+                                    drinksExpanded = true
+                                    selectedEntryIDs = []
+                                    withAnimation(PlatonMotion.spring) {
+                                        selectionMode = true
+                                    }
+                                }
+                            }
+                            .font(.system(size: PlatonType.body, weight: .semibold))
+                            .foregroundStyle(PlatonColor.accent)
+                            .frame(minHeight: PlatonLayout.hitTarget)
+                            .contentShape(Rectangle())
+                            .buttonStyle(PlatonPressOpacityStyle())
+                            .accessibilityLabel(selectionMode ? "Done selecting" : "Select drinks")
+                            .disabled(reorderDraft != nil)
+                        }
+                    Button { path.append(.beverages(date: selectedDate)) } label: {
+                        ZStack {
+                            Circle()
+                                .fill(PlatonColor.surfaceSecondary)
+                                .frame(width: PlatonLayout.iconButtonSize, height: PlatonLayout.iconButtonSize)
+                                .overlay(Circle().stroke(PlatonColor.glassLine, lineWidth: 1))
+                            Image(systemName: "plus")
+                                // 19pt glyph (Patch 91.9): the reference
+                                // `.hyd-add-btn` SVG is 19×19 (L3433);
+                                // the old 16pt body glyph read smaller
+                                // than the meal `+` glyph in the same
+                                // 36pt circle.
+                                .font(.system(size: PlatonLayout.glyphIconButton, weight: .semibold))
+                                .foregroundStyle(PlatonColor.accent)
+                        }
+                        // Patch 206 (W3-11): 44pt hit
+                        // target around the smaller
+                        // circle. Patch 293.2: the hit
+                        // frame is offset by half the
+                        // size difference on both axes
+                        // (below) so the CIRCLE — not
+                        // the hit frame — sits exactly
+                        // over the spacer reserved in
+                        // the header label: flush with
+                        // the rows' trailing edge and
+                        // centred on the "Drinks" title.
+                        // The old fixed 4pt top inset
+                        // assumed a 36pt circle; after
+                        // the 293 scale-down (30pt) it
+                        // left the circle 7pt in from
+                        // the edge and 3pt low.
+                        .frame(width: PlatonLayout.hitTarget, height: PlatonLayout.hitTarget)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(PlatonPressOpacityStyle())
+                    // Patch 540: adding mid-selection
+                    // would change the list under
+                    // the checks.
+                    .disabled(selectionMode || reorderDraft != nil)
+                    .opacity(selectionMode || reorderDraft != nil ? 0.35 : 1)
+                    .accessibilityLabel("Add a drink")
+                    }
+                    // Patch 307: circle top aligns with the
+                    // header row top, and the circle
+                    // sits 2pt in from the trailing
+                    // edge (was flush with the rows).
+                    .offset(x: (PlatonLayout.hitTarget - PlatonLayout.iconButtonSize) / 2 - 2,
+                            y: -(PlatonLayout.hitTarget - PlatonLayout.iconButtonSize) / 2)
+                }
+
+                drinksList(snap)
+            }
+        }
+    }
+
+    // Patch 548: expanded drinks list extracted from
+    // drinksCard for the same type-check split; identical.
+    @ViewBuilder
+    private func drinksList(_ snap: DaySnapshot) -> some View {
+        if drinksExpanded {
+            if snap.entries.isEmpty {
+                // Reference empty state (Patch 45,
+                // Patch 76 H-11): ONE paragraph
+                // with a line break
+                // (`.drink-empty-note`, v.126
+                // L1156: 14px, line-height 1.5 →
+                // 21pt line boxes). The 4pt line
+                // spacing is the addition over
+                // SwiftUI's default leading that
+                // lands the 21pt inter-line
+                // rhythm (see SH-09's deferred
+                // convention note for the
+                // ±estimation caveat).
+                // Patch 100 Delta 3 (beauty #11):
+                // avatar empty state; the title
+                // carries the "no drinks" line and
+                // the message keeps the + action
+                // direction. The + button lives in
+                // the log header above — no new
+                // destination is invented. The
+                // component's own padding replaces
+                // the note's 20/8/10 padding.
+                PlatonEmptyState(icon: "philosopher", title: "No drinks yet", message: "Tap + to add your first beverage.")
+            } else {
+                // Header-to-first-row gap (Patch
+                // 91.11, user-directed): the
+                // reference sets
+                // `.hyd-drinks-head` margin-bottom
+                // 0 (v.126 L1520) and the native
+                // code matched it, so the "+"
+                // circle's lower quadrant crowded
+                // the first pill's corner arc. 9pt
+                // is the reference inter-row value
+                // (`.swipe + .swipe`, L975) — the
+                // first row now sits one row-gap
+                // below the header, like every row
+                // below its predecessor. The "+"
+                // button, its 91.8 inset, and the
+                // header are untouched; the empty
+                // note keeps its own 20pt top
+                // padding. Deliberate deviation
+                // from the reference geometry.
+                // Patch 364 (ghost sweep):
+                // plain VStack — lazy recycling
+                // overlapped rows while
+                // scrolling (Patch 344/363).
+                if reorderDraft != nil {
+                    // Patch 545: drag rows in
+                    // place, same shared list
+                    // as exercises (543).
+                    ExerciseReorderDragList(
+                        order: Binding(
+                            get: { reorderDraft ?? [] },
+                            set: { reorderDraft = $0 }),
+                        linked: .constant(
+                            [Bool](repeating: false, count: snap.entries.count)),
+                        rows: snap.entries.map { entry in
+                            ExerciseReorderDraftRow(
+                                id: UUID(),
+                                title: entry.drinkName,
+                                subtitle: entry.date.formatted(date: .omitted, time: .shortened),
+                                trailingText: "\(hydrationOzDisplayText(entry.amountOz)) oz")
+                        }
+                    )
+                    .padding(.top, PlatonLayout.cardPadV)
+                } else {
+                VStack(spacing: PlatonLayout.gapRow) {
+                    ForEach(snap.entries) { entry in
+                        HydrationRow(
+                            entry: entry,
+                            isSelecting: selectionMode,
+                            isSelected: selectedEntryIDs.contains(entry.persistentModelID),
+                            onToggleSelect: { toggleSelection(entry) },
+                            onTap: {
+                                path.append(.editEntry(entry.persistentModelID))
+                            },
+                            onRequestDelete: {
+                                deleteDrinkEntry(entry)
+                            }
+                        )
+                        // Patch 545: press and
+                        // hold only — no menu.
+                        // Simultaneous so tap
+                        // and swipe still work;
+                        // only a held press
+                        // enters reorder.
+                        .simultaneousGesture(
+                            LongPressGesture(minimumDuration: 0.45)
+                                .onEnded { _ in beginReorder() }
+                        )
+                        .platonTipAnchor(
+                            entryReorderTip,
+                            isActive: !selectionMode
+                                && snap.entries.count > 1
+                                && entry.persistentModelID == snap.entries.first?.persistentModelID,
+                            arrowEdge: .top
+                        ) {
+                            entryReorderTip.invalidate(reason: .actionPerformed)
+                        }
+                    }
+                }
+                }
+                // Patch 307: matches cardPadV
+                // above the header, centring it.
+                .padding(.top, PlatonLayout.cardPadV)
+            }
+            // Reference count line (Patch 45): at
+            // the BOTTOM of the expanded card, not
+            // in the header.
+            Text(snap.entries.count == 1 ? "1 drink logged" : "\(snap.entries.count) drinks logged")
+                .font(.system(size: PlatonType.sub, weight: .medium))
+                .foregroundStyle(PlatonColor.muted)
+                .padding(.top, 11)
         }
     }
 

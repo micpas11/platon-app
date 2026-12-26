@@ -499,148 +499,10 @@ struct WorkoutView: View {
                         mesocycleBlock(profile: profile)
                     }
 
-                    if scheduleReorderDraft == nil, activeProgram == nil {
-                        // Patch 206 (F165): the shared `PlatonCard`
-                        // (was the bespoke `.pgm-setup` surface).
-                        // Title title3 bold; subtitle sub medium
-                        // muted; the 4pt stack spacing is the
-                        // title/subtitle gap. No bottom margin
-                        // added: the parent stack's gap already
-                        // provides the separation.
-                        PlatonCard {
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text("No workout program yet")
-                                .font(.system(size: PlatonType.title3, weight: .bold))
-                                .tracking(PlatonType.trackingRow)
-                            Text(programs.isEmpty
-                                ? "Your week is built from a program you create — answer a few questions and the app builds your training days around your schedule, your equipment and any injuries. Until then, every day is a rest day."
-                                : "You have saved programs, but none is active — this week has no plan until one is. Activate a saved program, or build a new one.")
-                                .font(.system(size: PlatonType.sub, weight: .medium))
-                                .foregroundStyle(PlatonColor.muted)
-                                .lineSpacing(3)
-                            Button("Set up your program") { showProgramWizard = true }
-                                .platonPrimary()
-                                .padding(.top, 10)
-                            if !programs.isEmpty {
-                                // Patch 206 (F166): the shared
-                                // secondary geometry (was a ~76pt
-                                // bespoke ghost button).
-                                Button("See all programs") { showPrograms = true }
-                                    .platonSecondary()
-                                    .padding(.top, 6)
-                            }
-                        }
-                        }
-                    }
-                    if weekPlans.isEmpty {
-                        // Patch 100 Delta 3 (beauty #11): avatar
-                        // form. The program-setup card above is
-                        // the existing action for the no-program
-                        // case — no destination invented here.
-                        PlatonEmptyState(icon: "philosopher", title: "No workouts this week", message: "No workouts scheduled this week.")
-                    } else {
-                        // Patch 419 (speed 6): bucket the week's
-                        // sessions/activities once per render —
-                        // each day row used to rescan the full
-                        // history three times (21 scans).
-                        let scheduleData = scheduleDayData
-                        // Patch 447: PR counts for the week's
-                        // completed days, one history pass for
-                        // the whole schedule (Patch 264's
-                        // counter), so each Complete card can
-                        // carry its trophy count again.
-                        let weekPRCounts = weekPRCounts(
-                            sessions: scheduleData.values.flatMap(\.sessions),
-                            allSessions: sessions)
-                        if scheduleReorderDraft != nil {
-                            // Patch 529 (mockup B): the Schedule
-                            // itself becomes the drag list —
-                            // same rows as the drag page,
-                            // floating Done below commits.
-                            Text("Drag a workout onto the day you want it. This week only.")
-                                .font(.system(size: PlatonType.sub, weight: .medium))
-                                .foregroundStyle(PlatonColor.muted)
-                            ReorderDragList(
-                                plans: Binding(
-                                    get: { scheduleReorderDraft ?? weekPlans },
-                                    set: { scheduleReorderDraft = $0 }
-                                ),
-                                statusText: { plan in
-                                    reorderStatusText(for: plan, data: scheduleData[plan.date.dayStart])
-                                }
-                            )
-                        } else {
-                            // Patch 530: the one-time reorder
-                            // tip anchors to the first workout
-                            // day card (mockup: arrow up into
-                            // the card, tip below it). All-rest
-                            // weeks anchor nowhere, so the tip
-                            // waits for a real schedule. The
-                            // popover floats — no layout, scroll
-                            // or long-press change; entering
-                            // reorder swaps these rows for the
-                            // drag list, which removes the
-                            // anchor and hides the tip.
-                            let tipAnchorID = weekPlans.first(where: { !$0.isRest })?.id
-                            ForEach(weekPlans) { plan in
-                                let dayData = scheduleData[plan.date.dayStart]
-                                if plan.id == tipAnchorID {
-                                    dayRow(plan, data: dayData, prCounts: weekPRCounts)
-                                        .popoverTip(scheduleReorderTip, arrowEdge: .top) { _ in
-                                            // "Got it" — learned;
-                                            // never show again.
-                                            scheduleReorderTip.invalidate(reason: .actionPerformed)
-                                        }
-                                } else {
-                                    dayRow(plan, data: dayData, prCounts: weekPRCounts)
-                                }
-                            }
-                        }
-                    }
+                    scheduleSetupCard
+                    scheduleWeekList
 
-                    if scheduleReorderDraft == nil {
-                    // Reference bottom card (Patch 41): the SAME
-                    // exercise-library destination as the old plain
-                    // button, with the count computed from the
-                    // bundle — never hard-coded.
-                    Button {
-                        showLibrary = true
-                    } label: {
-                        // Patch 206 (F165/F235): the shared
-                        // row-density card, standard icon
-                        // tile, faint chevron glyph.
-                        PlatonCard(density: .row, minHeight: PlatonLayout.rowCardHeight) {
-                            HStack(spacing: PlatonLayout.gap) {
-                                ZStack {
-                                    RoundedRectangle(cornerRadius: PlatonLayout.radiusM, style: .continuous)
-                                        .fill(PlatonColor.linkSoft)
-                                        .frame(width: PlatonLayout.tileStandard, height: PlatonLayout.tileStandard)
-                                        .overlay(
-                                            RoundedRectangle(cornerRadius: PlatonLayout.radiusM, style: .continuous)
-                                                .stroke(PlatonColor.glassLine, lineWidth: 1)
-                                        )
-                                    Image(systemName: "book.fill")
-                                        .font(.system(size: PlatonLayout.tileStandardGlyph))
-                                        .foregroundStyle(PlatonColor.accent)
-                                }
-                                VStack(alignment: .leading, spacing: 1) {
-                                    Text("Exercise Library")
-                                        .font(.system(size: PlatonType.body, weight: .bold))
-                                        .tracking(PlatonType.trackingRow)
-                                        .foregroundStyle(PlatonColor.text)
-                                    Text("\(ExerciseLibrary.count) exercises · form guides & history")
-                                        .font(.system(size: PlatonType.sub, weight: .medium))
-                                        .foregroundStyle(PlatonColor.muted)
-                                }
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                                Image(systemName: "chevron.right")
-                                    .font(.system(size: PlatonLayout.glyphChevron))
-                                    .foregroundStyle(PlatonColor.faint)
-                            }
-                        }
-                    }
-                    }
-                    .buttonStyle(PlatonPressOpacityStyle())
+                    scheduleLibraryButton
                 }
                 .padding(PlatonLayout.margin)
                 // Patch 209 (user video, Dec 13, 2026): the
@@ -1012,79 +874,7 @@ struct WorkoutView: View {
             // snapshots); the session is re-derived from the
             // live `@Query` the same way.
             .navigationDestination(isPresented: previewDestinationBinding) {
-                if let date = previewDate,
-                   let plan = weekPlans.first(where: { $0.date.isSameDay(as: date) }) {
-                    WorkoutPreviewView(
-                        plan: plan,
-                        session: session(for: date, id: previewSessionID),
-                        onStart: { startWorkoutFromPreview(date: date, sessionID: previewSessionID) },
-                        onEdit: {
-                            if let dayPlan = weekPlans.first(where: { $0.date.isSameDay(as: date) }) {
-                                openDayEditor(for: dayPlan)
-                            }
-                        },
-                        onOpenLibrary: { showLibrary = true },
-                        // Patch 99.6: kebab-menu actions — mutate
-                        // the live week plan and persist, so the
-                        // preview re-derives from the new state.
-                        onRemovePlanExercise: { index in
-                            removePlanExercise(at: index, date: date)
-                        },
-                        onSwapPlanExercise: { index, replacement in
-                            swapPlanExercise(at: index, with: replacement, date: date)
-                        },
-                        onEditPlanSets: { index, sets, lower, upper in
-                            editPlanSets(at: index, sets: sets, lower: lower, upper: upper, date: date)
-                        },
-                        onGroupPlanSuperset: { source, partner in
-                            groupPlanSuperset(source: source, partner: partner, date: date)
-                        },
-                        onUngroupPlanExercise: { index in
-                            ungroupPlanExercise(at: index, date: date)
-                        },
-                        // Patch 99.10: session-row menu actions
-                        // — mutate the recorded session and
-                        // persist, so the preview re-derives.
-                        onRemoveSessionExercise: { index in
-                            removeSessionExercise(at: index, date: date, sessionID: previewSessionID)
-                        },
-                        onSwapSessionExercise: { index, replacement in
-                            swapSessionExercise(at: index, with: replacement, date: date, sessionID: previewSessionID)
-                        },
-                        onEditSessionSets: { index, sets, reps in
-                            editSessionSets(at: index, sets: sets, reps: reps, date: date, sessionID: previewSessionID)
-                        },
-                        onGroupSessionSuperset: { source, partner in
-                            groupSessionSuperset(source: source, partner: partner, date: date, sessionID: previewSessionID)
-                        },
-                        onUngroupSessionExercise: { index in
-                            ungroupSessionExercise(at: index, date: date, sessionID: previewSessionID)
-                        },
-                        // Patch 99.11: the `+` picker — adds to
-                        // this day only, never the template.
-                        onAddDayExercise: { entry in
-                            addDayExercise(entry, date: date)
-                        },
-                        // Patch 269: accessibility step reorder
-                        // (plan rows move the plan, recorded
-                        // rows move the recorded session).
-                        // Patch 543: the drag page / long-press
-                        // draft commits a whole permutation
-                        // through the same checked saves.
-                        onStepPlanExercise: { index, direction in
-                            stepPlanExercise(at: index, direction: direction, date: date)
-                        },
-                        onStepSessionExercise: { index, direction in
-                            stepSessionExercise(at: index, direction: direction, date: date, sessionID: previewSessionID)
-                        },
-                        onCommitPlanReorder: { order, linked in
-                            applyPlanReorder((order: order, linked: linked), date: date)
-                        },
-                        onCommitSessionReorder: { order, linked in
-                            applySessionReorder((order: order, linked: linked), date: date, sessionID: previewSessionID)
-                        }
-                    )
-                }
+                schedulePreviewDestination
             }
             .onChange(of: previewDate) { _, newValue in
                 // Patch 147 (F-30 / P-05 residual): returning
@@ -1218,83 +1008,329 @@ struct WorkoutView: View {
             // the old snapshot (the Finish/trash/183.2 idiom)
             // before opening the pending workout.
             .overlay {
-                if showOverwriteWarning, let pending = pendingOverwriteWorkout, let snapshot = inProgressSnapshot {
-                    PlatonPopDialog(
-                        title: "Unfinished workout saved",
-                        subtitle: "\(snapshot.workoutName) · \(snapshot.date.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day())). Starting this workout will replace it.",
-                        onClose: { pendingOverwriteWorkout = nil; showOverwriteWarning = false }
-                    ) {
-                        VStack(alignment: .leading, spacing: 0) {
-                            Button("Resume saved workout") {
-                                showOverwriteWarning = false
-                                pendingOverwriteWorkout = nil
-                                resumeInProgressWorkout(snapshot)
-                            }
-                                .font(.system(size: PlatonType.sub, weight: .semibold))
-                                .foregroundStyle(PlatonColor.text)
-                                .padding(PlatonLayout.dialogButtonPad)
-                                .frame(maxWidth: .infinity, minHeight: 44)
-                                .overlay(RoundedRectangle(cornerRadius: PlatonLayout.radiusM, style: .continuous).stroke(PlatonColor.line, lineWidth: 1))
-                                .padding(.top, 11)
-                            Button("Discard & start this workout") {
-                                showOverwriteWarning = false
-                                pendingOverwriteWorkout = nil
-                                liveResumeSnapshot = nil
-                                inProgressWorkoutJSON = ""
-                                liveWorkoutName = pending.name
-                                liveWorkoutDate = pending.date
-                                liveWorkoutTemplate = pending.template
-                                liveIsAccessory = pending.isAccessory
-                                liveProgramWeekday = pending.programWeekday
-                                liveSuppressSaveScope = pending.suppressSaveScope
-                                showLiveWorkout = true
-                            }
-                            .platonPopStart()
-                            .padding(.top, 11)
-                            Button("Cancel") { pendingOverwriteWorkout = nil; showOverwriteWarning = false }
-                                .font(.system(size: PlatonType.sub, weight: .semibold))
-                                .foregroundStyle(PlatonColor.text)
-                                .padding(PlatonLayout.dialogButtonPad)
-                                .frame(maxWidth: .infinity, minHeight: 44)
-                                .overlay(RoundedRectangle(cornerRadius: PlatonLayout.radiusM, style: .continuous).stroke(PlatonColor.line, lineWidth: 1))
-                                .padding(.top, 11)
-                        }
-                    }
-                }
+                scheduleOverwriteDialog
             }
             // Patch 264: Delete Workout confirmation, naming the
             // day. The menu row only stages `pendingDeletePlan`;
             // the destructive `deleteWorkout` runs from here.
             .overlay {
-                if let plan = pendingDeletePlan {
-                    let dayName = plan.date.formatted(.dateTime.weekday(.wide).month(.abbreviated).day())
-                    let workoutLabel = plan.workoutName.isEmpty ? "this workout" : "\(plan.workoutName)"
-                    PlatonPopDialog(title: "Delete \(dayName)'s workout?", onClose: { pendingDeletePlan = nil }) {
-                        VStack(alignment: .leading, spacing: 0) {
-                            // Patch 295: name everything that
-                            // goes (and what stays).
-                            Text(deleteWorkoutWarning(plan: plan, dayName: dayName, workoutLabel: workoutLabel))
-                                .font(.system(size: PlatonType.body))
-                                .lineSpacing(16 * 0.55)
-                                .padding(.top, 8)
-                            Button("Delete workout") {
-                                pendingDeletePlan = nil
-                                deleteWorkout(for: plan)
+                scheduleDeleteDialog
+            }
+        }
+    }
+
+    // Patch 548: destination + dialogs extracted from
+    // `body` for the same type-check split; identical.
+    @ViewBuilder
+    private var schedulePreviewDestination: some View {
+        if let date = previewDate,
+           let plan = weekPlans.first(where: { $0.date.isSameDay(as: date) }) {
+            WorkoutPreviewView(
+                plan: plan,
+                session: session(for: date, id: previewSessionID),
+                onStart: { startWorkoutFromPreview(date: date, sessionID: previewSessionID) },
+                onEdit: {
+                    if let dayPlan = weekPlans.first(where: { $0.date.isSameDay(as: date) }) {
+                        openDayEditor(for: dayPlan)
+                    }
+                },
+                onOpenLibrary: { showLibrary = true },
+                // Patch 99.6: kebab-menu actions — mutate
+                // the live week plan and persist, so the
+                // preview re-derives from the new state.
+                onRemovePlanExercise: { index in
+                    removePlanExercise(at: index, date: date)
+                },
+                onSwapPlanExercise: { index, replacement in
+                    swapPlanExercise(at: index, with: replacement, date: date)
+                },
+                onEditPlanSets: { index, sets, lower, upper in
+                    editPlanSets(at: index, sets: sets, lower: lower, upper: upper, date: date)
+                },
+                onGroupPlanSuperset: { source, partner in
+                    groupPlanSuperset(source: source, partner: partner, date: date)
+                },
+                onUngroupPlanExercise: { index in
+                    ungroupPlanExercise(at: index, date: date)
+                },
+                // Patch 99.10: session-row menu actions
+                // — mutate the recorded session and
+                // persist, so the preview re-derives.
+                onRemoveSessionExercise: { index in
+                    removeSessionExercise(at: index, date: date, sessionID: previewSessionID)
+                },
+                onSwapSessionExercise: { index, replacement in
+                    swapSessionExercise(at: index, with: replacement, date: date, sessionID: previewSessionID)
+                },
+                onEditSessionSets: { index, sets, reps in
+                    editSessionSets(at: index, sets: sets, reps: reps, date: date, sessionID: previewSessionID)
+                },
+                onGroupSessionSuperset: { source, partner in
+                    groupSessionSuperset(source: source, partner: partner, date: date, sessionID: previewSessionID)
+                },
+                onUngroupSessionExercise: { index in
+                    ungroupSessionExercise(at: index, date: date, sessionID: previewSessionID)
+                },
+                // Patch 99.11: the `+` picker — adds to
+                // this day only, never the template.
+                onAddDayExercise: { entry in
+                    addDayExercise(entry, date: date)
+                },
+                // Patch 269: accessibility step reorder
+                // (plan rows move the plan, recorded
+                // rows move the recorded session).
+                // Patch 543: the drag page / long-press
+                // draft commits a whole permutation
+                // through the same checked saves.
+                onStepPlanExercise: { index, direction in
+                    stepPlanExercise(at: index, direction: direction, date: date)
+                },
+                onStepSessionExercise: { index, direction in
+                    stepSessionExercise(at: index, direction: direction, date: date, sessionID: previewSessionID)
+                },
+                onCommitPlanReorder: { order, linked in
+                    applyPlanReorder((order: order, linked: linked), date: date)
+                },
+                onCommitSessionReorder: { order, linked in
+                    applySessionReorder((order: order, linked: linked), date: date, sessionID: previewSessionID)
+                }
+            )
+        }
+    }
+
+    @ViewBuilder
+    private var scheduleOverwriteDialog: some View {
+        if showOverwriteWarning, let pending = pendingOverwriteWorkout, let snapshot = inProgressSnapshot {
+            PlatonPopDialog(
+                title: "Unfinished workout saved",
+                subtitle: "\(snapshot.workoutName) · \(snapshot.date.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day())). Starting this workout will replace it.",
+                onClose: { pendingOverwriteWorkout = nil; showOverwriteWarning = false }
+            ) {
+                VStack(alignment: .leading, spacing: 0) {
+                    Button("Resume saved workout") {
+                        showOverwriteWarning = false
+                        pendingOverwriteWorkout = nil
+                        resumeInProgressWorkout(snapshot)
+                    }
+                        .font(.system(size: PlatonType.sub, weight: .semibold))
+                        .foregroundStyle(PlatonColor.text)
+                        .padding(PlatonLayout.dialogButtonPad)
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                        .overlay(RoundedRectangle(cornerRadius: PlatonLayout.radiusM, style: .continuous).stroke(PlatonColor.line, lineWidth: 1))
+                        .padding(.top, 11)
+                    Button("Discard & start this workout") {
+                        showOverwriteWarning = false
+                        pendingOverwriteWorkout = nil
+                        liveResumeSnapshot = nil
+                        inProgressWorkoutJSON = ""
+                        liveWorkoutName = pending.name
+                        liveWorkoutDate = pending.date
+                        liveWorkoutTemplate = pending.template
+                        liveIsAccessory = pending.isAccessory
+                        liveProgramWeekday = pending.programWeekday
+                        liveSuppressSaveScope = pending.suppressSaveScope
+                        showLiveWorkout = true
+                    }
+                    .platonPopStart()
+                    .padding(.top, 11)
+                    Button("Cancel") { pendingOverwriteWorkout = nil; showOverwriteWarning = false }
+                        .font(.system(size: PlatonType.sub, weight: .semibold))
+                        .foregroundStyle(PlatonColor.text)
+                        .padding(PlatonLayout.dialogButtonPad)
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                        .overlay(RoundedRectangle(cornerRadius: PlatonLayout.radiusM, style: .continuous).stroke(PlatonColor.line, lineWidth: 1))
+                        .padding(.top, 11)
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var scheduleDeleteDialog: some View {
+        if let plan = pendingDeletePlan {
+            let dayName = plan.date.formatted(.dateTime.weekday(.wide).month(.abbreviated).day())
+            let workoutLabel = plan.workoutName.isEmpty ? "this workout" : "\(plan.workoutName)"
+            PlatonPopDialog(title: "Delete \(dayName)'s workout?", onClose: { pendingDeletePlan = nil }) {
+                VStack(alignment: .leading, spacing: 0) {
+                    // Patch 295: name everything that
+                    // goes (and what stays).
+                    Text(deleteWorkoutWarning(plan: plan, dayName: dayName, workoutLabel: workoutLabel))
+                        .font(.system(size: PlatonType.body))
+                        .lineSpacing(16 * 0.55)
+                        .padding(.top, 8)
+                    Button("Delete workout") {
+                        pendingDeletePlan = nil
+                        deleteWorkout(for: plan)
+                    }
+                    .platonDanger()
+                    .padding(.top, 11)
+                    Button("Cancel") { pendingDeletePlan = nil }
+                        .font(.system(size: PlatonType.sub, weight: .semibold))
+                        .foregroundStyle(PlatonColor.text)
+                        .padding(PlatonLayout.dialogButtonPad)
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                        .overlay(RoundedRectangle(cornerRadius: PlatonLayout.radiusM, style: .continuous).stroke(PlatonColor.line, lineWidth: 1))
+                        .padding(.top, 11)
+                }
+            }
+        }
+    }
+
+    // Patch 548: schedule sections extracted from `body`
+    // so each type-checks as its own expression (the giant
+    // body timed out the compiler). Layout, gating, and
+    // state reads are identical; only the split is new.
+    @ViewBuilder
+    private var scheduleSetupCard: some View {
+        if scheduleReorderDraft == nil, activeProgram == nil {
+            // Patch 206 (F165): the shared `PlatonCard`
+            // (was the bespoke `.pgm-setup` surface).
+            // Title title3 bold; subtitle sub medium
+            // muted; the 4pt stack spacing is the
+            // title/subtitle gap. No bottom margin
+            // added: the parent stack's gap already
+            // provides the separation.
+            PlatonCard {
+            VStack(alignment: .leading, spacing: 4) {
+                Text("No workout program yet")
+                    .font(.system(size: PlatonType.title3, weight: .bold))
+                    .tracking(PlatonType.trackingRow)
+                Text(programs.isEmpty
+                    ? "Your week is built from a program you create — answer a few questions and the app builds your training days around your schedule, your equipment and any injuries. Until then, every day is a rest day."
+                    : "You have saved programs, but none is active — this week has no plan until one is. Activate a saved program, or build a new one.")
+                    .font(.system(size: PlatonType.sub, weight: .medium))
+                    .foregroundStyle(PlatonColor.muted)
+                    .lineSpacing(3)
+                Button("Set up your program") { showProgramWizard = true }
+                    .platonPrimary()
+                    .padding(.top, 10)
+                if !programs.isEmpty {
+                    // Patch 206 (F166): the shared
+                    // secondary geometry (was a ~76pt
+                    // bespoke ghost button).
+                    Button("See all programs") { showPrograms = true }
+                        .platonSecondary()
+                        .padding(.top, 6)
+                }
+            }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var scheduleWeekList: some View {
+        if weekPlans.isEmpty {
+            // Patch 100 Delta 3 (beauty #11): avatar
+            // form. The program-setup card above is
+            // the existing action for the no-program
+            // case — no destination invented here.
+            PlatonEmptyState(icon: "philosopher", title: "No workouts this week", message: "No workouts scheduled this week.")
+        } else {
+            // Patch 419 (speed 6): bucket the week's
+            // sessions/activities once per render —
+            // each day row used to rescan the full
+            // history three times (21 scans).
+            let scheduleData = scheduleDayData
+            // Patch 447: PR counts for the week's
+            // completed days, one history pass for
+            // the whole schedule (Patch 264's
+            // counter), so each Complete card can
+            // carry its trophy count again.
+            let weekPRCounts = weekPRCounts(
+                sessions: scheduleData.values.flatMap(\.sessions),
+                allSessions: sessions)
+            if scheduleReorderDraft != nil {
+                // Patch 529 (mockup B): the Schedule
+                // itself becomes the drag list —
+                // same rows as the drag page,
+                // floating Done below commits.
+                Text("Drag a workout onto the day you want it. This week only.")
+                    .font(.system(size: PlatonType.sub, weight: .medium))
+                    .foregroundStyle(PlatonColor.muted)
+                ReorderDragList(
+                    plans: Binding(
+                        get: { scheduleReorderDraft ?? weekPlans },
+                        set: { scheduleReorderDraft = $0 }
+                    ),
+                    statusText: { plan in
+                        reorderStatusText(for: plan, data: scheduleData[plan.date.dayStart])
+                    }
+                )
+            } else {
+                // Patch 530: the one-time reorder
+                // tip anchors to the first workout
+                // day card (mockup: arrow up into
+                // the card, tip below it). All-rest
+                // weeks anchor nowhere, so the tip
+                // waits for a real schedule. The
+                // popover floats — no layout, scroll
+                // or long-press change; entering
+                // reorder swaps these rows for the
+                // drag list, which removes the
+                // anchor and hides the tip.
+                let tipAnchorID = weekPlans.first(where: { !$0.isRest })?.id
+                ForEach(weekPlans) { plan in
+                    let dayData = scheduleData[plan.date.dayStart]
+                    if plan.id == tipAnchorID {
+                        dayRow(plan, data: dayData, prCounts: weekPRCounts)
+                            .popoverTip(scheduleReorderTip, arrowEdge: .top) { _ in
+                                // "Got it" — learned;
+                                // never show again.
+                                scheduleReorderTip.invalidate(reason: .actionPerformed)
                             }
-                            .platonDanger()
-                            .padding(.top, 11)
-                            Button("Cancel") { pendingDeletePlan = nil }
-                                .font(.system(size: PlatonType.sub, weight: .semibold))
-                                .foregroundStyle(PlatonColor.text)
-                                .padding(PlatonLayout.dialogButtonPad)
-                                .frame(maxWidth: .infinity, minHeight: 44)
-                                .overlay(RoundedRectangle(cornerRadius: PlatonLayout.radiusM, style: .continuous).stroke(PlatonColor.line, lineWidth: 1))
-                                .padding(.top, 11)
-                        }
+                    } else {
+                        dayRow(plan, data: dayData, prCounts: weekPRCounts)
                     }
                 }
             }
         }
+    }
+
+    @ViewBuilder
+    private var scheduleLibraryButton: some View {
+        if scheduleReorderDraft == nil {
+        // Reference bottom card (Patch 41): the SAME
+        // exercise-library destination as the old plain
+        // button, with the count computed from the
+        // bundle — never hard-coded.
+        Button {
+            showLibrary = true
+        } label: {
+            // Patch 206 (F165/F235): the shared
+            // row-density card, standard icon
+            // tile, faint chevron glyph.
+            PlatonCard(density: .row, minHeight: PlatonLayout.rowCardHeight) {
+                HStack(spacing: PlatonLayout.gap) {
+                    ZStack {
+                        RoundedRectangle(cornerRadius: PlatonLayout.radiusM, style: .continuous)
+                            .fill(PlatonColor.linkSoft)
+                            .frame(width: PlatonLayout.tileStandard, height: PlatonLayout.tileStandard)
+                            .overlay(
+                                RoundedRectangle(cornerRadius: PlatonLayout.radiusM, style: .continuous)
+                                    .stroke(PlatonColor.glassLine, lineWidth: 1)
+                            )
+                        Image(systemName: "book.fill")
+                            .font(.system(size: PlatonLayout.tileStandardGlyph))
+                            .foregroundStyle(PlatonColor.accent)
+                    }
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text("Exercise Library")
+                            .font(.system(size: PlatonType.body, weight: .bold))
+                            .tracking(PlatonType.trackingRow)
+                            .foregroundStyle(PlatonColor.text)
+                        Text("\(ExerciseLibrary.count) exercises · form guides & history")
+                            .font(.system(size: PlatonType.sub, weight: .medium))
+                            .foregroundStyle(PlatonColor.muted)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: PlatonLayout.glyphChevron))
+                        .foregroundStyle(PlatonColor.faint)
+                }
+            }
+        }
+        }
+        .buttonStyle(PlatonPressOpacityStyle())
     }
 
     /// Patch 100 (M28): the session for a date, preferring
@@ -3262,196 +3298,7 @@ struct WorkoutView: View {
                         // menu is for (Michael, Dec 22). The
                         // expanded card is status + actions;
                         // Patch 442's Preview gate below stays.
-                        VStack(alignment: .leading, spacing: 0) {
-                            if !dayActivities.isEmpty {
-                                Text("Activity")
-                                    .font(.system(size: PlatonType.sub, weight: .medium))
-                                    .foregroundStyle(PlatonColor.muted)
-                                    .padding(.bottom, 4)
-                                ForEach(dayActivities, id: \.persistentModelID) { activity in
-                                    HStack(spacing: PlatonLayout.gap) {
-                                        ZStack {
-                                            RoundedRectangle(cornerRadius: PlatonLayout.radiusM, style: .continuous)
-                                                .fill(PlatonColor.surfaceSecondary)
-                                                .frame(width: PlatonLayout.tileStandard, height: PlatonLayout.tileStandard)
-                                            Image(systemName: activityIconName(activity))
-                                                .font(.system(size: PlatonLayout.tileStandardGlyph))
-                                                .foregroundStyle(PlatonColor.muted)
-                                        }
-                                        VStack(alignment: .leading, spacing: 1) {
-                                            Text(activity.displayLabel)
-                                                .font(.system(size: PlatonType.body, weight: .semibold))
-                                                .foregroundStyle(PlatonColor.text)
-                                                .lineLimit(1)
-                                            let subline = activitySubline(activity)
-                                            if !subline.isEmpty {
-                                                Text(subline)
-                                                    .font(.system(size: PlatonType.sub, weight: .medium))
-                                                    .foregroundStyle(PlatonColor.muted)
-                                                    .lineLimit(1)
-                                            }
-                                            if let note = activity.note, !note.isEmpty {
-                                                // `.wk-act-n` margin-top 2 vs
-                                                // `.wk-act-s` margin-top 1: the
-                                                // 1pt stack spacing + 1pt top
-                                                // padding is the 2pt note gap
-                                                // (2pt also when no subline).
-                                                Text(note)
-                                                    .font(.system(size: PlatonType.sub, weight: .medium))
-                                                    .italic()
-                                                    .foregroundStyle(PlatonColor.muted)
-                                                    .lineLimit(2)
-                                                    .padding(.top, 1)
-                                            }
-                                        }
-                                        .frame(maxWidth: .infinity, alignment: .leading)
-                                    }
-                                    .padding(.vertical, 10)
-                                    // Patch 134 (F66): the row IS the
-                                    // edit affordance — tapping it
-                                    // reopens the Add form prefilled
-                                    // for this log. No visual change:
-                                    // the row keeps its exact layout.
-                                    .contentShape(Rectangle())
-                                    .onTapGesture {
-                                        addActivityDay = plan.date
-                                        editingActivity = activity
-                                        showAddActivity = true
-                                    }
-                                    .accessibilityAddTraits(.isButton)
-                                    .accessibilityHint("Edit activity")
-                                }
-                            }
-                            // Patch 281 (QA W24): "Synced
-                            // activities" placeholder removed —
-                            // HealthKit is dormant, so it could
-                            // only ever claim sync needs the
-                            // iPhone app (this is the iPhone
-                            // app). Logged activities above are
-                            // the real list.
-
-                            // Action sets and order (JS L34848–34861,
-                            // one matching `.wk-actions` pair): a
-                            // completed day offers Review + Add
-                            // activity; a rest day offers Add
-                            // activity first, then Add workout
-                            // (exactly two actions, no Open
-                            // workout); any other day offers Add
-                            // activity first, then Open workout
-                            // (today only) / Preview workout (every
-                            // other day, Patch 106 F10 + 131 F63).
-                            // The `.wk-actions` 12px top margin
-                            // applies ALWAYS (with the container's
-                            // 15px top padding above it).
-                            VStack(spacing: PlatonLayout.gapRow) {
-                                // Reference actions rule (JS
-                                // L34848–34861): done AND hasSession
-                                // → Review; the Review gate is session
-                                // presence, so an outside-Full-only
-                                // day gets the open/rest pair.
-                                // Patch 99.11: Review only when the
-                                // session holds recorded exercises —
-                                // an empty session takes the rest-day
-                                // pair, so a 0-exercise day offers
-                                // Add workout instead of reviewing
-                                // nothing.
-                                if let session, !session.exercises.isEmpty {
-                                    // Patch 547: each recorded
-                                    // session its own row (ordinal
-                                    // label for same-name twins),
-                                    // each Review opens its own
-                                    // session. Completed workouts
-                                    // never hidden or merged.
-                                    if daySessions.count > 1 {
-                                        ForEach(Array(daySessions.enumerated()), id: \.element.persistentModelID) { _, recorded in
-                                            let occurrence = daySessions
-                                                .prefix(while: { $0.persistentModelID != recorded.persistentModelID })
-                                                .filter { $0.workoutName == recorded.workoutName }.count + 1
-                                            let label = SameDayWorkoutLabel.label(
-                                                name: recorded.workoutName.isEmpty ? "Workout" : recorded.workoutName,
-                                                occurrence: occurrence)
-                                            let recordedPRs = prCounts[recorded.persistentModelID] ?? 0
-                                            HStack(spacing: 4) {
-                                                Text(label)
-                                                    .font(.system(size: PlatonType.body, weight: .semibold))
-                                                    .foregroundStyle(PlatonColor.text)
-                                                Text("· \(recorded.exercises.count) exercise\(recorded.exercises.count == 1 ? "" : "s")\(recorded.durationMinutes.map { ", \($0) min" } ?? "")\(recordedPRs > 0 ? ", \(recordedPRs) PR\(recordedPRs == 1 ? "" : "s")" : "")")
-                                                    .font(.system(size: PlatonType.sub, weight: .medium))
-                                                    .foregroundStyle(PlatonColor.muted)
-                                                    .monospacedDigit()
-                                                Spacer()
-                                                Button("Review") {
-                                                    if recorded.sessionUUID == nil {
-                                                        recorded.ensureSessionUUID()
-                                                        modelContext.platonSaveChecked()
-                                                    }
-                                                    previewSessionID = recorded.sessionUUID
-                                                    previewDate = plan.date
-                                                }
-                                                .font(.system(size: PlatonType.sub, weight: .semibold))
-                                                .foregroundStyle(PlatonColor.accent)
-                                                .frame(minHeight: 44)
-                                                .buttonStyle(PlatonPressOpacityStyle())
-                                            }
-                                        }
-                                    }
-                                    // Patch 100 (N14): no full-width
-                                    // Review pill on a completed day —
-                                    // Review is the inline link in the
-                                    // subline above. Add activity stays.
-                                    WkActionButton(label: "Add activity", systemImage: "plus") {
-                                        addActivityDay = plan.date
-                                        showAddActivity = true
-                                    }
-                                    // Patch 547 (mockup A): button
-                                    // on the completed day — any
-                                    // workout + Repeat shortcut in
-                                    // the menu it opens.
-                                    WkActionButton(label: "Start another workout", systemImage: "plus", isPrimary: true) {
-                                        addWorkoutMenuIsSecond = true
-                                        addWorkoutMenuDate = plan.date
-                                    }
-                                } else if plan.isRest || (session != nil && plan.exercises.isEmpty) {
-                                    // Patch 442: an EMPTY session (left
-                                    // behind by previewing/starting the
-                                    // day — the 0/8 return pill) must
-                                    // not mask a planned day: Wednesday
-                                    // Lower A read "8 exercises" but
-                                    // offered Add workout instead of
-                                    // Preview, and the add dialog then
-                                    // claimed the day already had it
-                                    // with 0 day-only exercises. The
-                                    // rest-day pair is only for a day
-                                    // with nothing planned.
-                                    WkActionButton(label: "Add activity", systemImage: "plus") {
-                                        addActivityDay = plan.date
-                                        showAddActivity = true
-                                    }
-                                    WkActionButton(label: "Add workout", systemImage: "plus", isPrimary: true) {
-                                        openAddWorkoutMenu(for: plan)
-                                    }
-                                } else {
-                                    WkActionButton(label: "Add activity", systemImage: "plus") {
-                                        addActivityDay = plan.date
-                                        showAddActivity = true
-                                    }
-                                    // Patch 106 (F10) + Patch 131
-                                    // (F63): every day except today
-                                    // previews; only the current day
-                                    // opens the workout.
-                                    WkActionButton(label: isToday ? "Open workout" : "Preview workout", systemImage: "play.fill", imageSize: 12, isPrimary: true) {
-                                        // Patch 68: Open workout opens
-                                        // the workout preview; the
-                                        // preview's button opens the
-                                        // live view.
-                                        previewSessionID = nil
-                                        previewDate = plan.date
-                                    }
-                                }
-                            }
-                            .padding(.top, 12)
-                        }
-                        .padding(.top, 15)
+                        dayRowExpandedActions(plan: plan, session: session, daySessions: daySessions, dayActivities: dayActivities, isToday: isToday)
                     } else {
                         // Collapsed header: icon tile (W-03),
                         // `.wk-status` line (14/600 volt) when
@@ -3684,6 +3531,201 @@ struct WorkoutView: View {
                 swapDay = nil
             }
         }
+    }
+
+    // Patch 548: expanded-day actions extracted from
+    // dayRow for the same type-check split; identical.
+    private func dayRowExpandedActions(plan: WeekDayPlan, session: WorkoutSession?, daySessions: [WorkoutSession], dayActivities: [ActivityLog], isToday: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            if !dayActivities.isEmpty {
+                Text("Activity")
+                    .font(.system(size: PlatonType.sub, weight: .medium))
+                    .foregroundStyle(PlatonColor.muted)
+                    .padding(.bottom, 4)
+                ForEach(dayActivities, id: \.persistentModelID) { activity in
+                    HStack(spacing: PlatonLayout.gap) {
+                        ZStack {
+                            RoundedRectangle(cornerRadius: PlatonLayout.radiusM, style: .continuous)
+                                .fill(PlatonColor.surfaceSecondary)
+                                .frame(width: PlatonLayout.tileStandard, height: PlatonLayout.tileStandard)
+                            Image(systemName: activityIconName(activity))
+                                .font(.system(size: PlatonLayout.tileStandardGlyph))
+                                .foregroundStyle(PlatonColor.muted)
+                        }
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text(activity.displayLabel)
+                                .font(.system(size: PlatonType.body, weight: .semibold))
+                                .foregroundStyle(PlatonColor.text)
+                                .lineLimit(1)
+                            let subline = activitySubline(activity)
+                            if !subline.isEmpty {
+                                Text(subline)
+                                    .font(.system(size: PlatonType.sub, weight: .medium))
+                                    .foregroundStyle(PlatonColor.muted)
+                                    .lineLimit(1)
+                            }
+                            if let note = activity.note, !note.isEmpty {
+                                // `.wk-act-n` margin-top 2 vs
+                                // `.wk-act-s` margin-top 1: the
+                                // 1pt stack spacing + 1pt top
+                                // padding is the 2pt note gap
+                                // (2pt also when no subline).
+                                Text(note)
+                                    .font(.system(size: PlatonType.sub, weight: .medium))
+                                    .italic()
+                                    .foregroundStyle(PlatonColor.muted)
+                                    .lineLimit(2)
+                                    .padding(.top, 1)
+                            }
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    .padding(.vertical, 10)
+                    // Patch 134 (F66): the row IS the
+                    // edit affordance — tapping it
+                    // reopens the Add form prefilled
+                    // for this log. No visual change:
+                    // the row keeps its exact layout.
+                    .contentShape(Rectangle())
+                    .onTapGesture {
+                        addActivityDay = plan.date
+                        editingActivity = activity
+                        showAddActivity = true
+                    }
+                    .accessibilityAddTraits(.isButton)
+                    .accessibilityHint("Edit activity")
+                }
+            }
+            // Patch 281 (QA W24): "Synced
+            // activities" placeholder removed —
+            // HealthKit is dormant, so it could
+            // only ever claim sync needs the
+            // iPhone app (this is the iPhone
+            // app). Logged activities above are
+            // the real list.
+
+            // Action sets and order (JS L34848–34861,
+            // one matching `.wk-actions` pair): a
+            // completed day offers Review + Add
+            // activity; a rest day offers Add
+            // activity first, then Add workout
+            // (exactly two actions, no Open
+            // workout); any other day offers Add
+            // activity first, then Open workout
+            // (today only) / Preview workout (every
+            // other day, Patch 106 F10 + 131 F63).
+            // The `.wk-actions` 12px top margin
+            // applies ALWAYS (with the container's
+            // 15px top padding above it).
+            VStack(spacing: PlatonLayout.gapRow) {
+                // Reference actions rule (JS
+                // L34848–34861): done AND hasSession
+                // → Review; the Review gate is session
+                // presence, so an outside-Full-only
+                // day gets the open/rest pair.
+                // Patch 99.11: Review only when the
+                // session holds recorded exercises —
+                // an empty session takes the rest-day
+                // pair, so a 0-exercise day offers
+                // Add workout instead of reviewing
+                // nothing.
+                if let session, !session.exercises.isEmpty {
+                    // Patch 547: each recorded
+                    // session its own row (ordinal
+                    // label for same-name twins),
+                    // each Review opens its own
+                    // session. Completed workouts
+                    // never hidden or merged.
+                    if daySessions.count > 1 {
+                        ForEach(Array(daySessions.enumerated()), id: \.element.persistentModelID) { _, recorded in
+                            let occurrence = daySessions
+                                .prefix(while: { $0.persistentModelID != recorded.persistentModelID })
+                                .filter { $0.workoutName == recorded.workoutName }.count + 1
+                            let label = SameDayWorkoutLabel.label(
+                                name: recorded.workoutName.isEmpty ? "Workout" : recorded.workoutName,
+                                occurrence: occurrence)
+                            let recordedPRs = prCounts[recorded.persistentModelID] ?? 0
+                            HStack(spacing: 4) {
+                                Text(label)
+                                    .font(.system(size: PlatonType.body, weight: .semibold))
+                                    .foregroundStyle(PlatonColor.text)
+                                Text("· \(recorded.exercises.count) exercise\(recorded.exercises.count == 1 ? "" : "s")\(recorded.durationMinutes.map { ", \($0) min" } ?? "")\(recordedPRs > 0 ? ", \(recordedPRs) PR\(recordedPRs == 1 ? "" : "s")" : "")")
+                                    .font(.system(size: PlatonType.sub, weight: .medium))
+                                    .foregroundStyle(PlatonColor.muted)
+                                    .monospacedDigit()
+                                Spacer()
+                                Button("Review") {
+                                    if recorded.sessionUUID == nil {
+                                        recorded.ensureSessionUUID()
+                                        modelContext.platonSaveChecked()
+                                    }
+                                    previewSessionID = recorded.sessionUUID
+                                    previewDate = plan.date
+                                }
+                                .font(.system(size: PlatonType.sub, weight: .semibold))
+                                .foregroundStyle(PlatonColor.accent)
+                                .frame(minHeight: 44)
+                                .buttonStyle(PlatonPressOpacityStyle())
+                            }
+                        }
+                    }
+                    // Patch 100 (N14): no full-width
+                    // Review pill on a completed day —
+                    // Review is the inline link in the
+                    // subline above. Add activity stays.
+                    WkActionButton(label: "Add activity", systemImage: "plus") {
+                        addActivityDay = plan.date
+                        showAddActivity = true
+                    }
+                    // Patch 547 (mockup A): button
+                    // on the completed day — any
+                    // workout + Repeat shortcut in
+                    // the menu it opens.
+                    WkActionButton(label: "Start another workout", systemImage: "plus", isPrimary: true) {
+                        addWorkoutMenuIsSecond = true
+                        addWorkoutMenuDate = plan.date
+                    }
+                } else if plan.isRest || (session != nil && plan.exercises.isEmpty) {
+                    // Patch 442: an EMPTY session (left
+                    // behind by previewing/starting the
+                    // day — the 0/8 return pill) must
+                    // not mask a planned day: Wednesday
+                    // Lower A read "8 exercises" but
+                    // offered Add workout instead of
+                    // Preview, and the add dialog then
+                    // claimed the day already had it
+                    // with 0 day-only exercises. The
+                    // rest-day pair is only for a day
+                    // with nothing planned.
+                    WkActionButton(label: "Add activity", systemImage: "plus") {
+                        addActivityDay = plan.date
+                        showAddActivity = true
+                    }
+                    WkActionButton(label: "Add workout", systemImage: "plus", isPrimary: true) {
+                        openAddWorkoutMenu(for: plan)
+                    }
+                } else {
+                    WkActionButton(label: "Add activity", systemImage: "plus") {
+                        addActivityDay = plan.date
+                        showAddActivity = true
+                    }
+                    // Patch 106 (F10) + Patch 131
+                    // (F63): every day except today
+                    // previews; only the current day
+                    // opens the workout.
+                    WkActionButton(label: isToday ? "Open workout" : "Preview workout", systemImage: "play.fill", imageSize: 12, isPrimary: true) {
+                        // Patch 68: Open workout opens
+                        // the workout preview; the
+                        // preview's button opens the
+                        // live view.
+                        previewSessionID = nil
+                        previewDate = plan.date
+                    }
+                }
+            }
+            .padding(.top, 12)
+        }
+        .padding(.top, 15)
     }
 
     // MARK: - Patch 100 kebab popovers
