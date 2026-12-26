@@ -1451,6 +1451,7 @@ private struct HydrationRow: View {
     var onRequestDelete: () -> Void
 
     @State private var isDeleteOpen = false
+    @State private var isLeadingOpen = false
 
     /// Swipe width (Patch 91.4): the shared
     /// `PlatonLayout.swipeActionWidth` — the one app-wide
@@ -1474,6 +1475,12 @@ private struct HydrationRow: View {
         // the host reports. No SwiftUI state is written during
         // a drag. The 0.2s settle keeps its 0.05s delay; the
         // tap-close keeps no delay.
+        // Patch 534: the shared swipe language — swipe
+        // RIGHT reveals Edit (the row's existing tap action,
+        // opening the editor), swipe LEFT reveals Delete; a
+        // full swipe either way fires that action. Delete
+        // keeps the Patch 533 Undo pill from the caller's
+        // `deleteDrinkEntry`.
         SwipeRowHost(
             actionsWidth: deleteWidth,
             layout: .growSlot,
@@ -1481,7 +1488,32 @@ private struct HydrationRow: View {
             settleDuration: 0.2,
             settleDelay: 0.05,
             cornerRadius: PlatonLayout.radiusS,
-            isOpen: $isDeleteOpen
+            isOpen: $isDeleteOpen,
+            leadingActionsWidth: deleteWidth,
+            isLeadingOpen: $isLeadingOpen,
+            leadingActions: AnyView(
+                Color.clear
+                    .overlay(alignment: .leading) {
+                        PlatonSwipeActionButton(
+                            title: "Edit",
+                            systemImage: "pencil",
+                            width: deleteWidth
+                        ) {
+                            isLeadingOpen = false
+                            onTap()
+                        }
+                        .disabled(!isLeadingOpen)
+                        .accessibilityLabel("Edit \(entry.drinkName)")
+                    }
+                    .clipped()
+                    .onTapGesture {
+                        if isLeadingOpen {
+                            withAnimation(PlatonMotion.spring) { isLeadingOpen = false }
+                        }
+                    }
+            ),
+            onFullSwipeLeading: onTap,
+            onFullSwipeTrailing: onRequestDelete
         ) {
             // `.fs` / `.fp` margin-top 1px (v.126 L946/L949 — Patch
             // 67, V-92): both stacks below space their two lines by
@@ -1538,12 +1570,16 @@ private struct HydrationRow: View {
             // inside `withAnimation`, which is now the only path.
             .contentShape(Rectangle())
             .onTapGesture {
-                if isDeleteOpen {
-                    withAnimation(PlatonMotion.spring) { isDeleteOpen = false }
+                if isDeleteOpen || isLeadingOpen {
+                    withAnimation(PlatonMotion.spring) {
+                        isDeleteOpen = false
+                        isLeadingOpen = false
+                    }
                 } else {
                     onTap()
                 }
             }
+            .accessibilityHint("Swipe right to edit, swipe left to delete")
         } actions: {
             // Delete slot (Patch 76, H-06): zero width at rest,
             // so the content beside it is full-width; it grows to
@@ -3595,6 +3631,15 @@ private struct DrinkRowView: View {
     /// The drag itself is owned by the shared `SwipeRowHost`
     /// (Patch 110, F21) — no drag offset state lives here.
     @State private var isDeleteOpen = false
+    @State private var isLeadingOpen = false
+
+    /// Patch 534: full-swipe-left Delete exists only where
+    /// the Delete block does (custom rows); bundled rows
+    /// never arm that side.
+    private var fullSwipeDeleteAction: (() -> Void)? {
+        guard isCustom, let drink else { return nil }
+        return { onRequestDelete(drink) }
+    }
 
     /// Delete slot width (Patch 91.4): the shared
     /// `PlatonLayout.swipeActionWidth` — the same Delete block as
@@ -3625,6 +3670,11 @@ private struct DrinkRowView: View {
             // (v.126 L1106/L34462). Bundled rows have no slot at
             // all (`actionsWidth` 0), so a drag moves nothing —
             // the host still gates vertical drags for scrolling.
+            // Patch 534: the shared swipe language — swipe
+            // RIGHT reveals Star/Unstar (the row's existing
+            // star toggle, on every row), swipe LEFT reveals
+            // Delete (custom rows only, as before); a full
+            // swipe either way fires that action.
             SwipeRowHost(
                 actionsWidth: isCustom && drink != nil ? deleteWidth : 0,
                 layout: .growSlot,
@@ -3632,7 +3682,32 @@ private struct DrinkRowView: View {
                 settleDuration: 0.2,
                 settleDelay: 0.05,
                 cornerRadius: PlatonLayout.radiusS,
-                isOpen: $isDeleteOpen
+                isOpen: $isDeleteOpen,
+                leadingActionsWidth: deleteWidth,
+                isLeadingOpen: $isLeadingOpen,
+                leadingActions: AnyView(
+                    Color.clear
+                        .overlay(alignment: .leading) {
+                            PlatonSwipeActionButton(
+                                title: isStarred ? "Unstar" : "Star",
+                                systemImage: isStarred ? "star.slash" : "star.fill",
+                                width: deleteWidth
+                            ) {
+                                isLeadingOpen = false
+                                onStar()
+                            }
+                            .disabled(!isLeadingOpen)
+                            .accessibilityLabel(isStarred ? "Unstar \(name)" : "Star \(name)")
+                        }
+                        .clipped()
+                        .onTapGesture {
+                            if isLeadingOpen {
+                                withAnimation(PlatonMotion.spring) { isLeadingOpen = false }
+                            }
+                        }
+                ),
+                onFullSwipeLeading: onStar,
+                onFullSwipeTrailing: fullSwipeDeleteAction
             ) {
                 HStack(spacing: 10) {
                     // `.favbtn`: 44×44 hit area (Patch 206, W3-11); starred = link color,
@@ -3695,12 +3770,16 @@ private struct DrinkRowView: View {
                     // opening the detail page (mirrors HydrationRow):
                     // the only way to reach the detail page is tapping
                     // a closed row.
-                    if isDeleteOpen {
-                        withAnimation(PlatonMotion.spring) { isDeleteOpen = false }
+                    if isDeleteOpen || isLeadingOpen {
+                        withAnimation(PlatonMotion.spring) {
+                            isDeleteOpen = false
+                            isLeadingOpen = false
+                        }
                     } else {
                         onOpenDetail()
                     }
                 }
+                .accessibilityHint("Swipe right to star or unstar, swipe left to delete")
             } actions: {
                 // Delete slot (Patch 91.1; block rebuilt Patch
                 // 91.3): zero width at rest, so the content beside

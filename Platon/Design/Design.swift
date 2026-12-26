@@ -149,6 +149,12 @@ enum PlatonLayout {
     /// this). Single source of truth; the live rows alias it
     /// locally; live rows pass their caller-supplied width.
     static let swipeActionWidth: CGFloat = 67
+    /// Patch 534: full-swipe threshold — dragging a row this
+    /// far (capped at 55% of the row width in the host) arms
+    /// the full-swipe action with a haptic tick; releasing
+    /// past it fires the action instead of settling open.
+    /// One number app-wide, Mail/Reminders style.
+    static let swipeFullThreshold: CGFloat = 180
     /// Icon-button circle diameter (Patch 91.9; 36→32 in
     /// Patch 293, hit frame stays 44): `--icon-btn: 36px` (v.126 L2580), the one 36px circle per context pair
     /// — `.meal-add`, `.hyd-add-btn`, `.nut-head-btn`,
@@ -3767,6 +3773,38 @@ struct PlatonSwipeDeleteButton: View {
     }
 }
 
+/// Patch 534: the one swipe positive-action block — swipe
+/// RIGHT reveals this (Copy/Edit/Star/Rename, each surface's
+/// existing action), mirroring `PlatonSwipeDeleteButton`
+/// exactly: icon over label, solid `accent` fill,
+/// `buttonInk` ink, same type tokens and press feedback.
+/// Replaces the inline Copy/Edit blocks the food and recipe
+/// rows each hand-built, so the positive side can never
+/// drift from the Delete side.
+struct PlatonSwipeActionButton: View {
+    var title: String
+    var systemImage: String
+    var width: CGFloat
+    var action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            VStack(spacing: 3) {
+                Image(systemName: systemImage)
+                    .font(.system(size: PlatonType.body, weight: .semibold))
+                Text(title)
+                    .font(.system(size: PlatonType.footnote, weight: .semibold))
+                    .tracking(PlatonType.trackingCaption)
+            }
+        }
+        .buttonStyle(PlatonPressOpacityStyle())
+        .frame(width: width)
+        .frame(maxHeight: .infinity)
+        .background(PlatonColor.accent)
+        .foregroundStyle(PlatonColor.buttonInk)
+    }
+}
+
 // MARK: - Hand-built UIKit swipe rows (Patch 110, F21)
 
 /// Layout mode for `SwipeRowHost`: how the revealed actions are
@@ -3842,6 +3880,15 @@ enum SwipeRowSettleRule {
 /// duration and delay; the tap-to-close animation uses the
 /// same duration with no delay, as before.
 ///
+/// Patch 534: one shared swipe language on this host —
+/// swipe RIGHT reveals the leading positive action, swipe
+/// LEFT reveals Delete; dragging past
+/// `PlatonLayout.swipeFullThreshold` (55% of the row width
+/// at most) ticks haptically and releasing there fires
+/// that side's action instead of settling open. A side
+/// with no full-swipe action caps at its actions width,
+/// exactly as before.
+///
 /// This type is intentionally NOT private: the Hydration and
 /// Nutrition rows in other files construct it (the Patch 107
 /// lesson — a private shared component is invisible to its
@@ -3854,6 +3901,18 @@ struct SwipeRowHost<Content: View, Actions: View>: UIViewRepresentable {
     var settleDelay: TimeInterval
     var cornerRadius: CGFloat
     @Binding var isOpen: Bool
+    /// Patch 534: the leading (swipe-RIGHT) side. Width 0 /
+    /// nil actions = no leading side, exactly the pre-534
+    /// row. Type-erased like the hosted roots already are,
+    /// so the generic signature (and every existing call
+    /// site) is unchanged.
+    var leadingActionsWidth: CGFloat
+    @Binding var isLeadingOpen: Bool
+    var leadingActions: AnyView?
+    /// Patch 534: full-swipe actions. Nil = that side never
+    /// arms; the reveal caps at the actions width as before.
+    var onFullSwipeLeading: (() -> Void)?
+    var onFullSwipeTrailing: (() -> Void)?
     var content: Content
     var actions: Actions
 
@@ -3865,6 +3924,11 @@ struct SwipeRowHost<Content: View, Actions: View>: UIViewRepresentable {
         settleDelay: TimeInterval,
         cornerRadius: CGFloat,
         isOpen: Binding<Bool>,
+        leadingActionsWidth: CGFloat = 0,
+        isLeadingOpen: Binding<Bool> = .constant(false),
+        leadingActions: AnyView? = nil,
+        onFullSwipeLeading: (() -> Void)? = nil,
+        onFullSwipeTrailing: (() -> Void)? = nil,
         @ViewBuilder content: () -> Content,
         @ViewBuilder actions: () -> Actions
     ) {
@@ -3875,6 +3939,11 @@ struct SwipeRowHost<Content: View, Actions: View>: UIViewRepresentable {
         self.settleDelay = settleDelay
         self.cornerRadius = cornerRadius
         self._isOpen = isOpen
+        self.leadingActionsWidth = leadingActionsWidth
+        self._isLeadingOpen = isLeadingOpen
+        self.leadingActions = leadingActions
+        self.onFullSwipeLeading = onFullSwipeLeading
+        self.onFullSwipeTrailing = onFullSwipeTrailing
         self.content = content()
         self.actions = actions()
     }
@@ -3909,7 +3978,12 @@ struct SwipeRowHost<Content: View, Actions: View>: UIViewRepresentable {
             settleDuration: settleDuration,
             settleDelay: settleDelay,
             cornerRadius: cornerRadius,
-            isOpen: $isOpen
+            isOpen: $isOpen,
+            leadingActions: leadingActions,
+            leadingActionsWidth: leadingActionsWidth,
+            isLeadingOpen: $isLeadingOpen,
+            onFullSwipeLeading: onFullSwipeLeading,
+            onFullSwipeTrailing: onFullSwipeTrailing
         )
     }
 
@@ -3983,6 +4057,9 @@ protocol SwipeRowHostLayoutOwner: AnyObject {
 final class SwipeRowHostCoordinator: NSObject, UIGestureRecognizerDelegate, SwipeRowHostLayoutOwner {
     let contentHost = UIHostingController(rootView: AnyView(EmptyView()))
     let actionsHost = UIHostingController(rootView: AnyView(EmptyView()))
+    /// Patch 534: leading (swipe-right) actions host, behind
+    /// the content like the trailing one.
+    let leadingHost = UIHostingController(rootView: AnyView(EmptyView()))
 
     private weak var hostView: SwipeRowHostView?
     private let pan = UIPanGestureRecognizer()
@@ -3993,16 +4070,29 @@ final class SwipeRowHostCoordinator: NSObject, UIGestureRecognizerDelegate, Swip
     private var settleDuration: TimeInterval = 0.2
     private var settleDelay: TimeInterval = 0
     private var isOpenBinding: Binding<Bool>?
+    private var leadingActionsWidth: CGFloat = 0
+    private var isLeadingOpenBinding: Binding<Bool>?
+    private var onFullSwipeLeading: (() -> Void)?
+    private var onFullSwipeTrailing: (() -> Void)?
 
     private var currentOpen = false
+    private var currentLeadingOpen = false
     private var lastAppliedOpen: Bool?
+    private var lastAppliedLeadingOpen: Bool?
     private var revealedWidth: CGFloat = 0
+    private var leadingRevealedWidth: CGFloat = 0
     private var isInteracting = false
     private var animationToken = 0
 
     private var gestureBaseOpen = false
+    private var gestureBaseLeadingOpen = false
     private var verticalLocked = false
     private var swipeCommitted = false
+    /// Patch 534: which full-swipe side is armed right now
+    /// (-1 trailing, +1 leading, 0 none) — the haptic tick
+    /// fires only on the crossing into armed.
+    private var armedSide = 0
+    private let tickFeedback = UISelectionFeedbackGenerator()
 
     /// Patch 266 (F21): the enclosing scroll view, found lazily
     /// by walking the superview chain on first gesture (at
@@ -4022,6 +4112,8 @@ final class SwipeRowHostCoordinator: NSObject, UIGestureRecognizerDelegate, Swip
         contentHost.view.isOpaque = false
         actionsHost.view.backgroundColor = .clear
         actionsHost.view.isOpaque = false
+        leadingHost.view.backgroundColor = .clear
+        leadingHost.view.isOpaque = false
         pan.addTarget(self, action: #selector(handlePan(_:)))
         pan.delegate = self
     }
@@ -4031,6 +4123,7 @@ final class SwipeRowHostCoordinator: NSObject, UIGestureRecognizerDelegate, Swip
         hostView.layoutOwner = self
         hostView.clipsToBounds = true
         // Actions first: behind the content.
+        hostView.addSubview(leadingHost.view)
         hostView.addSubview(actionsHost.view)
         hostView.addSubview(contentHost.view)
         hostView.addGestureRecognizer(pan)
@@ -4047,7 +4140,12 @@ final class SwipeRowHostCoordinator: NSObject, UIGestureRecognizerDelegate, Swip
         settleDuration: TimeInterval,
         settleDelay: TimeInterval,
         cornerRadius: CGFloat,
-        isOpen: Binding<Bool>
+        isOpen: Binding<Bool>,
+        leadingActions: AnyView?,
+        leadingActionsWidth: CGFloat,
+        isLeadingOpen: Binding<Bool>,
+        onFullSwipeLeading: (() -> Void)?,
+        onFullSwipeTrailing: (() -> Void)?
     ) {
         self.actionsWidth = actionsWidth
         self.layout = layout
@@ -4055,32 +4153,42 @@ final class SwipeRowHostCoordinator: NSObject, UIGestureRecognizerDelegate, Swip
         self.settleDuration = settleDuration
         self.settleDelay = settleDelay
         self.isOpenBinding = isOpen
+        self.leadingActionsWidth = leadingActionsWidth
+        self.isLeadingOpenBinding = isLeadingOpen
+        self.onFullSwipeLeading = onFullSwipeLeading
+        self.onFullSwipeTrailing = onFullSwipeTrailing
         hostView.layer.cornerRadius = cornerRadius
         contentHost.rootView = content
         actionsHost.rootView = actions
+        leadingHost.rootView = leadingActions ?? AnyView(EmptyView())
         let open = isOpen.wrappedValue
+        let leadingOpen = isLeadingOpen.wrappedValue
         // While a drag or settle animation runs, the coordinator
         // owns the open state; a stray update carrying the stale
         // pre-settle value must not clobber it.
         if !isInteracting {
             currentOpen = open
+            currentLeadingOpen = leadingOpen
         }
         guard !isInteracting else { return }
-        if let applied = lastAppliedOpen, applied == open {
+        if let applied = lastAppliedOpen, applied == open,
+           let appliedLeading = lastAppliedLeadingOpen, appliedLeading == leadingOpen {
             return
         }
         if lastAppliedOpen == nil {
             // First layout: apply the settled position without
             // animating (a row never animates in on appear).
             lastAppliedOpen = open
+            lastAppliedLeadingOpen = leadingOpen
             revealedWidth = open ? actionsWidth : 0
+            leadingRevealedWidth = leadingOpen ? leadingActionsWidth : 0
             hostView.setNeedsLayout()
             return
         }
         // A SwiftUI-side open change (the tap-to-close path):
         // animate the layout with the tap-close curve — the
         // settle duration, no delay.
-        animateSettled(to: open, delay: 0)
+        animateSettled(trailing: open, leading: leadingOpen, delay: 0)
     }
 
     // MARK: Layout
@@ -4117,17 +4225,39 @@ final class SwipeRowHostCoordinator: NSObject, UIGestureRecognizerDelegate, Swip
         let rowHeight = fittedHeight > 0 ? fittedHeight : bounds.height
         let rowY = (bounds.height - rowHeight) / 2
         actionsHost.view.isHidden = revealed <= 0.5
+        leadingHost.view.isHidden = leadingRevealedWidth <= 0.5
+        // Patch 534: past the actions width (full-swipe
+        // overshoot) the fixed-width action block leaves a
+        // gap beside it; the host paints that gap the
+        // action's own solid color, so the block reads as
+        // one expanding Mail-style fill — never a see-through
+        // strip, never a ghost of the card behind.
+        if revealed > actionsWidth, actionsWidth > 0 {
+            hostView.backgroundColor = UIColor(PlatonColor.deleteFill)
+        } else if leadingRevealedWidth > leadingActionsWidth, leadingActionsWidth > 0 {
+            hostView.backgroundColor = UIColor(PlatonColor.accent)
+        } else {
+            hostView.backgroundColor = .clear
+        }
         switch layout {
         case .growSlot:
-            let contentWidth = max(0, bounds.width - revealed)
-            contentHost.view.frame = CGRect(x: 0, y: rowY, width: contentWidth, height: rowHeight)
-            actionsHost.view.frame = CGRect(x: contentWidth, y: rowY, width: revealed, height: rowHeight)
-        case .translateContent:
+            let contentWidth = max(0, bounds.width - revealed - leadingRevealedWidth)
+            leadingHost.view.frame = CGRect(x: 0, y: rowY, width: leadingRevealedWidth, height: rowHeight)
+            contentHost.view.frame = CGRect(x: leadingRevealedWidth, y: rowY, width: contentWidth, height: rowHeight)
             actionsHost.view.frame = CGRect(
-                x: bounds.width - actionsWidth, y: rowY, width: actionsWidth, height: rowHeight
+                x: leadingRevealedWidth + contentWidth, y: rowY, width: revealed, height: rowHeight
             )
+        case .translateContent:
+            let trailingFrameWidth = max(actionsWidth, revealed)
+            actionsHost.view.frame = CGRect(
+                x: bounds.width - trailingFrameWidth, y: rowY, width: trailingFrameWidth, height: rowHeight
+            )
+            let leadingFrameWidth = max(leadingActionsWidth, leadingRevealedWidth)
+            leadingHost.view.frame = CGRect(x: 0, y: rowY, width: leadingFrameWidth, height: rowHeight)
             contentHost.view.frame = CGRect(x: 0, y: rowY, width: bounds.width, height: rowHeight)
-            contentHost.view.transform = CGAffineTransform(translationX: -revealed, y: 0)
+            contentHost.view.transform = CGAffineTransform(
+                translationX: leadingRevealedWidth - revealed, y: 0
+            )
         }
     }
 
@@ -4135,12 +4265,51 @@ final class SwipeRowHostCoordinator: NSObject, UIGestureRecognizerDelegate, Swip
         currentOpen ? actionsWidth : 0
     }
 
-    private func applyRevealed(_ revealed: CGFloat) {
-        let clamped = min(actionsWidth, max(0, revealed))
-        guard clamped != revealedWidth else { return }
-        revealedWidth = clamped
+    private func settledLeadingRevealed() -> CGFloat {
+        currentLeadingOpen ? leadingActionsWidth : 0
+    }
+
+    /// Patch 534: the full-swipe arm point for this row —
+    /// the shared threshold, capped at 55% of the row width
+    /// so a narrow row arms proportionally.
+    private func fullSwipeThreshold() -> CGFloat {
+        let width = hostView?.bounds.width ?? 0
+        guard width > 0 else { return PlatonLayout.swipeFullThreshold }
+        return min(PlatonLayout.swipeFullThreshold, width * 0.55)
+    }
+
+    /// Reveal cap for one side: the actions width, or — when
+    /// that side has a full-swipe action — past the arm
+    /// point by a short overshoot so the finger keeps
+    /// tracking a little after the tick, then stops.
+    private func revealCap(actionsWidth sideWidth: CGFloat, fullAction: (() -> Void)?) -> CGFloat {
+        guard sideWidth > 0 else { return 0 }
+        guard fullAction != nil else { return sideWidth }
+        return fullSwipeThreshold() + 48
+    }
+
+    /// Applies a signed row offset (positive = swiped right,
+    /// leading revealed; negative = swiped left, trailing
+    /// revealed). One signed value, so the two sides can
+    /// never show at once mid-drag.
+    private func applyOffset(_ offset: CGFloat) {
+        let trailing = min(
+            revealCap(actionsWidth: actionsWidth, fullAction: onFullSwipeTrailing),
+            max(0, -offset)
+        )
+        let leading = min(
+            revealCap(actionsWidth: leadingActionsWidth, fullAction: onFullSwipeLeading),
+            max(0, offset)
+        )
+        guard trailing != revealedWidth || leading != leadingRevealedWidth else { return }
+        revealedWidth = trailing
+        leadingRevealedWidth = leading
         hostView?.setNeedsLayout()
         hostView?.layoutIfNeeded()
+    }
+
+    private func applySettledOffset() {
+        applyOffset(settledLeadingRevealed() - settledRevealed())
     }
 
     /// Animates the layout to a settled open/closed position.
@@ -4148,18 +4317,21 @@ final class SwipeRowHostCoordinator: NSObject, UIGestureRecognizerDelegate, Swip
     /// animation it started (a newer gesture invalidates the
     /// token) and re-reports the state, which is a no-op when
     /// the decision-time report already landed.
-    private func animateSettled(to open: Bool, delay: TimeInterval) {
+    private func animateSettled(trailing open: Bool, leading leadingOpen: Bool, delay: TimeInterval) {
         animationToken += 1
         let token = animationToken
         lastAppliedOpen = open
+        lastAppliedLeadingOpen = leadingOpen
         isInteracting = true
         let target = open ? actionsWidth : 0
+        let leadingTarget = leadingOpen ? leadingActionsWidth : 0
         UIView.animate(
             withDuration: settleDuration,
             delay: delay,
             options: [.curveEaseOut, .beginFromCurrentState],
             animations: {
                 self.revealedWidth = target
+                self.leadingRevealedWidth = leadingTarget
                 self.hostView?.setNeedsLayout()
                 self.hostView?.layoutIfNeeded()
             },
@@ -4167,6 +4339,7 @@ final class SwipeRowHostCoordinator: NSObject, UIGestureRecognizerDelegate, Swip
                 guard let self, token == self.animationToken else { return }
                 self.isInteracting = false
                 self.reportOpen(open)
+                self.reportLeadingOpen(leadingOpen)
             }
         )
     }
@@ -4188,10 +4361,23 @@ final class SwipeRowHostCoordinator: NSObject, UIGestureRecognizerDelegate, Swip
         }
     }
 
+    /// Patch 534: leading twin of `reportOpen`.
+    private func reportLeadingOpen(_ open: Bool) {
+        guard open != currentLeadingOpen else { return }
+        currentLeadingOpen = open
+        guard let binding = isLeadingOpenBinding else { return }
+        DispatchQueue.main.async {
+            if binding.wrappedValue != open {
+                binding.wrappedValue = open
+            }
+        }
+    }
+
     private func cancelInFlightAnimation() {
         animationToken += 1
         contentHost.view.layer.removeAllAnimations()
         actionsHost.view.layer.removeAllAnimations()
+        leadingHost.view.layer.removeAllAnimations()
         hostView?.layer.removeAllAnimations()
     }
 
@@ -4287,9 +4473,11 @@ final class SwipeRowHostCoordinator: NSObject, UIGestureRecognizerDelegate, Swip
     /// any momentum, so the reveal cannot fight a drifting
     /// content offset.
     private func freezeScrollForSwipe() {
-        // Patch 266.1: zero-width rows (bundled drink-picker
-        // rows) reveal nothing — never freeze their scroll view.
-        guard actionsWidth > 0, !didFreezeScroll,
+        // Patch 266.1: zero-width rows reveal nothing — never
+        // freeze their scroll view. Patch 534: a row with
+        // only a leading side (bundled drink-picker rows,
+        // Star) does reveal, so it freezes like any other.
+        guard actionsWidth > 0 || leadingActionsWidth > 0, !didFreezeScroll,
               let scrollView = resolveEnclosingScrollView() else { return }
         didFreezeScroll = true
         scrollView.isScrollEnabled = false
@@ -4324,10 +4512,13 @@ final class SwipeRowHostCoordinator: NSObject, UIGestureRecognizerDelegate, Swip
         case .began:
             cancelInFlightAnimation()
             gestureBaseOpen = currentOpen
+            gestureBaseLeadingOpen = currentLeadingOpen
             verticalLocked = false
             swipeCommitted = false
+            armedSide = 0
+            tickFeedback.prepare()
             isInteracting = true
-            applyRevealed(settledRevealed())
+            applySettledOffset()
         case .changed:
             let translation = pan.translation(in: hostView)
             if verticalLocked {
@@ -4335,7 +4526,7 @@ final class SwipeRowHostCoordinator: NSObject, UIGestureRecognizerDelegate, Swip
             }
             if abs(translation.y) > abs(translation.x), abs(translation.y) >= 12 {
                 verticalLocked = true
-                applyRevealed(settledRevealed())
+                applySettledOffset()
                 isInteracting = false
                 // Patch 266: with simultaneous recognition the
                 // scroll pan is still alive and already driving
@@ -4350,7 +4541,7 @@ final class SwipeRowHostCoordinator: NSObject, UIGestureRecognizerDelegate, Swip
             }
             if !swipeCommitted {
                 guard abs(translation.x) >= 24, abs(translation.x) > abs(translation.y) * 2.0 else {
-                    applyRevealed(settledRevealed())
+                    applySettledOffset()
                     return
                 }
                 swipeCommitted = true
@@ -4362,7 +4553,25 @@ final class SwipeRowHostCoordinator: NSObject, UIGestureRecognizerDelegate, Swip
             }
             let tracked = abs(translation.x) > abs(translation.y) * 1.4 && abs(translation.x) >= 12
                 ? translation.x : 0
-            applyRevealed((gestureBaseOpen ? actionsWidth : 0) - tracked)
+            // Patch 534: one signed offset from the settled
+            // base, so dragging an open row back across
+            // centre hands over to the other side cleanly.
+            let baseOffset = (gestureBaseLeadingOpen ? leadingActionsWidth : 0)
+                - (gestureBaseOpen ? actionsWidth : 0)
+            let offset = baseOffset + tracked
+            applyOffset(offset)
+            // Haptic tick on crossing INTO armed (either
+            // side); dragging back below the threshold
+            // disarms silently and re-arms on the next cross.
+            let threshold = fullSwipeThreshold()
+            let side = offset >= threshold && onFullSwipeLeading != nil
+                ? 1
+                : (offset <= -threshold && onFullSwipeTrailing != nil ? -1 : 0)
+            if side != 0, side != armedSide {
+                tickFeedback.selectionChanged()
+                tickFeedback.prepare()
+            }
+            armedSide = side
         case .ended, .cancelled, .failed:
             // Patch 266: every gesture-end path restores
             // scrolling, including a system-cancelled swipe —
@@ -4370,20 +4579,60 @@ final class SwipeRowHostCoordinator: NSObject, UIGestureRecognizerDelegate, Swip
             // that froze it.
             unfreezeScroll()
             let translation = pan.translation(in: hostView)
+            let horizontal = abs(translation.x) > abs(translation.y)
+            let baseOffset = (gestureBaseLeadingOpen ? leadingActionsWidth : 0)
+                - (gestureBaseOpen ? actionsWidth : 0)
+            let endOffset = baseOffset + translation.x
+            let threshold = fullSwipeThreshold()
+            // Patch 534: released past the arm point — fire
+            // the full-swipe action instead of settling open.
+            // The row reports closed and settles shut; the
+            // action itself hops one runloop turn so it never
+            // runs inside the gesture callback (a delete
+            // removing this row included).
+            if horizontal, endOffset >= threshold, let fire = onFullSwipeLeading {
+                reportOpen(false)
+                reportLeadingOpen(false)
+                animateSettled(trailing: false, leading: false, delay: 0)
+                DispatchQueue.main.async { fire() }
+                break
+            }
+            if horizontal, endOffset <= -threshold, let fire = onFullSwipeTrailing {
+                reportOpen(false)
+                reportLeadingOpen(false)
+                animateSettled(trailing: false, leading: false, delay: 0)
+                DispatchQueue.main.async { fire() }
+                break
+            }
             let target: Bool
-            if abs(translation.x) <= abs(translation.y) {
+            let leadingTarget: Bool
+            if !horizontal {
                 // Vertical-dominant ending: park at the settled
                 // position, open state unchanged.
                 target = currentOpen
+                leadingTarget = currentLeadingOpen
+            } else if leadingActionsWidth > 0, endOffset > leadingActionsWidth / 2 {
+                // Patch 534: past halfway right — the positive
+                // side settles open, trailing shut.
+                target = false
+                leadingTarget = true
             } else {
+                leadingTarget = false
+                let rawTarget: Bool
                 switch settleRule {
                 case .hydration:
-                    target = currentOpen
+                    rawTarget = currentOpen
                         ? translation.x <= actionsWidth / 2
                         : translation.x < -actionsWidth / 2
                 case .food:
-                    target = (currentOpen ? actionsWidth : 0) - translation.x > actionsWidth / 2
+                    rawTarget = (currentOpen ? actionsWidth : 0) - translation.x > actionsWidth / 2
                 }
+                // Patch 534: a zero-width trailing side
+                // (bundled drink rows) can never settle open —
+                // the raw formulas say "open" for any leftward
+                // drag at width 0, which would make the next
+                // tap close a reveal that never showed.
+                target = actionsWidth > 0 && rawTarget
             }
             // Report at decision time, as the old `onEnded` did,
             // so taps during the settle animation read the
@@ -4393,8 +4642,14 @@ final class SwipeRowHostCoordinator: NSObject, UIGestureRecognizerDelegate, Swip
             // first: `reportOpen` moves `currentOpen` to the
             // target, so the comparison must precede it.)
             let wasOpen = currentOpen
+            let wasLeadingOpen = currentLeadingOpen
             reportOpen(target)
-            animateSettled(to: target, delay: target == wasOpen ? 0 : settleDelay)
+            reportLeadingOpen(leadingTarget)
+            animateSettled(
+                trailing: target,
+                leading: leadingTarget,
+                delay: target == wasOpen && leadingTarget == wasLeadingOpen ? 0 : settleDelay
+            )
         default:
             break
         }

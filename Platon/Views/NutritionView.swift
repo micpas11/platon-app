@@ -3495,56 +3495,135 @@ private struct SavedMealsManagePage: View {
                     // immediate with an Undo pill (no dialog);
                     // Rename is unchanged.
                     ForEach(savedMeals) { meal in
-                        // D30: `.librow` geometry — surface fill,
-                        // radius 18, padding 14/16, subtitle
-                        // 12/500 faint. Patch 120 (N-16): trailing
-                        // `.lm1`/`.lm2` meta, summed from the
-                        // snapshot entries.
-                        // Patch 295: two rows — name/meta, then
-                        // actions — instead of one crowded line
-                        // squeezing the name at 375pt.
-                        VStack(alignment: .leading, spacing: 2) {
-                            HStack(alignment: .top) {
-                                VStack(alignment: .leading, spacing: 1) {
-                                    Text(meal.name)
-                                        .font(.system(size: PlatonType.body, weight: .semibold))
-                                        .foregroundStyle(PlatonColor.text)
-                                    Text(verbatim: PlatonItemCount.label(meal.snapshotEntries.count))
-                                        .font(.system(size: PlatonType.footnote, weight: .medium))
-                                        .foregroundStyle(PlatonColor.muted)
-                                }
-                                Spacer()
-                                VStack(alignment: .trailing, spacing: 1) {
-                                    Text("\(meal.snapshotEntries.reduce(0) { $0 + $1.calories }.macroWholeNumber) Cal")
-                                        .font(.system(size: PlatonType.sub, weight: .semibold))
-                                        .foregroundStyle(PlatonColor.text)
-                                        .monospacedDigit()
-                                    Text("\(meal.snapshotEntries.reduce(0) { $0 + $1.protein }.macroWholeNumber)g protein")
-                                        .font(.system(size: PlatonType.footnote, weight: .medium))
-                                        .foregroundStyle(PlatonColor.muted)
-                                        .monospacedDigit()
-                                }
-                            }
-                            HStack(spacing: PlatonLayout.gap) {
-                                Spacer()
-                                Button("Rename") { onRenameRequest(meal) }
-                                    .font(.system(size: PlatonType.sub, weight: .semibold))
-                                    .frame(minHeight: PlatonLayout.hitTarget)
-                                    .contentShape(Rectangle())
-                                Button("Delete", role: .destructive) { onDelete(meal) }
-                                    .font(.system(size: PlatonType.sub, weight: .semibold))
-                                    .frame(minHeight: PlatonLayout.hitTarget)
-                                    .contentShape(Rectangle())
-                            }
-                        }
-                        .padding(.horizontal, PlatonLayout.cardPadH)
-                        .padding(.vertical, PlatonLayout.cardPadV)
-                        .background(PlatonColor.surface)
-                        .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS, style: .continuous))
+                        // Patch 534: one shared swipe language --
+                        // swipe right Rename, swipe left Delete
+                        // (full swipe fires either). The visible
+                        // Rename/Delete buttons stay; the swipe
+                        // is the same two actions, faster.
+                        SavedMealRow(
+                            meal: meal,
+                            onDelete: { onDelete(meal) },
+                            onRenameRequest: { onRenameRequest(meal) }
+                        )
                     }
                 }
             }
         .platonPushedPage()
+    }
+}
+
+/// Patch 534: one saved-meal row with the shared swipe
+/// language (right = Rename, the row's existing positive
+/// action; left = Delete, immediate with the Patch 533
+/// Undo pill via the caller's `deleteSavedMeal`). Owns the
+/// open states per row, like every other swipe row. The
+/// content fill is the opaque `surface` token, so the
+/// action blocks never ghost through mid-swipe.
+private struct SavedMealRow: View {
+    var meal: SavedMeal
+    var onDelete: () -> Void
+    var onRenameRequest: () -> Void
+
+    @State private var isOpen = false
+    @State private var isLeadingOpen = false
+
+    var body: some View {
+        SwipeRowHost(
+            actionsWidth: PlatonLayout.swipeActionWidth,
+            layout: .translateContent,
+            settleRule: .food,
+            settleDuration: 0.22,
+            settleDelay: 0,
+            cornerRadius: PlatonLayout.radiusS,
+            isOpen: $isOpen,
+            leadingActionsWidth: PlatonLayout.swipeActionWidth,
+            isLeadingOpen: $isLeadingOpen,
+            leadingActions: AnyView(
+                PlatonSwipeActionButton(
+                    title: "Rename",
+                    systemImage: "pencil",
+                    width: PlatonLayout.swipeActionWidth
+                ) {
+                    isLeadingOpen = false
+                    onRenameRequest()
+                }
+                .disabled(!isLeadingOpen)
+                .accessibilityLabel("Rename \(meal.name)")
+            ),
+            onFullSwipeLeading: onRenameRequest,
+            onFullSwipeTrailing: onDelete
+        ) {
+            rowContent
+                .contentShape(Rectangle())
+                .onTapGesture {
+                    // Tap-when-open closes; a closed row has
+                    // no tap action of its own (the Rename /
+                    // Delete buttons keep theirs).
+                    if isOpen || isLeadingOpen {
+                        withAnimation(PlatonMotion.spring) {
+                            isOpen = false
+                            isLeadingOpen = false
+                        }
+                    }
+                }
+                .accessibilityHint("Swipe right to rename, swipe left to delete")
+        } actions: {
+            PlatonSwipeDeleteButton(width: PlatonLayout.swipeActionWidth) {
+                isOpen = false
+                onDelete()
+            }
+            .disabled(!isOpen)
+            .accessibilityLabel("Delete \(meal.name)")
+        }
+    }
+
+    private var rowContent: some View {
+        // D30: `.librow` geometry — surface fill,
+        // radius 18, padding 14/16, subtitle
+        // 12/500 faint. Patch 120 (N-16): trailing
+        // `.lm1`/`.lm2` meta, summed from the
+        // snapshot entries.
+        // Patch 295: two rows — name/meta, then
+        // actions — instead of one crowded line
+        // squeezing the name at 375pt.
+        VStack(alignment: .leading, spacing: 2) {
+            HStack(alignment: .top) {
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(meal.name)
+                        .font(.system(size: PlatonType.body, weight: .semibold))
+                        .foregroundStyle(PlatonColor.text)
+                    Text(verbatim: PlatonItemCount.label(meal.snapshotEntries.count))
+                        .font(.system(size: PlatonType.footnote, weight: .medium))
+                        .foregroundStyle(PlatonColor.muted)
+                }
+                Spacer()
+                VStack(alignment: .trailing, spacing: 1) {
+                    Text("\(meal.snapshotEntries.reduce(0) { $0 + $1.calories }.macroWholeNumber) Cal")
+                        .font(.system(size: PlatonType.sub, weight: .semibold))
+                        .foregroundStyle(PlatonColor.text)
+                        .monospacedDigit()
+                    Text("\(meal.snapshotEntries.reduce(0) { $0 + $1.protein }.macroWholeNumber)g protein")
+                        .font(.system(size: PlatonType.footnote, weight: .medium))
+                        .foregroundStyle(PlatonColor.muted)
+                        .monospacedDigit()
+                }
+            }
+            HStack(spacing: PlatonLayout.gap) {
+                Spacer()
+                Button("Rename") { onRenameRequest() }
+                    .font(.system(size: PlatonType.sub, weight: .semibold))
+                    .frame(minHeight: PlatonLayout.hitTarget)
+                    .contentShape(Rectangle())
+                Button("Delete", role: .destructive) { onDelete() }
+                    .font(.system(size: PlatonType.sub, weight: .semibold))
+                    .frame(minHeight: PlatonLayout.hitTarget)
+                    .contentShape(Rectangle())
+            }
+        }
+        .padding(.horizontal, PlatonLayout.cardPadH)
+        .padding(.vertical, PlatonLayout.cardPadV)
+        .background(PlatonColor.surface)
+        .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS, style: .continuous))
     }
 }
 
@@ -4144,6 +4223,9 @@ struct LogRecipePage: View {
 /// the same `SwipeRowHost` translate-content motion as the
 /// Nutrition food rows, so the swipe feels identical
 /// everywhere. Tap-when-open closes; tap-when-closed edits.
+/// Patch 534: the shared swipe language — Edit moved to
+/// swipe RIGHT (the positive side), Delete alone on swipe
+/// LEFT; a full swipe either way fires that action.
 private struct RecipeInstructionRow: View {
     var number: Int
     var step: String
@@ -4151,7 +4233,8 @@ private struct RecipeInstructionRow: View {
     var onDelete: () -> Void
 
     @State private var isOpen = false
-    private let actionsWidth: CGFloat = PlatonLayout.swipeActionWidth * 2
+    @State private var isLeadingOpen = false
+    private let actionsWidth: CGFloat = PlatonLayout.swipeActionWidth
 
     var body: some View {
         SwipeRowHost(
@@ -4161,7 +4244,22 @@ private struct RecipeInstructionRow: View {
             settleDuration: 0.22,
             settleDelay: 0,
             cornerRadius: PlatonLayout.radiusS,
-            isOpen: $isOpen
+            isOpen: $isOpen,
+            leadingActionsWidth: actionsWidth,
+            isLeadingOpen: $isLeadingOpen,
+            leadingActions: AnyView(
+                PlatonSwipeActionButton(
+                    title: "Edit",
+                    systemImage: "pencil",
+                    width: actionsWidth
+                ) {
+                    isLeadingOpen = false
+                    onEdit()
+                }
+                .disabled(!isLeadingOpen)
+            ),
+            onFullSwipeLeading: onEdit,
+            onFullSwipeTrailing: onDelete
         ) {
             HStack(alignment: .top, spacing: PlatonLayout.gapRow) {
                 Text("\(number)")
@@ -4187,33 +4285,22 @@ private struct RecipeInstructionRow: View {
             .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS, style: .continuous))
             .contentShape(Rectangle())
             .onTapGesture {
-                if isOpen {
-                    withAnimation(PlatonMotion.spring) { isOpen = false }
+                if isOpen || isLeadingOpen {
+                    withAnimation(PlatonMotion.spring) {
+                        isOpen = false
+                        isLeadingOpen = false
+                    }
                 } else {
                     onEdit()
                 }
             }
             .accessibilityLabel("Instruction \(number). \(step)")
-            .accessibilityHint("Swipe left to edit or delete")
+            .accessibilityHint("Swipe right to edit, swipe left to delete")
         } actions: {
-            HStack(spacing: 0) {
-                Button(action: onEdit) {
-                    VStack(spacing: 3) {
-                        Image(systemName: "pencil")
-                            .font(.system(size: PlatonType.body, weight: .semibold))
-                        Text("Edit")
-                            .font(.system(size: PlatonType.footnote, weight: .semibold))
-                            .tracking(PlatonType.trackingCaption)
-                    }
-                }
-                .buttonStyle(PlatonPressOpacityStyle())
-                .frame(width: actionsWidth / 2)
-                .frame(maxHeight: .infinity)
-                .background(PlatonColor.accent)
-                .foregroundStyle(PlatonColor.buttonInk)
-                PlatonSwipeDeleteButton(width: actionsWidth / 2, action: onDelete)
+            PlatonSwipeDeleteButton(width: actionsWidth) {
+                isOpen = false
+                onDelete()
             }
-            .frame(width: actionsWidth)
             .disabled(!isOpen)
         }
     }
@@ -4573,11 +4660,13 @@ private struct FoodRow: View {
     /// use the shared SwipeableRow, so the shared translate
     /// fix cannot double-translate it.
     @State private var isOpen = false
+    @State private var isLeadingOpen = false
 
-    /// Total swipe width (Patch 91.4): 2× the shared
-    /// `PlatonLayout.swipeActionWidth`, so Copy and Delete are
-    /// 76pt each — the one app-wide swipe-action width.
-    private let actionsWidth: CGFloat = PlatonLayout.swipeActionWidth * 2
+    /// Swipe width per side (Patch 91.4, split Patch 534):
+    /// the shared `PlatonLayout.swipeActionWidth` — Copy on
+    /// the leading (swipe-right) side, Delete on the
+    /// trailing (swipe-left) side, one block each.
+    private let actionsWidth: CGFloat = PlatonLayout.swipeActionWidth
 
     var body: some View {
         // Patch 110 (F21): the swipe engine is the shared
@@ -4591,6 +4680,13 @@ private struct FoodRow: View {
         // No SwiftUI state is written during a drag. The
         // 0.22s settle keeps no delay; the tap-close keeps no
         // delay.
+        // Patch 534: the shared swipe language — Copy (the
+        // row's existing positive action, Patch 120 N-25
+        // icon-over-label on solid accent) moved to swipe
+        // RIGHT via the shared `PlatonSwipeActionButton`;
+        // Delete alone on swipe LEFT. A full swipe either
+        // way fires that action; Delete keeps the Patch 533
+        // Undo pill from the caller's `deleteFoodEntry`.
         SwipeRowHost(
             actionsWidth: actionsWidth,
             layout: .translateContent,
@@ -4598,55 +4694,50 @@ private struct FoodRow: View {
             settleDuration: 0.22,
             settleDelay: 0,
             cornerRadius: PlatonLayout.radiusS,
-            isOpen: $isOpen
+            isOpen: $isOpen,
+            leadingActionsWidth: actionsWidth,
+            isLeadingOpen: $isLeadingOpen,
+            leadingActions: AnyView(
+                PlatonSwipeActionButton(
+                    title: "Copy",
+                    systemImage: "plus",
+                    width: actionsWidth
+                ) {
+                    isLeadingOpen = false
+                    onCopy()
+                }
+                .disabled(!isLeadingOpen)
+                .accessibilityLabel("Copy \(entry.foodName)")
+            ),
+            onFullSwipeLeading: onCopy,
+            onFullSwipeTrailing: onDelete
         ) {
             content
                 .onTapGesture {
-                    if isOpen {
-                        withAnimation(PlatonMotion.spring) { isOpen = false }
+                    if isOpen || isLeadingOpen {
+                        withAnimation(PlatonMotion.spring) {
+                            isOpen = false
+                            isLeadingOpen = false
+                        }
                     } else {
                         onTap()
                     }
                 }
+                .accessibilityHint("Swipe right to copy, swipe left to delete")
         } actions: {
-            // Actions sit BENEATH the content; the content
-            // translates away to reveal them. The host sets
-            // this view's frame at the trailing edge.
-            HStack(spacing: 0) {
-                // Patch 120 (N-25): Copy is icon-over-label,
-                // mirroring the shared `PlatonSwipeDeleteButton`
-                // (VStack spacing 3, 16pt glyph, 12/600 label;
-                // the reference PLUS_SVG + "Copy" at 0.01em
-                // tracking). Solid accent fill + buttonInk kept.
-                Button(action: onCopy) {
-                    VStack(spacing: 3) {
-                        Image(systemName: "plus")
-                            .font(.system(size: PlatonType.body, weight: .semibold))
-                        Text("Copy")
-                            .font(.system(size: PlatonType.footnote, weight: .semibold))
-                            .tracking(PlatonType.trackingCaption)
-                    }
-                }
-                .buttonStyle(PlatonPressOpacityStyle())
-                .frame(width: actionsWidth / 2)
-                .frame(maxHeight: .infinity)
-                .background(PlatonColor.accent)
-                .foregroundStyle(PlatonColor.buttonInk)
-                // The one Delete block (Patch 91.7): the shared
-                // `PlatonSwipeDeleteButton`, mirroring Hydration
-                // exactly — trash icon over the label, white ink
-                // in both themes, `deleteFill` fill (reference
-                // `.swipe-act.del`, v.126 L983–989). Copy matches
-                // it (Patch 120, N-25) with the plus icon over
-                // "Copy" on the solid accent fill.
-                PlatonSwipeDeleteButton(width: actionsWidth / 2, action: onDelete)
+            // Delete sits BENEATH the content; the content
+            // translates away to reveal it. The host sets
+            // this view's frame at the trailing edge. The one
+            // Delete block (Patch 91.7): trash icon over the
+            // label, white ink in both themes, `deleteFill`
+            // fill. Disabled while closed: the content covers
+            // it at every other moment.
+            PlatonSwipeDeleteButton(width: actionsWidth) {
+                isOpen = false
+                onDelete()
             }
-            .frame(width: actionsWidth)
-            // Disabled while closed: the content covers the
-            // actions at every other moment, so no separate
-            // mid-drag gate is needed (the old `dragOffset`
-            // clause guarded a state that no longer exists).
             .disabled(!isOpen)
+            .accessibilityLabel("Delete \(entry.foodName)")
         }
     }
 

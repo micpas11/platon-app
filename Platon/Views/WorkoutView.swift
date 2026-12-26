@@ -6140,6 +6140,11 @@ private struct SwipeDeleteSetRow<Content: View>: View {
 
     var body: some View {
         if canDelete {
+            // Patch 534: Delete stays the only swipe action
+            // on a set row (no new right-side action — set
+            // rows are index-identity); the standard
+            // full-swipe-left threshold + haptic tick now
+            // fires that same Delete.
             SwipeRowHost(
                 actionsWidth: PlatonLayout.swipeActionWidth,
                 layout: .translateContent,
@@ -6147,7 +6152,11 @@ private struct SwipeDeleteSetRow<Content: View>: View {
                 settleDuration: 0.22,
                 settleDelay: 0,
                 cornerRadius: PlatonLayout.radiusS,
-                isOpen: $isOpen
+                isOpen: $isOpen,
+                onFullSwipeTrailing: {
+                    isOpen = false
+                    onDelete()
+                }
             ) {
                 content()
                     .background(PlatonColor.surface)
