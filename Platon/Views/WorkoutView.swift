@@ -6151,7 +6151,11 @@ private struct SwipeDeleteSetRow<Content: View>: View {
                 settleRule: .food,
                 settleDuration: 0.22,
                 settleDelay: 0,
-                cornerRadius: PlatonLayout.radiusS,
+                // Patch 537 (mockup A): flat set rows — the
+                // swipe host no longer paints a surface slab
+                // behind the row; the card shows through and
+                // only a completed set carries its green wash.
+                cornerRadius: PlatonLayout.radiusM,
                 isOpen: $isOpen,
                 onFullSwipeTrailing: {
                     isOpen = false
@@ -6159,8 +6163,8 @@ private struct SwipeDeleteSetRow<Content: View>: View {
                 }
             ) {
                 content()
-                    .background(PlatonColor.surface)
-                    .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS, style: .continuous))
+                    .background(Color.clear)
+                    .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusM, style: .continuous))
             } actions: {
                 PlatonSwipeDeleteButton(width: PlatonLayout.swipeActionWidth) {
                     isOpen = false
@@ -7992,7 +7996,9 @@ struct LiveWorkoutView: View {
         Button("+ Add exercise") { showAddExercise = true }
             .font(.system(size: PlatonType.body, weight: .bold))
             .foregroundStyle(PlatonColor.accent)
-            .padding(11)
+            // Patch 537: slimmer Add exercise row (the
+            // 44pt floor still governs its height).
+            .padding(8)
             .frame(maxWidth: .infinity, minHeight: 44)
             .background(PlatonColor.surface)
             .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusMD, style: .continuous))
@@ -8988,7 +8994,7 @@ struct LiveWorkoutView: View {
                     // add a further 16pt lift in every state. The
                     // card background still reaches the bottom
                     // edge; only the timer row moves up.
-                    .padding(.bottom, max(min(proxy.safeAreaInsets.bottom, 34), 8) + 16)
+                    .padding(.bottom, max(min(proxy.safeAreaInsets.bottom, 34), 8) + 8)
                     .background(PlatonColor.surfaceSolid)
                     .clipShape(UnevenRoundedRectangle(topLeadingRadius: PlatonLayout.radiusRow, topTrailingRadius: PlatonLayout.radiusRow, style: .continuous))
                     .overlay(alignment: .top) {
@@ -9097,9 +9103,13 @@ struct LiveWorkoutView: View {
         let isDone = isExerciseDone(exercise)
         // Patch 206 (F165): done border via the shared
         // highlighted card (was a radius-28 overlay literal).
-        return PlatonCard(highlighted: isDone) {
+        // Patch 537 (mockup A, slim table): tighter card
+        // chrome — collapsed cards shortest, expanded a
+        // touch slimmer; the old extra 2pt item padding is
+        // gone. Mesocycle card untouched (Michael's call).
+        let isCollapsed = collapsedExerciseIDs.contains(exercise.id)
+        return PlatonCard(highlighted: isDone, verticalPadding: isCollapsed ? 6 : 8) {
             exerciseItem(index: index, groupLetter: nil, fingerprint: fingerprint)
-                .padding(.vertical, 2)
         }
     }
 
@@ -9122,12 +9132,13 @@ struct LiveWorkoutView: View {
         // to expand). Per-item collapse still applies to
         // singles.
         let isCollapsed = groupLetter == nil && collapsedExerciseIDs.contains(exercise.id)
-        return VStack(alignment: .leading, spacing: 6) {
-            exerciseCardHeader(index: index, groupLetter: groupLetter, fingerprint: fingerprint)
+        // Patch 537: stack spacing 6 -> 4 and NOTES moves
+        // inline beside the target subline in the header
+        // (expanded only, Patch 180's rule kept), so the
+        // separate notes row no longer costs a full line.
+        return VStack(alignment: .leading, spacing: 4) {
+            exerciseCardHeader(index: index, groupLetter: groupLetter, showNotes: !isCollapsed, fingerprint: fingerprint)
             if !isCollapsed {
-                // Patch 180: the notes row renders expanded-only;
-                // collapsed singles show header only (reference).
-                exerciseNotesRow(index: index, fingerprint: fingerprint)
                 exerciseBody(index: index, groupLetter: groupLetter, fingerprint: fingerprint)
                 exerciseFoot(index: index)
             }
@@ -9201,7 +9212,8 @@ struct LiveWorkoutView: View {
         .tracking(PlatonType.trackingEyebrow)
         .foregroundStyle(PlatonColor.muted)
         .padding(.horizontal, PlatonLayout.compactPadH)
-        .padding(.top, 10)
+        // Patch 537: slimmer table head (10 -> 6).
+        .padding(.top, 6)
     }
 
     /// The card body below the header: the `.lset-head` column
@@ -9341,36 +9353,31 @@ struct LiveWorkoutView: View {
         // this 10pt top padding. Same divider in
         // `groupSharedFoot`. Divider size/spacing are
         // screenshot estimates (veto-flagged).
-        VStack(spacing: 0) {
-            Rectangle()
-                .fill(PlatonColor.line)
-                .frame(height: 1)
-            HStack(spacing: PlatonLayout.gap) {
-                if existingSession == nil {
-                    Button {
-                        closeLiveOverlays()
-                        showRestPicker = true
-                    } label: {
-                        HStack(spacing: PlatonLayout.gapRow) {
-                            Image(systemName: "timer")
-                                // Patch 178.2 (H9b): stopwatch
-                                // 17 → 18pt (screenshot estimate).
-                                .font(.system(size: PlatonType.title3))
-                            Text(restFootLabel)
-                        }
+        // Patch 537: the last set row's hairline is the
+        // divider now — no second rule, tighter top gap.
+        // Buttons already stand at the 44pt floor.
+        HStack(spacing: PlatonLayout.gap) {
+            if existingSession == nil {
+                Button {
+                    closeLiveOverlays()
+                    showRestPicker = true
+                } label: {
+                    HStack(spacing: PlatonLayout.gapRow) {
+                        Image(systemName: "timer")
+                            .font(.system(size: PlatonType.title3))
+                        Text(restFootLabel)
                     }
-                    .buttonStyle(PlatonButtonStyle(isPrimary: restFootState(for: index) == .running))
                 }
-                // Patch 396: no foot "−" pill — removing a
-                // set is the row's swipe-left Delete.
-                Button("+ Add Set") {
-                    exercises[index].sets.append(LoggedSet())
-                }
-                .platonSecondary()
+                .buttonStyle(PlatonButtonStyle(isPrimary: restFootState(for: index) == .running))
             }
-            .padding(.top, 13)
+            // Patch 396: no foot "−" pill — removing a
+            // set is the row's swipe-left Delete.
+            Button("+ Add Set") {
+                exercises[index].sets.append(LoggedSet())
+            }
+            .platonSecondary()
         }
-        .padding(.top, 10)
+        .padding(.top, 8)
     }
 
     /// A superset member's letter by position ("A" for the
@@ -9411,7 +9418,7 @@ struct LiveWorkoutView: View {
         // single cards — the outer card VStack's 8pt used to
         // space the group's rows at 12pt. Member stacking and
         // the table/foot gaps still use the outer 8pt.
-        return VStack(alignment: .leading, spacing: 6) {
+        return VStack(alignment: .leading, spacing: 4) {
             // Patch 185: the shared header is the timed one
             // only when EVERY member is a hold; a mixed group
             // keeps the standard header and its hold rows
@@ -9449,39 +9456,33 @@ struct LiveWorkoutView: View {
         // Patch 178.2 (H9a): same table/footer divider as
         // `exerciseFoot` (reference dimensions shot). Divider
         // size/spacing are screenshot estimates (veto-flagged).
-        VStack(spacing: 0) {
-            Rectangle()
-                .fill(PlatonColor.line)
-                .frame(height: 1)
-            HStack(spacing: PlatonLayout.gap) {
-                if existingSession == nil {
-                    Button {
-                        closeLiveOverlays()
-                        showRestPicker = true
-                    } label: {
-                        HStack(spacing: PlatonLayout.gapRow) {
-                            Image(systemName: "timer")
-                                // Patch 178.2 (H9b): stopwatch
-                                // 17 → 18pt (screenshot estimate).
-                                .font(.system(size: PlatonType.title3))
-                            Text(restFootLabel)
-                        }
-                    }
-                    .buttonStyle(PlatonButtonStyle(isPrimary: restFootState(forGroup: indices) == .running))
-                }
-                // Patch 396: no foot "−" pill — removing a
-                // round is any member row's swipe-left
-                // Delete.
-                Button("+ Add Set") {
-                    for index in indices {
-                        exercises[index].sets.append(LoggedSet())
+        // Patch 537: same slim foot as `exerciseFoot` —
+        // last row hairline divides, tighter top gap.
+        HStack(spacing: PlatonLayout.gap) {
+            if existingSession == nil {
+                Button {
+                    closeLiveOverlays()
+                    showRestPicker = true
+                } label: {
+                    HStack(spacing: PlatonLayout.gapRow) {
+                        Image(systemName: "timer")
+                            .font(.system(size: PlatonType.title3))
+                        Text(restFootLabel)
                     }
                 }
-                .platonSecondary()
+                .buttonStyle(PlatonButtonStyle(isPrimary: restFootState(forGroup: indices) == .running))
             }
-            .padding(.top, 13)
+            // Patch 396: no foot "−" pill — removing a
+            // round is any member row's swipe-left
+            // Delete.
+            Button("+ Add Set") {
+                for index in indices {
+                    exercises[index].sets.append(LoggedSet())
+                }
+            }
+            .platonSecondary()
         }
-        .padding(.top, 10)
+        .padding(.top, 8)
     }
 
     /// A superset group card (W-45): one shared card for
@@ -9497,10 +9498,9 @@ struct LiveWorkoutView: View {
         let groupKey = exercises[indices[0]].id
         let isCollapsed = collapsedGroupIDs.contains(groupKey)
         let isDone = indices.allSatisfy { isExerciseDone(exercises[$0]) }
-        return PlatonCard(highlighted: isDone) {
-            VStack(alignment: .leading, spacing: PlatonLayout.gapRow) {
-                // W-16: see `exerciseCard` — the extra 2pt
-                // vertical padding inside the card only.
+        // Patch 537: same slim chrome as single cards.
+        return PlatonCard(highlighted: isDone, verticalPadding: isCollapsed ? 6 : 8) {
+            VStack(alignment: .leading, spacing: 6) {
                 HStack(spacing: 7) {
                     // Patch 378: the SUPERSET pill itself toggles
                     // the group too — the bare chevron alone was
@@ -9559,10 +9559,9 @@ struct LiveWorkoutView: View {
                         // second, …) by position in the group
                         // (Patch 181: `supersetLetter(at:)`).
                         let letter = supersetLetter(at: indices.firstIndex(of: itemIndex) ?? 0)
-                        VStack(alignment: .leading, spacing: 6) {
-                            exerciseCardHeader(index: itemIndex, groupLetter: letter, fingerprint: fingerprint)
-                            exerciseNotesRow(index: itemIndex, fingerprint: fingerprint)
-                        }
+                        // Patch 537: NOTES inline in the
+                        // member header, as on singles.
+                        exerciseCardHeader(index: itemIndex, groupLetter: letter, showNotes: true, fingerprint: fingerprint)
                     }
                     groupSetsTable(indices: indices, fingerprint: fingerprint)
                     groupSharedFoot(indices: indices)
@@ -9578,14 +9577,13 @@ struct LiveWorkoutView: View {
                     // VStack, so the expanded-member stacking
                     // (the outer VStack's 8pt) and the set-row
                     // gaps (T3) are untouched.
-                    VStack(alignment: .leading, spacing: 12) {
+                    VStack(alignment: .leading, spacing: 8) {
                         ForEach(indices, id: \.self) { itemIndex in
                             exerciseCardHeader(index: itemIndex, groupLetter: nil, headerOnly: true, fingerprint: fingerprint)
                         }
                     }
                 }
             }
-            .padding(.vertical, 2)
         }
     }
 
@@ -9634,46 +9632,39 @@ struct LiveWorkoutView: View {
     /// chevron up, pencil + NOTES). No HISTORY hint — no shot
     /// shows it. Note storage/editing behaviour is unchanged
     /// — presentation only.
-    private func exerciseNotesRow(index: Int, fingerprint: Int) -> some View {
+    private func exerciseNotesInline(index: Int, fingerprint: Int) -> some View {
         let exercise = exercises[index]
         let noteText = exercise.note ?? mostRecentNote(for: exercise, fingerprint: fingerprint)?.note
+        // Patch 537 (mockup A): NOTES sits inline beside
+        // the target subline (or DONE) instead of its own
+        // row. Same tap, same history sheet; an existing
+        // note shows its first line, truncated, in the
+        // sub role so it matches the subline it rides on.
         return Button {
             notesHistoryExercise = exercise
         } label: {
-            HStack(spacing: PlatonLayout.gapRow) {
+            HStack(spacing: 5) {
                 Image(systemName: "pencil")
-                    // Patch 178.2 (H6): pencil 12 → 16pt (the
-                    // ~16pt reference estimate, veto-flagged).
-                    .font(.system(size: PlatonType.body, weight: .semibold))
+                    .font(.system(size: PlatonType.sub, weight: .semibold))
                     .foregroundStyle(PlatonColor.text)
                 if let noteText {
-                    // H6: the existing-note text stays 16pt —
-                    // the auditors conflicted (one read 16pt
-                    // as matching, one estimated ~14pt), so it
-                    // is kept and the conflict is recorded for
-                    // phone eye-proof.
                     Text(noteText)
-                        .font(.system(size: PlatonType.body))
+                        .font(.system(size: PlatonType.sub, weight: .medium))
                         .foregroundStyle(PlatonColor.muted)
-                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
                 } else {
                     Text("NOTES")
-                        // Patch 178.2 (H6): NOTES 12 → 14
-                        // (`footnote` → `sub`, nearest token to
-                        // the ~14–15pt reference estimate).
                         .font(.system(size: PlatonType.sub, weight: .bold))
                         .tracking(PlatonType.trackingEyebrow)
                         .foregroundStyle(PlatonColor.text)
                 }
-                Spacer()
             }
+            .frame(minHeight: 28)
+            .contentShape(Rectangle())
         }
         .buttonStyle(PlatonPressOpacityStyle())
         .accessibilityLabel(noteText != nil ? "Exercise notes. Open notes history." : "Notes. Open notes history.")
-        // Patch 178.2 (H6): top gap 2 → 4, so the row's total
-        // top gap (parent spacing 6 + this padding) is ~10pt,
-        // toward the reference's ~10–12pt (veto-flagged).
-        .padding(.top, 4)
     }
 
     /// Peak-week AMRAP notes (W-42): after the set rows, the
@@ -9882,7 +9873,8 @@ struct LiveWorkoutView: View {
         } content: {
             setRowGrid(exerciseIndex: exerciseIndex, setIndex: setIndex, previousSet: previousSet, workingNumber: workingNumber, isPR: isPR, suggestion: suggestion, ghostReps: weeklyTargetReps, ghostWeight: ghostWeight, groupLetter: groupLetter)
         }
-        .padding(.top, 4)
+        // Patch 537: no extra row top padding — flat rows
+        // pitch at the stack spacing alone.
         // Patch 536: swipe-delete tip on the first
         // exercise's second set row only (the first
         // row carries the Previous tip), and only
@@ -9916,7 +9908,7 @@ struct LiveWorkoutView: View {
     /// member variant: thumbnail, name, DONE pill, kebab —
     /// no letter badge, badge row, notes row, or per-item
     /// chevron (reference collapsed-group crop).
-    private func exerciseCardHeader(index: Int, groupLetter: String?, headerOnly: Bool = false, fingerprint: Int) -> some View {
+    private func exerciseCardHeader(index: Int, groupLetter: String?, headerOnly: Bool = false, showNotes: Bool = false, fingerprint: Int) -> some View {
         let exercise = exercises[index]
         let entry = LiveExerciseLookup.entry(forId: exercise.exerciseId)
         let history = historyEntry(for: exercise, fingerprint: fingerprint)
@@ -9942,11 +9934,16 @@ struct LiveWorkoutView: View {
         // the row below.
         let badgeSpecs = liveBadgeSpecs(index: index, fingerprint: fingerprint)
         let prBadge = badgeSpecs.first { $0.style == .pr }
+        // Patch 537: collapsed headers carry a smaller
+        // thumbnail so collapsed cards stand shorter;
+        // expanded keeps 46.
+        let isCollapsedSingle = groupLetter == nil && !headerOnly
+            && collapsedExerciseIDs.contains(exercise.id)
         return HStack(alignment: .top, spacing: PlatonLayout.gap) {
-            ExerciseThumbnailView(exerciseId: exercise.exerciseId, size: 46)
+            ExerciseThumbnailView(exerciseId: exercise.exerciseId, size: (headerOnly || isCollapsedSingle) ? 40 : 46)
             // Patch 178.2 (H4): name/subline gap 5 → 7pt (the
             // ~6–8pt reference estimate, veto-flagged).
-            VStack(alignment: .leading, spacing: 4) {
+            VStack(alignment: .leading, spacing: 3) {
                 Button {
                     if let entry { detailEntry = entry } else { showMissingFormGuide = true }
                 } label: {
@@ -9973,18 +9970,33 @@ struct LiveWorkoutView: View {
                 // below it). Patch 397: PR sits beside DONE;
                 // PEAK WEEK stays in the badge row below.
                 if showsTargetSubline, let targetSubline {
-                    Text(targetSubline)
-                        // Patch 206 (F229): sub medium muted.
-                        .font(.system(size: PlatonType.sub, weight: .medium))
-                        .foregroundStyle(PlatonColor.muted)
-                        .lineLimit(1)
-                        .frame(maxWidth: .infinity, alignment: .leading)
+                    // Patch 537: NOTES inline beside the
+                    // ramp/target subline (mockup A).
+                    HStack(spacing: PlatonLayout.gapRow) {
+                        Text(targetSubline)
+                            .font(.system(size: PlatonType.sub, weight: .medium))
+                            .foregroundStyle(PlatonColor.muted)
+                            .lineLimit(1)
+                            .fixedSize(horizontal: true, vertical: false)
+                        if showNotes {
+                            exerciseNotesInline(index: index, fingerprint: fingerprint)
+                        }
+                        Spacer(minLength: 0)
+                    }
+                } else if showNotes && !isDone {
+                    exerciseNotesInline(index: index, fingerprint: fingerprint)
                 }
                 if isDone {
                     HStack(spacing: 7) {
                         liveBadgeChip(spec: LiveBadgeSpec(text: "DONE", style: .done))
                         if let prBadge {
                             liveBadgeChip(spec: prBadge)
+                        }
+                        // Patch 537: no target subline on a
+                        // done single — NOTES rides the DONE
+                        // row instead of its own line.
+                        if showNotes && !showsTargetSubline {
+                            exerciseNotesInline(index: index, fingerprint: fingerprint)
                         }
                     }
                 }
@@ -9996,7 +10008,6 @@ struct LiveWorkoutView: View {
                     liveBadges(specs: badgeSpecs.filter { $0.style != .pr })
                 }
             }
-            .padding(.top, 2)
             // Patch 178: superset letter badge — a blue
             // rounded square at the header's trailing edge.
             // Single exercises carry no badge. Patch 180:
@@ -10449,20 +10460,24 @@ struct LiveWorkoutView: View {
                 .padding(.bottom, 4)
         }
         }
-        // Patch 196: 3pt layout padding — the row's tappable
-        // controls carry 44pt hit frames (chip, effort, delete,
-        // hold play), so 44 + 3 + 3 lands the row at the
-        // 50pt reference height while the visible elements keep
-        // ~6pt of clearance.
-        .padding(.vertical, 3)
+        // Patch 537 (mockup A, slim table): flat rows — no
+        // surface slab, no extra vertical padding; the
+        // controls' own 44pt hit frames set the row height
+        // and a hairline under each row separates sets
+        // (the last row's hairline divides table from
+        // foot). A completed working/drop set keeps its
+        // green wash + trophy; warmup/deload rows stay at
+        // 0.62 opacity, done or not.
         .padding(.horizontal, PlatonLayout.compactPadH)
         .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-        // Done + warmup/deload rows keep the surface background
-        // (the reference overrides the volt fill there); done
-        // working/drop rows take the volt 13% fill. Warmup and
-        // deload rows render at 0.62 opacity, done or not.
-        .background(isDone ? (isMutedType ? PlatonColor.surface : PlatonColor.voltSoft) : PlatonColor.surface)
-        .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS, style: .continuous))
+        .background(isDone && !isMutedType ? PlatonColor.voltSoft : Color.clear)
+        .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusM, style: .continuous))
+        .overlay(alignment: .bottom) {
+            Rectangle()
+                .fill(PlatonColor.line)
+                .frame(height: 1)
+                .padding(.horizontal, PlatonLayout.compactPadH)
+        }
         .opacity(isMutedType ? 0.62 : 1)
     }
 
