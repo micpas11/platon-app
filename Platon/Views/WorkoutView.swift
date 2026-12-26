@@ -14833,6 +14833,15 @@ struct ExerciseBrowserView: View {
     /// "Added" once listed); swap rows show the name only.
     @ViewBuilder
     private func entryRow(_ entry: ExerciseEntry, swapReasonsById: [String: [String]] = [:]) -> some View {
+        // Patch 531: long-press preview menu (Photos/Files
+        // style) on picker/library/swap rows — the one
+        // exercise surface whose long-press is free. The
+        // live-workout header and the preview rows already
+        // own long-press for drag-reorder (Patch 269), and
+        // Schedule day cards own it too (Patch 529), so no
+        // contextMenu goes on those. A scroll drag cancels
+        // the press, tap still opens/selects, and the rows
+        // keep the plain style (Patch 527 solid rows).
         switch mode {
         case .browse:
             Button { selectedEntry = entry } label: {
@@ -14846,6 +14855,11 @@ struct ExerciseBrowserView: View {
             // (Dec 25 video). Rest look is identical; only
             // the held-press dim is gone on these rows.
             .buttonStyle(.plain)
+            .contextMenu {
+                entryRowMenu(entry)
+            } preview: {
+                ExerciseLongPressPreview(entry: entry)
+            }
         case .pick:
             let isAdded = addedIds.contains(entry.id)
             Button { onSelect?(entry) } label: {
@@ -14853,12 +14867,158 @@ struct ExerciseBrowserView: View {
             }
             .buttonStyle(.plain) // Patch 527: see browse row
             .disabled(isAdded)
+            // Patch 531: contextMenu sits OUTSIDE .disabled
+            // so an already-added row can still be held for
+            // its preview and Form guide; the menu itself
+            // omits Add for added rows.
+            .contextMenu {
+                entryRowMenu(entry)
+            } preview: {
+                ExerciseLongPressPreview(entry: entry)
+            }
         case .swap:
             Button { onSelect?(entry) } label: {
                 ExRowView(entry: entry, hideSubline: true,
                           reasonChips: swapReasonsById[entry.id] ?? [])
             }
             .buttonStyle(.plain) // Patch 527: see browse row
+            .contextMenu {
+                entryRowMenu(entry)
+            } preview: {
+                ExerciseLongPressPreview(entry: entry)
+            }
+        }
+    }
+
+    /// Patch 531: the long-press menu — existing actions
+    /// only, per mode. Form guide opens the same detail
+    /// page a browse tap opens (its History tab lives
+    /// there; no separate History destination exists to
+    /// wire). Pick adds, swap swaps in — the same
+    /// `onSelect` the row tap fires. No Delete: these
+    /// rows have no delete action (custom-exercise delete
+    /// lives on the detail page), so none is invented.
+    @ViewBuilder
+    private func entryRowMenu(_ entry: ExerciseEntry) -> some View {
+        if case .pick = mode, !addedIds.contains(entry.id) {
+            Button { onSelect?(entry) } label: {
+                Label("Add exercise", systemImage: "plus.circle")
+            }
+        }
+        if case .swap = mode {
+            Button { onSelect?(entry) } label: {
+                Label("Swap in", systemImage: "arrow.left.arrow.right")
+            }
+        }
+        Button { selectedEntry = entry } label: {
+            Label("Form guide", systemImage: "book")
+        }
+    }
+}
+
+/// Patch 531: the long-press preview card — thumbnail,
+/// name, muscle · equipment, and Previous/Target when the
+/// exercise has been trained. Previous is the best
+/// completed working/drop set of the most recent session
+/// that trained it (merged ids count as one lift, Patches
+/// 510/512/516); Target is that weight for one more rep.
+/// Timed holds show the held time and no Target. No
+/// history reads honestly as no sessions yet. Compact
+/// fixed width so the preview never covers the screen.
+private struct ExerciseLongPressPreview: View {
+    var entry: ExerciseEntry
+
+    @Query(sort: \WorkoutSession.date, order: .reverse) private var sessions: [WorkoutSession]
+    @Query private var profiles: [Profile]
+
+    private var weightUnit: String {
+        profiles.first?.unitsWeight == .kilograms ? "kg" : "lbs"
+    }
+
+    private var subline: String {
+        let muscle = entry.primaryMuscles.first ?? ""
+        let label = muscle.contains("recovery/mobility")
+            ? "Recovery"
+            : (muscle.isEmpty ? entry.group.capitalized
+               : muscle.prefix(1).uppercased() + muscle.dropFirst())
+        let equipment = entry.equipment.split(separator: ",")
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+            .first ?? entry.equipment
+        return "\(label) · \(equipment)"
+    }
+
+    private var previousBest: LoggedSet? {
+        let canonicalId = ExerciseLibrary.canonicalExerciseId(entry.id)
+        for session in sessions {
+            let sets = session.exercises
+                .filter { ExerciseLibrary.canonicalExerciseId($0.exerciseId) == canonicalId }
+                .flatMap(\.sets)
+                .filter { $0.isComplete && ($0.type == .working || $0.type == .drop) }
+            let repSets = sets.filter { $0.reps > 0 }
+            if let best = repSets.max(by: { ($0.weight, $0.reps) < ($1.weight, $1.reps) }) {
+                return best
+            }
+            let holdSets = sets.filter { ($0.seconds ?? 0) > 0 }
+            if let best = holdSets.max(by: { ($0.seconds ?? 0) < ($1.seconds ?? 0) }) {
+                return best
+            }
+        }
+        return nil
+    }
+
+    private func weightText(_ weight: Double) -> String {
+        weight > 0
+            ? "\(displayWeight(weight, isMetric: weightUnit == "kg").cleanNumber) \(weightUnit)"
+            : "Bodyweight"
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: PlatonLayout.gap) {
+            HStack(spacing: PlatonLayout.gap) {
+                ExerciseThumbnailView(exerciseId: entry.id, size: 55)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(entry.name)
+                        .font(.system(size: PlatonType.body, weight: .semibold))
+                        .tracking(PlatonType.trackingRow)
+                        .foregroundStyle(PlatonColor.text)
+                        .lineLimit(2)
+                    Text(subline)
+                        .font(.system(size: PlatonType.sub, weight: .medium))
+                        .foregroundStyle(PlatonColor.muted)
+                        .lineLimit(1)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            if let previous = previousBest {
+                if previous.reps > 0 {
+                    previewLine(label: "Previous",
+                                value: "\(weightText(previous.weight)) × \(previous.reps)")
+                    previewLine(label: "Target",
+                                value: "\(weightText(previous.weight)) × \(previous.reps + 1)")
+                } else if let seconds = previous.seconds, seconds > 0 {
+                    previewLine(label: "Previous", value: mmssShort(Int(seconds)))
+                }
+            } else {
+                Text("No sessions logged yet")
+                    .font(.system(size: PlatonType.sub, weight: .medium))
+                    .foregroundStyle(PlatonColor.muted)
+            }
+        }
+        .padding(PlatonLayout.margin)
+        .frame(width: 280, alignment: .leading)
+        .background(PlatonColor.surface)
+    }
+
+    private func previewLine(label: String, value: String) -> some View {
+        HStack(spacing: PlatonLayout.gap) {
+            Text(label)
+                .font(.system(size: PlatonType.sub, weight: .medium))
+                .foregroundStyle(PlatonColor.muted)
+            Spacer()
+            Text(value)
+                .font(.system(size: PlatonType.sub, weight: .semibold))
+                .foregroundStyle(PlatonColor.text)
+                .monospacedDigit()
         }
     }
 }
