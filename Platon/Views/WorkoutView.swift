@@ -624,6 +624,11 @@ struct WorkoutView: View {
                     liveWorkoutName = routine.name.isEmpty ? "Accessory workout" : routine.name
                     liveIsAccessory = true
                     liveProgramWeekday = nil
+                    // Patch 550: an accessory routine keeps
+                    // its save-scope ask (routine rows are
+                    // its program rows, Patch 505) — reset
+                    // the flag a second-workout start set.
+                    liveSuppressSaveScope = false
                     liveWorkoutDate = Date()
                     liveWorkoutTemplate = routine.exercises.map { item in
                         LoggedExercise(
@@ -645,11 +650,17 @@ struct WorkoutView: View {
                                          date: liveWorkoutDate,
                                          isAccessory: true,
                                          reviewedSessionDate: nil) {
+                        // Patch 550: suppressSaveScope
+                        // joined the tuple in Patch 543;
+                        // this accessory assignment never
+                        // gained it, so the tuple mismatched
+                        // and `nil` lost its contextual type.
                         pendingOverwriteWorkout = (name: liveWorkoutName,
                                                    date: liveWorkoutDate,
                                                    template: liveWorkoutTemplate,
                                                    isAccessory: true,
-                                                   programWeekday: nil)
+                                                   programWeekday: nil,
+                                                   suppressSaveScope: false)
                         showOverwriteWarning = true
                     } else {
                         // Patch 522: a MATCHING accessory
