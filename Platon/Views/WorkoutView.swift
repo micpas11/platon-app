@@ -6500,6 +6500,14 @@ struct LiveWorkoutView: View {
     /// when the app leaves the foreground (see
     /// `flushPersistInProgressState`).
     @Environment(\.scenePhase) private var scenePhase
+    /// Patch 536: first-use tips for the two hidden
+    /// live-workout gestures. Previous anchors on the
+    /// first set's Previous cell (only while it can
+    /// fill); swipe-delete anchors on the second set
+    /// row, so the two never share a row and TipKit's
+    /// one-popover-at-a-time rule queues them.
+    @State private var tapPreviousTip = TapPreviousTip()
+    @State private var swipeSetDeleteTip = SwipeSetDeleteTip()
     @Query(sort: \WorkoutSession.date, order: .reverse) private var sessions: [WorkoutSession]
     // Patch 265: active programs only — the live view reads
     // nothing else from the program store (see
@@ -9265,6 +9273,8 @@ struct LiveWorkoutView: View {
     /// carrying data asks first via the existing delete
     /// dialog; a blank one goes instantly.
     private func requestRemoveSet(exerciseIndex: Int, setIndex: Int, groupIndices: [Int]?) {
+        // Patch 536: the swipe was used — retire its tip.
+        swipeSetDeleteTip.invalidate(reason: .actionPerformed)
         closeLiveOverlays()
         if let groupIndices {
             let affected = groupIndices.filter {
@@ -9873,6 +9883,18 @@ struct LiveWorkoutView: View {
             setRowGrid(exerciseIndex: exerciseIndex, setIndex: setIndex, previousSet: previousSet, workingNumber: workingNumber, isPR: isPR, suggestion: suggestion, ghostReps: weeklyTargetReps, ghostWeight: ghostWeight, groupLetter: groupLetter)
         }
         .padding(.top, 4)
+        // Patch 536: swipe-delete tip on the first
+        // exercise's second set row only (the first
+        // row carries the Previous tip), and only
+        // while that row can really be swiped away.
+        .platonTipAnchor(
+            swipeSetDeleteTip,
+            isActive: exerciseIndex == 0 && setIndex == 1
+                && canRemoveSet(exerciseIndex: exerciseIndex, setIndex: setIndex, groupIndices: groupIndices),
+            arrowEdge: .top
+        ) {
+            swipeSetDeleteTip.invalidate(reason: .actionPerformed)
+        }
     }
 
 
@@ -10378,6 +10400,22 @@ struct LiveWorkoutView: View {
                         timed: isHold)
                 })
                 .padding(.leading, isHold ? 10 : 0)
+                // Patch 536: tap-Previous tip on the
+                // first exercise's first set only, and
+                // only while Previous values exist and
+                // can fill (the blue, tappable state) —
+                // never over a dash.
+                .platonTipAnchor(
+                    tapPreviousTip,
+                    isActive: exerciseIndex == 0 && setIndex == 0
+                        && canFillFromPrevious(
+                            exerciseIndex: exerciseIndex, setIndex: setIndex,
+                            previousSet: previousSet,
+                            timed: isHold, isTiming: isTimingThisRow),
+                    arrowEdge: .top
+                ) {
+                    tapPreviousTip.invalidate(reason: .actionPerformed)
+                }
             if isHold {
                 holdPlayButton(exerciseIndex: exerciseIndex, setIndex: setIndex, isRunning: isTimingThisRow)
                 holdTimeCell(exerciseIndex: exerciseIndex, setIndex: setIndex, runStart: isTimingThisRow ? holdTimerRun?.start : nil, previousSet: previousSet)
@@ -10693,6 +10731,8 @@ struct LiveWorkoutView: View {
             }
         }
         guard filled else { return }
+        // Patch 536: the tap was used — retire its tip.
+        tapPreviousTip.invalidate(reason: .actionPerformed)
         focusedSetField = nil
         UIImpactFeedbackGenerator(style: .light).impactOccurred()
     }
@@ -14245,6 +14285,10 @@ struct ExerciseBrowserView: View {
     // the browser carries no profile plumbing.
 
     @State private var query = ""
+    /// Patch 536: first-use tip for the Patch 531
+    /// long-press preview, anchored on the first row
+    /// of whichever exercise list is showing.
+    @State private var exercisePreviewTip = ExercisePreviewTip()
     /// Patch 527: search results computed ONCE per query
     /// change (in `searchBinding`'s setter, same update as
     /// the query) and read from state in body. The computed
@@ -14884,7 +14928,8 @@ struct ExerciseBrowserView: View {
             } else {
                 LazyVStack(spacing: PlatonLayout.gapRow) {
                     ForEach(entries, id: \.id) { entry in
-                        entryRow(entry, swapReasonsById: reasonsById)
+                        entryRow(entry, swapReasonsById: reasonsById,
+                                 isTipAnchor: entry.id == entries.first?.id)
                     }
                 }
                 .padding(.horizontal, horizontalPadding)
@@ -14897,7 +14942,7 @@ struct ExerciseBrowserView: View {
     /// rows open the detail; pick rows select (disabled + 
     /// "Added" once listed); swap rows show the name only.
     @ViewBuilder
-    private func entryRow(_ entry: ExerciseEntry, swapReasonsById: [String: [String]] = [:]) -> some View {
+    private func entryRow(_ entry: ExerciseEntry, swapReasonsById: [String: [String]] = [:], isTipAnchor: Bool = false) -> some View {
         // Patch 531: long-press preview menu (Photos/Files
         // style) on picker/library/swap rows — the one
         // exercise surface whose long-press is free. The
@@ -14907,6 +14952,10 @@ struct ExerciseBrowserView: View {
         // contextMenu goes on those. A scroll drag cancels
         // the press, tap still opens/selects, and the rows
         // keep the plain style (Patch 527 solid rows).
+        // Patch 536: the first row also anchors the
+        // long-press tip (below the row, arrow up);
+        // every other row renders exactly as before.
+        Group {
         switch mode {
         case .browse:
             Button { selectedEntry = entry } label: {
@@ -14953,6 +15002,14 @@ struct ExerciseBrowserView: View {
                 ExerciseLongPressPreview(entry: entry)
             }
         }
+        }
+        .platonTipAnchor(
+            exercisePreviewTip,
+            isActive: isTipAnchor,
+            arrowEdge: .top
+        ) {
+            exercisePreviewTip.invalidate(reason: .actionPerformed)
+        }
     }
 
     /// Patch 531: the long-press menu — existing actions
@@ -14966,16 +15023,25 @@ struct ExerciseBrowserView: View {
     @ViewBuilder
     private func entryRowMenu(_ entry: ExerciseEntry) -> some View {
         if case .pick = mode, !addedIds.contains(entry.id) {
-            Button { onSelect?(entry) } label: {
+            Button {
+                exercisePreviewTip.invalidate(reason: .actionPerformed)
+                onSelect?(entry)
+            } label: {
                 Label("Add exercise", systemImage: "plus.circle")
             }
         }
         if case .swap = mode {
-            Button { onSelect?(entry) } label: {
+            Button {
+                exercisePreviewTip.invalidate(reason: .actionPerformed)
+                onSelect?(entry)
+            } label: {
                 Label("Swap in", systemImage: "arrow.left.arrow.right")
             }
         }
-        Button { selectedEntry = entry } label: {
+        Button {
+            exercisePreviewTip.invalidate(reason: .actionPerformed)
+            selectedEntry = entry
+        } label: {
             Label("Form guide", systemImage: "book")
         }
     }
@@ -14995,6 +15061,10 @@ private struct ExerciseLongPressPreview: View {
 
     @Query(sort: \WorkoutSession.date, order: .reverse) private var sessions: [WorkoutSession]
     @Query private var profiles: [Profile]
+    /// Patch 536: same tip as the browser's (TipKit
+    /// identity is the type, so this instance retiring
+    /// it retires the anchored one too).
+    @State private var exercisePreviewTip = ExercisePreviewTip()
 
     private var weightUnit: String {
         profiles.first?.unitsWeight == .kilograms ? "kg" : "lbs"
@@ -15072,6 +15142,11 @@ private struct ExerciseLongPressPreview: View {
         .padding(PlatonLayout.margin)
         .frame(width: 280, alignment: .leading)
         .background(PlatonColor.surface)
+        // Patch 536: the preview appearing means the
+        // long-press was used — retire its tip.
+        .onAppear {
+            exercisePreviewTip.invalidate(reason: .actionPerformed)
+        }
     }
 
     private func previewLine(label: String, value: String) -> some View {

@@ -1,6 +1,7 @@
 import SwiftUI
 import SwiftData
 import UIKit
+import TipKit
 
 enum PlatonItemCount {
     static func label(_ count: Int) -> String {
@@ -127,6 +128,11 @@ struct NutritionView: View {
     /// double tap cannot log yesterday's meal twice before
     /// @Query refreshes and the pill disappears.
     @State private var lastRepeatAt: [String: Date] = [:]
+    /// Patch 536: first-use tip for the food-row
+    /// swipes (right Copy, left Delete), anchored on
+    /// the first logged food of the first expanded
+    /// meal — never over an empty day.
+    @State private var foodSwipeTip = FoodSwipeTip()
 
     private var profile: Profile? { profiles.first }
 
@@ -892,6 +898,11 @@ struct NutritionView: View {
         // Patch 415: repeat-pill day name, computed once for
         // all four meals instead of per pill per render.
         let repeatLabel = previousDayLabel
+        // Patch 536: the food-swipe tip anchors in the
+        // first expanded meal that has food logged.
+        let tipMeal = Meal.allCases.first {
+            expandedMeals.contains($0) && !(snap.byMeal[$0] ?? []).isEmpty
+        }
         return PlatonCard {
             VStack(alignment: .leading, spacing: 0) {
                 // Patch 340.2: gear-to-copy spacing tightened
@@ -951,7 +962,8 @@ struct NutritionView: View {
                         Meal.allCases[index],
                         entries: snap.byMeal[Meal.allCases[index]] ?? [],
                         previousEntries: snap.previousByMeal[Meal.allCases[index]] ?? [],
-                        previousDayLabel: repeatLabel
+                        previousDayLabel: repeatLabel,
+                        isTipAnchorMeal: Meal.allCases[index] == tipMeal
                     )
                 }
             }
@@ -1116,7 +1128,7 @@ struct NutritionView: View {
         }
     }
 
-    private func mealCard(_ meal: Meal, entries mealEntries: [FoodEntry], previousEntries: [FoodEntry], previousDayLabel: String) -> some View {
+    private func mealCard(_ meal: Meal, entries mealEntries: [FoodEntry], previousEntries: [FoodEntry], previousDayLabel: String, isTipAnchorMeal: Bool = false) -> some View {
         let isExpanded = expandedMeals.contains(meal)
         // V-19 / Patch 67: outer spacing 0 — the head→items gap is
         // exactly the expanded block's 2pt top padding (`.meal-items`
@@ -1243,9 +1255,23 @@ struct NutritionView: View {
                             FoodRow(entry: entry) {
                                 path.append(.editEntry(entry.persistentModelID))
                             } onCopy: {
+                                // Patch 536: swipe used.
+                                foodSwipeTip.invalidate(reason: .actionPerformed)
                                 entryToCopy = entry
                             } onDelete: {
                                 deleteFoodEntry(entry)
+                            }
+                            // Patch 536: food-swipe tip on
+                            // the first row of the anchor
+                            // meal only; other rows are
+                            // untouched.
+                            .platonTipAnchor(
+                                foodSwipeTip,
+                                isActive: isTipAnchorMeal
+                                    && entry.persistentModelID == mealEntries.first?.persistentModelID,
+                                arrowEdge: .top
+                            ) {
+                                foodSwipeTip.invalidate(reason: .actionPerformed)
                             }
                             // Patch 267: long-press lifts the row
                             // (system drag session: preview, edge
@@ -1705,6 +1731,8 @@ struct NutritionView: View {
     /// glides back, the plain alert shows, and NO pill is
     /// offered — there is nothing to undo.
     private func deleteFoodEntry(_ entry: FoodEntry) {
+        // Patch 536: the swipe was used — retire its tip.
+        foodSwipeTip.invalidate(reason: .actionPerformed)
         let context = modelContext
         let name = entry.foodName
         let date = entry.date

@@ -6038,6 +6038,14 @@ func ensureProfile(in context: ModelContext, existing: [Profile]) -> Profile {
 // gestures (tap Previous, swipe set delete): add one tip
 // struct here, anchor it with `.popoverTip` at the surface
 // it teaches, and invalidate it where that action happens.
+// Patch 536 took that app-wide: five more tips below
+// (tap Previous, swipe set delete, food swipes,
+// long-press exercise preview, chart scrub), anchored
+// through the shared `platonTipAnchor` gate so a tip
+// only appears when its surface and data are present.
+// Deliberately NO tip for the Undo pill, the Repeat
+// pill, or the favourite star: all three are labelled
+// or visible on screen, so a tip would teach nothing.
 // Copy and type follow the locked scale; the popover
 // chrome itself is Apple's, so it reads native in both
 // appearances with no layout change at rest.
@@ -6063,6 +6071,186 @@ struct ScheduleReorderTip: Tip {
 
     var image: Image? {
         Image(systemName: "arrow.up.arrow.down")
+    }
+
+    var actions: [Action] {
+        Action(id: "got-it", title: "Got it")
+    }
+}
+
+/// Patch 536: the shared conditional tip anchor (gold
+/// rule — one mechanism for every first-use tip after
+/// Patch 530). `isActive` is the surface/data gate (the
+/// tip only anchors when the thing it teaches is really
+/// on screen); inactive rows render untouched, so there
+/// is no layout change at rest and no gesture is added.
+/// One-at-a-time: TipKit presents a single popover tip
+/// at a time system-wide, and each tip anchors on a
+/// different surface (the two live-workout tips anchor
+/// on different set rows), so tips queue across visits
+/// instead of stacking. "Got it" retires the tip via
+/// `onAction`; the close button retires it via TipKit
+/// itself; using the taught gesture retires it at that
+/// action site.
+struct PlatonTipAnchorModifier<TipType: Tip>: ViewModifier {
+    var tip: TipType
+    var isActive: Bool
+    var arrowEdge: Edge
+    var onAction: () -> Void
+
+    func body(content: Content) -> some View {
+        if isActive {
+            content.popoverTip(tip, arrowEdge: arrowEdge) { _ in
+                onAction()
+            }
+        } else {
+            content
+        }
+    }
+}
+
+extension View {
+    /// Patch 536: anchor a one-time TipKit tip to this
+    /// view only while `isActive` (its surface and data
+    /// are present). See `PlatonTipAnchorModifier`.
+    func platonTipAnchor<TipType: Tip>(
+        _ tip: TipType,
+        isActive: Bool,
+        arrowEdge: Edge,
+        onAction: @escaping () -> Void
+    ) -> some View {
+        modifier(PlatonTipAnchorModifier(
+            tip: tip, isActive: isActive,
+            arrowEdge: arrowEdge, onAction: onAction))
+    }
+}
+
+/// Patch 536: teaches tap-Previous (Patch 426/501) on
+/// the first fillable Previous cell of a live workout.
+/// Invalidated in `fillFromPrevious` when the tap is
+/// used, and by "Got it"/close here.
+struct TapPreviousTip: Tip {
+    var title: Text {
+        Text("Tap Previous to copy it")
+            .font(.system(size: PlatonType.body, weight: .bold))
+            .foregroundStyle(PlatonColor.text)
+    }
+
+    var message: Text? {
+        Text("Tap the blue Previous numbers and this set fills with exactly what you did last time. No typing.")
+            .font(.system(size: PlatonType.sub, weight: .medium))
+            .foregroundStyle(PlatonColor.muted)
+    }
+
+    var image: Image? {
+        Image(systemName: "hand.tap")
+    }
+
+    var actions: [Action] {
+        Action(id: "got-it", title: "Got it")
+    }
+}
+
+/// Patch 536: teaches swipe-left set delete (Patch
+/// 396/534) on the second set row of the first live
+/// exercise (the first row carries the Previous tip,
+/// so the two never anchor on the same row).
+/// Invalidated in `requestRemoveSet`.
+struct SwipeSetDeleteTip: Tip {
+    var title: Text {
+        Text("Swipe a set to delete it")
+            .font(.system(size: PlatonType.body, weight: .bold))
+            .foregroundStyle(PlatonColor.text)
+    }
+
+    var message: Text? {
+        Text("Swipe any set row left, then tap Delete. A set with numbers in it asks first, so nothing is lost by accident.")
+            .font(.system(size: PlatonType.sub, weight: .medium))
+            .foregroundStyle(PlatonColor.muted)
+    }
+
+    var image: Image? {
+        Image(systemName: "trash")
+    }
+
+    var actions: [Action] {
+        Action(id: "got-it", title: "Got it")
+    }
+}
+
+/// Patch 536: teaches the food-row swipes (Patch 534:
+/// right Copy, left Delete) on the first logged food
+/// of the first expanded meal. Invalidated when a
+/// food is copied or deleted from Nutrition.
+struct FoodSwipeTip: Tip {
+    var title: Text {
+        Text("Swipe a food either way")
+            .font(.system(size: PlatonType.body, weight: .bold))
+            .foregroundStyle(PlatonColor.text)
+    }
+
+    var message: Text? {
+        Text("Swipe right to copy it, swipe left to delete it. A delete can be undone for a few seconds.")
+            .font(.system(size: PlatonType.sub, weight: .medium))
+            .foregroundStyle(PlatonColor.muted)
+    }
+
+    var image: Image? {
+        Image(systemName: "arrow.left.arrow.right")
+    }
+
+    var actions: [Action] {
+        Action(id: "got-it", title: "Got it")
+    }
+}
+
+/// Patch 536: teaches the long-press exercise preview
+/// (Patch 531) on the first row of the exercise
+/// browser. Invalidated when the preview itself
+/// appears (the gesture was used) or a menu action
+/// is picked.
+struct ExercisePreviewTip: Tip {
+    var title: Text {
+        Text("Long-press an exercise")
+            .font(.system(size: PlatonType.body, weight: .bold))
+            .foregroundStyle(PlatonColor.text)
+    }
+
+    var message: Text? {
+        Text("Hold any exercise row to preview it and open its form guide, without leaving this list.")
+            .font(.system(size: PlatonType.sub, weight: .medium))
+            .foregroundStyle(PlatonColor.muted)
+    }
+
+    var image: Image? {
+        Image(systemName: "eye")
+    }
+
+    var actions: [Action] {
+        Action(id: "got-it", title: "Got it")
+    }
+}
+
+/// Patch 536: teaches chart scrubbing (Patch 532) on
+/// the weight chart once it has at least two points
+/// to read. The same scrub works on every chart, so
+/// one tip covers them all. Invalidated the first
+/// time a scrub selection lands.
+struct ChartScrubTip: Tip {
+    var title: Text {
+        Text("Drag across the chart")
+            .font(.system(size: PlatonType.body, weight: .bold))
+            .foregroundStyle(PlatonColor.text)
+    }
+
+    var message: Text? {
+        Text("Slide your finger over the chart to read any day. Lift your finger and it goes back to normal. Every chart works this way.")
+            .font(.system(size: PlatonType.sub, weight: .medium))
+            .foregroundStyle(PlatonColor.muted)
+    }
+
+    var image: Image? {
+        Image(systemName: "arrow.left.and.right")
     }
 
     var actions: [Action] {

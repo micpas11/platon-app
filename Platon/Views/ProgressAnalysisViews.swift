@@ -2,6 +2,7 @@ import SwiftUI
 import SwiftData
 import Charts
 import Foundation
+import TipKit
 
 // MARK: - Patch 107 (F34–F38): Progress analysis pages
 //
@@ -1018,6 +1019,10 @@ struct WeightChartView: View {
     var mode: WeightChartMode
 
     @State private var selectedDate: Date?
+    /// Patch 536: first-use chart-scrub tip, anchored
+    /// on this chart (card or analysis, whichever is
+    /// seen first) once it has two points to read.
+    @State private var chartScrubTip = ChartScrubTip()
     /// Patch 264: plotted points cached by input signature, so
     /// scrubbing (which only moves `selectedDate`, re-running
     /// this body per tick) does not recompute the trend/buckets
@@ -1370,6 +1375,22 @@ struct WeightChartView: View {
                                     )
                                 ]
                             )
+                        }
+                    }
+                    // Patch 536: scrub tip above the
+                    // chart (arrow down into it), only
+                    // with at least two points to read;
+                    // the first scrub retires it.
+                    .platonTipAnchor(
+                        chartScrubTip,
+                        isActive: chartPoints.count >= 2,
+                        arrowEdge: .bottom
+                    ) {
+                        chartScrubTip.invalidate(reason: .actionPerformed)
+                    }
+                    .onChange(of: selectedDate) { _, newDate in
+                        if newDate != nil {
+                            chartScrubTip.invalidate(reason: .actionPerformed)
                         }
                     }
 
