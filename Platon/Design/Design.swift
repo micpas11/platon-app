@@ -5513,27 +5513,31 @@ enum PlatonTargets {
     }
 
     /// Full macro RANGES (Patch 99, for the Full Breakdown's
-    /// low–high display). Nil when the user picked their own
-    /// tops: a picked top is a single number, not a range, so
-    /// the breakdown falls back to the tops-only display
-    /// rather than inventing a low bound. Existing callers of
-    /// `macroTargets` are untouched.
+    /// low–high display; Patch 526, the Nutrition card's
+    /// range caption under each macro). Patch 526.1 (user,
+    /// Dec 25, 2026): shown even when the user picked their
+    /// own tops — his screenshot read 1853 / 1750–1850 Cal
+    /// with Protein 155g / Carbs 200g / Fat 47g and no range
+    /// line, and he said show them. The ranges come from the
+    /// effective centre (`calorieCenter`, so a sane custom
+    /// centre wins), the trend weight, and the goal — the
+    /// same wider Patch 526 logic either way. User-picked
+    /// tops still win for the point target in
+    /// `macroTargets` above; only the range display stops
+    /// being suppressed. Nil only when no centre or no trend
+    /// weight is available (the setup weight never feeds
+    /// this math — Dec 6, 2026 decision).
     static func macroRanges(
         profile: Profile,
         weightLbs: Double?,
         cardioCaloriesByDay: [Date: Double] = [:],
         stepsByDay: [Date: Int] = [:]
     ) -> (protein: ClosedRange<Int>, carbs: ClosedRange<Int>, fat: ClosedRange<Int>)? {
-        // Patch 374: same sane-override test as calorieCenter —
-        // an invalid imported override falls back to the
-        // recommendation ranges instead of suppressing them.
-        if let custom = profile.customCalorieCenter, custom.isFinite,
-           (800...8000).contains(custom),
-           let protein = profile.customProteinTop, protein.isFinite, protein > 0,
-           let carbs = profile.customCarbsTop, carbs.isFinite, carbs > 0,
-           let fat = profile.customFatTop, fat.isFinite, fat > 0 {
-            return nil
-        }
+        // Patch 526.1: no custom-tops suppression here — a
+        // sane custom centre flows through `calorieCenter`
+        // and the ranges are computed around it; an invalid
+        // imported override falls back to the recommendation
+        // centre the same way (Patch 374).
         guard let center = calorieCenter(profile: profile, weightLbs: weightLbs, cardioCaloriesByDay: cardioCaloriesByDay, stepsByDay: stepsByDay),
               let weight = weightLbs else { return nil }
         let ranges = Platon.macroTargets(calorieCenter: cappedInt(center), weightLbs: weight, goal: profile.goal)

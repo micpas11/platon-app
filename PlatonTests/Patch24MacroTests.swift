@@ -376,4 +376,35 @@ final class Patch24MacroTests: XCTestCase {
         XCTAssertEqual(recommendation.carbs, 312)
         XCTAssertEqual(recommendation.fat, 53)
     }
+
+    // Patch 526.1: ranges show even with user-picked tops.
+    // Michael's Dec 25, 2026 screenshot: custom centre 1800
+    // (1750-1850 Cal) with no range line under the macros;
+    // he said show them. Maintain at 140 lb, centre 1800:
+    // protein 0.7-1.2 g/lb = 98-168, fat 0.35-0.5 = 49-70,
+    // carbs remainder: low (1800 - 168*4 - 70*9)/4 = 124.5
+    // -> 125, high (1800 - 98*4 - 49*9)/4 = 241.75 -> 242.
+    // The picked tops still win for the point target, and
+    // no trend weight still means no ranges (the setup
+    // weight never feeds this math).
+    func testPatch5261RangesShowWithCustomTops() throws {
+        let profile = Profile(
+            sex: .male, ageYears: 35, heightInches: 73, weightLbs: 140,
+            goal: .maintain, paceLbsPerWeek: 0.5, activityLevel: .active)
+        profile.customCalorieCenter = 1800
+        profile.customProteinTop = 177
+        profile.customCarbsTop = 225
+        profile.customFatTop = 37
+        let ranges = try XCTUnwrap(
+            PlatonTargets.macroRanges(profile: profile, weightLbs: 140))
+        XCTAssertEqual(ranges.protein, 98...168)
+        XCTAssertEqual(ranges.carbs, 125...242)
+        XCTAssertEqual(ranges.fat, 49...70)
+        let tops = try XCTUnwrap(
+            PlatonTargets.macroTargets(profile: profile, weightLbs: 140))
+        XCTAssertEqual(tops.protein, 177)
+        XCTAssertEqual(tops.carbs, 225)
+        XCTAssertEqual(tops.fat, 37)
+        XCTAssertNil(PlatonTargets.macroRanges(profile: profile, weightLbs: nil))
+    }
 }

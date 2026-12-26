@@ -4248,8 +4248,9 @@ private struct MacroColumn: View {
     var title: String
     var value: Double
     var top: Double?
-    /// Patch 526: the macro's target range, when the
-    /// recommendation (not user-picked tops) is in force.
+    /// Patch 526: the macro's target range. Patch 526.1:
+    /// present with user-picked tops too; nil only when no
+    /// centre/trend weight can compute one.
     var range: ClosedRange<Int>? = nil
     /// Patch 526: protein's top is soft ("166g+") — reaching
     /// the floor is "hit", going over is never "over".
@@ -4367,7 +4368,8 @@ private struct MacroColumn: View {
                     .padding(.top, 6)
                 // Patch 526 (Card A): range / room caption
                 // under the bar, muted sub size like the
-                // mockup. Absent with user-picked tops.
+                // mockup. Patch 526.1: shown with
+                // user-picked tops too.
                 if let rangeCaption {
                     Text(rangeCaption)
                         .font(.system(size: PlatonType.sub, weight: .medium))
@@ -4790,7 +4792,7 @@ private struct FullBreakdownPage: View {
     var calorieTop: Double?
     var macroTop: (protein: Double, carbs: Double, fat: Double)?
     /// Patch 99: full macro ranges for the low–high display
-    /// (nil under a custom override — tops only then), the
+    /// (Patch 526.1: shown under a custom override too), the
     /// effective calorie centre for the fiber target, and the
     /// sex/age the DRI targets branch on.
     var macroRanges: (protein: ClosedRange<Int>, carbs: ClosedRange<Int>, fat: ClosedRange<Int>)?
