@@ -6270,3 +6270,106 @@ struct ChartScrubTip: Tip {
         Action(id: "got-it", title: "Got it")
     }
 }
+
+
+/// Patch 540: Mail-style multi-select (Apple round-2 idea 4),
+/// shared by logged foods and logged drinks — one check
+/// circle, one action bar, both tabs (gold rule). The circle
+/// is a 24pt ring (accent-filled with a white check when
+/// selected, muted ring when not); the row around it owns the
+/// 44pt tap target, so the circle itself is display only.
+struct PlatonSelectionCircle: View {
+    var isSelected: Bool
+
+    var body: some View {
+        ZStack {
+            Circle()
+                .fill(isSelected ? PlatonColor.accent : Color.clear)
+                .frame(width: 24, height: 24)
+            Circle()
+                .stroke(isSelected ? PlatonColor.accent : PlatonColor.muted, lineWidth: 1.5)
+                .frame(width: 24, height: 24)
+            if isSelected {
+                Image(systemName: "checkmark")
+                    .font(.system(size: PlatonType.caption, weight: .bold))
+                    .foregroundStyle(Color.white)
+            }
+        }
+        .accessibilityHidden(true)
+    }
+}
+
+/// Patch 540: one bulk-action button in the selection bar —
+/// icon over label like the swipe actions, 44pt minimum
+/// height, dimmed (never hidden) while nothing is selected
+/// so the bar layout never jumps.
+struct PlatonSelectionBarButton: View {
+    var title: String
+    var systemImage: String
+    var isDestructive: Bool = false
+    var isEnabled: Bool = true
+    var action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            VStack(spacing: 2) {
+                Image(systemName: systemImage)
+                    .font(.system(size: PlatonType.body, weight: .semibold))
+                Text(title)
+                    .font(.system(size: PlatonType.caption, weight: .semibold))
+                    .lineLimit(1)
+            }
+            .foregroundStyle(isDestructive ? PlatonColor.danger : PlatonColor.accent)
+            .frame(maxWidth: .infinity, minHeight: PlatonLayout.hitTarget)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(PlatonPressOpacityStyle())
+        .disabled(!isEnabled)
+        .opacity(isEnabled ? 1 : 0.35)
+        .accessibilityLabel(title)
+    }
+}
+
+/// Patch 540: the floating bulk-action bar — "N selected"
+/// over a row of actions, in the undo pill's chrome
+/// (surfaceSolid, glass-line stroke, lift shadow, margin-12
+/// sides) so the two floating bars read as one family. The
+/// caller positions it above the tab bar and supplies the
+/// action buttons; selection state stays with the caller.
+struct PlatonSelectionActionBar<Actions: View>: View {
+    var selectedCount: Int
+    @ViewBuilder var actions: () -> Actions
+
+    var body: some View {
+        VStack(spacing: 2) {
+            Text(selectedCount == 1 ? "1 selected" : "\(selectedCount) selected")
+                .font(.system(size: PlatonType.sub, weight: .semibold))
+                .foregroundStyle(PlatonColor.text)
+                .monospacedDigit()
+            HStack(spacing: PlatonLayout.gapRow) {
+                actions()
+            }
+        }
+        .padding(.horizontal, PlatonLayout.pillPadH)
+        .padding(.vertical, PlatonLayout.gapRow)
+        .frame(maxWidth: .infinity)
+        .background(PlatonColor.surfaceSolid)
+        .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: PlatonLayout.radiusS, style: .continuous)
+                .stroke(PlatonColor.glassLine, lineWidth: 1)
+        )
+        .shadow(color: .black.opacity(0.18), radius: 12, x: 0, y: 4)
+        .padding(.horizontal, PlatonLayout.margin)
+    }
+}
+
+/// Patch 540: pure selection bookkeeping, stated once for
+/// both tabs and unit-tested: toggling an id in/out of the
+/// selected set. Kept generic over the id type so foods and
+/// drinks share the exact rule.
+func platonToggledSelection<ID: Hashable>(_ selection: Set<ID>, toggling id: ID) -> Set<ID> {
+    var next = selection
+    if next.contains(id) { next.remove(id) } else { next.insert(id) }
+    return next
+}

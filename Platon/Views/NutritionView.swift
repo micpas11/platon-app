@@ -27,6 +27,10 @@ private enum NutritionPage: Hashable {
     case copyMeals(Date)
     case saveMeal(Date)
     case createSavedMeal(Meal, Date)
+    // Patch 540: save-as-meal from a multi-select pick —
+    // the captured day plus the picked entry ids, resolved
+    // against the @Query at presentation like editEntry.
+    case createSavedMealFromSelection(Date, [PersistentIdentifier])
     case savedMeals
     case renameMeal(PersistentIdentifier)
     // Patch 265: recipes are loggable (list + log page), like
@@ -133,6 +137,22 @@ struct NutritionView: View {
     /// the first logged food of the first expanded
     /// meal — never over an empty day.
     @State private var foodSwipeTip = FoodSwipeTip()
+    /// Patch 540: Mail-style multi-select over the viewed
+    /// day's logged foods. While active, rows show check
+    /// circles and tap toggles selection; swipe and drag are
+    /// off (the row renders without its swipe host and the
+    /// drag/drop modifiers are not attached).
+    @State private var selectionMode = false
+    @State private var selectedEntryIDs: Set<PersistentIdentifier> = []
+    /// Patch 540: which bulk meal dialog is up, if any.
+    @State private var bulkMealAction: BulkMealAction?
+
+    private enum BulkMealAction: Identifiable, Equatable {
+        case move
+        case copy
+        var id: String { self == .move ? "move" : "copy" }
+        var title: String { self == .move ? "Move to meal" : "Copy to meal" }
+    }
 
     private var profile: Profile? { profiles.first }
 
@@ -374,6 +394,10 @@ struct NutritionView: View {
                 // day); the menu never survives it here either.
                 showCopyPopover = false
                 popoverAnchor = nil
+                // Patch 540: selection belongs to one day —
+                // browsing away ends it rather than carrying
+                // checks onto another day's rows.
+                endSelection()
             }
             // Patch 256: no onAppear reset. It fired on every
             // reappear — including popping back from Edit food —
@@ -539,6 +563,28 @@ struct NutritionView: View {
                             return true
                         }
                     )
+                case .createSavedMealFromSelection(let capturedDate, let entryIDs):
+                    // Patch 540: the picked foods snapshot into
+                    // the same Create New Meal editor. Name
+                    // prefills from the one meal they all came
+                    // from, else the plain day + "Meal". Saving
+                    // returns to the tab and ends selection.
+                    let picked = selectedEntries(ids: entryIDs, on: capturedDate)
+                    SavedMealEditorView(
+                        initialName: selectionMealNamePrefill(entries: picked, on: capturedDate),
+                        initialItems: snapshotItems(entries: picked),
+                        otherNames: savedMeals.map(\.name),
+                        saveButtonTitle: "Create meal",
+                        title: "Create new meal",
+                        meal: picked.first?.meal ?? .breakfast,
+                        date: capturedDate,
+                        onSave: { name, items in
+                            guard insertSavedMeal(name: name, items: items) else { return false }
+                            endSelection()
+                            path.removeAll()
+                            return true
+                        }
+                    )
                 case .savedMeals:
                     SavedMealsManagePage(
                         savedMeals: savedMeals,
@@ -616,6 +662,41 @@ struct NutritionView: View {
                                 .padding(.top, 11)
                         }
                     }
+                } else if let bulkAction = bulkMealAction {
+                    // Patch 540: bulk Move/Copy meal picker —
+                    // the single-copy dialog's shape, naming
+                    // the pick count instead of one food.
+                    PlatonPopDialog(title: bulkAction.title, onClose: { bulkMealAction = nil }) {
+                        VStack(alignment: .leading, spacing: PlatonLayout.gap) {
+                            Text(bulkAction == .move
+                                ? "Move \(selectedEntryIDs.count) selected \(selectedEntryIDs.count == 1 ? "food" : "foods") to another meal."
+                                : "Add copies of \(selectedEntryIDs.count) selected \(selectedEntryIDs.count == 1 ? "food" : "foods") — same portions — to another meal.")
+                                .font(.system(size: PlatonType.sub, weight: .medium))
+                                .foregroundStyle(PlatonColor.muted)
+                            VStack(spacing: PlatonLayout.gapRow) {
+                                ForEach(bulkTargetMeals, id: \.self) { meal in
+                                    Button { performBulkMealAction(bulkAction, to: meal) } label: {
+                                        HStack {
+                                            Text(meal.label)
+                                                .font(.system(size: PlatonType.body, weight: .semibold))
+                                                .foregroundStyle(PlatonColor.text)
+                                            Spacer()
+                                            Image(systemName: "chevron.right")
+                                                .font(.system(size: PlatonLayout.glyphChevron, weight: .semibold))
+                                                .foregroundStyle(PlatonColor.muted)
+                                        }
+                                        .padding(.horizontal, PlatonLayout.cardPadH)
+                                        .padding(.vertical, PlatonLayout.cardPadV)
+                                        .frame(minHeight: PlatonLayout.rowCardHeight)
+                                        .background(PlatonColor.surface)
+                                        .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS, style: .continuous))
+                                    }
+                                    .buttonStyle(PlatonPressOpacityStyle())
+                                }
+                            }
+                        }
+                        .padding(.top, 11)
+                    }
                 } else if let entry = entryToCopy {
                     PlatonPopDialog(title: "Copy to meal", onClose: { entryToCopy = nil }) {
                         VStack(alignment: .leading, spacing: PlatonLayout.gap) {
@@ -658,6 +739,38 @@ struct NutritionView: View {
                     }
                 }
             }
+            // Patch 540: the bulk-action bar floats above
+            // the tab bar while selecting (bottomClearance
+            // is the tab bar's reserved height; one gap
+            // above it). Bulk delete ends selection first,
+            // so this bar and the Patch 533 undo pill never
+            // stack.
+            .overlay(alignment: .bottom) {
+                if selectionMode {
+                    PlatonSelectionActionBar(selectedCount: selectedEntryIDs.count) {
+                        PlatonSelectionBarButton(
+                            title: "Move", systemImage: "arrow.right.circle",
+                            isEnabled: !selectedEntryIDs.isEmpty
+                        ) { bulkMealAction = .move }
+                        PlatonSelectionBarButton(
+                            title: "Copy", systemImage: "plus.square.on.square",
+                            isEnabled: !selectedEntryIDs.isEmpty
+                        ) { bulkMealAction = .copy }
+                        PlatonSelectionBarButton(
+                            title: "Save as meal", systemImage: "square.and.arrow.down",
+                            isEnabled: !selectedEntryIDs.isEmpty
+                        ) { saveSelectionAsMeal() }
+                        PlatonSelectionBarButton(
+                            title: "Delete", systemImage: "trash",
+                            isDestructive: true,
+                            isEnabled: !selectedEntryIDs.isEmpty
+                        ) { deleteSelectedEntries() }
+                    }
+                    .padding(.bottom, PlatonLayout.bottomClearance + PlatonLayout.gap)
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+                }
+            }
+            .animation(PlatonMotion.spring, value: selectionMode)
             // Patch 93.3: hide the floating tab bar on any
             // pushed page — the path signal, reported to
             // MainTabView. Also onAppear, so returning to this
@@ -914,6 +1027,26 @@ struct NutritionView: View {
                         .font(.system(size: PlatonType.body, weight: .bold))
                         .tracking(PlatonType.trackingSection)
                     Spacer()
+                    // Patch 540: Select enters Mail-style
+                    // multi-select (expanding meals that have
+                    // food, so every row is checkable); Done
+                    // leaves it. Hidden on an empty day —
+                    // nothing to select.
+                    if selectionMode || !snap.entries.isEmpty {
+                        Button(selectionMode ? "Done" : "Select") {
+                            if selectionMode {
+                                endSelection()
+                            } else {
+                                beginSelection(snap: snap)
+                            }
+                        }
+                        .font(.system(size: PlatonType.body, weight: .semibold))
+                        .foregroundStyle(PlatonColor.accent)
+                        .frame(minHeight: PlatonLayout.hitTarget)
+                        .contentShape(Rectangle())
+                        .buttonStyle(PlatonPressOpacityStyle())
+                        .accessibilityLabel(selectionMode ? "Done selecting" : "Select foods")
+                    }
                     Button {
                         // Reference gear tap closes the menu
                         // (JS L3419–3422) before opening settings.
@@ -1223,6 +1356,10 @@ struct NutritionView: View {
                     Image(systemName: "plus")
                 }
                 .buttonStyle(NutMealAddButtonStyle())
+                // Patch 540: adding mid-selection would
+                // change the list under the checks.
+                .disabled(selectionMode)
+                .opacity(selectionMode ? 0.35 : 1)
                 .accessibilityLabel("Add food to \(meal.label)")
             }
             // Patch 415: one-tap repeat — an empty meal whose
@@ -1252,6 +1389,18 @@ struct NutritionView: View {
                     // stays a drop target (Patch 267).
                     if !mealEntries.isEmpty {
                         ForEach(mealEntries) { entry in
+                            if selectionMode {
+                                // Patch 540: selecting — check
+                                // circle row, tap toggles, no
+                                // swipe host and no drag/drop
+                                // modifiers attach at all.
+                                FoodRow(
+                                    entry: entry,
+                                    isSelecting: true,
+                                    isSelected: selectedEntryIDs.contains(entry.persistentModelID),
+                                    onToggleSelect: { toggleSelection(entry) }
+                                ) {} onCopy: {} onDelete: {}
+                            } else {
                             FoodRow(entry: entry) {
                                 path.append(.editEntry(entry.persistentModelID))
                             } onCopy: {
@@ -1324,6 +1473,7 @@ struct NutritionView: View {
                                     }
                                 }
                             }
+                            }
                         }
                     }
                 }
@@ -1340,7 +1490,8 @@ struct NutritionView: View {
         // rows takes NO section drop, so row drops always win
         // for position (nested drop destinations would fight).
         // Totals/chips follow @Query either way.
-        if isExpanded, !mealEntries.isEmpty {
+        // Patch 540: no section drop target while selecting.
+        if selectionMode || (isExpanded && !mealEntries.isEmpty) {
             return AnyView(card)
         }
         return AnyView(
@@ -1440,19 +1591,62 @@ struct NutritionView: View {
         }
     }
 
-    /// Meals a copied entry may go to: every meal except the one
-    /// the entry already belongs to (copying into the same meal
-    /// would just duplicate it in place).
-    private var copyTargetMeals: [Meal] {
-        Meal.allCases.filter { $0 != entryToCopy?.meal }
+    // MARK: - Patch 540 multi-select
+
+    /// Enter selection: expand every meal that has food on
+    /// the viewed day so all rows are checkable at once.
+    private func beginSelection(snap: DaySnapshot) {
+        for meal in Meal.allCases where !(snap.byMeal[meal] ?? []).isEmpty {
+            expandMeal(meal, on: selectedDate)
+        }
+        selectedEntryIDs = []
+        withAnimation(PlatonMotion.spring) { selectionMode = true }
     }
 
-    private func copyEntryToMeal(_ meal: Meal) {
-        guard let entry = entryToCopy else { return }
-        // The copy preserves the source entry's foodKey (nil stays
-        // nil — never fabricated) and its micronutrients, so the
-        // copy keeps the same favorite link and the same micros.
-        let copy = FoodEntry(
+    private func endSelection() {
+        selectedEntryIDs = []
+        bulkMealAction = nil
+        if selectionMode {
+            withAnimation(PlatonMotion.spring) { selectionMode = false }
+        }
+    }
+
+    private func toggleSelection(_ entry: FoodEntry) {
+        selectedEntryIDs = platonToggledSelection(
+            selectedEntryIDs, toggling: entry.persistentModelID)
+        UISelectionFeedbackGenerator().selectionChanged()
+    }
+
+    /// The picked entries in display order (meal order, then
+    /// each meal's row order) on one day.
+    private func selectedEntries(ids: Set<PersistentIdentifier>, on day: Date) -> [FoodEntry] {
+        Meal.allCases.flatMap { meal in
+            entries(for: meal, on: day).filter { ids.contains($0.persistentModelID) }
+        }
+    }
+
+    private var pickedEntries: [FoodEntry] {
+        selectedEntries(ids: selectedEntryIDs, on: selectedDate)
+    }
+
+    /// Meals the bulk dialog offers: every meal, except a
+    /// meal every picked food already sits in (moving there
+    /// is a no-op; copying there duplicates in place — the
+    /// single-copy rule, stated for the bulk case).
+    private var bulkTargetMeals: [Meal] {
+        let picked = pickedEntries
+        guard let firstMeal = picked.first?.meal,
+              picked.allSatisfy({ $0.meal == firstMeal }) else {
+            return Meal.allCases
+        }
+        return Meal.allCases.filter { $0 != firstMeal }
+    }
+
+    /// One exact copy of a logged food into `meal` (every
+    /// field, foodKey and micros included — the copy rule
+    /// `copyEntryToMeal` always used, stated once).
+    private func foodEntryCopy(of entry: FoodEntry, meal: Meal) -> FoodEntry {
+        FoodEntry(
             date: entry.date, meal: meal, foodName: entry.foodName, brand: entry.brand,
             calories: entry.calories, protein: entry.protein, carbs: entry.carbs,
             fat: entry.fat, fiber: entry.fiber, sugar: entry.sugar, sodium: entry.sodium,
@@ -1465,6 +1659,103 @@ struct NutritionView: View {
             magnesium: entry.magnesium, potassium: entry.potassium,
             zinc: entry.zinc
         )
+    }
+
+    /// Bulk Move/Copy: picked foods land at the end of the
+    /// target meal in display order (sortOrder continues
+    /// after its current rows). One checked save for the
+    /// whole batch; failure rolls everything back and says
+    /// so, selection intact for a retry.
+    private func performBulkMealAction(_ action: BulkMealAction, to meal: Meal) {
+        let picked = pickedEntries
+        guard !picked.isEmpty else { bulkMealAction = nil; return }
+        var nextOrder = (entries(for: meal).map(\.sortOrder).max() ?? 0)
+        withAnimation(PlatonMotion.spring) {
+            for entry in picked {
+                nextOrder += 1
+                switch action {
+                case .move:
+                    entry.meal = meal
+                    entry.sortOrder = nextOrder
+                case .copy:
+                    let copy = foodEntryCopy(of: entry, meal: meal)
+                    copy.sortOrder = nextOrder
+                    modelContext.insert(copy)
+                }
+            }
+        }
+        guard modelContext.platonSave() else {
+            showSaveFailedAlert = true
+            return
+        }
+        bulkMealAction = nil
+        expandMeal(meal, on: selectedDate)
+        endSelection()
+    }
+
+    /// Bulk Delete: immediate, one checked save, and the
+    /// Patch 533 undo pill restores the whole batch exactly
+    /// (same fields, meals and sortOrders).
+    private func deleteSelectedEntries() {
+        let picked = pickedEntries
+        guard !picked.isEmpty else { return }
+        let context = modelContext
+        let snapshots = picked.map { entry in
+            (copy: foodEntryCopy(of: entry, meal: entry.meal),
+             sortOrder: entry.sortOrder)
+        }
+        var saveFailed = false
+        withAnimation(PlatonMotion.spring) {
+            for entry in picked { modelContext.delete(entry) }
+            saveFailed = !modelContext.platonSave()
+        }
+        guard !saveFailed else {
+            showSaveFailedAlert = true
+            return
+        }
+        let count = picked.count
+        endSelection()
+        PlatonUndoCenter.shared.show(
+            message: count == 1 ? "Deleted 1 food" : "Deleted \(count) foods"
+        ) {
+            for snapshot in snapshots {
+                snapshot.copy.sortOrder = snapshot.sortOrder
+                context.insert(snapshot.copy)
+            }
+            return context.platonSaveChecked()
+        }
+    }
+
+    private func saveSelectionAsMeal() {
+        guard !selectedEntryIDs.isEmpty else { return }
+        path.append(.createSavedMealFromSelection(
+            selectedDate, Array(selectedEntryIDs)))
+    }
+
+    /// "{Mon D} {Meal}" when the pick came from one meal
+    /// (the existing prefill rule), else "{Mon D} Meal".
+    private func selectionMealNamePrefill(entries picked: [FoodEntry], on day: Date) -> String {
+        if let firstMeal = picked.first?.meal,
+           picked.allSatisfy({ $0.meal == firstMeal }) {
+            return savedMealNamePrefill(for: firstMeal, on: day)
+        }
+        return "\(day.formatted(.dateTime.month(.abbreviated).day())) Meal"
+    }
+
+    /// Meals a copied entry may go to: every meal except the one
+    /// the entry already belongs to (copying into the same meal
+    /// would just duplicate it in place).
+    private var copyTargetMeals: [Meal] {
+        Meal.allCases.filter { $0 != entryToCopy?.meal }
+    }
+
+    private func copyEntryToMeal(_ meal: Meal) {
+        guard let entry = entryToCopy else { return }
+        // The copy preserves the source entry's foodKey (nil stays
+        // nil — never fabricated) and its micronutrients, so the
+        // copy keeps the same favorite link and the same micros.
+        // Patch 540: one shared builder with bulk copy/delete.
+        let copy = foodEntryCopy(of: entry, meal: meal)
         modelContext.insert(copy)
         // Patch 150 (F102): a failed save keeps the Copy dialog
         // open (entryToCopy stays set) instead of dismissing as
@@ -1643,7 +1934,13 @@ struct NutritionView: View {
     }
 
     private func snapshotItems(for meal: Meal, on day: Date) -> [SavedMealItem] {
-        entries(for: meal, on: day).map { entry in
+        snapshotItems(entries: entries(for: meal, on: day))
+    }
+
+    /// Patch 540: the same snapshot over an explicit entry
+    /// list (a multi-select pick spanning meals).
+    private func snapshotItems(entries picked: [FoodEntry]) -> [SavedMealItem] {
+        picked.map { entry in
             // Recover the catalog record the foodKey points at
             // (Patch 93.1, G1): entries store no weights, so a
             // snapshot without this would lose conversion. The
@@ -4675,6 +4972,11 @@ private struct FoodDragPreview: View {
 
 private struct FoodRow: View {
     var entry: FoodEntry
+    /// Patch 540: multi-select rendering — check circle in
+    /// the content, tap toggles, no swipe host at all.
+    var isSelecting: Bool = false
+    var isSelected: Bool = false
+    var onToggleSelect: () -> Void = {}
     var onTap: () -> Void
     var onCopy: () -> Void
     var onDelete: () -> Void
@@ -4708,6 +5010,22 @@ private struct FoodRow: View {
     private let actionsWidth: CGFloat = PlatonLayout.swipeActionWidth
 
     var body: some View {
+        if isSelecting {
+            // Patch 540: selection row — same content card,
+            // tap anywhere toggles the check. No SwipeRowHost,
+            // so swipe copy/delete cannot fire while selecting.
+            content
+                .contentShape(Rectangle())
+                .onTapGesture { onToggleSelect() }
+                .accessibilityElement(children: .combine)
+                .accessibilityLabel("\(entry.foodName), \(isSelected ? "selected" : "not selected")")
+                .accessibilityAddTraits(.isButton)
+        } else {
+            swipeBody
+        }
+    }
+
+    private var swipeBody: some View {
         // Patch 110 (F21): the swipe engine is the shared
         // hand-built UIKit `SwipeRowHost` (Design.swift). The
         // actions below are the same SwiftUI views as before
@@ -4793,6 +5111,10 @@ private struct FoodRow: View {
     /// V-09 / Patch 67: `.food` gap 12, align flex-start (L942).
     private var content: some View {
         HStack(alignment: .top, spacing: PlatonLayout.gap) {
+            if isSelecting {
+                PlatonSelectionCircle(isSelected: isSelected)
+                    .frame(minHeight: PlatonLayout.hitTarget)
+            }
             VStack(alignment: .leading, spacing: 1) {
                 // Patch 470: fixedSize vertical so a long
                 // name wraps to the height the swipe host

@@ -484,6 +484,13 @@ struct HydrationView: View {
     /// new entry is visible. Closing the app drops @State, so
     /// the next launch starts collapsed again.
     @State private var drinksExpanded = false
+    /// Patch 540: Mail-style multi-select over the viewed
+    /// day's logged drinks (shared circle/bar with Nutrition).
+    /// Drinks have no meals, so the bulk actions are Copy
+    /// and Delete; swipe is off while selecting.
+    @State private var selectionMode = false
+    @State private var selectedEntryIDs: Set<PersistentIdentifier> = []
+    @State private var showSaveFailedAlert = false
     // Patch 106 (F26): the day-jump calendar popover, opened by
     // tapping the centre day label.
     @State private var showDayJumpCalendar = false
@@ -891,6 +898,31 @@ struct HydrationView: View {
                             // in both states instead of low.
                             .contentShape(Rectangle())
                             .overlay(alignment: .topTrailing) {
+                                HStack(spacing: PlatonLayout.gapRow) {
+                                    // Patch 540: Select/Done sits
+                                    // left of the + (hidden on an
+                                    // empty day). The + keeps its
+                                    // exact spot via the offset
+                                    // on the whole row below.
+                                    if selectionMode || !snap.entries.isEmpty {
+                                        Button(selectionMode ? "Done" : "Select") {
+                                            if selectionMode {
+                                                endSelection()
+                                            } else {
+                                                drinksExpanded = true
+                                                selectedEntryIDs = []
+                                                withAnimation(PlatonMotion.spring) {
+                                                    selectionMode = true
+                                                }
+                                            }
+                                        }
+                                        .font(.system(size: PlatonType.body, weight: .semibold))
+                                        .foregroundStyle(PlatonColor.accent)
+                                        .frame(minHeight: PlatonLayout.hitTarget)
+                                        .contentShape(Rectangle())
+                                        .buttonStyle(PlatonPressOpacityStyle())
+                                        .accessibilityLabel(selectionMode ? "Done selecting" : "Select drinks")
+                                    }
                                 Button { path.append(.beverages(date: selectedDate)) } label: {
                                     ZStack {
                                         Circle()
@@ -926,7 +958,13 @@ struct HydrationView: View {
                                     .contentShape(Rectangle())
                                 }
                                 .buttonStyle(PlatonPressOpacityStyle())
+                                // Patch 540: adding mid-selection
+                                // would change the list under
+                                // the checks.
+                                .disabled(selectionMode)
+                                .opacity(selectionMode ? 0.35 : 1)
                                 .accessibilityLabel("Add a drink")
+                                }
                                 // Patch 307: circle top aligns with the
                                 // header row top, and the circle
                                 // sits 2pt in from the trailing
@@ -986,6 +1024,9 @@ struct HydrationView: View {
                                         ForEach(snap.entries) { entry in
                                             HydrationRow(
                                                 entry: entry,
+                                                isSelecting: selectionMode,
+                                                isSelected: selectedEntryIDs.contains(entry.persistentModelID),
+                                                onToggleSelect: { toggleSelection(entry) },
                                                 onTap: {
                                                     path.append(.editEntry(entry.persistentModelID))
                                                 },
@@ -1043,6 +1084,8 @@ struct HydrationView: View {
             // cannot mis-stamp an in-flight log or create.
             .onChange(of: selectedDate) {
                 followingToday = selectedDate.isSameDay(as: Date())
+                // Patch 540: selection belongs to one day.
+                endSelection()
             }
             .onReceive(NotificationCenter.default.publisher(for: UIApplication.willEnterForegroundNotification)) { _ in
                 if followingToday, !selectedDate.isSameDay(as: Date()) {
@@ -1280,6 +1323,42 @@ struct HydrationView: View {
                 HydrationGoalDialog(profile: profile) { showingGoalDialog = false }
             }
         }
+        // Patch 540: bulk-action bar above the tab bar while
+        // selecting; bulk delete ends selection first so it
+        // never stacks with the Patch 533 undo pill.
+        .overlay(alignment: .bottom) {
+            if selectionMode {
+                PlatonSelectionActionBar(selectedCount: selectedEntryIDs.count) {
+                    PlatonSelectionBarButton(
+                        title: "Copy", systemImage: "plus.square.on.square",
+                        isEnabled: !selectedEntryIDs.isEmpty
+                    ) { copySelectedEntries() }
+                    PlatonSelectionBarButton(
+                        title: "Delete", systemImage: "trash",
+                        isDestructive: true,
+                        isEnabled: !selectedEntryIDs.isEmpty
+                    ) { deleteSelectedEntries() }
+                }
+                .padding(.bottom, PlatonLayout.bottomClearance + PlatonLayout.gap)
+                .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
+        }
+        .animation(PlatonMotion.spring, value: selectionMode)
+        .overlay {
+            if showSaveFailedAlert {
+                PlatonPopDialog(title: "Couldn't save", onClose: { showSaveFailedAlert = false }) {
+                    VStack(alignment: .leading, spacing: 0) {
+                        Text("That didn't save, so nothing changed. Tap again to retry.")
+                            .font(.system(size: PlatonType.body))
+                            .lineSpacing(16 * 0.55)
+                            .padding(.top, 8)
+                        Button("OK") { showSaveFailedAlert = false }
+                            .platonPopStart()
+                            .padding(.top, 11)
+                    }
+                }
+            }
+        }
         .onDisappear {
             showingGoalDialog = false
         }
@@ -1352,6 +1431,85 @@ struct HydrationView: View {
     /// save rolls back (Patch 206, F153) with the shared
     /// save-failure alert, the row glides back, and NO pill
     /// is offered — there is nothing to undo.
+    // MARK: - Patch 540 multi-select
+
+    private func endSelection() {
+        selectedEntryIDs = []
+        if selectionMode {
+            withAnimation(PlatonMotion.spring) { selectionMode = false }
+        }
+    }
+
+    private func toggleSelection(_ entry: HydrationEntry) {
+        selectedEntryIDs = platonToggledSelection(
+            selectedEntryIDs, toggling: entry.persistentModelID)
+        UISelectionFeedbackGenerator().selectionChanged()
+    }
+
+    /// Picked drinks in log order on the viewed day.
+    private var pickedEntries: [HydrationEntry] {
+        daySnapshot.entries.filter {
+            selectedEntryIDs.contains($0.persistentModelID)
+        }
+    }
+
+    /// Bulk Copy: exact duplicates (same day, time, amount) —
+    /// drinks have no meal to copy to, so Copy means "log
+    /// these again". One checked save for the batch.
+    private func copySelectedEntries() {
+        let picked = pickedEntries
+        guard !picked.isEmpty else { return }
+        withAnimation(PlatonMotion.spring) {
+            for entry in picked {
+                modelContext.insert(HydrationEntry(
+                    date: entry.date, drinkName: entry.drinkName,
+                    amountOz: entry.amountOz,
+                    isCustomDrink: entry.isCustomDrink
+                ))
+            }
+        }
+        guard modelContext.platonSaveChecked() else {
+            showSaveFailedAlert = true
+            return
+        }
+        endSelection()
+    }
+
+    /// Bulk Delete: immediate, one checked save, Patch 533
+    /// undo pill restores the whole batch exactly.
+    private func deleteSelectedEntries() {
+        let picked = pickedEntries
+        guard !picked.isEmpty else { return }
+        let context = modelContext
+        let snapshots = picked.map {
+            (date: $0.date, name: $0.drinkName,
+             amountOz: $0.amountOz, isCustomDrink: $0.isCustomDrink)
+        }
+        var saved = false
+        withAnimation(PlatonMotion.spring) {
+            for entry in picked { modelContext.delete(entry) }
+            saved = modelContext.platonSaveChecked()
+        }
+        guard saved else {
+            showSaveFailedAlert = true
+            return
+        }
+        let count = picked.count
+        endSelection()
+        PlatonUndoCenter.shared.show(
+            message: count == 1 ? "Deleted 1 drink" : "Deleted \(count) drinks"
+        ) {
+            for snapshot in snapshots {
+                context.insert(HydrationEntry(
+                    date: snapshot.date, drinkName: snapshot.name,
+                    amountOz: snapshot.amountOz,
+                    isCustomDrink: snapshot.isCustomDrink
+                ))
+            }
+            return context.platonSaveChecked()
+        }
+    }
+
     private func deleteDrinkEntry(_ entry: HydrationEntry) {
         let context = modelContext
         let name = entry.drinkName
@@ -1445,6 +1603,11 @@ struct HydrationView: View {
 /// lives on the hosted content, not just the name/amount.
 private struct HydrationRow: View {
     var entry: HydrationEntry
+    /// Patch 540: multi-select rendering — check circle,
+    /// tap toggles, no swipe host.
+    var isSelecting: Bool = false
+    var isSelected: Bool = false
+    var onToggleSelect: () -> Void = {}
     var onTap: () -> Void
     /// Delete action (Patch 76, H-24): the row owns no dialog —
     /// tapping Delete deletes immediately (see the call site).
@@ -1460,6 +1623,44 @@ private struct HydrationRow: View {
     private let deleteWidth: CGFloat = PlatonLayout.swipeActionWidth
 
     var body: some View {
+        if isSelecting {
+            // Patch 540: selection row — same card content,
+            // tap toggles, no swipe host.
+            HStack {
+                PlatonSelectionCircle(isSelected: isSelected)
+                    .frame(minHeight: PlatonLayout.hitTarget)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(entry.drinkName)
+                        .font(.system(size: PlatonType.body, weight: .semibold))
+                        .foregroundStyle(PlatonColor.text)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Text(entry.date, style: .time)
+                        .font(.system(size: PlatonType.footnote, weight: .medium))
+                        .foregroundStyle(PlatonColor.muted)
+                }
+                Spacer()
+                Text("\(hydrationOzDisplayText(entry.amountOz)) oz")
+                    .font(.system(size: PlatonType.sub, weight: .semibold).monospacedDigit())
+                    .foregroundStyle(PlatonColor.text)
+                    .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
+            }
+            .padding(.vertical, 11)
+            .padding(.horizontal, PlatonLayout.pillPadH)
+            .frame(maxWidth: .infinity)
+            .background(PlatonColor.surfaceSolid)
+            .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS, style: .continuous))
+            .contentShape(Rectangle())
+            .onTapGesture { onToggleSelect() }
+            .accessibilityElement(children: .combine)
+            .accessibilityLabel("\(entry.drinkName), \(isSelected ? "selected" : "not selected")")
+            .accessibilityAddTraits(.isButton)
+        } else {
+            swipeBody
+        }
+    }
+
+    private var swipeBody: some View {
         // Patch 110 (F21): the swipe engine is the shared
         // hand-built UIKit `SwipeRowHost` (Design.swift) — the
         // row's SwiftUI `DragGesture` is gone (its recogniser

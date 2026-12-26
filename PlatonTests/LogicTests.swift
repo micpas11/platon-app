@@ -2725,3 +2725,19 @@ final class Patch539NotificationTests: XCTestCase {
         XCTAssertEqual(Set(ids).count, ids.count)
     }
 }
+
+
+// MARK: - Patch 540 multi-select
+
+final class Patch540SelectionTests: XCTestCase {
+    func testToggleSelection() {
+        var selection: Set<Int> = []
+        selection = platonToggledSelection(selection, toggling: 1)
+        selection = platonToggledSelection(selection, toggling: 2)
+        XCTAssertEqual(selection, [1, 2])
+        selection = platonToggledSelection(selection, toggling: 1)
+        XCTAssertEqual(selection, [2])
+        selection = platonToggledSelection(selection, toggling: 2)
+        XCTAssertTrue(selection.isEmpty)
+    }
+}
