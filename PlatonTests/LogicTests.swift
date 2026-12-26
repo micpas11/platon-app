@@ -2823,4 +2823,14 @@ final class Patch542DeloadIntervalTests: XCTestCase {
         XCTAssertEqual(intervals[1].start, try makeTestDate(year: 2027, month: 5, day: 24).dayStart)
         XCTAssertEqual(intervals[1].end, try makeTestDate(year: 2027, month: 5, day: 31).dayStart)
     }
+
+    // Patch 547: same-day twin labels — first plain,
+    // later ordinal, display only.
+    func testSameDayWorkoutLabel() {
+        XCTAssertEqual(SameDayWorkoutLabel.label(name: "Push", occurrence: 1), "Push")
+        XCTAssertEqual(SameDayWorkoutLabel.label(name: "Push", occurrence: 2), "Push · 2nd workout")
+        XCTAssertEqual(SameDayWorkoutLabel.label(name: "Push", occurrence: 3), "Push · 3rd workout")
+        XCTAssertEqual(SameDayWorkoutLabel.ordinal(11), "11th")
+        XCTAssertEqual(SameDayWorkoutLabel.ordinal(21), "21st")
+    }
 }

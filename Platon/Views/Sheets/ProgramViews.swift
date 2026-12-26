@@ -3756,6 +3756,15 @@ struct AddWorkoutMenuView: View {
     /// footer pills. The schedule caller owns starting (QO
     /// gate + live workout); forwarded to the builder.
     var onStartWorkout: (() -> Void)? = nil
+    /// Patch 547: second-workout mode (completed day).
+    /// Non-nil repeat name shows the Repeat shortcut on
+    /// top; picks start a fresh live workout through
+    /// `onStartSecondWorkout` and write NO day plan —
+    /// the recorded session and repeating program are
+    /// untouched. Nil = the ordinary Add workout menu.
+    var repeatWorkoutName: String? = nil
+    var onRepeatWorkout: (() -> Void)? = nil
+    var onStartSecondWorkout: ((String, [ProgramExercise]) -> Void)? = nil
 
     @Environment(\.modelContext) private var modelContext
     @Environment(\.dismiss) private var dismiss
@@ -3789,7 +3798,36 @@ struct AddWorkoutMenuView: View {
                 VStack(spacing: 0) {
                     ScrollView {
                         VStack(alignment: .leading, spacing: 0) {
-                            Text("Choose from an existing program, or create a new one.")
+                            if let repeatWorkoutName {
+                                Button {
+                                    onRepeatWorkout?()
+                                } label: {
+                                    HStack(spacing: 10) {
+                                        Image(systemName: "arrow.counterclockwise")
+                                            .font(.system(size: PlatonType.body, weight: .semibold))
+                                            .foregroundStyle(PlatonColor.accent)
+                                        VStack(alignment: .leading, spacing: 1) {
+                                            Text("Repeat \(repeatWorkoutName)")
+                                                .font(.system(size: PlatonType.body, weight: .semibold))
+                                                .foregroundStyle(PlatonColor.text)
+                                            Text("Same exercises, fresh sets")
+                                                .font(.system(size: PlatonType.sub, weight: .medium))
+                                                .foregroundStyle(PlatonColor.muted)
+                                        }
+                                        Spacer()
+                                        Image(systemName: "chevron.right")
+                                            .font(.system(size: PlatonLayout.glyphChevron, weight: .semibold))
+                                            .foregroundStyle(PlatonColor.faint)
+                                    }
+                                    .frame(minHeight: 44)
+                                    .contentShape(Rectangle())
+                                }
+                                .buttonStyle(PlatonPressOpacityStyle())
+                                .padding(.top, PlatonLayout.gap)
+                            }
+                            Text(repeatWorkoutName == nil
+                                 ? "Choose from an existing program, or create a new one."
+                                 : "Or choose any other workout, or build a new one with + New.")
                                 .font(.system(size: PlatonType.sub, weight: .medium))
                                 .foregroundStyle(PlatonColor.muted)
                                 .lineSpacing(3)
@@ -3840,14 +3878,15 @@ struct AddWorkoutMenuView: View {
                         date: date,
                         isPushed: true,
                         onSaved: { builderSaved = true },
-                        onStartWorkout: onStartWorkout
+                        onStartWorkout: onStartWorkout,
+                        onStartBuiltWorkout: onStartSecondWorkout
                     )
                 }
                 // Shared `.sheet-top` chrome, `paintsField:
                 // false`: sheet-presented, so the sheet's
                 // `sheetBg` governs. The "+ New" pill (44pt)
                 // opens the builder.
-                .platonSheetTopChrome(title: "Add workout", paintsField: false) {
+                .platonSheetTopChrome(title: repeatWorkoutName == nil ? "Add workout" : "Start another workout", paintsField: false) {
                     Button("+ New") { showBuilder = true }
                         .font(.system(size: PlatonType.body, weight: .semibold))
                         .foregroundStyle(PlatonColor.accent)
@@ -3934,9 +3973,15 @@ struct AddWorkoutMenuView: View {
             if isExpanded {
                 ForEach(workouts) { day in
                     Button {
-                        // Patch 295: merging into / renaming
-                        // an existing day confirms first.
-                        if existingDayDescription != nil {
+                        // Patch 547: second-workout mode —
+                        // start fresh, write no day plan,
+                        // no merge confirmation.
+                        if let onStartSecondWorkout {
+                            let name = day.workoutName.trimmingCharacters(in: .whitespacesAndNewlines)
+                            onStartSecondWorkout(name.isEmpty ? "Workout" : name, day.exercises)
+                        } else if existingDayDescription != nil {
+                            // Patch 295: merging into / renaming
+                            // an existing day confirms first.
                             pendingPick = day
                         } else {
                             pickWorkout(day)
@@ -4117,6 +4162,12 @@ struct AddWorkoutBuilderView: View {
     /// pills, after the draft is persisted day-only. The
     /// caller owns starting; nil disables the pill.
     var onStartWorkout: (() -> Void)? = nil
+    /// Patch 547: second-workout Start — hands the draft
+    /// (name + exercises) to the caller to start fresh
+    /// WITHOUT persisting day-only rows, so the day's
+    /// recorded session and plan stay untouched. Nil =
+    /// ordinary builder (persist, then start).
+    var onStartBuiltWorkout: ((String, [ProgramExercise]) -> Void)? = nil
 
     @Environment(\.modelContext) private var modelContext
     @Environment(\.dismiss) private var dismiss
@@ -4299,10 +4350,15 @@ struct AddWorkoutBuilderView: View {
                             .frame(maxWidth: .infinity)
                             .padding(.top, 8)
                     }
-                    Button("Save workout") { requestSave(action: "save") }
-                        .platonPrimary()
-                        .disabled(exercises.isEmpty)
-                        .padding(.top, 11)
+                    // Patch 547: no Save in second-workout
+                    // mode — saving would replace the
+                    // completed day's plan. Start only.
+                    if onStartBuiltWorkout == nil {
+                        Button("Save workout") { requestSave(action: "save") }
+                            .platonPrimary()
+                            .disabled(exercises.isEmpty)
+                            .padding(.top, 11)
+                    }
                 }
                 .padding(.horizontal, PlatonLayout.margin)
                 .padding(.bottom, PlatonLayout.margin)
@@ -4313,7 +4369,7 @@ struct AddWorkoutBuilderView: View {
                 DayOnlyFooterPills(
                     onWarmup: { showWarmup = true },
                     onStart: { requestSave(action: "start") },
-                    startDisabled: onStartWorkout == nil
+                    startDisabled: onStartWorkout == nil && onStartBuiltWorkout == nil
                 )
                 .animation(PlatonMotion.spring, value: exercises.count)
             }
@@ -4579,6 +4635,13 @@ struct AddWorkoutBuilderView: View {
     /// confirms first; a clean date saves straight away.
     /// A failed save keeps the draft on screen.
     private func requestSave(action: String) {
+        // Patch 547: second-workout Start never persists
+        // and never asks about replacing the day.
+        if action == "start", let onStartBuiltWorkout {
+            let trimmed = workoutName.trimmingCharacters(in: .whitespaces)
+            onStartBuiltWorkout(trimmed.isEmpty ? "Workout" : trimmed, exercises)
+            return
+        }
         if existingDayOnlyDescription != nil {
             pendingSaveAction = action
         } else {

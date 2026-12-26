@@ -279,6 +279,13 @@ struct WorkoutView: View {
     /// (builder Start): deferred so the sheet is gone before
     /// the live cover presents (see the sheet's onDismiss).
     @State private var pendingMenuStartDate: Date?
+    /// Patch 547: second-workout mode for the Add workout
+    /// sheet (completed day) + the fresh start deferred
+    /// until the sheet dismisses, and the exact session a
+    /// Preview/Review was opened for (twins apart).
+    @State private var addWorkoutMenuIsSecond = false
+    @State private var pendingSecondStart: (name: String, date: Date, template: [LoggedExercise])?
+    @State private var previewSessionID: UUID?
     @State private var showPrograms = false
     @State private var showProgramWizard = false
     /// Reports pushed-ness to MainTabView (Patch 93.3): the
@@ -543,7 +550,7 @@ struct WorkoutView: View {
                         // counter), so each Complete card can
                         // carry its trophy count again.
                         let weekPRCounts = weekPRCounts(
-                            sessions: scheduleData.values.compactMap(\.session),
+                            sessions: scheduleData.values.flatMap(\.sessions),
                             allSessions: sessions)
                         if scheduleReorderDraft != nil {
                             // Patch 529 (mockup B): the Schedule
@@ -578,16 +585,14 @@ struct WorkoutView: View {
                             ForEach(weekPlans) { plan in
                                 let dayData = scheduleData[plan.date.dayStart]
                                 if plan.id == tipAnchorID {
-                                    dayRow(plan, data: dayData,
-                                           prCount: dayData?.session.map { weekPRCounts[$0.persistentModelID] ?? 0 } ?? 0)
+                                    dayRow(plan, data: dayData, prCounts: weekPRCounts)
                                         .popoverTip(scheduleReorderTip, arrowEdge: .top) { _ in
                                             // "Got it" — learned;
                                             // never show again.
                                             scheduleReorderTip.invalidate(reason: .actionPerformed)
                                         }
                                 } else {
-                                    dayRow(plan, data: dayData,
-                                           prCount: dayData?.session.map { weekPRCounts[$0.persistentModelID] ?? 0 } ?? 0)
+                                    dayRow(plan, data: dayData, prCounts: weekPRCounts)
                                 }
                             }
                         }
@@ -794,7 +799,11 @@ struct WorkoutView: View {
                     builtWeekStart = nil
                     buildWeekIfNeeded()
                     expandedDay = nil
-                    if let pending = pendingMenuStartDate {
+                    addWorkoutMenuIsSecond = false
+                    if let pending = pendingSecondStart {
+                        pendingSecondStart = nil
+                        startSecondWorkout(name: pending.name, date: pending.date, template: pending.template)
+                    } else if let pending = pendingMenuStartDate {
                         pendingMenuStartDate = nil
                         startWorkoutFromPreview(date: pending)
                     }
@@ -810,7 +819,40 @@ struct WorkoutView: View {
                         onStartWorkout: {
                             pendingMenuStartDate = date
                             addWorkoutMenuDate = nil
-                        }
+                        },
+                        repeatWorkoutName: addWorkoutMenuIsSecond
+                            ? session(for: date).map { $0.workoutName.isEmpty ? "Workout" : $0.workoutName }
+                            : nil,
+                        onRepeatWorkout: {
+                            if let recorded = session(for: date) {
+                                pendingSecondStart = (
+                                    name: recorded.workoutName.isEmpty ? "Workout" : recorded.workoutName,
+                                    date: date,
+                                    template: recorded.exercises.map { exercise in
+                                        LoggedExercise(
+                                            exerciseId: exercise.exerciseId,
+                                            exerciseName: exercise.exerciseName,
+                                            sets: Array(repeating: LoggedSet(), count: max(1, exercise.sets.count)),
+                                            note: exercise.note,
+                                            isSupersetWithNext: exercise.isSupersetWithNext)
+                                    })
+                            }
+                            addWorkoutMenuDate = nil
+                        },
+                        onStartSecondWorkout: addWorkoutMenuIsSecond ? { (name: String, exercises: [ProgramExercise]) in
+                            pendingSecondStart = (
+                                name: name,
+                                date: date,
+                                template: exercises.map { exercise in
+                                    LoggedExercise(
+                                        exerciseId: exercise.exerciseId,
+                                        exerciseName: ExerciseLibrary.entry(forId: exercise.exerciseId)?.name ?? exercise.exerciseId,
+                                        sets: Array(repeating: LoggedSet(), count: max(1, exercise.sets)),
+                                        note: exercise.note,
+                                        isSupersetWithNext: exercise.isSupersetWithNext)
+                                })
+                            addWorkoutMenuDate = nil
+                        } : nil
                     )
                     .presentationDetents([.fraction(0.8), .large])
                     .presentationDragIndicator(.visible)
@@ -974,8 +1016,8 @@ struct WorkoutView: View {
                    let plan = weekPlans.first(where: { $0.date.isSameDay(as: date) }) {
                     WorkoutPreviewView(
                         plan: plan,
-                        session: session(for: date),
-                        onStart: { startWorkoutFromPreview(date: date) },
+                        session: session(for: date, id: previewSessionID),
+                        onStart: { startWorkoutFromPreview(date: date, sessionID: previewSessionID) },
                         onEdit: {
                             if let dayPlan = weekPlans.first(where: { $0.date.isSameDay(as: date) }) {
                                 openDayEditor(for: dayPlan)
@@ -1004,19 +1046,19 @@ struct WorkoutView: View {
                         // — mutate the recorded session and
                         // persist, so the preview re-derives.
                         onRemoveSessionExercise: { index in
-                            removeSessionExercise(at: index, date: date)
+                            removeSessionExercise(at: index, date: date, sessionID: previewSessionID)
                         },
                         onSwapSessionExercise: { index, replacement in
-                            swapSessionExercise(at: index, with: replacement, date: date)
+                            swapSessionExercise(at: index, with: replacement, date: date, sessionID: previewSessionID)
                         },
                         onEditSessionSets: { index, sets, reps in
-                            editSessionSets(at: index, sets: sets, reps: reps, date: date)
+                            editSessionSets(at: index, sets: sets, reps: reps, date: date, sessionID: previewSessionID)
                         },
                         onGroupSessionSuperset: { source, partner in
-                            groupSessionSuperset(source: source, partner: partner, date: date)
+                            groupSessionSuperset(source: source, partner: partner, date: date, sessionID: previewSessionID)
                         },
                         onUngroupSessionExercise: { index in
-                            ungroupSessionExercise(at: index, date: date)
+                            ungroupSessionExercise(at: index, date: date, sessionID: previewSessionID)
                         },
                         // Patch 99.11: the `+` picker — adds to
                         // this day only, never the template.
@@ -1033,13 +1075,13 @@ struct WorkoutView: View {
                             stepPlanExercise(at: index, direction: direction, date: date)
                         },
                         onStepSessionExercise: { index, direction in
-                            stepSessionExercise(at: index, direction: direction, date: date)
+                            stepSessionExercise(at: index, direction: direction, date: date, sessionID: previewSessionID)
                         },
                         onCommitPlanReorder: { order, linked in
                             applyPlanReorder((order: order, linked: linked), date: date)
                         },
                         onCommitSessionReorder: { order, linked in
-                            applySessionReorder((order: order, linked: linked), date: date)
+                            applySessionReorder((order: order, linked: linked), date: date, sessionID: previewSessionID)
                         }
                     )
                 }
@@ -1267,6 +1309,47 @@ struct WorkoutView: View {
         // the day's main workout.
         let sameDay = sessions.filter { $0.date.isSameDay(as: date) && $0.isAccessoryWorkout != true }
         return sameDay.first(where: { !$0.exercises.isEmpty }) ?? sameDay.first
+    }
+
+    /// Patch 547: the exact session a Preview/Review was
+    /// opened for, by stable identity (Patch 522). Nil id
+    /// keeps the ordinary one-session resolution.
+    private func session(for date: Date, id: UUID?) -> WorkoutSession? {
+        guard let id else { return session(for: date) }
+        return sessions.first { $0.sessionUUID == id && $0.date.isSameDay(as: date) }
+            ?? session(for: date)
+    }
+
+    /// Patch 547: start a second workout on a completed
+    /// day. Fresh live session only — existingSession nil,
+    /// so Finish inserts its own record (Patch 522) and
+    /// the morning session is never touched. Program
+    /// weekday nil + save-scope ask suppressed: this-day
+    /// only by nature, the repeating program never
+    /// changes. Overwrite warning reuses the fresh-start
+    /// dialog; a matching in-progress snapshot resumes.
+    private func startSecondWorkout(name: String, date: Date, template: [LoggedExercise]) {
+        if let snapshot = inProgressSnapshot,
+           !snapshot.matches(workoutName: name, date: date,
+                             isAccessory: false, reviewedSessionDate: nil) {
+            pendingOverwriteWorkout = (name: name, date: date, template: template, isAccessory: false, programWeekday: nil, suppressSaveScope: true)
+            showOverwriteWarning = true
+            return
+        }
+        liveWorkoutName = name
+        liveIsAccessory = false
+        liveSuppressSaveScope = true
+        liveProgramWeekday = nil
+        liveWorkoutDate = date
+        liveWorkoutTemplate = template
+        if let snapshot = inProgressSnapshot,
+           snapshot.matches(workoutName: name, date: date,
+                            isAccessory: false, reviewedSessionDate: nil) {
+            liveResumeSnapshot = snapshot
+        } else {
+            liveResumeSnapshot = nil
+        }
+        showLiveWorkout = true
     }
 
     private func buildWeekIfNeeded() {
@@ -1893,8 +1976,8 @@ struct WorkoutView: View {
     /// exercises as JSON (`WorkoutSession.exercises` is a
     /// computed accessor), so the array is read once,
     /// mutated, and written back, then saved.
-    private func removeSessionExercise(at index: Int, date: Date) {
-        guard let session = session(for: date),
+    private func removeSessionExercise(at index: Int, date: Date, sessionID: UUID? = nil) {
+        guard let session = session(for: date, id: sessionID),
               session.exercises.indices.contains(index) else { return }
         var exercises = session.exercises
         // Patch 206 (F151): tombstone the removed id
@@ -1919,8 +2002,8 @@ struct WorkoutView: View {
     /// exercise) — the plan swap's rule, over the
     /// session. Both the id and the stored name change:
     /// session rows carry the name directly.
-    private func swapSessionExercise(at index: Int, with replacement: ExerciseEntry, date: Date) {
-        guard let session = session(for: date),
+    private func swapSessionExercise(at index: Int, with replacement: ExerciseEntry, date: Date, sessionID: UUID? = nil) {
+        guard let session = session(for: date, id: sessionID),
               session.exercises.indices.contains(index) else { return }
         var exercises = session.exercises
         // Patch 206 (F178): never swap in an exercise already
@@ -1946,8 +2029,8 @@ struct WorkoutView: View {
     /// recorded sets have no rep range, so the one value
     /// applies uniformly. Each set's weight, type, notes,
     /// and recorded hold duration are kept; new sets start uncompleted at 0 lb.
-    private func editSessionSets(at index: Int, sets: Int, reps: Int, date: Date) {
-        guard let session = session(for: date),
+    private func editSessionSets(at index: Int, sets: Int, reps: Int, date: Date, sessionID: UUID? = nil) {
+        guard let session = session(for: date, id: sessionID),
               session.exercises.indices.contains(index) else { return }
         var exercises = session.exercises
         var recorded = exercises[index].sets
@@ -1972,8 +2055,8 @@ struct WorkoutView: View {
     /// and the previous exercise's link are cleared, so it
     /// becomes a single and the rest of the group stays
     /// grouped. Recorded order never moves.
-    private func ungroupSessionExercise(at index: Int, date: Date) {
-        guard let session = session(for: date),
+    private func ungroupSessionExercise(at index: Int, date: Date, sessionID: UUID? = nil) {
+        guard let session = session(for: date, id: sessionID),
               session.exercises.indices.contains(index) else { return }
         var exercises = session.exercises
         exercises[index].isSupersetWithNext = false
@@ -1999,8 +2082,8 @@ struct WorkoutView: View {
     /// forward link chains positionally, so a distant
     /// pick would swallow everything between. The picker
     /// only offers neighbors, and this guard enforces it.
-    private func groupSessionSuperset(source sourceIndex: Int, partner partnerIndex: Int, date: Date) {
-        guard let session = session(for: date),
+    private func groupSessionSuperset(source sourceIndex: Int, partner partnerIndex: Int, date: Date, sessionID: UUID? = nil) {
+        guard let session = session(for: date, id: sessionID),
               session.exercises.indices.contains(sourceIndex),
               session.exercises.indices.contains(partnerIndex),
               abs(sourceIndex - partnerIndex) == 1 else { return }
@@ -2075,9 +2158,9 @@ struct WorkoutView: View {
     /// pre-drag order; the plain alert is
     /// `platonSaveChecked`'s.
     private func applySessionReorder(
-        _ result: (order: [Int], linked: [Bool])?, date: Date
+        _ result: (order: [Int], linked: [Bool])?, date: Date, sessionID: UUID? = nil
     ) -> Bool {
-        guard let result, let session = session(for: date) else { return false }
+        guard let result, let session = session(for: date, id: sessionID) else { return false }
         let exercises = session.exercises
         guard ExerciseReorder.isValid(order: result.order, linked: result.linked,
                                       count: exercises.count) else { return false }
@@ -2093,13 +2176,13 @@ struct WorkoutView: View {
 
     /// Patch 269: preview accessibility move up/down on a
     /// recorded row.
-    private func stepSessionExercise(at index: Int, direction: Int, date: Date) -> Bool {
-        guard let session = session(for: date) else { return false }
+    private func stepSessionExercise(at index: Int, direction: Int, date: Date, sessionID: UUID? = nil) -> Bool {
+        guard let session = session(for: date, id: sessionID) else { return false }
         return applySessionReorder(
             ExerciseReorder.stepped(
                 linkedWithNext: session.exercises.map(\.isSupersetWithNext),
                 index: index, direction: direction),
-            date: date)
+            date: date, sessionID: sessionID)
     }
 
     /// Patch 529: days carrying a recorded workout, for
@@ -2118,7 +2201,7 @@ struct WorkoutView: View {
     /// draft assignment on that date.
     private func reorderStatusText(
         for plan: WeekDayPlan,
-        data: (session: WorkoutSession?, activities: [ActivityLog])?
+        data: (session: WorkoutSession?, sessions: [WorkoutSession], activities: [ActivityLog])?
     ) -> String {
         if plan.isRest { return "Rest day" }
         let count = plan.exercises.count
@@ -2612,8 +2695,8 @@ struct WorkoutView: View {
         }
     }
 
-    private func startWorkoutFromPreview(date: Date) {
-        if let session = session(for: date), !session.exercises.isEmpty {
+    private func startWorkoutFromPreview(date: Date, sessionID: UUID? = nil) {
+        if let session = session(for: date, id: sessionID), !session.exercises.isEmpty {
             // Patch 147 (F91): the Review cover seeds from the
             // recorded session MERGED with the day's template
             // (see `reviewSeedExercises`), so a day-editor
@@ -2869,7 +2952,7 @@ struct WorkoutView: View {
     // activities, bucketed by day start for the visible week
     // only. Session preference matches `session(for:)`:
     // non-accessory, non-empty first.
-    private var scheduleDayData: [Date: (session: WorkoutSession?, activities: [ActivityLog])] {
+    private var scheduleDayData: [Date: (session: WorkoutSession?, sessions: [WorkoutSession], activities: [ActivityLog])] {
         let wanted = Set(weekPlans.map { $0.date.dayStart })
         var sessionsByDay: [Date: [WorkoutSession]] = [:]
         for session in sessions where session.isAccessoryWorkout != true {
@@ -2881,16 +2964,29 @@ struct WorkoutView: View {
             let day = activity.date.dayStart
             if wanted.contains(day) { activitiesByDay[day, default: []].append(activity) }
         }
-        var result: [Date: (session: WorkoutSession?, activities: [ActivityLog])] = [:]
+        var result: [Date: (session: WorkoutSession?, sessions: [WorkoutSession], activities: [ActivityLog])] = [:]
         for day in wanted {
             let sameDay = sessionsByDay[day] ?? []
+            // Patch 547: every recorded (non-empty) session
+            // that day, oldest first — twins each get their
+            // own row; none is hidden or merged.
+            let recorded = sameDay
+                .filter { !$0.exercises.isEmpty }
+                .sorted {
+                    if $0.date != $1.date { return $0.date < $1.date }
+                    return ($0.sessionUUID?.uuidString ?? "") < ($1.sessionUUID?.uuidString ?? "")
+                }
             result[day] = (sameDay.first(where: { !$0.exercises.isEmpty }) ?? sameDay.first,
+                           recorded,
                            activitiesByDay[day] ?? [])
         }
         return result
     }
 
-    private func dayRow(_ plan: WeekDayPlan, data: (session: WorkoutSession?, activities: [ActivityLog])?, prCount: Int) -> some View {
+    private func dayRow(_ plan: WeekDayPlan, data: (session: WorkoutSession?, sessions: [WorkoutSession], activities: [ActivityLog])?, prCounts: [PersistentIdentifier: Int]) -> some View {
+        // Patch 547: day PR total across every session.
+        let prCount = (data?.sessions ?? []).reduce(0) { $0 + (prCounts[$1.persistentModelID] ?? 0) }
+        let daySessions = data?.sessions ?? []
         let isExpanded = expandedDay?.isSameDay(as: plan.date) ?? false
         // Patch 100 (M28): two sessions can share a day; the
         // preferred session is the one holding exercises
@@ -3090,7 +3186,7 @@ struct WorkoutView: View {
                                             Text("•")
                                                 .font(.system(size: PlatonType.sub, weight: .medium))
                                                 .foregroundStyle(PlatonColor.muted)
-                                            Button("Review") { previewDate = plan.date }
+                                            Button("Review") { previewSessionID = nil; previewDate = plan.date }
                                                 .font(.system(size: PlatonType.sub, weight: .semibold))
                                                 .foregroundStyle(PlatonColor.accent)
                                                 .frame(minHeight: 44)
@@ -3260,6 +3356,45 @@ struct WorkoutView: View {
                                 // Add workout instead of reviewing
                                 // nothing.
                                 if let session, !session.exercises.isEmpty {
+                                    // Patch 547: each recorded
+                                    // session its own row (ordinal
+                                    // label for same-name twins),
+                                    // each Review opens its own
+                                    // session. Completed workouts
+                                    // never hidden or merged.
+                                    if daySessions.count > 1 {
+                                        ForEach(Array(daySessions.enumerated()), id: \.element.persistentModelID) { _, recorded in
+                                            let occurrence = daySessions
+                                                .prefix(while: { $0.persistentModelID != recorded.persistentModelID })
+                                                .filter { $0.workoutName == recorded.workoutName }.count + 1
+                                            let label = SameDayWorkoutLabel.label(
+                                                name: recorded.workoutName.isEmpty ? "Workout" : recorded.workoutName,
+                                                occurrence: occurrence)
+                                            let recordedPRs = prCounts[recorded.persistentModelID] ?? 0
+                                            HStack(spacing: 4) {
+                                                Text(label)
+                                                    .font(.system(size: PlatonType.body, weight: .semibold))
+                                                    .foregroundStyle(PlatonColor.text)
+                                                Text("· \(recorded.exercises.count) exercise\(recorded.exercises.count == 1 ? "" : "s")\(recorded.durationMinutes.map { ", \($0) min" } ?? "")\(recordedPRs > 0 ? ", \(recordedPRs) PR\(recordedPRs == 1 ? "" : "s")" : "")")
+                                                    .font(.system(size: PlatonType.sub, weight: .medium))
+                                                    .foregroundStyle(PlatonColor.muted)
+                                                    .monospacedDigit()
+                                                Spacer()
+                                                Button("Review") {
+                                                    if recorded.sessionUUID == nil {
+                                                        recorded.ensureSessionUUID()
+                                                        modelContext.platonSaveChecked()
+                                                    }
+                                                    previewSessionID = recorded.sessionUUID
+                                                    previewDate = plan.date
+                                                }
+                                                .font(.system(size: PlatonType.sub, weight: .semibold))
+                                                .foregroundStyle(PlatonColor.accent)
+                                                .frame(minHeight: 44)
+                                                .buttonStyle(PlatonPressOpacityStyle())
+                                            }
+                                        }
+                                    }
                                     // Patch 100 (N14): no full-width
                                     // Review pill on a completed day —
                                     // Review is the inline link in the
@@ -3267,6 +3402,14 @@ struct WorkoutView: View {
                                     WkActionButton(label: "Add activity", systemImage: "plus") {
                                         addActivityDay = plan.date
                                         showAddActivity = true
+                                    }
+                                    // Patch 547 (mockup A): button
+                                    // on the completed day — any
+                                    // workout + Repeat shortcut in
+                                    // the menu it opens.
+                                    WkActionButton(label: "Start another workout", systemImage: "plus", isPrimary: true) {
+                                        addWorkoutMenuIsSecond = true
+                                        addWorkoutMenuDate = plan.date
                                     }
                                 } else if plan.isRest || (session != nil && plan.exercises.isEmpty) {
                                     // Patch 442: an EMPTY session (left
@@ -3301,6 +3444,7 @@ struct WorkoutView: View {
                                         // the workout preview; the
                                         // preview's button opens the
                                         // live view.
+                                        previewSessionID = nil
                                         previewDate = plan.date
                                     }
                                 }
@@ -3344,7 +3488,7 @@ struct WorkoutView: View {
                                     VStack(alignment: .leading, spacing: 1) {
                                     if isToday || isCompleted || isMissed {
                                         HStack(spacing: 5) {
-                                            Text(isToday ? (isCompleted ? "Today · Complete" : "Today") : (isCompleted ? "Complete" : "Missed"))
+                                            Text(isToday ? (isCompleted ? "Today · Complete" : "Today") : (isCompleted ? (daySessions.count > 1 ? "Complete · \(daySessions.count) workouts" : "Complete") : "Missed"))
                                                 .font(.system(size: PlatonType.sub, weight: .semibold))
                                                 .lineLimit(1)
                                                 .foregroundStyle(isMissed ? PlatonColor.deleteFill : PlatonColor.volt)

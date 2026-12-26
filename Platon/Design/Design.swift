@@ -6792,3 +6792,25 @@ struct SupersetCreationTip: Tip {
         Action(id: "got-it", title: "Got it")
     }
 }
+
+/// Patch 547: display label for same-name sessions on one
+/// day. First keeps its plain name; later ones read
+/// "Push · 2nd workout". Display only — stored names
+/// never change.
+enum SameDayWorkoutLabel {
+    static func label(name: String, occurrence: Int) -> String {
+        guard occurrence > 1 else { return name }
+        return "\(name) · \(ordinal(occurrence)) workout"
+    }
+    static func ordinal(_ n: Int) -> String {
+        let suffix: String
+        switch (n % 100, n % 10) {
+        case (11, _), (12, _), (13, _): suffix = "th"
+        case (_, 1): suffix = "st"
+        case (_, 2): suffix = "nd"
+        case (_, 3): suffix = "rd"
+        default: suffix = "th"
+        }
+        return "\(n)\(suffix)"
+    }
+}
