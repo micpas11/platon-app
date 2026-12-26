@@ -216,6 +216,8 @@ struct WorkoutView: View {
     /// when a day-only name renames the workout for one
     /// date and the name no longer matches the program day.
     @State private var liveProgramWeekday: Int?
+    /// Patch 543: see LiveWorkoutView.suppressSaveScopeAsk.
+    @State private var liveSuppressSaveScope = false
     @State private var liveWorkoutDate: Date = Date()
     @State private var liveWorkoutTemplate: [LoggedExercise] = []
     @State private var liveSessionToReview: WorkoutSession?
@@ -229,7 +231,7 @@ struct WorkoutView: View {
     /// Nil = no start is pending. The stored snapshot is
     /// read live from `inProgressSnapshot` when the dialog
     /// acts, so no snapshot is duplicated here.
-    @State private var pendingOverwriteWorkout: (name: String, date: Date, template: [LoggedExercise], isAccessory: Bool, programWeekday: Int?)?
+    @State private var pendingOverwriteWorkout: (name: String, date: Date, template: [LoggedExercise], isAccessory: Bool, programWeekday: Int?, suppressSaveScope: Bool)?
     /// Patch 183.3 (F124): whether the overwrite warning is
     /// up. Cleared, with the pending open, on every dismiss
     /// path (Resume / Discard / Cancel / scrim / X).
@@ -867,7 +869,7 @@ struct WorkoutView: View {
                 if !isShowing { expandedDay = nil; editingActivity = nil }
             }
             .fullScreenCover(isPresented: $showLiveWorkout) {
-                LiveWorkoutView(workoutName: liveWorkoutName, date: liveWorkoutDate, existingSession: nil, profile: profile, templateExercises: liveWorkoutTemplate, resumeSnapshot: liveResumeSnapshot, isAccessory: liveIsAccessory, programWeekday: liveProgramWeekday)
+                LiveWorkoutView(workoutName: liveWorkoutName, date: liveWorkoutDate, existingSession: nil, profile: profile, templateExercises: liveWorkoutTemplate, resumeSnapshot: liveResumeSnapshot, isAccessory: liveIsAccessory, programWeekday: liveProgramWeekday, suppressSaveScopeAsk: liveSuppressSaveScope)
                     // Patch 271: opaque presentation background so
                     // nothing behind the cover can show through
                     // during the slide (ghost round 2).
@@ -886,7 +888,7 @@ struct WorkoutView: View {
             // fresh cover's `onChange` handler).
             .fullScreenCover(isPresented: reviewDestinationBinding) {
                 if let session = liveSessionToReview {
-                    LiveWorkoutView(workoutName: session.workoutName, date: session.date, existingSession: session, profile: profile, templateExercises: liveWorkoutTemplate, resumeSnapshot: liveResumeSnapshot, programWeekday: liveProgramWeekday)
+                    LiveWorkoutView(workoutName: session.workoutName, date: session.date, existingSession: session, profile: profile, templateExercises: liveWorkoutTemplate, resumeSnapshot: liveResumeSnapshot, programWeekday: liveProgramWeekday, suppressSaveScopeAsk: liveSuppressSaveScope)
                         .presentationBackground(PlatonColor.sheetBg)
                 }
             }
@@ -1021,20 +1023,23 @@ struct WorkoutView: View {
                         onAddDayExercise: { entry in
                             addDayExercise(entry, date: date)
                         },
-                        // Patch 269: long-press drag reorder
+                        // Patch 269: accessibility step reorder
                         // (plan rows move the plan, recorded
                         // rows move the recorded session).
-                        onMovePlanExercise: { from, to, after in
-                            movePlanExercise(from: from, to: to, after: after, date: date)
-                        },
+                        // Patch 543: the drag page / long-press
+                        // draft commits a whole permutation
+                        // through the same checked saves.
                         onStepPlanExercise: { index, direction in
                             stepPlanExercise(at: index, direction: direction, date: date)
                         },
-                        onMoveSessionExercise: { from, to, after in
-                            moveSessionExercise(from: from, to: to, after: after, date: date)
-                        },
                         onStepSessionExercise: { index, direction in
                             stepSessionExercise(at: index, direction: direction, date: date)
+                        },
+                        onCommitPlanReorder: { order, linked in
+                            applyPlanReorder((order: order, linked: linked), date: date)
+                        },
+                        onCommitSessionReorder: { order, linked in
+                            applySessionReorder((order: order, linked: linked), date: date)
                         }
                     )
                 }
@@ -1199,6 +1204,7 @@ struct WorkoutView: View {
                                 liveWorkoutTemplate = pending.template
                                 liveIsAccessory = pending.isAccessory
                                 liveProgramWeekday = pending.programWeekday
+                                liveSuppressSaveScope = pending.suppressSaveScope
                                 showLiveWorkout = true
                             }
                             .platonPopStart()
@@ -2027,7 +2033,9 @@ struct WorkoutView: View {
     ) -> Bool {
         guard let result,
               let planIndex = weekPlans.firstIndex(where: { $0.date.isSameDay(as: date) }),
-              result.order.count == weekPlans[planIndex].exercises.count
+              ExerciseReorder.isValid(
+                  order: result.order, linked: result.linked,
+                  count: weekPlans[planIndex].exercises.count)
         else { return false }
         let before = weekPlans
         let exercises = weekPlans[planIndex].exercises
@@ -2047,19 +2055,6 @@ struct WorkoutView: View {
             return false
         }
         return true
-    }
-
-    /// Patch 269: preview drag on plan rows — the dragged
-    /// exercise's superset group moves as a unit (a member
-    /// dropped on its own group reorders inside it; see
-    /// `ExerciseReorder`).
-    private func movePlanExercise(from: Int, to: Int, after: Bool, date: Date) -> Bool {
-        guard let plan = weekPlans.first(where: { $0.date.isSameDay(as: date) }) else { return false }
-        return applyPlanReorder(
-            ExerciseReorder.moved(
-                linkedWithNext: plan.exercises.map(\.isSupersetWithNext),
-                from: from, to: to, after: after),
-            date: date)
     }
 
     /// Patch 269: preview accessibility move up/down on a
@@ -2084,7 +2079,8 @@ struct WorkoutView: View {
     ) -> Bool {
         guard let result, let session = session(for: date) else { return false }
         let exercises = session.exercises
-        guard result.order.count == exercises.count else { return false }
+        guard ExerciseReorder.isValid(order: result.order, linked: result.linked,
+                                      count: exercises.count) else { return false }
         withAnimation(PlatonMotion.spring) {
             session.exercises = result.order.enumerated().map { position, oldIndex in
                 var row = exercises[oldIndex]
@@ -2093,17 +2089,6 @@ struct WorkoutView: View {
             }
         }
         return modelContext.platonSaveChecked()
-    }
-
-    /// Patch 269: preview drag on recorded rows (a finished
-    /// workout's list) — same group rule as the plan.
-    private func moveSessionExercise(from: Int, to: Int, after: Bool, date: Date) -> Bool {
-        guard let session = session(for: date) else { return false }
-        return applySessionReorder(
-            ExerciseReorder.moved(
-                linkedWithNext: session.exercises.map(\.isSupersetWithNext),
-                from: from, to: to, after: after),
-            date: date)
     }
 
     /// Patch 269: preview accessibility move up/down on a
@@ -2551,6 +2536,13 @@ struct WorkoutView: View {
     /// The Quick Optimization start gate is deliberately NOT
     /// run here: resuming is not a fresh start (the gate
     /// already ran when the workout first opened).
+    /// Patch 543: this date's assignment is a this-week-
+    /// only day swap — live structural edits (reorder
+    /// included) must not offer to write a repeating day.
+    private func dateReplacesTemplate(_ date: Date) -> Bool {
+        dayNames.first { $0.date.isSameDay(as: date) }?.replacesTemplate == true
+    }
+
     private func resumeInProgressWorkout(_ snapshot: InProgressWorkoutSnapshot) {
         if let plan = weekPlans.first(where: { $0.date.isSameDay(as: snapshot.date) }) {
             liveWorkoutDate = plan.date
@@ -2567,6 +2559,7 @@ struct WorkoutView: View {
             liveProgramWeekday = nil
         }
         liveWorkoutName = snapshot.workoutName
+        liveSuppressSaveScope = dateReplacesTemplate(snapshot.date)
         liveIsAccessory = snapshot.isAccessory
         liveResumeSnapshot = snapshot
         // Patch 206 (F149): a snapshot taken while editing a
@@ -2679,6 +2672,7 @@ struct WorkoutView: View {
             } else {
                 liveResumeSnapshot = nil
             }
+            liveSuppressSaveScope = dateReplacesTemplate(date)
             liveSessionToReview = session
             return
         }
@@ -2741,12 +2735,13 @@ struct WorkoutView: View {
         if let snapshot = inProgressSnapshot,
            !snapshot.matches(workoutName: pendingName, date: date,
                              isAccessory: false, reviewedSessionDate: nil) {
-            pendingOverwriteWorkout = (name: pendingName, date: pendingDate, template: pendingTemplate, isAccessory: false, programWeekday: pendingProgramWeekday)
+            pendingOverwriteWorkout = (name: pendingName, date: pendingDate, template: pendingTemplate, isAccessory: false, programWeekday: pendingProgramWeekday, suppressSaveScope: dateReplacesTemplate(pendingDate))
             showOverwriteWarning = true
             return
         }
         liveWorkoutName = pendingName
         liveIsAccessory = false
+        liveSuppressSaveScope = dateReplacesTemplate(pendingDate)
         liveProgramWeekday = pendingProgramWeekday
         liveWorkoutDate = pendingDate
         liveWorkoutTemplate = pendingTemplate
@@ -6465,6 +6460,16 @@ struct LiveWorkoutView: View {
     /// a superset created live silently never saved for
     /// future sessions. Nil keeps the name guard.
     var programWeekday: Int? = nil
+    /// Patch 543: true when this date's assignment came
+    /// from a this-week-only day swap (Patch 529
+    /// replaces-template). There is no correct repeating
+    /// day to write "Future sessions too" into — the
+    /// swapped-in workout's origin weekday is not stored,
+    /// and matching by this date's weekday would write
+    /// the swapped order (minus day-only skips, possibly
+    /// empty) over that weekday's template. The ask is
+    /// suppressed; structural edits stay this workout.
+    var suppressSaveScopeAsk: Bool = false
 
     /// Patch 355: a matching resume snapshot seeds exercises /
     /// start time / rest duration in `init`, so the FIRST
@@ -6483,7 +6488,8 @@ struct LiveWorkoutView: View {
         templateExercises: [LoggedExercise] = [],
         resumeSnapshot: InProgressWorkoutSnapshot? = nil,
         isAccessory: Bool = false,
-        programWeekday: Int? = nil
+        programWeekday: Int? = nil,
+        suppressSaveScopeAsk: Bool = false
     ) {
         self.workoutName = workoutName
         self.date = date
@@ -6493,6 +6499,7 @@ struct LiveWorkoutView: View {
         self.resumeSnapshot = resumeSnapshot
         self.isAccessory = isAccessory
         self.programWeekday = programWeekday
+        self.suppressSaveScopeAsk = suppressSaveScopeAsk
         if let snapshot = resumeSnapshot,
            snapshot.matches(workoutName: workoutName, date: date,
                             isAccessory: isAccessory,
@@ -6521,6 +6528,21 @@ struct LiveWorkoutView: View {
     /// one-popover-at-a-time rule queues them.
     @State private var tapPreviousTip = TapPreviousTip()
     @State private var swipeSetDeleteTip = SwipeSetDeleteTip()
+    /// Patch 543: first-use tip for exercise reorder
+    /// (menu page + long-press), anchored to the first
+    /// exercise card; retired when either way in is used.
+    @State private var exerciseReorderTip = ExerciseReorderTip()
+    /// Patch 543 (mockup A): the Reorder exercises drag
+    /// page, pushed from an exercise's ⋮ menu.
+    @State private var showExerciseReorderPage = false
+    /// Patch 543 (mockup B): long-press in-place reorder
+    /// draft — original indices in draft order plus the
+    /// superset links parallel to it. Nil = normal cards.
+    /// Nothing persists until the floating Done commits
+    /// (or Finish/Back commits it on the way out, so a
+    /// dragged order is never silently dropped).
+    @State private var liveReorderDraftOrder: [Int]?
+    @State private var liveReorderDraftLinked: [Bool] = []
     @Query(sort: \WorkoutSession.date, order: .reverse) private var sessions: [WorkoutSession]
     // Patch 265: active programs only — the live view reads
     // nothing else from the program store (see
@@ -6650,10 +6672,6 @@ struct LiveWorkoutView: View {
     /// natively and no item in this patch changes the default).
     /// Group keys are the first exercise's id.
     @State private var collapsedExerciseIDs: Set<UUID> = []
-    /// Patch 269: the exercise header a drag is hovering
-    /// (drop highlight), by exercise id — ids survive the
-    /// reorder, indices do not.
-    @State private var dragTargetExerciseID: UUID?
     @State private var collapsedGroupIDs: Set<UUID> = []
     /// Rest-banner visibility, separate from the done-bar state
     /// (W-38): the banner shows when a rest finishes and
@@ -6856,7 +6874,8 @@ struct LiveWorkoutView: View {
     }
 
     private var needsSaveScopeAsk: Bool {
-        guard let baseline = structureBaselineSignature,
+        guard !suppressSaveScopeAsk,
+              let baseline = structureBaselineSignature,
               let programSignature = programStructureSignature else { return false }
         let live = structureSignature(exercises)
         return live != baseline && live != programSignature
@@ -6920,7 +6939,7 @@ struct LiveWorkoutView: View {
                 // keeps its own default range, not 8...12.
                 ?? ExerciseLibrary.entry(forId: live.exerciseId).flatMap { defaultRepRange(for: $0) }
                 ?? 8...12
-            return ProgramExercise(
+            var row = ProgramExercise(
                 exerciseId: live.exerciseId,
                 sets: donor?.sets ?? max(1, live.sets.count),
                 repRangeLower: range.lowerBound,
@@ -6928,6 +6947,43 @@ struct LiveWorkoutView: View {
                 // Patch 443: a note edited live wins over the donor's.
                 note: live.note ?? donor?.note,
                 isSupersetWithNext: futureLinks[position])
+            // Patch 543: keep the claimed donor's identity
+            // so day-only link overrides keyed by template
+            // row id are not orphaned by a reorder.
+            if let claim { row.id = oldRows[claim].id }
+            return row
+        }
+        // Patch 543: program rows that were never in the
+        // baseline — a tombstoned template row Review
+        // hid, or a row added to the template while a
+        // snapshot was held — were never the user's to
+        // delete here. Splice them back at their original
+        // slots; only baseline rows missing live are
+        // deliberate removals.
+        var finalRows = newRows
+        if let baseline = structureBaselineSignature {
+            var baselineCounts: [String: Int] = [:]
+            for token in baseline.split(separator: "|") {
+                let id = token.hasSuffix("+") ? String(token.dropLast()) : String(token)
+                baselineCounts[id, default: 0] += 1
+            }
+            var seen: [String: Int] = [:]
+            var preserved: [(slot: Int, row: ProgramExercise)] = []
+            for (slot, row) in oldRows.enumerated() {
+                seen[row.exerciseId, default: 0] += 1
+                let inBaseline = seen[row.exerciseId, default: 0]
+                    <= baselineCounts[row.exerciseId, default: 0]
+                if !claimed.contains(slot) && !inBaseline {
+                    preserved.append((slot, row))
+                }
+            }
+            for entry in preserved {
+                finalRows.insert(entry.row,
+                                 at: min(entry.slot, finalRows.count))
+            }
+            if !preserved.isEmpty, !finalRows.isEmpty {
+                finalRows[finalRows.count - 1].isSupersetWithNext = false
+            }
         }
         if isAccessory {
             var routines = program.accessoryRoutines
@@ -6935,7 +6991,7 @@ struct LiveWorkoutView: View {
                 $0.name == workoutName
                     || ($0.name.isEmpty && workoutName == "Accessory workout")
             }) else { return false }
-            routines[index].exercises = newRows
+            routines[index].exercises = finalRows
             program.accessoryRoutines = routines
         } else {
             var days = program.days
@@ -6948,7 +7004,7 @@ struct LiveWorkoutView: View {
                         isRest: $0.isRest, workoutName: workoutName,
                         originatingWeekday: programWeekday)
             }) else { return false }
-            days[index].exercises = newRows
+            days[index].exercises = finalRows
             program.days = days
         }
         return modelContext.platonSaveChecked()
@@ -7389,6 +7445,19 @@ struct LiveWorkoutView: View {
             .navigationDestination(isPresented: $showPhilosopher) {
                 philosopherDestination
             }
+            // Patch 543 (mockup A): Reorder exercises drag
+            // page from the exercise ⋮ menu. Done commits
+            // this workout's order only; the Finish ask
+            // decides future sessions. Back discards.
+            .navigationDestination(isPresented: $showExerciseReorderPage) {
+                ExerciseReorderPage(
+                    subtitle: "Drag an exercise by its handle. This workout only \u{2014} Finish asks about future sessions.",
+                    rows: liveReorderRows(fingerprint: historyFingerprint),
+                    initialLinked: exercises.map(\.isSupersetWithNext)
+                ) { order, linked in
+                    commitLiveReorderDraft(order: order, linked: linked)
+                }
+            }
             // W-32/W-35/W-36/W-38 overlays. The last overlay
             // paints topmost, so the pickers sit above the menu.
             // Each builder renders nothing when its target is
@@ -7481,6 +7550,11 @@ struct LiveWorkoutView: View {
             .overlay { effortPopOverlay }
             .overlay { restPickerOverlay }
             .overlay(alignment: .bottom) { restBarOverlay }
+            // Patch 543 (mockup B): floating Done for
+            // in-place reorder, above the rest bar while a
+            // rest runs (the countdown keeps running and
+            // stays audible under reorder mode).
+            .overlay(alignment: .bottom) { liveReorderDoneOverlay }
             // Patch 126 (P10): the three live-workout confirms as
             // custom centered dialogs, above the rest/effort
             // pops. One grouped overlay: the three conditions are
@@ -7776,15 +7850,20 @@ struct LiveWorkoutView: View {
             // Patch 276: header counts EXERCISES again (user
             // veto of Patch 274's set count); the return bar
             // matches, so both read e.g. 0/8 exercises.
-            LiveProgressHeader(
-                completedExercises: completedExercises,
-                totalExercises: totalExercises,
-                startTime: existingSession == nil ? startTime : nil,
-                reviewDurationMinutes: existingSession?.durationMinutes
-            )
-            .equatable()
-            if let profile, profile.mesocycleEnabled {
-                mesocycleGuidance(profile: profile)
+            // Patch 543 (mockup B): in reorder mode the
+            // timer/progress and mesocycle card step aside
+            // until Done, mirroring Schedule reorder.
+            if liveReorderDraftOrder == nil {
+                LiveProgressHeader(
+                    completedExercises: completedExercises,
+                    totalExercises: totalExercises,
+                    startTime: existingSession == nil ? startTime : nil,
+                    reviewDurationMinutes: existingSession?.durationMinutes
+                )
+                .equatable()
+                if let profile, profile.mesocycleEnabled {
+                    mesocycleGuidance(profile: profile)
+                }
             }
             if exercises.isEmpty {
                 // Empty live workout: a card holding the
@@ -7805,6 +7884,23 @@ struct LiveWorkoutView: View {
                     )
                     .padding(.vertical, 2)
                 }
+            } else if liveReorderDraftOrder != nil {
+                // Patch 543 (mockup B): the cards collapse
+                // to the shared drag rows in place; the
+                // floating Done commits, DONE/PR badges
+                // travel with their exercise, logged sets
+                // are untouched.
+                Text("Drag an exercise by its handle. This workout only \u{2014} Finish asks about future sessions.")
+                    .font(.system(size: PlatonType.sub, weight: .medium))
+                    .foregroundStyle(PlatonColor.muted)
+                ExerciseReorderDragList(
+                    order: Binding(
+                        get: { liveReorderDraftOrder ?? Array(exercises.indices) },
+                        set: { liveReorderDraftOrder = $0 }
+                    ),
+                    linked: $liveReorderDraftLinked,
+                    rows: liveReorderRows(fingerprint: fingerprint)
+                )
             } else {
                 // Consecutive superset-linked exercises share one
                 // group card (`.live-sup` grouping); every other
@@ -7824,8 +7920,22 @@ struct LiveWorkoutView: View {
                     // (the group's first index), as before.
                     if group.count == 1 {
                         AnyView(exerciseCard(index: group[0], fingerprint: fingerprint))
+                            .platonTipAnchor(
+                                exerciseReorderTip,
+                                isActive: group[0] == 0 && exercises.count > 1,
+                                arrowEdge: .top
+                            ) {
+                                exerciseReorderTip.invalidate(reason: .actionPerformed)
+                            }
                     } else {
                         AnyView(supersetGroupCard(indices: group, fingerprint: fingerprint))
+                            .platonTipAnchor(
+                                exerciseReorderTip,
+                                isActive: group[0] == 0 && exercises.count > 1,
+                                arrowEdge: .top
+                            ) {
+                                exerciseReorderTip.invalidate(reason: .actionPerformed)
+                            }
                     }
                 }
                 // W-38/W-39: the rest controls live in the per-card
@@ -7939,19 +8049,43 @@ struct LiveWorkoutView: View {
     /// existing paths: the in-progress snapshot is flushed
     /// NOW (not coalesced), so leaving and resuming keeps
     /// it, and Finish saves the session in this order. The
-    /// program template is deliberately NOT rewritten — a
-    /// live reorder is this workout's order (equipment busy,
-    /// performed out of order); the preview / day editor
+    /// program template is deliberately NOT rewritten here
+    /// — a live reorder is this workout's order (equipment
+    /// busy, performed out of order) until the Finish ask
+    /// ("Future sessions too / This workout only", Patch
+    /// 438/543) says otherwise; the preview / day editor
     /// reorder the plan itself. Index-addressed overlays
     /// close first so no menu can point at the wrong
     /// exercise afterwards, and a collapsed group's key
     /// (its first member's id) follows a member reorder.
     private func applyLiveReorder(_ result: (order: [Int], linked: [Bool])?) -> Bool {
-        guard let result, result.order.count == exercises.count else { return false }
+        guard let result,
+              ExerciseReorder.isValid(order: result.order, linked: result.linked,
+                                      count: exercises.count) else { return false }
+        // Patch 543: index-keyed live state follows its
+        // exercise — a running rest/hold must keep
+        // lighting (and stopping on) the card it started
+        // on, not whichever card lands in its old slot.
+        var newPosition: [Int: Int] = [:]
+        for (position, oldIndex) in result.order.enumerated() {
+            newPosition[oldIndex] = position
+        }
+        if let restExerciseIndex {
+            self.restExerciseIndex = newPosition[restExerciseIndex]
+        }
+        if var run = holdTimerRun, let moved = newPosition[run.exerciseIndex] {
+            run.exerciseIndex = moved
+            holdTimerRun = run
+        }
+        if let pendingDeleteExerciseIndex {
+            self.pendingDeleteExerciseIndex = newPosition[pendingDeleteExerciseIndex]
+        }
+        if let editTimeExerciseIndex {
+            self.editTimeExerciseIndex = newPosition[editTimeExerciseIndex]
+        }
         closeLiveOverlays()
         swapExerciseIndex = nil
         supersetSource = nil
-        dragTargetExerciseID = nil
         let oldGroups = ExerciseReorder.groups(
             linkedWithNext: exercises.map(\.isSupersetWithNext))
         let collapsedFirstIDs = oldGroups.compactMap { group -> UUID? in
@@ -7987,18 +8121,113 @@ struct LiveWorkoutView: View {
         return true
     }
 
-    /// Patch 269: header drag drop (see `exerciseCardHeader`).
-    private func moveLiveExercise(from: Int, to: Int, after: Bool) -> Bool {
-        applyLiveReorder(ExerciseReorder.moved(
-            linkedWithNext: exercises.map(\.isSupersetWithNext),
-            from: from, to: to, after: after))
-    }
-
     /// Patch 269: accessibility move up/down, one step.
     private func stepLiveExercise(at index: Int, direction: Int) -> Bool {
         applyLiveReorder(ExerciseReorder.stepped(
             linkedWithNext: exercises.map(\.isSupersetWithNext),
             index: index, direction: direction))
+    }
+
+    // MARK: - Patch 543 exercise reorder (both ways in)
+
+    /// The exercises as reorder rows: DONE/PR badges and
+    /// the ramp/target subline travel with their exercise,
+    /// exactly as the cards show them.
+    private func liveReorderRows(fingerprint: Int) -> [ExerciseReorderDraftRow] {
+        exercises.enumerated().map { index, exercise in
+            let entry = LiveExerciseLookup.entry(forId: exercise.exerciseId)
+            let history = historyEntry(for: exercise, fingerprint: fingerprint)
+            let target = repRangeSubline(
+                for: exercise, entry: entry, previous: history.previous,
+                scaledBaselineBestReps: history.scaledBaselineBestReps,
+                previousDate: history.previousDate,
+                prescribedRange: prescribedRepRange(exerciseIndex: index))
+            var badges: [ExerciseReorderBadge] = []
+            if isExerciseDone(exercise) {
+                badges.append(ExerciseReorderBadge(text: "DONE", kind: .done))
+                if liveBadgeSpecs(index: index, fingerprint: fingerprint)
+                    .contains(where: { $0.style == .pr }) {
+                    badges.append(ExerciseReorderBadge(text: "PR", kind: .pr))
+                }
+            } else if isInSupersetGroup(index) {
+                badges.append(ExerciseReorderBadge(text: "SUPERSET", kind: .superset))
+            }
+            return ExerciseReorderDraftRow(
+                id: exercise.id,
+                exerciseId: exercise.exerciseId,
+                title: exercise.exerciseName,
+                subtitle: target ?? (exercise.sets.count == 1
+                    ? "1 set" : "\(exercise.sets.count) sets"),
+                badges: badges)
+        }
+    }
+
+    /// Commit a reorder draft (either surface) as THIS
+    /// workout's order. The program template is not
+    /// touched here: the structure signature now differs
+    /// from the baseline, so Finish (and Back) asks
+    /// "Future sessions too / This workout only" exactly
+    /// as Michael described. An unchanged draft commits
+    /// nothing, so opening reorder and tapping Done never
+    /// creates an in-progress marker or a scope ask.
+    @discardableResult
+    private func commitLiveReorderDraft(order: [Int], linked: [Bool]) -> Bool {
+        guard order.count == exercises.count, linked.count == exercises.count,
+              Set(order) == Set(exercises.indices) else { return false }
+        let unchanged = order == Array(exercises.indices)
+            && linked == exercises.map(\.isSupersetWithNext)
+        if unchanged { return true }
+        return applyLiveReorder((order: order, linked: linked))
+    }
+
+    /// Patch 543 (mockup B): long-press an exercise header
+    /// to enter in-place reorder. Set fields never start
+    /// it (the gesture lives on the header only), typing
+    /// ends, overlays close so no index-addressed menu can
+    /// point at the wrong exercise afterwards.
+    private func enterLiveReorderMode() {
+        guard exercises.count > 1, liveReorderDraftOrder == nil else { return }
+        exerciseReorderTip.invalidate(reason: .actionPerformed)
+        closeLiveOverlays()
+        focusedSetField = nil
+        UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+        withAnimation(PlatonMotion.spring) {
+            liveReorderDraftLinked = exercises.map(\.isSupersetWithNext)
+            liveReorderDraftOrder = Array(exercises.indices)
+        }
+    }
+
+    /// Floating Done for in-place reorder: commits the
+    /// draft and returns to the cards. Sits above the rest
+    /// bar while a rest runs.
+    @ViewBuilder
+    private var liveReorderDoneOverlay: some View {
+        if liveReorderDraftOrder != nil {
+            VStack {
+                Spacer()
+                ExerciseReorderDonePill(minWidth: 120, minHeight: 48) {
+                    if let draft = liveReorderDraftOrder {
+                        commitLiveReorderDraft(
+                            order: draft, linked: liveReorderDraftLinked)
+                    }
+                    withAnimation(PlatonMotion.spring) {
+                        liveReorderDraftOrder = nil
+                        liveReorderDraftLinked = []
+                    }
+                }
+            }
+            .padding(.bottom, restRemaining != nil ? 104 : PlatonLayout.margin + 12)
+        }
+    }
+
+    /// Finish/Back while an in-place draft is open commit
+    /// it first, so a dragged order is never silently
+    /// dropped; the scope ask then covers it.
+    private func commitLiveReorderDraftIfOpen() {
+        guard let draft = liveReorderDraftOrder else { return }
+        commitLiveReorderDraft(order: draft, linked: liveReorderDraftLinked)
+        liveReorderDraftOrder = nil
+        liveReorderDraftLinked = []
     }
 
     /// `.live-addrow` (W-41/W-43): the "+ Add exercise" row
@@ -8270,6 +8499,9 @@ struct LiveWorkoutView: View {
         // Glyph 22pt is a screenshot estimate (veto-flagged).
         HStack(alignment: .center, spacing: 4) {
             Button {
+                // Patch 543: commit an open reorder draft
+                // first, so Back asks its scope too.
+                commitLiveReorderDraftIfOpen()
                 // Patch 438: edited structure asks its scope
                 // before leaving.
                 if needsSaveScopeAsk {
@@ -10085,53 +10317,17 @@ struct LiveWorkoutView: View {
                 .accessibilityLabel(collapsedExerciseIDs.contains(exercise.id) ? "Expand exercise" : "Collapse exercise")
             }
         }
-        // Patch 269: long-press the header to lift the
-        // exercise (system drag session, the Patch 267 food
-        // pattern: preview, edge auto-scroll, and
-        // cancel-returns are system-owned, so scrolling,
-        // swipe rows, collapse taps, and set entry are
-        // untouched — only a held press on the header lifts,
-        // and the set fields below never start a drag).
-        // Drop on a header inserts before/after it by drop
-        // half; the hovered header carries the volt outline.
-        // A superset group moves as a unit; a member dropped
-        // on its own group reorders inside it
-        // (`ExerciseReorder`).
-        .overlay {
-            if dragTargetExerciseID == exercise.id {
-                RoundedRectangle(cornerRadius: PlatonLayout.radiusM, style: .continuous)
-                    .stroke(PlatonColor.volt, lineWidth: 2)
-            }
-        }
-        .onDrag {
-            UIImpactFeedbackGenerator(style: .medium).impactOccurred()
-            return NSItemProvider(
-                object: "platon-live-exercise:\(exercise.id.uuidString)" as NSString)
-        } preview: {
-            HStack(spacing: PlatonLayout.gap) {
-                ExerciseThumbnailView(exerciseId: exercise.exerciseId, size: 42)
-                Text(exercise.exerciseName)
-                    .font(.system(size: PlatonType.body, weight: .semibold))
-                    .foregroundStyle(PlatonColor.text)
-                    .lineLimit(1)
-            }
-            .padding(10)
-            .background(PlatonColor.surface)
-            .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusM, style: .continuous))
-        }
-        .dropDestination(for: String.self) { items, location in
-            guard let key = items.first,
-                  key.hasPrefix("platon-live-exercise:"),
-                  let draggedID = UUID(uuidString: String(key.dropFirst("platon-live-exercise:".count))),
-                  let from = exercises.firstIndex(where: { $0.id == draggedID })
-            else { return false }
-            return moveLiveExercise(from: from, to: index, after: location.y > 36)
-        } isTargeted: { targeted in
-            if targeted {
-                dragTargetExerciseID = exercise.id
-            } else if dragTargetExerciseID == exercise.id {
-                dragTargetExerciseID = nil
-            }
+        // Patch 543 (mockup B): long-press the header to
+        // enter in-place reorder — the same shortcut as
+        // long-pressing a Schedule day (Patch 529). The
+        // old hold-the-name system drag (Patch 269) is
+        // gone: it fought expand/scroll and nothing on
+        // screen said it moved. The ⋮ menu's Reorder
+        // exercises page (mockup A) teaches it exists.
+        // Header only, so set fields below never start it;
+        // taps (name, kebab, chevron) are untouched.
+        .onLongPressGesture(minimumDuration: 0.45) {
+            enterLiveReorderMode()
         }
         .accessibilityActions {
             Button("Move exercise up") { _ = stepLiveExercise(at: index, direction: -1) }
@@ -11096,6 +11292,16 @@ struct LiveWorkoutView: View {
                 liveMenuIndex = nil
                 exercises[index].sets.append(LoggedSet())
             }
+            // Patch 543 (mockup A): the findable way in —
+            // the drag page. Long-pressing a header is the
+            // shortcut (mockup B).
+            if exercises.count > 1 {
+                PlatonMenuRow(title: "Reorder exercises") {
+                    liveMenuIndex = nil
+                    exerciseReorderTip.invalidate(reason: .actionPerformed)
+                    showExerciseReorderPage = true
+                }
+            }
             PlatonMenuRow(title: "Swap exercise") {
                 liveMenuIndex = nil
                 swapExerciseIndex = index
@@ -11709,6 +11915,9 @@ struct LiveWorkoutView: View {
         // Finishing twice must not insert the session twice: the
         // wrap-up push sits on top of this still-open view.
         guard !didFinish else { return }
+        // Patch 543: an open in-place reorder draft commits
+        // first, so Finish asks its scope like any edit.
+        commitLiveReorderDraftIfOpen()
         // Patch 438: edited structure asks its scope first;
         // answering re-enters finish() with the ask resolved.
         if needsSaveScopeAsk {

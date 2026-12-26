@@ -2431,18 +2431,20 @@ struct ProgramDayEditorView: View {
     /// Patch 100.10: the exercise whose ⋯ anchored popover is
     /// open (Reorder/Swap/Delete), by index in `exercises`.
     @State private var menuExerciseIndex: Int?
-    /// Patch 100.10: reorder mode — rows show up/down arrows
-    /// instead of their kebab until Done.
-    @State private var isReordering = false
+    /// Patch 543 (mockup B): long-press in-place reorder
+    /// draft — original indices in draft order plus the
+    /// superset links parallel to it. Nil = normal rows.
+    /// (Replaces Patch 100.10's up/down arrow mode; the
+    /// ⋮ menu's Reorder opens the drag page, mockup A.)
+    @State private var reorderDraftOrder: [Int]?
+    @State private var reorderDraftLinked: [Bool] = []
+    @State private var showReorderPage = false
     /// Patch 100.10: the exercise being swapped (picker in
     /// swap mode) + its sheet state.
     @State private var swapExerciseIndex: Int?
     @State private var showSwapPicker = false
     /// Patch 295: exercise staged for Delete confirmation.
     @State private var pendingDeleteExerciseIndex: Int?
-    /// Patch 269: the exercise header a drag is hovering
-    /// (drop highlight), by exercise row id.
-    @State private var dragTargetExerciseID: UUID?
     /// Patch 504 (Edit day mockup A): rows whose note field
     /// was opened with the small "+ Note" tap. A row with a
     /// saved note always shows its field; an empty note stays
@@ -2534,7 +2536,14 @@ struct ProgramDayEditorView: View {
                         // `DayTargetMusclesRow` + placeholder
                         // card at 0 exercises, so the empty
                         // state needs no separate line).
-                        if targets.isEmpty {
+                        if reorderDraftOrder != nil {
+                            // Patch 543 (mockup B): in-place
+                            // reorder — target muscles step
+                            // aside until Done.
+                            Text("Drag an exercise by its handle. This day every week.")
+                                .font(.system(size: PlatonType.sub, weight: .medium))
+                                .foregroundStyle(PlatonColor.muted)
+                        } else if targets.isEmpty {
                             // Patch 504: eyebrow heading, same
                             // as the filled row (mockup A).
                             Text("TARGET MUSCLES")
@@ -2548,25 +2557,20 @@ struct ProgramDayEditorView: View {
                         } else {
                             DayTargetMusclesRow(targets: targets, fitsOnScreen: true)
                         }
-                        // Patch 100.10: reorder mode header —
-                        // Done exits back to the kebabs.
-                        if isReordering, !exercises.isEmpty {
-                            HStack(spacing: 10) {
-                                Text("Drag an exercise to reorder, or use the arrows.")
-                                    .font(.system(size: PlatonType.sub, weight: .medium))
-                                    .foregroundStyle(PlatonColor.muted)
-                                Spacer()
-                                Button("Done") { isReordering = false }
-                                    .font(.system(size: PlatonType.sub, weight: .semibold))
-                                    .foregroundStyle(PlatonColor.accent)
-                                    .frame(minHeight: 44)
-                                    .padding(.horizontal, PlatonLayout.margin)
-                                    .contentShape(Rectangle())
-                            }
-                        }
-                        VStack(spacing: PlatonLayout.gapRow) {
-                            ForEach(exercises.indices, id: \.self) { index in
-                                exerciseRow(index: index)
+                        if reorderDraftOrder != nil {
+                            ExerciseReorderDragList(
+                                order: Binding(
+                                    get: { reorderDraftOrder ?? Array(exercises.indices) },
+                                    set: { reorderDraftOrder = $0 }
+                                ),
+                                linked: $reorderDraftLinked,
+                                rows: editorReorderRows
+                            )
+                        } else {
+                            VStack(spacing: PlatonLayout.gapRow) {
+                                ForEach(exercises.indices, id: \.self) { index in
+                                    exerciseRow(index: index)
+                                }
                             }
                         }
                         // Secondary button (Patch 206 shared geometry; v.126
@@ -2581,7 +2585,7 @@ struct ProgramDayEditorView: View {
                         // the inline picker (W-54). Hidden in
                         // reorder mode (Patch 100.10): the list
                         // must not mutate while reordering.
-                        if !isReordering {
+                        if reorderDraftOrder == nil {
                             Button("Add exercise") { showPicker = true }
                                 .platonSecondary()
                         }
@@ -2612,6 +2616,39 @@ struct ProgramDayEditorView: View {
                     }) {
                         exerciseMenuCard(index: index)
                     }
+                }
+            }
+            // Patch 543 (mockup B): floating Done commits
+            // the in-place draft through the same checked
+            // persist as every editor edit.
+            .overlay(alignment: .bottom) {
+                if reorderDraftOrder != nil {
+                    VStack {
+                        Spacer()
+                        ExerciseReorderDonePill(minWidth: 120, minHeight: 48) {
+                            if let draft = reorderDraftOrder {
+                                _ = commitEditorReorderDraft(
+                                    order: draft, linked: reorderDraftLinked)
+                            }
+                            withAnimation(PlatonMotion.spring) {
+                                reorderDraftOrder = nil
+                                reorderDraftLinked = []
+                            }
+                        }
+                    }
+                    .padding(.bottom, PlatonLayout.margin + 12)
+                }
+            }
+            // Patch 543 (mockup A): Reorder exercises drag
+            // page from a row's ⋮ menu. Done commits, Back
+            // discards.
+            .navigationDestination(isPresented: $showReorderPage) {
+                ExerciseReorderPage(
+                    subtitle: "Drag an exercise by its handle. This day every week.",
+                    rows: editorReorderRows,
+                    initialLinked: exercises.map(\.isSupersetWithNext)
+                ) { order, linked in
+                    commitEditorReorderDraft(order: order, linked: linked)
                 }
             }
             // Patch 295: Delete exercise confirmation.
@@ -2764,10 +2801,13 @@ struct ProgramDayEditorView: View {
     /// "Rest Day" becomes "Workout"; native rest days store an
     /// empty name, so emptiness is the equivalent trigger).
     private func toggleRest() {
-        // Patch 100.10: leaving reorder mode with the rest
+        // Patch 543: leaving reorder mode with the rest
         // toggle — the rows it reorders are hidden on a rest
-        // day, so the mode must not survive the flip.
-        isReordering = false
+        // day, so the draft must not survive the flip. The
+        // uncommitted draft is discarded, like Back on the
+        // drag page.
+        reorderDraftOrder = nil
+        reorderDraftLinked = []
         let wasRest = isRest
         let previousName = workoutName
         isRest.toggle()
@@ -2841,9 +2881,7 @@ struct ProgramDayEditorView: View {
                 // Patch 504 (mockup A): an empty note collapses
                 // to a small "+ Note" under the kebab; tapping
                 // it opens the note field below the header.
-                if isReordering {
-                    reorderArrows(index: index)
-                } else if (exercise.note ?? "").isEmpty, !expandedNoteIds.contains(exercise.id) {
+                if (exercise.note ?? "").isEmpty, !expandedNoteIds.contains(exercise.id) {
                     VStack(alignment: .trailing, spacing: 0) {
                         exerciseKebabButton(index: index)
                         Button("+ Note") {
@@ -2863,49 +2901,15 @@ struct ProgramDayEditorView: View {
                     exerciseKebabButton(index: index)
                 }
             }
-            // Patch 269: long-press the header to lift the
-            // exercise (system drag session, the Patch 267
-            // food pattern — scrolling and the steppers below
-            // are untouched, only a held press on the header
-            // lifts). Drop on a header inserts before/after
-            // it by drop half, volt-outlined while hovered;
-            // cancel returns it. Superset groups move as a
-            // unit, members reorder inside the group
-            // (`ExerciseReorder`). Works with or without the
-            // arrow reorder mode.
-            .overlay {
-                if dragTargetExerciseID == exercise.id {
-                    RoundedRectangle(cornerRadius: PlatonLayout.radiusM, style: .continuous)
-                        .stroke(PlatonColor.volt, lineWidth: 2)
-                }
-            }
-            .onDrag {
-                UIImpactFeedbackGenerator(style: .medium).impactOccurred()
-                return NSItemProvider(
-                    object: "platon-editor-exercise:\(exercise.id.uuidString)" as NSString)
-            } preview: {
-                Text(name)
-                    .font(.system(size: PlatonType.body, weight: .semibold))
-                    .tracking(PlatonType.trackingRow)
-                    .foregroundStyle(PlatonColor.text)
-                    .lineLimit(1)
-                    .padding(10)
-                    .background(PlatonColor.surface)
-                    .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusM, style: .continuous))
-            }
-            .dropDestination(for: String.self) { items, location in
-                guard let key = items.first,
-                      key.hasPrefix("platon-editor-exercise:"),
-                      let draggedID = UUID(uuidString: String(key.dropFirst("platon-editor-exercise:".count))),
-                      let from = exercises.firstIndex(where: { $0.id == draggedID })
-                else { return false }
-                return moveEditorExercise(from: from, to: index, after: location.y > 30)
-            } isTargeted: { targeted in
-                if targeted {
-                    dragTargetExerciseID = exercise.id
-                } else if dragTargetExerciseID == exercise.id {
-                    dragTargetExerciseID = nil
-                }
+            // Patch 543 (mockup B): long-press the header
+            // to enter in-place reorder — the same shortcut
+            // as the live workout and the Schedule. The old
+            // hold-the-name system drag (Patch 269) is gone;
+            // the ⋮ menu's Reorder opens the drag page
+            // (mockup A). Header only, so the note field and
+            // steppers below never start it.
+            .onLongPressGesture(minimumDuration: 0.45) {
+                enterEditorReorderMode()
             }
             .accessibilityActions {
                 Button("Move exercise up") { _ = stepEditorExercise(at: index, direction: -1) }
@@ -2976,13 +2980,16 @@ struct ProgramDayEditorView: View {
     /// here.
     private func exerciseMenuCard(index: Int) -> some View {
         PlatonMenuCard {
-            PlatonMenuRow(
-                title: "Reorder",
-                description: "Change the order of the exercises on this day.",
-                systemImage: "arrow.up.arrow.down"
-            ) {
-                withAnimation(PlatonMotion.spring) { menuExerciseIndex = nil }
-                isReordering = true
+            if exercises.count > 1 {
+                PlatonMenuRow(
+                    title: "Reorder exercises",
+                    description: "Change the order of the exercises on this day.",
+                    systemImage: "arrow.up.arrow.down"
+                ) {
+                    withAnimation(PlatonMotion.spring) { menuExerciseIndex = nil }
+                    ExerciseReorderTip().invalidate(reason: .actionPerformed)
+                    showReorderPage = true
+                }
             }
             PlatonMenuRow(
                 title: "Swap",
@@ -3036,42 +3043,54 @@ struct ProgramDayEditorView: View {
         }
     }
 
-    /// Patch 100.10: up/down steppers for reorder mode — 36pt
-    /// circles matching the old delete circle's geometry, one
-    /// step per tap, persisted immediately. Disabled (dimmed)
-    /// at the ends of the list.
-    private func reorderArrows(index: Int) -> some View {
-        HStack(spacing: PlatonLayout.gapRow) {
-            Button {
-                moveExercise(at: index, by: -1)
-            } label: {
-                Image(systemName: "chevron.up")
-                    .font(.system(size: PlatonLayout.glyphChevron, weight: .semibold))
-                    .foregroundStyle(PlatonColor.muted)
-                    .frame(width: PlatonLayout.iconButtonSize, height: PlatonLayout.iconButtonSize)
-                    .background(PlatonColor.surface2)
-                    .clipShape(Circle())
-                    .frame(width: PlatonLayout.hitTarget, height: PlatonLayout.hitTarget)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(PlatonPressOpacityStyle())
-            .disabled(index == 0)
-            .opacity(index == 0 ? PlatonOpacity.disabled : 1)
-            Button {
-                moveExercise(at: index, by: 1)
-            } label: {
-                Image(systemName: "chevron.down")
-                    .font(.system(size: PlatonLayout.glyphChevron, weight: .semibold))
-                    .foregroundStyle(PlatonColor.muted)
-                    .frame(width: PlatonLayout.iconButtonSize, height: PlatonLayout.iconButtonSize)
-                    .background(PlatonColor.surface2)
-                    .clipShape(Circle())
-                    .frame(width: PlatonLayout.hitTarget, height: PlatonLayout.hitTarget)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(PlatonPressOpacityStyle())
-            .disabled(index == exercises.count - 1)
-            .opacity(index == exercises.count - 1 ? PlatonOpacity.disabled : 1)
+    // MARK: - Patch 543 exercise reorder (both ways in)
+
+    /// The day's exercises as reorder rows.
+    private var editorReorderRows: [ExerciseReorderDraftRow] {
+        exercises.enumerated().map { index, exercise in
+            let linked = (index + 1 < exercises.count && exercise.isSupersetWithNext)
+                || (index > 0 && exercises[index - 1].isSupersetWithNext)
+            return ExerciseReorderDraftRow(
+                id: exercise.id,
+                exerciseId: exercise.exerciseId,
+                title: ExerciseLibrary.entry(forId: exercise.exerciseId)?.name
+                    ?? exercise.exerciseId,
+                subtitle: "\(exercise.sets) \(exercise.sets == 1 ? "set" : "sets") \u{00B7} \(exercise.repRangeLower)\u{2013}\(exercise.repRangeUpper) reps",
+                badges: linked
+                    ? [ExerciseReorderBadge(text: "SUPERSET", kind: .superset)]
+                    : [])
+        }
+    }
+
+    /// Commit a reorder draft (either surface) through
+    /// the editor's checked persist — Edit day is the
+    /// repeating program, so the new order is every week.
+    /// An unchanged draft commits nothing.
+    @discardableResult
+    private func commitEditorReorderDraft(order: [Int], linked: [Bool]) -> Bool {
+        guard order.count == exercises.count, linked.count == exercises.count,
+              Set(order) == Set(exercises.indices) else { return false }
+        if order == Array(exercises.indices),
+           linked == exercises.map(\.isSupersetWithNext) {
+            return true
+        }
+        // Patch 543: index-keyed row state must not point
+        // at whichever exercise lands in the old slot.
+        swapExerciseIndex = nil
+        pendingDeleteExerciseIndex = nil
+        return applyEditorReorder((order: order, linked: linked))
+    }
+
+    /// Patch 543 (mockup B): long-press a row header to
+    /// enter in-place reorder.
+    private func enterEditorReorderMode() {
+        guard exercises.count > 1, reorderDraftOrder == nil else { return }
+        ExerciseReorderTip().invalidate(reason: .actionPerformed)
+        menuExerciseIndex = nil
+        UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+        withAnimation(PlatonMotion.spring) {
+            reorderDraftLinked = exercises.map(\.isSupersetWithNext)
+            reorderDraftOrder = Array(exercises.indices)
         }
     }
 
@@ -3113,17 +3132,6 @@ struct ProgramDayEditorView: View {
         }
     }
 
-    /// Patch 100.10: moves one exercise a single step earlier
-    /// (-1) or later (+1) and persists immediately. Patch 269:
-    /// the arrows now follow the shared `ExerciseReorder`
-    /// step rule (a member swaps inside its superset group;
-    /// at the group edge the whole group steps) instead of
-    /// pulling one member out of its group — drag, arrows,
-    /// and accessibility moves all reorder identically.
-    private func moveExercise(at index: Int, by offset: Int) {
-        _ = stepEditorExercise(at: index, direction: offset)
-    }
-
     /// Patch 269: apply one `ExerciseReorder` permutation
     /// to the draft and persist it. Checked save: on
     /// failure the draft rolls back to the pre-drag order
@@ -3135,7 +3143,6 @@ struct ProgramDayEditorView: View {
     private func applyEditorReorder(_ result: (order: [Int], linked: [Bool])?) -> Bool {
         guard let result, result.order.count == exercises.count else { return false }
         menuExerciseIndex = nil
-        dragTargetExerciseID = nil
         let before = exercises
         withAnimation(PlatonMotion.spring) {
             exercises = result.order.enumerated().map { position, oldIndex in
@@ -3151,14 +3158,7 @@ struct ProgramDayEditorView: View {
         return true
     }
 
-    /// Patch 269: header drag drop (see `exerciseRow`).
-    private func moveEditorExercise(from: Int, to: Int, after: Bool) -> Bool {
-        applyEditorReorder(ExerciseReorder.moved(
-            linkedWithNext: exercises.map(\.isSupersetWithNext),
-            from: from, to: to, after: after))
-    }
-
-    /// Patch 269: accessibility / arrow move, one step.
+    /// Patch 269: accessibility move, one step.
     private func stepEditorExercise(at index: Int, direction: Int) -> Bool {
         applyEditorReorder(ExerciseReorder.stepped(
             linkedWithNext: exercises.map(\.isSupersetWithNext),

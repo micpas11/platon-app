@@ -278,6 +278,61 @@ enum ExerciseReorder {
             || (dayName.isEmpty && workoutName == "Workout")
     }
 
+    /// Patch 543: a reorder draft over a VISIBLE SUBSET
+    /// of a list, expanded to a full-list permutation.
+    /// Preview shows recorded rows and plan-only rows as
+    /// one list but they reorder in their own lists (the
+    /// Patch 269 boundary), and tombstoned plan rows are
+    /// hidden — the draft only contains the rows on
+    /// screen. `visibleOrder` lists the visible rows'
+    /// ORIGINAL indices in their new order; `visibleLinked`
+    /// is parallel to it. Hidden rows keep their slots.
+    /// Links: a visible pair stays linked only when the
+    /// draft links them AND they land consecutive in the
+    /// full order (a hidden row between them breaks the
+    /// link rather than grouping through it); two hidden
+    /// neighbours keep their original link. Nil when the
+    /// draft is not a permutation of distinct in-range
+    /// indices, so callers can skip the save.
+    static func permutedVisible(
+        fullLinked: [Bool], visibleOrder: [Int], visibleLinked: [Bool]
+    ) -> (order: [Int], linked: [Bool])? {
+        guard visibleOrder.count == visibleLinked.count,
+              Set(visibleOrder).count == visibleOrder.count,
+              visibleOrder.allSatisfy({ fullLinked.indices.contains($0) })
+        else { return nil }
+        let visible = Set(visibleOrder)
+        var order = Array(fullLinked.indices)
+        let slots = fullLinked.indices.filter { visible.contains($0) }
+        for (position, slot) in slots.enumerated() {
+            order[slot] = visibleOrder[position]
+        }
+        var draftLink: [Int: Bool] = [:]
+        for position in visibleOrder.indices {
+            draftLink[visibleOrder[position]] = visibleLinked[position]
+        }
+        let linked = order.indices.map { position -> Bool in
+            guard position + 1 < order.count else { return false }
+            let row = order[position]
+            let next = order[position + 1]
+            if visible.contains(row) {
+                // Draft link counts only into the next
+                // visible row landing right beside it.
+                guard draftLink[row] == true,
+                      let draftPosition = visibleOrder.firstIndex(of: row),
+                      draftPosition + 1 < visibleOrder.count
+                else { return false }
+                return visibleOrder[draftPosition + 1] == next
+            }
+            // Hidden row: keep its original link only into
+            // a hidden neighbour it was linked to before.
+            return !visible.contains(next)
+                && fullLinked.indices.contains(row) && fullLinked[row]
+                && next == row + 1
+        }
+        return (order, linked)
+    }
+
     /// Links for a permuted order: neighbours stay linked
     /// only when they shared a group before the move.
     private static func relinked(order: [Int], groups: [[Int]]) -> [Bool] {

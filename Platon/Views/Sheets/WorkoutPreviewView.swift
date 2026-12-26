@@ -53,18 +53,21 @@ struct WorkoutPreviewView: View {
     /// row) — never the repeating template. Nil everywhere
     /// except the tab root.
     var onAddDayExercise: ((ExerciseEntry) -> Void)? = nil
-    /// Patch 269: long-press drag reorder + accessibility
-    /// move up/down. Plan rows reorder the day's plan
-    /// (template + day-only positions persist); recorded
-    /// rows reorder the recorded session. Each takes
-    /// (from, to, after) / (index, direction) in its own
-    /// list's indices and returns whether the move saved,
-    /// so a rejected drop snaps back. Nil everywhere except
-    /// the tab root, like the menu actions above.
-    var onMovePlanExercise: ((Int, Int, Bool) -> Bool)? = nil
+    /// Patch 269/543: accessibility move up/down. Plan
+    /// rows reorder the day's plan (template + day-only
+    /// positions persist); recorded rows reorder the
+    /// recorded session. Each takes (index, direction) in
+    /// its own list's indices. Nil everywhere except the
+    /// tab root, like the menu actions above.
     var onStepPlanExercise: ((Int, Int) -> Bool)? = nil
-    var onMoveSessionExercise: ((Int, Int, Bool) -> Bool)? = nil
     var onStepSessionExercise: ((Int, Int) -> Bool)? = nil
+    /// Patch 543: commit a whole reorder draft (drag page
+    /// or long-press in-place mode) as a full-list
+    /// permutation + links, through the same checked save
+    /// paths as the Patch 269 moves. False keeps the drag
+    /// page open (save failed, already said plainly).
+    var onCommitPlanReorder: (([Int], [Bool]) -> Bool)? = nil
+    var onCommitSessionReorder: (([Int], [Bool]) -> Bool)? = nil
 
     @Environment(\.dismiss) private var dismiss
     /// Patch 206 (F175): the day's outside activities, read
@@ -100,9 +103,15 @@ struct WorkoutPreviewView: View {
     /// replaced it with the reference-style popover
     /// (see `previewMenuOverlay`).
     @State private var menuPlanIndex: Int?
-    /// Patch 269: the row a drag is hovering (drop
-    /// highlight), by reorder key (see `reorderKey`).
-    @State private var dragTargetKey: String?
+    /// Patch 543: in-place reorder draft (mockup B) and
+    /// the drag page (mockup A). The draft covers ONE
+    /// list — recorded rows or plan rows, the Patch 269
+    /// boundary — over its visible rows only; committing
+    /// expands it to a full-list permutation
+    /// (`ExerciseReorder.permutedVisible`).
+    @State private var reorderDraft: PreviewReorderDraft?
+    @State private var reorderPageList: PreviewReorderList?
+    @State private var showReorderPage = false
     /// Patch 295: row tap whose exercise no longer resolves
     /// (deleted custom) — say so instead of a silent no-op.
     @State private var showMissingEntry = false
@@ -353,24 +362,152 @@ struct WorkoutPreviewView: View {
         return nil
     }
 
-    /// Patch 269: commit a drag drop on `row`. The payload
-    /// and the target must belong to the same list (see
-    /// `reorderKey`); `after` is the drop's lower-half rule.
-    private func dropReorder(payload: String, on row: PreviewRow, after: Bool) -> Bool {
-        guard payload.hasPrefix("platon-preview-"),
-              let targetKey = reorderKey(for: row) else { return false }
-        let sourceKey = String(payload.dropFirst("platon-preview-".count))
-        let source = sourceKey.split(separator: ":", maxSplits: 1)
-        let target = targetKey.split(separator: ":", maxSplits: 1)
-        guard source.count == 2, target.count == 2,
-              source[0] == target[0],
-              let from = Int(source[1]), let to = Int(target[1])
-        else { return false }
-        dragTargetKey = nil
-        if source[0] == "session" {
-            return onMoveSessionExercise?(from, to, after) ?? false
+    // MARK: - Patch 543 exercise reorder (both ways in)
+
+    /// Which list a reorder draft covers, with its visible
+    /// rows' original indices. Recorded rows reorder the
+    /// recorded session; plan rows reorder the plan —
+    /// on a completed day only the plan-only rows are in
+    /// the plan draft, so a draft never crosses the
+    /// recorded/plan boundary (Patch 269's rule).
+    private func reorderList(isSession: Bool) -> PreviewReorderList? {
+        if isSession {
+            guard let session, session.exercises.count > 1,
+                  onCommitSessionReorder != nil else { return nil }
+            return PreviewReorderList(
+                isSession: true,
+                visibleIndices: Array(session.exercises.indices),
+                subtitle: "Drag an exercise by its handle. This recorded workout's order.")
         }
-        return onMovePlanExercise?(from, to, after) ?? false
+        guard onCommitPlanReorder != nil else { return nil }
+        let visibleIndices: [Int]
+        if hasRecordedExercises {
+            visibleIndices = rows.filter { $0.sessionIndex == nil }
+                .compactMap(\.planIndex)
+        } else {
+            visibleIndices = plan.exercises.indices.filter {
+                !tombstonedPlanIds.contains(plan.exercises[$0].exerciseId)
+            }
+        }
+        guard visibleIndices.count > 1 else { return nil }
+        return PreviewReorderList(
+            isSession: false,
+            visibleIndices: visibleIndices,
+            subtitle: hasRecordedExercises
+                ? "Drag an exercise by its handle. Your plan for next time."
+                : "Drag an exercise by its handle. This workout's plan.")
+    }
+
+    /// The draft rows for a list, badges travelling with
+    /// their exercise.
+    private func reorderRows(for list: PreviewReorderList) -> [ExerciseReorderDraftRow] {
+        list.visibleIndices.map { index in
+            if list.isSession, let session,
+               session.exercises.indices.contains(index) {
+                let logged = session.exercises[index]
+                return ExerciseReorderDraftRow(
+                    id: logged.id,
+                    exerciseId: logged.exerciseId,
+                    title: logged.exerciseName,
+                    subtitle: logged.sets.count == 1
+                        ? "1 set \u{00B7} Recorded"
+                        : "\(logged.sets.count) sets \u{00B7} Recorded",
+                    badges: isSessionInSupersetGroup(index)
+                        ? [ExerciseReorderBadge(text: "SUPERSET", kind: .superset)]
+                        : [])
+            }
+            let programExercise = plan.exercises[index]
+            return ExerciseReorderDraftRow(
+                id: programExercise.id,
+                exerciseId: programExercise.exerciseId,
+                title: ExerciseLibrary.entry(forId: programExercise.exerciseId)?.name
+                    ?? programExercise.exerciseId,
+                subtitle: "\(programExercise.sets) \(programExercise.sets == 1 ? "set" : "sets") \u{00B7} \(programExercise.repRangeLower)\u{2013}\(programExercise.repRangeUpper) reps",
+                badges: isPlanInSupersetGroup(index)
+                    ? [ExerciseReorderBadge(text: "SUPERSET", kind: .superset)]
+                    : [])
+        }
+    }
+
+    private func reorderLinked(for list: PreviewReorderList) -> [Bool] {
+        // Patch 543: a draft link only exists where the
+        // two visible neighbours were consecutive AND
+        // linked in the full list — copying flags would
+        // invent a superset across a hidden row (plan
+        // [A+, B-claimed, C] must not become A+C).
+        list.visibleIndices.indices.map { position in
+            guard position + 1 < list.visibleIndices.count,
+                  list.visibleIndices[position] + 1
+                    == list.visibleIndices[position + 1]
+            else { return false }
+            let index = list.visibleIndices[position]
+            if list.isSession {
+                guard let session,
+                      session.exercises.indices.contains(index)
+                else { return false }
+                return session.exercises[index].isSupersetWithNext
+            }
+            return plan.exercises.indices.contains(index)
+                ? plan.exercises[index].isSupersetWithNext : false
+        }
+    }
+
+    /// Commit a draft: expand the visible-subset order to
+    /// a full-list permutation and save through the
+    /// parent's checked path. An unchanged draft commits
+    /// nothing.
+    private func commitReorder(
+        list: PreviewReorderList, order: [Int], linked: [Bool]
+    ) -> Bool {
+        guard order.count == list.visibleIndices.count,
+              linked.count == list.visibleIndices.count else { return false }
+        let visibleOrder = order.map { list.visibleIndices[$0] }
+        if visibleOrder == list.visibleIndices,
+           linked == reorderLinked(for: list) {
+            return true
+        }
+        if list.isSession {
+            guard let session,
+                  let full = ExerciseReorder.permutedVisible(
+                    fullLinked: session.exercises.map(\.isSupersetWithNext),
+                    visibleOrder: visibleOrder, visibleLinked: linked)
+            else { return false }
+            return onCommitSessionReorder?(full.order, full.linked) ?? false
+        }
+        guard let full = ExerciseReorder.permutedVisible(
+            fullLinked: plan.exercises.map(\.isSupersetWithNext),
+            visibleOrder: visibleOrder, visibleLinked: linked)
+        else { return false }
+        return onCommitPlanReorder?(full.order, full.linked) ?? false
+    }
+
+    /// Patch 543 (mockup B): long-press a row to enter
+    /// in-place reorder for its list.
+    private func enterReorderMode(for row: PreviewRow) {
+        guard reorderDraft == nil,
+              let key = reorderKey(for: row) else { return }
+        let isSession = key.hasPrefix("session:")
+        guard let list = reorderList(isSession: isSession) else { return }
+        ExerciseReorderTip().invalidate(reason: .actionPerformed)
+        menuPlanIndex = nil
+        menuSessionIndex = nil
+        UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+        withAnimation(PlatonMotion.spring) {
+            reorderDraft = PreviewReorderDraft(
+                list: list,
+                order: Array(list.visibleIndices.indices),
+                linked: reorderLinked(for: list))
+        }
+    }
+
+    /// Patch 543 (mockup A): open the drag page for a list.
+    private func openReorderPage(isSession: Bool) {
+        guard let list = reorderList(isSession: isSession) else { return }
+        ExerciseReorderTip().invalidate(reason: .actionPerformed)
+        menuPlanIndex = nil
+        menuSessionIndex = nil
+        reorderPageList = list
+        showReorderPage = true
     }
 
     /// Patch 269: accessibility move up/down for one row,
@@ -452,16 +589,38 @@ struct WorkoutPreviewView: View {
                 .padding(.horizontal, PlatonLayout.margin)
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
-                    if !targets.isEmpty {
-                        DayTargetMusclesRow(targets: targets)
-                    }
-                    countRow
-                    if rows.isEmpty {
-                        emptyNote
+                    if let draft = reorderDraft {
+                        // Patch 543 (mockup B): in-place
+                        // reorder — target muscles and the
+                        // footer step aside until Done.
+                        Text(draft.list.subtitle)
+                            .font(.system(size: PlatonType.sub, weight: .medium))
+                            .foregroundStyle(PlatonColor.muted)
+                            .padding(.top, PlatonLayout.gap)
+                            .padding(.bottom, PlatonLayout.gapRow)
+                        ExerciseReorderDragList(
+                            order: Binding(
+                                get: { reorderDraft?.order ?? [] },
+                                set: { reorderDraft?.order = $0 }
+                            ),
+                            linked: Binding(
+                                get: { reorderDraft?.linked ?? [] },
+                                set: { reorderDraft?.linked = $0 }
+                            ),
+                            rows: reorderRows(for: draft.list)
+                        )
                     } else {
-                        VStack(spacing: PlatonLayout.gapRow) {
-                            ForEach(Array(rowGroups.enumerated()), id: \.offset) { _, group in
-                                groupCard(group)
+                        if !targets.isEmpty {
+                            DayTargetMusclesRow(targets: targets)
+                        }
+                        countRow
+                        if rows.isEmpty {
+                            emptyNote
+                        } else {
+                            VStack(spacing: PlatonLayout.gapRow) {
+                                ForEach(Array(rowGroups.enumerated()), id: \.offset) { _, group in
+                                    groupCard(group)
+                                }
                             }
                         }
                     }
@@ -469,11 +628,47 @@ struct WorkoutPreviewView: View {
                 .padding(.horizontal, PlatonLayout.margin)
                 .padding(.bottom, PlatonLayout.margin)
             }
-            footerView
+            if reorderDraft == nil {
+                footerView
+            }
         }
         .background(PlatonField())
         .overlayPreferenceValue(PreviewMenuAnchorKey.self) { anchors in
             previewMenuOverlay(anchors: anchors)
+        }
+        // Patch 543 (mockup B): floating Done commits the
+        // in-place draft.
+        .overlay(alignment: .bottom) {
+            if reorderDraft != nil {
+                VStack {
+                    Spacer()
+                    ExerciseReorderDonePill(minWidth: 120, minHeight: 48) {
+                        if let draft = reorderDraft {
+                            _ = commitReorder(
+                                list: draft.list, order: draft.order,
+                                linked: draft.linked)
+                        }
+                        withAnimation(PlatonMotion.spring) {
+                            reorderDraft = nil
+                        }
+                    }
+                }
+                .padding(.bottom, PlatonLayout.margin + 12)
+            }
+        }
+        // Patch 543 (mockup A): Reorder exercises drag
+        // page from a row's ⋮ menu. Done commits, Back
+        // discards.
+        .navigationDestination(isPresented: $showReorderPage) {
+            if let list = reorderPageList {
+                ExerciseReorderPage(
+                    subtitle: list.subtitle,
+                    rows: reorderRows(for: list),
+                    initialLinked: reorderLinked(for: list)
+                ) { order, linked in
+                    commitReorder(list: list, order: order, linked: linked)
+                }
+            }
         }
         .toolbar(.hidden, for: .navigationBar)
         .navigationBarBackButtonHidden(true)
@@ -1004,43 +1199,15 @@ struct WorkoutPreviewView: View {
             if let sessionIndex = row.sessionIndex { return ["session:\(sessionIndex)": anchor] }
             return [:]
         }
-        // Patch 269: long-press lifts the row (system drag
-        // session, the Patch 267 food pattern — scroll and
-        // the row tap/kebab are untouched, only a held press
-        // lifts). Drop on a row inserts before/after it by
-        // drop half, highlighted with the volt outline while
-        // hovered; cancel returns the row. Superset groups
-        // move as a unit, members reorder inside the group
-        // (`ExerciseReorder`, applied by the parent).
-        .overlay {
-            if let key = reorderKey(for: row), dragTargetKey == key {
-                RoundedRectangle(cornerRadius: PlatonLayout.radiusM, style: .continuous)
-                    .stroke(PlatonColor.volt, lineWidth: 2)
-            }
-        }
-        .onDrag {
-            UIImpactFeedbackGenerator(style: .medium).impactOccurred()
-            return NSItemProvider(
-                object: "platon-preview-\(reorderKey(for: row) ?? "none")" as NSString)
-        } preview: {
-            Text(row.name)
-                .font(.system(size: PlatonType.body, weight: .semibold))
-                .foregroundStyle(PlatonColor.text)
-                .lineLimit(1)
-                .padding(10)
-                .background(PlatonColor.surface)
-                .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusM, style: .continuous))
-        }
-        .dropDestination(for: String.self) { items, location in
-            guard let payload = items.first else { return false }
-            return dropReorder(payload: payload, on: row, after: location.y > 40)
-        } isTargeted: { targeted in
-            guard let key = reorderKey(for: row) else { return }
-            if targeted {
-                dragTargetKey = key
-            } else if dragTargetKey == key {
-                dragTargetKey = nil
-            }
+        // Patch 543 (mockup B): long-press the row to
+        // enter in-place reorder for its list — the same
+        // shortcut as the live workout and the Schedule.
+        // The old hold-the-name system drag (Patch 269) is
+        // gone; the ⋮ menu's Reorder exercises page
+        // (mockup A) teaches it exists. Row tap and kebab
+        // are untouched.
+        .onLongPressGesture(minimumDuration: 0.45) {
+            enterReorderMode(for: row)
         }
         .accessibilityActions {
             Button("Move exercise up") { stepReorder(row: row, direction: -1) }
@@ -1161,6 +1328,16 @@ struct WorkoutPreviewView: View {
                 menuPlanIndex = nil
                 editPlanIndex = index
             }
+            // Patch 543 (mockup A): drag page for this
+            // row's list — the recorded session when this
+            // plan row was recorded, else the plan.
+            if reorderList(isSession: hasRecordedExercises
+                && rows.contains { $0.planIndex == index && $0.sessionIndex != nil }) != nil {
+                PlatonMenuRow(title: "Reorder exercises") {
+                    openReorderPage(isSession: hasRecordedExercises
+                        && rows.contains { $0.planIndex == index && $0.sessionIndex != nil })
+                }
+            }
             if isPlanInSupersetGroup(index) {
                 PlatonMenuRow(title: "Remove from superset") {
                     menuPlanIndex = nil
@@ -1202,6 +1379,11 @@ struct WorkoutPreviewView: View {
             PlatonMenuRow(title: "Edit sets & reps") {
                 menuSessionIndex = nil
                 editSessionIndex = sessionIndex
+            }
+            if reorderList(isSession: true) != nil {
+                PlatonMenuRow(title: "Reorder exercises") {
+                    openReorderPage(isSession: true)
+                }
             }
             if isSessionInSupersetGroup(sessionIndex) {
                 PlatonMenuRow(title: "Remove from superset") {
@@ -1358,6 +1540,21 @@ private struct PreviewMenuAnchorKey: PreferenceKey {
 /// recorded-session rows mapped to a plan exercise (Patch
 /// 99.9), and nil for recorded rows with no plan match —
 /// those keep the decorative kebab.
+/// Patch 543: one reorderable list in Preview (recorded
+/// session or plan), over its visible rows.
+private struct PreviewReorderList {
+    var isSession: Bool
+    var visibleIndices: [Int]
+    var subtitle: String
+}
+
+/// Patch 543: in-place reorder draft state.
+private struct PreviewReorderDraft {
+    var list: PreviewReorderList
+    var order: [Int]
+    var linked: [Bool]
+}
+
 private struct PreviewRow: Identifiable {
     let id = UUID()
     let exerciseId: String

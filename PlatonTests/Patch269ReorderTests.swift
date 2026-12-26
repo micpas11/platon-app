@@ -324,3 +324,104 @@ final class Patch529ReorderOverrideTests: XCTestCase {
         XCTAssertTrue(outcome.toInsert.isEmpty)
     }
 }
+
+// Patch 543: exercise reorder drag page + long-press
+// in-place mode, everywhere. The drag list edits a draft
+// with `ExerciseReorder.moved` (insert-and-shift: dragging
+// to a slot lands in that slot); Preview drafts cover a
+// visible subset and expand via `permutedVisible`.
+final class Patch543ExerciseReorderTests: XCTestCase {
+
+    /// Hip Abduction from 8th to 5th (Michael's Legs day):
+    /// moved(from: 7, to: 4, after: false) lands it in
+    /// slot 5 and shifts the three between down one.
+    func testDragUpLandsInSlotAndShifts() {
+        let links = [Bool](repeating: false, count: 8)
+        let result = ExerciseReorder.moved(
+            linkedWithNext: links, from: 7, to: 4, after: false)
+        XCTAssertEqual(result?.order, [0, 1, 2, 3, 7, 4, 5, 6])
+        XCTAssertEqual(result?.linked, links)
+    }
+
+    /// Dragging down to a slot lands in that slot too.
+    func testDragDownLandsInSlotAndShifts() {
+        let links = [Bool](repeating: false, count: 8)
+        let result = ExerciseReorder.moved(
+            linkedWithNext: links, from: 4, to: 7, after: true)
+        XCTAssertEqual(result?.order, [0, 1, 2, 3, 5, 6, 7, 4])
+    }
+
+    /// A superset group dragged by a member moves as one
+    /// unit in the draft, links intact.
+    func testSupersetGroupMovesAsUnitInDraft() {
+        // A-B superset, then C, D.
+        let links = [true, false, false, false]
+        let result = ExerciseReorder.moved(
+            linkedWithNext: links, from: 1, to: 3, after: true)
+        XCTAssertEqual(result?.order, [2, 3, 0, 1])
+        XCTAssertEqual(result?.linked, [false, false, true, false])
+    }
+
+    /// Visible subset: hidden row keeps its slot, visible
+    /// rows fill the visible slots in draft order.
+    func testPermutedVisibleKeepsHiddenSlots() {
+        // Full A B C D; B hidden; draft shows D, A, C.
+        let result = ExerciseReorder.permutedVisible(
+            fullLinked: [false, false, false, false],
+            visibleOrder: [3, 0, 2],
+            visibleLinked: [false, false, false])
+        XCTAssertEqual(result?.order, [3, 1, 0, 2])
+        XCTAssertEqual(result?.linked, [false, false, false, false])
+    }
+
+    /// A draft link counts only when the pair lands
+    /// consecutive in the full order; a hidden row between
+    /// them breaks it instead of grouping through it.
+    func testPermutedVisibleLinkBrokenByHiddenRow() {
+        // Draft links D-A, but hidden B sits between them.
+        let result = ExerciseReorder.permutedVisible(
+            fullLinked: [false, false, false, false],
+            visibleOrder: [3, 0, 2],
+            visibleLinked: [true, false, false])
+        XCTAssertEqual(result?.order, [3, 1, 0, 2])
+        XCTAssertEqual(result?.linked, [false, false, false, false])
+    }
+
+    /// Consecutive visible pair keeps its draft link;
+    /// hidden neighbours keep their original link.
+    func testPermutedVisibleKeepsConsecutiveLinks() {
+        // Full A B C D E; C hidden, D-E originally linked;
+        // draft B, A (linked), then visible slots are
+        // 0, 1, 3, 4 — draft order B A D E.
+        let result = ExerciseReorder.permutedVisible(
+            fullLinked: [false, false, false, true, false],
+            visibleOrder: [1, 0, 3, 4],
+            visibleLinked: [true, false, true, false])
+        XCTAssertEqual(result?.order, [1, 0, 2, 3, 4])
+        XCTAssertEqual(result?.linked, [true, false, false, true, false])
+    }
+
+    /// Invalid drafts are rejected, never saved.
+    func testPermutedVisibleRejectsInvalidDrafts() {
+        XCTAssertNil(ExerciseReorder.permutedVisible(
+            fullLinked: [false, false], visibleOrder: [0, 0],
+            visibleLinked: [false, false]))
+        XCTAssertNil(ExerciseReorder.permutedVisible(
+            fullLinked: [false, false], visibleOrder: [0, 5],
+            visibleLinked: [false, false]))
+        XCTAssertNil(ExerciseReorder.permutedVisible(
+            fullLinked: [false, false], visibleOrder: [1, 0],
+            visibleLinked: [false]))
+    }
+
+    /// Whole-list draft (live / Edit day): permutedVisible
+    /// with every row visible is the identity expansion.
+    func testPermutedVisibleWholeList() {
+        let result = ExerciseReorder.permutedVisible(
+            fullLinked: [true, false, false],
+            visibleOrder: [2, 0, 1],
+            visibleLinked: [false, true, false])
+        XCTAssertEqual(result?.order, [2, 0, 1])
+        XCTAssertEqual(result?.linked, [false, true, false])
+    }
+}
