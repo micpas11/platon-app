@@ -119,7 +119,7 @@ struct DayJumpCalendarPopover: View {
                 .accessibilityLabel("Next month")
             }
             // Patch 282 (D47): weekday header, week-start aware.
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 2), count: 7), spacing: 4) {
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: PlatonLayout.space2), count: 7), spacing: PlatonLayout.space4) {
                 ForEach(0..<7, id: \.self) { offset in
                     Text(calendar.veryShortWeekdaySymbols[(calendar.firstWeekday - 1 + offset) % 7])
                         .platonFont(PlatonType.caption, weight: .semibold)
@@ -128,7 +128,7 @@ struct DayJumpCalendarPopover: View {
                         .accessibilityHidden(true)
                 }
             }
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 2), count: 7), spacing: 4) {
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: PlatonLayout.space2), count: 7), spacing: PlatonLayout.space4) {
                 ForEach(Array(cells.enumerated()), id: \.offset) { _, day in
                     if let day {
                         dayCell(day)
@@ -145,9 +145,14 @@ struct DayJumpCalendarPopover: View {
         // title sat 9.5pt from the popover's rounded corner;
         // side margin + a little extra on top, bottom as was.
         .padding(.horizontal, PlatonLayout.margin)
-        .padding(.top, 14)
+        .padding(.top, PlatonLayout.space14)
         .padding(.bottom, PlatonLayout.cardPadV)
-        .frame(width: 300)
+        // Patch 566 (Apple-feel #15): 300 -> 344 wide, so
+        // each of the 7 day columns reaches the 44pt hit
+        // width (344 - 24 padding - 12 grid spacing = 308
+        // = 7 x 44). The day circles keep their 28pt look;
+        // only the popover and the tap columns grow.
+        .frame(width: 344)
         .onAppear {
             // Patch 192 (F137): re-sync on every presentation,
             // in case state survived a previous opening on a
@@ -179,13 +184,16 @@ struct DayJumpCalendarPopover: View {
                 .foregroundStyle(isSelected ? PlatonColor.buttonInk : (isDisabled ? PlatonColor.faint : PlatonColor.text))
                 .frame(width: 28, height: 28)
                 .background(isSelected ? PlatonColor.accent : Color.clear, in: Circle())
-                .frame(minHeight: PlatonLayout.hitTarget)
-                .contentShape(Rectangle())
+                // Patch 566 (#15): today's ring hugs the 28pt
+                // circle itself (it was overlaid on the
+                // 44-tall hit frame, so it drew as an oval).
                 .overlay {
                     if isToday, !isSelected {
                         Circle().stroke(PlatonColor.accent, lineWidth: 1.5)
                     }
                 }
+                .frame(maxWidth: .infinity, minHeight: PlatonLayout.hitTarget)
+                .contentShape(Rectangle())
         }
         .buttonStyle(PlatonPressOpacityStyle())
         .disabled(isDisabled)

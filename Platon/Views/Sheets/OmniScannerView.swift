@@ -320,7 +320,7 @@ struct OmniScannerPage: View {
                     .scaledToFill()
                     .frame(width: 72, height: 72)
                     .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusXS, style: .continuous))
-                    .padding(10)
+                    .padding(PlatonLayout.space10)
             }
         }
     }
@@ -442,7 +442,7 @@ struct OmniScannerPage: View {
                     .platonFont(PlatonType.body, weight: .bold)
                     .foregroundStyle(PlatonColor.accent)
                     .padding(.horizontal, PlatonLayout.pillPadH)
-                    .padding(.vertical, 10)
+                    .padding(.vertical, PlatonLayout.space10)
                     .frame(minHeight: PlatonLayout.hitTarget)
                     .background(PlatonColor.surface)
                     .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusXS, style: .continuous))

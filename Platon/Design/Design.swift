@@ -353,6 +353,42 @@ enum PlatonLayout {
     /// Patch 282: dialog secondary-button padding — the 11pt
     /// every dialog button already used, named once.
     static let dialogButtonPad: CGFloat = 9.5
+    /// Patch 566 (Apple-feel #17): the value-named spacing
+    /// scale. The audit counted 611 padding literals against
+    /// 555 token uses, across 29 distinct values — 1-2pt
+    /// drift nobody could see in code review, only on the
+    /// phone. These tokens NAME the values the app already
+    /// uses (space11 is the 11pt inset 120 sites already
+    /// had); nothing snaps to an 8pt grid and no geometry
+    /// moves. Semantic tokens above (margin, gap, cardPadH)
+    /// keep their meaning where a site already uses them;
+    /// a bare literal now reads as its value, so future
+    /// drift is greppable and countable instead of silent.
+    static let space1: CGFloat = 1
+    static let space2: CGFloat = 2
+    static let space3: CGFloat = 3
+    static let space4: CGFloat = 4
+    static let space5: CGFloat = 5
+    static let space6: CGFloat = 6
+    static let space7: CGFloat = 7
+    static let space8: CGFloat = 8
+    static let space9: CGFloat = 9
+    static let space10: CGFloat = 10
+    static let space11: CGFloat = 11
+    static let space12: CGFloat = 12
+    static let space13: CGFloat = 13
+    static let space14: CGFloat = 14
+    static let space15: CGFloat = 15
+    /// Patch 566 (#17): the small radius literals, named
+    /// the same way — hairline highlight (1), chart-bar
+    /// corners (3/4/5). The card radius family above
+    /// (radiusXS 11 ... radiusL 27) is untouched; these
+    /// four values already existed as literals and keep
+    /// their exact geometry.
+    static let radius1: CGFloat = 1
+    static let radius3: CGFloat = 3
+    static let radius4: CGFloat = 4
+    static let radius5: CGFloat = 5
 }
 
 /// Patch 100 (beauty #1, "one spring, everywhere"): the ONE
@@ -405,6 +441,241 @@ enum PlatonMotion {
     // each reported step only makes them lag and ghost), so
     // there is no keyboard curve to name — the system's own
     // keyboard animation is the motion.
+}
+
+/// Patch 566 (Apple-feel #13): ONE haptics centre. The
+/// audit found one-shot generators created at the call site
+/// (`UISelectionFeedbackGenerator().selectionChanged()`)
+/// all over the app — unprepared, so the first tick could
+/// land late or not at all, and no single place owned which
+/// feel meant what. These generators live for the app's
+/// lifetime and re-prepare after every fire, so the next
+/// tick is ready the way Apple's own controls keep theirs.
+/// The grammar: `selection` for a value/selection change
+/// (segment, day, tab, expand, multi-select pick), `light`
+/// for a physical confirmation (lift, delete landing,
+/// Previous copy), `success`/`error` only for an outcome
+/// the user waited on (sync, rest done, repeat meal).
+/// Plain taps, navigation pushes, and row opens stay
+/// silent, like Apple's apps. Main-thread only: every
+/// caller is a UI action.
+enum PlatonHaptics {
+    private static let selectionGenerator = UISelectionFeedbackGenerator()
+    private static let lightGenerator = UIImpactFeedbackGenerator(style: .light)
+    private static let mediumGenerator = UIImpactFeedbackGenerator(style: .medium)
+    private static let notificationGenerator = UINotificationFeedbackGenerator()
+
+    static func selection() {
+        selectionGenerator.selectionChanged()
+        selectionGenerator.prepare()
+    }
+    static func light() {
+        lightGenerator.impactOccurred()
+        lightGenerator.prepare()
+    }
+    /// Camera shutter only (Patch 566 keeps the one medium
+    /// in the app where Apple uses it too).
+    static func medium() {
+        mediumGenerator.impactOccurred()
+        mediumGenerator.prepare()
+    }
+    static func success() {
+        notificationGenerator.notificationOccurred(.success)
+        notificationGenerator.prepare()
+    }
+    static func error() {
+        notificationGenerator.notificationOccurred(.error)
+        notificationGenerator.prepare()
+    }
+}
+
+/// Patch 566 (Apple-feel #13): press feedback for the
+/// tap-gesture rows that are not Buttons (a Button cannot
+/// nest the star/add buttons those rows already carry).
+/// The row dims to the ONE pressed opacity the moment the
+/// finger lands, like a plain Apple row highlighting, and
+/// the highlight clears as soon as the finger travels —
+/// a scroll or swipe starting on the row never leaves it
+/// dimmed. The tap itself stays the caller's
+/// `onTapGesture`, so child-button precedence is exactly
+/// as before; this modifier only paints the press.
+private struct PlatonPressHighlightModifier: ViewModifier {
+    @State private var isPressed = false
+
+    func body(content: Content) -> some View {
+        content
+            .opacity(isPressed ? PlatonOpacity.pressed : 1)
+            .animation(PlatonMotion.press, value: isPressed)
+            .simultaneousGesture(
+                DragGesture(minimumDistance: 0)
+                    .onChanged { value in
+                        let travelled = max(
+                            abs(value.translation.width),
+                            abs(value.translation.height))
+                        isPressed = travelled < 10
+                    }
+                    .onEnded { _ in isPressed = false }
+            )
+    }
+}
+
+extension View {
+    /// Patch 566 (#13): see `PlatonPressHighlightModifier`.
+    func platonPressHighlight() -> some View {
+        modifier(PlatonPressHighlightModifier())
+    }
+}
+
+/// Patch 566 (Apple-feel #12): the ONE day-swipe, shared by
+/// Hydration and Nutrition. Before this, Hydration's swipe
+/// was threshold-only — the page sat still under the finger
+/// and then cut to the next day — and Nutrition had no
+/// day-swipe at all, so the same pager behaved two ways.
+/// Now the header+hero unit tracks the finger with
+/// rubber-band damping (a third of the travel, capped),
+/// resists harder toward a day that cannot be reached
+/// (Hydration past today), and commits on distance OR on
+/// flick velocity (`predictedEndTranslation`), the way
+/// Apple's paging surfaces decide. The day swaps while the
+/// unit springs home, so the new day arrives with the
+/// motion instead of cutting in. A mostly-vertical drag is
+/// rejected for the whole gesture, so page scroll is never
+/// fought; Reduce Motion keeps the swipe but drops the
+/// tracking travel (the day simply changes on release).
+/// `canMove`/`onMove` take -1 (previous) / +1 (next); the
+/// caller owns which days exist.
+extension Notification.Name {
+    /// Patch 566 (#12): a segment control inside the
+    /// day-swipe unit is being slid; the day-swipe stands
+    /// down for that touch (see `PlatonDaySwipeModifier`).
+    static let platonSegmentDragged = Notification.Name("platon.segmentDragged")
+}
+
+private struct PlatonDaySwipeModifier: ViewModifier {
+    var canMove: (Int) -> Bool
+    var onMove: (Int) -> Void
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var offset: CGFloat = 0
+    /// Patch 566 (#12): last segment-slide touch inside
+    /// this unit (Nutrition's Consumed/Remaining). The
+    /// segment's own drag starts at 4pt, this gesture's at
+    /// 12pt, so the flag is set before the day-swipe locks
+    /// horizontal — sliding the segment never also turns
+    /// the day.
+    @State private var segmentDragAt: Date?
+    /// nil = undecided, true = horizontal day-swipe,
+    /// false = vertical scroll (rejected until release).
+    @State private var horizontalLock: Bool?
+
+    func body(content: Content) -> some View {
+        content
+            .offset(x: offset)
+            .onReceive(
+                NotificationCenter.default.publisher(for: .platonSegmentDragged)
+            ) { _ in segmentDragAt = Date() }
+            .simultaneousGesture(
+                DragGesture(minimumDistance: 12)
+                    .onChanged { value in
+                        let dx = value.translation.width
+                        let dy = value.translation.height
+                        if let segmentDragAt,
+                           Date().timeIntervalSince(segmentDragAt) < 0.6 {
+                            horizontalLock = false
+                            offset = 0
+                            return
+                        }
+                        if horizontalLock == nil {
+                            if abs(dx) > abs(dy) * 1.4 {
+                                horizontalLock = true
+                            } else if abs(dy) > abs(dx) {
+                                horizontalLock = false
+                            }
+                        }
+                        guard horizontalLock == true, !reduceMotion else { return }
+                        let direction = dx < 0 ? 1 : -1
+                        let damping: CGFloat = canMove(direction) ? 0.35 : 0.14
+                        let travelled = min(abs(dx) * damping, 72)
+                        offset = dx < 0 ? -travelled : travelled
+                    }
+                    .onEnded { value in
+                        let wasHorizontal = horizontalLock == true
+                        horizontalLock = nil
+                        let dx = value.translation.width
+                        let dy = value.translation.height
+                        let predicted = value.predictedEndTranslation.width
+                        let commits = wasHorizontal
+                            && abs(dx) > abs(dy) * 1.4
+                            && (abs(dx) > 56
+                                || (abs(dx) > 24 && abs(predicted) > 110))
+                        if commits {
+                            let direction = dx < 0 ? 1 : -1
+                            if canMove(direction) {
+                                PlatonHaptics.selection()
+                                onMove(direction)
+                            }
+                        }
+                        withAnimation(PlatonMotion.spring(reduceMotion: reduceMotion)) {
+                            offset = 0
+                        }
+                    }
+            )
+    }
+}
+
+extension View {
+    /// Patch 566 (#12): see `PlatonDaySwipeModifier`.
+    func platonDaySwipe(
+        canMove: @escaping (Int) -> Bool,
+        onMove: @escaping (Int) -> Void
+    ) -> some View {
+        modifier(PlatonDaySwipeModifier(canMove: canMove, onMove: onMove))
+    }
+}
+
+/// Patch 566 (Apple-feel #14): dirty-guard for the
+/// interactive swipe-back. A pushed page whose Back button
+/// asks before discarding (Profile, Patch 524) could still
+/// be swiped away from the left edge, silently dropping the
+/// drafts the guard exists to protect — the audit's
+/// profile swipe bypass. While `disabled` is true the
+/// navigation controller's pop gesture is off, so the only
+/// way out is the guarded Back/Discard path; it is restored
+/// the moment the page is clean again and when the page
+/// leaves the stack, so no other page inherits a dead
+/// swipe. The probe view is invisible and hit-transparent,
+/// like `PlatonOpaqueNavigationConfigurator`.
+struct PlatonInteractivePopGuard: UIViewRepresentable {
+    var disabled: Bool
+
+    func makeUIView(context: Context) -> UIView {
+        let view = UIView()
+        view.isUserInteractionEnabled = false
+        view.backgroundColor = .clear
+        return view
+    }
+
+    func updateUIView(_ uiView: UIView, context: Context) {
+        let disabled = disabled
+        DispatchQueue.main.async {
+            Self.apply(disabled: disabled, from: uiView)
+        }
+    }
+
+    static func dismantleUIView(_ uiView: UIView, coordinator: ()) {
+        apply(disabled: false, from: uiView)
+    }
+
+    private static func apply(disabled: Bool, from view: UIView) {
+        var responder: UIResponder? = view
+        while let current = responder {
+            if let controller = current as? UIViewController,
+               let navigation = controller.navigationController {
+                navigation.interactivePopGestureRecognizer?.isEnabled = !disabled
+                return
+            }
+            responder = current.next
+        }
+    }
 }
 
 /// Patch 554 (user, Dec 27, 2026): rolling numbers, the
@@ -534,7 +805,7 @@ struct PlatonTabHeader<Trailing: View>: View {
         // trailing slot — and the first card below starts
         // at the same Y everywhere.
         HStack(alignment: .bottom, spacing: PlatonLayout.gap) {
-            VStack(alignment: .leading, spacing: 5) {
+            VStack(alignment: .leading, spacing: PlatonLayout.space5) {
                 if let eyebrow = eyebrow {
                     Text(eyebrow)
                         .platonEyebrow()
@@ -1912,7 +2183,7 @@ private struct PlatonCardChrome: ViewModifier {
                 // value, not a true inset shadow — device
                 // check pending.
                 .overlay(alignment: .top) {
-                    RoundedRectangle(cornerRadius: 1, style: .continuous)
+                    RoundedRectangle(cornerRadius: PlatonLayout.radius1, style: .continuous)
                         .fill(insetHighlightColor)
                         .frame(height: 1)
                         .padding(.horizontal, radius)
@@ -1980,7 +2251,7 @@ struct PlatonButtonStyle: ButtonStyle {
             // button past the margins. Callers must not add a
             // second horizontal inset on top of this style.
             .padding(.horizontal, PlatonLayout.margin)
-            .padding(.vertical, 10)
+            .padding(.vertical, PlatonLayout.space10)
             .frame(maxWidth: .infinity, minHeight: 44)
             .background(
                 Group {
@@ -2031,7 +2302,7 @@ extension View {
     func platonField() -> some View {
         platonFont(PlatonType.body, weight: .semibold)
             .foregroundStyle(PlatonColor.text)
-            .padding(.vertical, 11)
+            .padding(.vertical, PlatonLayout.space11)
             .frame(minHeight: PlatonLayout.hitTarget)
             .padding(.horizontal, PlatonLayout.pillPadH)
             .background(PlatonColor.surface)
@@ -2115,7 +2386,7 @@ struct PlatonChip: View {
         // the Patch 67 report flag on the `.pill` consumers.
         // Patch 206: the 0.44 survives as `trackingCaption`
         // for the explicit `uppercase: true` opt-in.)
-        HStack(spacing: 6) {
+        HStack(spacing: PlatonLayout.space6) {
             if let systemImage {
                 Image(systemName: systemImage)
             }
@@ -2129,7 +2400,7 @@ struct PlatonChip: View {
         .platonFont(PlatonType.caption, weight: .bold)
         .monospacedDigit()
         .padding(.horizontal, horizontalPadding)
-        .padding(.vertical, 4)
+        .padding(.vertical, PlatonLayout.space4)
         .frame(minWidth: minWidth)
         .background(fill)
         .foregroundStyle(ink)
@@ -2282,7 +2553,7 @@ struct PlatonDonePill: View {
                 .platonFont(PlatonType.body, weight: .semibold)
                 .foregroundStyle(PlatonColor.text)
                 .padding(.horizontal, PlatonLayout.pillPadH)
-                .padding(.vertical, 10)
+                .padding(.vertical, PlatonLayout.space10)
                 .frame(minHeight: 44)
                 .background(PlatonColor.surfaceSolid)
                 .clipShape(Capsule())
@@ -2346,12 +2617,24 @@ final class PlatonUndoCenter: ObservableObject {
         // only otherwise, and its five seconds are a trap
         // for a VoiceOver user who never knew it appeared.
         PlatonFeedback.announce("\(message) Undo available.")
+        // Patch 566 (Apple-feel #13): a delete landing is a
+        // physical confirmation — one light tick, here in
+        // the centre so every covered delete feels the same
+        // and no caller adds its own.
+        PlatonHaptics.light()
         dismissTask?.cancel()
         let newItem = Item(message: message, restore: restore)
         withAnimation(PlatonMotion.spring) { item = newItem }
         let newID = newItem.id
         dismissTask = Task { [weak self] in
-            try? await Task.sleep(nanoseconds: 5_000_000_000)
+            // Patch 566 (Apple-feel #16): five seconds is a
+            // trap for a VoiceOver user, who must hear the
+            // announcement, find the pill, and activate Undo
+            // inside it. With VoiceOver running the pill
+            // stays fifteen seconds; the visual timing for
+            // everyone else is unchanged.
+            let seconds: UInt64 = UIAccessibility.isVoiceOverRunning ? 15 : 5
+            try? await Task.sleep(nanoseconds: seconds * 1_000_000_000)
             guard !Task.isCancelled else { return }
             await MainActor.run { [weak self] in
                 guard let self, self.item?.id == newID else { return }
@@ -2392,6 +2675,10 @@ final class PlatonUndoCenter: ObservableObject {
 struct PlatonUndoPill: View {
     @ObservedObject private var center = PlatonUndoCenter.shared
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// Patch 566 (Apple-feel #12): the pill tracks the
+    /// swipe-away finger instead of sitting still and
+    /// vanishing past a threshold.
+    @State private var dragOffset: CGSize = .zero
 
     var body: some View {
         Group {
@@ -2423,13 +2710,38 @@ struct PlatonUndoPill: View {
                 .overlay(Capsule().stroke(PlatonColor.glassLine, lineWidth: 1))
                 .shadow(color: .black.opacity(0.18), radius: 12, x: 0, y: 4)
                 .padding(.horizontal, PlatonLayout.margin)
+                .offset(dragOffset)
+                .opacity(1 - min(abs(dragOffset.width) / 220, 0.6)
+                         - min(max(dragOffset.height, 0) / 160, 0.6))
                 .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
                 .gesture(
-                    DragGesture(minimumDistance: 16)
+                    DragGesture(minimumDistance: 8)
+                        .onChanged { value in
+                            // Track 1:1 sideways and down;
+                            // upward resists (the pill has
+                            // nowhere to go up).
+                            dragOffset = CGSize(
+                                width: value.translation.width,
+                                height: value.translation.height > 0
+                                    ? value.translation.height
+                                    : value.translation.height * 0.25)
+                        }
                         .onEnded { value in
+                            // Distance OR flick velocity
+                            // dismisses, like Apple's
+                            // swipe-away surfaces; anything
+                            // less springs home.
+                            let predicted = value.predictedEndTranslation
                             if value.translation.height > 24
-                                || abs(value.translation.width) > 64 {
+                                || predicted.height > 90
+                                || abs(value.translation.width) > 64
+                                || abs(predicted.width) > 180 {
+                                dragOffset = .zero
                                 center.dismiss()
+                            } else {
+                                withAnimation(PlatonMotion.spring(reduceMotion: reduceMotion)) {
+                                    dragOffset = .zero
+                                }
                             }
                         }
                 )
@@ -2603,7 +2915,7 @@ struct PlatonSavedPill: View {
     @State private var shown = false
 
     var body: some View {
-        HStack(spacing: 7) {
+        HStack(spacing: PlatonLayout.space7) {
             Image(systemName: "checkmark.circle.fill")
                 .platonFont(PlatonType.body, weight: .semibold)
                 .foregroundStyle(PlatonColor.volt)
@@ -2731,9 +3043,9 @@ struct PlatonPickerOptionRow<Badge: View>: View {
 
     var body: some View {
         Button(action: action) {
-            HStack(alignment: .top, spacing: 11) {
+            HStack(alignment: .top, spacing: PlatonLayout.space11) {
                 badge()
-                VStack(alignment: .leading, spacing: 2) {
+                VStack(alignment: .leading, spacing: PlatonLayout.space2) {
                     Text(label)
                         .platonFont(PlatonType.body, weight: .semibold)
                         .tracking(PlatonType.trackingRow)
@@ -2877,7 +3189,7 @@ struct PlatonDayPager: View {
     var body: some View {
         if compact {
             // Patch 300: header-slot form (see `compact`).
-            HStack(spacing: 2) {
+            HStack(spacing: PlatonLayout.space2) {
                 chevronButton(
                     systemName: "chevron.left",
                     enabled: canGoPrev,
@@ -2924,16 +3236,23 @@ struct PlatonDayPager: View {
     @ViewBuilder
     private var centerLabel: some View {
         if let onTitleTap {
-            Button(action: onTitleTap) { centerText }
-                .buttonStyle(PlatonPressOpacityStyle())
+            Button(action: onTitleTap) {
+                // Patch 566 (Apple-feel #15): the centre
+                // tap answers on the full 44pt height; the
+                // two text lines keep their exact look.
+                centerText
+                    .frame(minHeight: PlatonLayout.hitTarget)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(PlatonPressOpacityStyle())
         } else {
             centerText
         }
     }
 
     private var centerText: some View {
-        VStack(spacing: 2) {
-            HStack(spacing: 3) {
+        VStack(spacing: PlatonLayout.space2) {
+            HStack(spacing: PlatonLayout.space3) {
                 Text(title)
                     .platonFont(PlatonType.body, weight: .semibold)
                     .tracking(PlatonType.trackingRow)
@@ -3338,7 +3657,7 @@ struct PlatonSheetTopBar<Trailing: View>: View {
                 // one line instead of wrapping the bar tall.
                 .lineLimit(1)
                 .minimumScaleFactor(0.8)
-                .padding(.vertical, 6)
+                .padding(.vertical, PlatonLayout.space6)
                 .padding(.horizontal, 48)
                 .frame(maxWidth: .infinity)
             HStack(spacing: PlatonLayout.gap) {
@@ -3589,7 +3908,7 @@ struct PlatonOptionRow: View {
     var body: some View {
         Button(action: action) {
             HStack {
-                VStack(alignment: .leading, spacing: 1) {
+                VStack(alignment: .leading, spacing: PlatonLayout.space1) {
                     Text(label)
                         .platonFont(PlatonType.body, weight: labelWeight)
                         .tracking(PlatonType.trackingRow)
@@ -3712,7 +4031,7 @@ struct PlatonOptionRowStyle: ButtonStyle {
                     // is `radiusS - 1` (Patch 206, F219).
                     RoundedRectangle(cornerRadius: PlatonLayout.radiusS - 1, style: .continuous)
                         .stroke(selectedBorderColor, lineWidth: 1)
-                        .padding(1)
+                        .padding(PlatonLayout.space1)
                 }
             }
             .opacity(isEnabled ? (configuration.isPressed ? PlatonOpacity.pressed : 1) : PlatonOpacity.disabled)
@@ -3793,7 +4112,7 @@ struct PlatonUnitPill: View {
             .platonFont(PlatonType.body, weight: fontWeight)
             .multilineTextAlignment(.center)
             .padding(.horizontal, horizontalPadding)
-            .padding(.vertical, 10)
+            .padding(.vertical, PlatonLayout.space10)
             // Patch 206 (F227): 44pt floor, matching
             // `PlatonPInput`, so field + unit pill align in a
             // row (previously ~41 vs ~39).
@@ -3845,7 +4164,7 @@ struct PlatonDateField: View {
             Text(label)
                 .platonFont(PlatonType.body, weight: .semibold)
                 .foregroundStyle(PlatonColor.text)
-                .padding(.vertical, 10)
+                .padding(.vertical, PlatonLayout.space10)
                 .padding(.horizontal, PlatonLayout.pillPadH)
                 .frame(minHeight: PlatonLayout.hitTarget)
                 .background(PlatonColor.surfaceSecondary)
@@ -3887,7 +4206,7 @@ struct PlatonSearchField: View {
         // KEPT deliberately: it is assistant-chosen standard
         // search-field behavior with no reference counterpart;
         // removing it is optional and was not done.
-        HStack(spacing: 10) {
+        HStack(spacing: PlatonLayout.space10) {
             Image(systemName: "magnifyingglass")
                 // Patch 120 (N-34): the reference searchbar
                 // magnifier is 18pt (`glyphSearch`, Patch 206);
@@ -3899,7 +4218,7 @@ struct PlatonSearchField: View {
             TextField(placeholder, text: $text)
                 .platonFont(PlatonType.body, weight: .semibold)
                 .foregroundStyle(PlatonColor.text)
-                .padding(.vertical, 11)
+                .padding(.vertical, PlatonLayout.space11)
                 .textInputAutocapitalization(.never)
                 .disableAutocorrection(true)
                 // Patch 557: the return key says Search, like
@@ -3992,6 +4311,9 @@ struct PlatonCardRow<Trailing: View>: View {
     var body: some View {
         if let onTap {
             card
+                // Patch 566 (#13): the card highlights under
+                // the finger like a plain Apple row.
+                .platonPressHighlight()
                 .onTapGesture(perform: onTap)
         } else {
             card
@@ -4011,8 +4333,13 @@ struct PlatonCardRow<Trailing: View>: View {
                         .foregroundStyle(isStarred ? PlatonColor.accent : PlatonColor.surface3)
                 }
                 .buttonStyle(PlatonPressOpacityStyle())
-                .frame(width: PlatonLayout.iconButtonSize, height: 44)
+                // Patch 566 (Apple-feel #15): the star answers
+                // on a 44pt width; the negative padding keeps
+                // its layout slot (and the title's position)
+                // exactly where the 31.5pt frame put it.
+                .frame(width: PlatonLayout.hitTarget, height: PlatonLayout.hitTarget)
                 .contentShape(Rectangle())
+                .padding(.horizontal, -(PlatonLayout.hitTarget - PlatonLayout.iconButtonSize) / 2)
                 .accessibilityLabel(isStarred ? "Unstar \(title)" : "Star \(title)")
             }
             if let systemImage {
@@ -4036,7 +4363,7 @@ struct PlatonCardRow<Trailing: View>: View {
                         .foregroundStyle(PlatonColor.accent)
                 }
             }
-            VStack(alignment: .leading, spacing: 1) {
+            VStack(alignment: .leading, spacing: PlatonLayout.space1) {
                 Text(title)
                     .platonFont(PlatonType.body, weight: .semibold)
                     .tracking(PlatonType.trackingRow)
@@ -4162,7 +4489,7 @@ struct PlatonSwipeDeleteButton: View {
 
     var body: some View {
         Button(action: action) {
-            VStack(spacing: 3) {
+            VStack(spacing: PlatonLayout.space3) {
                 Image(systemName: "trash")
                     .platonFont(PlatonType.body, weight: .semibold)
                 Text("Delete")
@@ -4196,7 +4523,7 @@ struct PlatonSwipeActionButton: View {
 
     var body: some View {
         Button(action: action) {
-            VStack(spacing: 3) {
+            VStack(spacing: PlatonLayout.space3) {
                 Image(systemName: systemImage)
                     .platonFont(PlatonType.body, weight: .semibold)
                 Text(title)
@@ -5218,6 +5545,31 @@ final class SwipeRowHostCoordinator: NSObject, UIGestureRecognizerDelegate, Swip
 /// animation of its own: empty/results swaps stay the
 /// instant cuts Patch 527 settled, so the empty state can
 /// never cross-fade over incoming results.
+/// Patch 566 (Apple-feel #16): the ONE busy button label —
+/// a spinner beside the verb while work the user started
+/// is running, the way Apple's buttons report it. Before
+/// this, Peloton's Connect/Sync simply dimmed with no
+/// sign anything was happening. The label keeps the
+/// button's own type/colour from its style; VoiceOver
+/// hears the busy state in the label itself.
+struct PlatonBusyLabel: View {
+    var title: String
+    var busyTitle: String
+    var isBusy: Bool
+
+    var body: some View {
+        HStack(spacing: PlatonLayout.gapRow) {
+            if isBusy {
+                SwiftUI.ProgressView()
+                    .controlSize(.small)
+                    .accessibilityHidden(true)
+            }
+            Text(isBusy ? busyTitle : title)
+        }
+        .accessibilityLabel(isBusy ? busyTitle : title)
+    }
+}
+
 struct PlatonEmptyState: View {
     let message: String
     var systemImage: String = "tray"
@@ -5508,7 +5860,7 @@ struct PlatonTextInput: View {
         if fitsContent {
             field
                 .multilineTextAlignment(.center)
-                .padding(.vertical, 11)
+                .padding(.vertical, PlatonLayout.space11)
                 .padding(.horizontal, PlatonLayout.pillPadH)
                 .frame(width: fittedWidth)
                 .frame(minHeight: PlatonLayout.hitTarget)
@@ -5517,7 +5869,7 @@ struct PlatonTextInput: View {
                 .animation(PlatonMotion.spring, value: text) // Patch 565: shared spring, Reduce Motion cuts
         } else {
             field
-                .padding(.vertical, 11)
+                .padding(.vertical, PlatonLayout.space11)
                 .padding(.horizontal, PlatonLayout.pillPadH)
                 .frame(minHeight: PlatonLayout.hitTarget)
                 .background(PlatonColor.surface)
@@ -5557,8 +5909,8 @@ struct PlatonPInput: View {
             // numbers-and-punctuation form does, and it
             // says Done like every other field.
             .submitLabel(.done)
-            .padding(.vertical, 10)
-            .padding(.horizontal, 4)
+            .padding(.vertical, PlatonLayout.space10)
+            .padding(.horizontal, PlatonLayout.space4)
             // Patch 206 (F227): 44pt floor, matching
             // `PlatonUnitPill`, so field + unit pill align in
             // a row (previously ~39 vs ~41).
@@ -5681,13 +6033,13 @@ struct PlatonSegmentControl<Value: Hashable>: View {
     @State private var dragIsScroll = false
 
     var body: some View {
-        HStack(spacing: 2) {
+        HStack(spacing: PlatonLayout.space2) {
             ForEach(options, id: \.self) { option in
                 let isActive = selection == option
                 Button {
                     withAnimation(PlatonMotion.spring(reduceMotion: reduceMotion)) { selection = option }
                 } label: {
-                    HStack(spacing: 6) {
+                    HStack(spacing: PlatonLayout.space6) {
                         if let iconName = icon?(option) {
                             Image(systemName: iconName)
                         }
@@ -5742,7 +6094,7 @@ struct PlatonSegmentControl<Value: Hashable>: View {
         // Patch 563: horizontal inset only — the segments
         // themselves carry the 44pt height now, so the
         // regular track's total height is unchanged (44).
-        .padding(.horizontal, 4)
+        .padding(.horizontal, PlatonLayout.space4)
         .background(PlatonColor.surfaceSecondary)
         .clipShape(Capsule())
         .coordinateSpace(name: "PlatonSegment")
@@ -5766,8 +6118,13 @@ struct PlatonSegmentControl<Value: Hashable>: View {
                         dragIsScroll = true
                         return
                     }
-                    guard dx > dy,
-                          let option = segmentOption(atX: value.location.x),
+                    guard dx > dy else { return }
+                    // Patch 566 (#12): tell any enclosing
+                    // day-swipe unit this touch is a segment
+                    // slide, not a day turn.
+                    NotificationCenter.default.post(
+                        name: .platonSegmentDragged, object: nil)
+                    guard let option = segmentOption(atX: value.location.x),
                           option != selection else { return }
                     withAnimation(PlatonMotion.spring(reduceMotion: reduceMotion)) {
                         selection = option
@@ -5953,7 +6310,7 @@ struct PlatonPopDialog<Content: View>: View {
             PlatonPopCard(maxWidth: cardMaxWidth) {
                 VStack(alignment: .leading, spacing: 0) {
                     HStack(alignment: .top, spacing: PlatonLayout.gap) {
-                        VStack(alignment: .leading, spacing: 2) {
+                        VStack(alignment: .leading, spacing: PlatonLayout.space2) {
                             Text(title)
                                 .platonFont(titleSize, weight: .bold)
                                 .tracking(PlatonType.trackingCardTitle)
@@ -6046,7 +6403,7 @@ struct PlatonPopStartButtonStyle: ButtonStyle {
         configuration.label
             .platonFont(PlatonType.body, weight: .bold)
             .padding(.horizontal, PlatonLayout.pillPadH)
-            .padding(.vertical, 10)
+            .padding(.vertical, PlatonLayout.space10)
             .frame(maxWidth: .infinity, minHeight: 44)
             .background(PlatonGradient.primaryButton)
             .foregroundStyle(PlatonColor.buttonInk)
@@ -6945,7 +7302,7 @@ struct PlatonSelectionBarButton: View {
 
     var body: some View {
         Button(action: action) {
-            VStack(spacing: 2) {
+            VStack(spacing: PlatonLayout.space2) {
                 Image(systemName: systemImage)
                     .platonFont(PlatonType.body, weight: .semibold)
                 Text(title)
@@ -6976,7 +7333,7 @@ struct PlatonSelectionActionBar<Actions: View>: View {
     @ViewBuilder var actions: () -> Actions
 
     var body: some View {
-        VStack(spacing: 2) {
+        VStack(spacing: PlatonLayout.space2) {
             Text(selectedCount == 1 ? "1 selected" : "\(selectedCount) selected")
                 .platonFont(PlatonType.sub, weight: .semibold)
                 .foregroundStyle(PlatonColor.text)
@@ -7554,8 +7911,7 @@ where Item.ID: Hashable {
                     onDraggingChanged(true)
                     // Patch 564: light, like Apple's lift —
                     // medium read as a thud (audit #9).
-                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                    UISelectionFeedbackGenerator().prepare()
+                    PlatonHaptics.light()
                 case .second(true, let drag):
                     guard draggingID == item.id, let originIndex, let drag else { return }
                     // Patch 553.2: first drag event
@@ -7594,7 +7950,7 @@ where Item.ID: Hashable {
     private func noteTargetChange() {
         if let targetIndex, targetIndex != lastTargetIndex {
             lastTargetIndex = targetIndex
-            UISelectionFeedbackGenerator().selectionChanged()
+            PlatonHaptics.selection()
         }
     }
 

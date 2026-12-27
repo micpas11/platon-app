@@ -353,7 +353,7 @@ struct AddFoodView: View {
                             Text(brand)
                                 .platonFont(PlatonType.sub, weight: .medium)
                                 .foregroundStyle(PlatonColor.muted)
-                                .padding(.top, 4)
+                                .padding(.top, PlatonLayout.space4)
                         }
                     }
                     Spacer()
@@ -522,7 +522,7 @@ struct AddFoodView: View {
                 // 91.7): the fields dismiss by scroll-drag, by
                 // tapping another control, or by the Done pill.
                 if showingCustomUnitEditor {
-                    VStack(alignment: .leading, spacing: 10) {
+                    VStack(alignment: .leading, spacing: PlatonLayout.space10) {
                         HStack(spacing: PlatonLayout.gap) {
                             Text("Custom unit")
                                 .platonFont(PlatonType.body, weight: .semibold)
@@ -538,7 +538,7 @@ struct AddFoodView: View {
                         }
                         PlatonTextInput(placeholder: "Unit name, e.g. slice", text: $customUnitName)
                             .focused($customUnitFieldFocused)
-                        HStack(spacing: 7) {
+                        HStack(spacing: PlatonLayout.space7) {
                             PlatonPInput(text: $customUnitGramsText)
                                 .focused($customUnitFieldFocused)
                             Text("g")
@@ -549,7 +549,7 @@ struct AddFoodView: View {
                                 .platonFont(PlatonType.body, weight: .bold)
                                 .foregroundStyle(customUnitFormValid ? PlatonColor.accent : PlatonColor.muted)
                                 .padding(.horizontal, PlatonLayout.pillPadH)
-                                .padding(.vertical, 10)
+                                .padding(.vertical, PlatonLayout.space10)
                                 .background(PlatonColor.surfaceSecondary)
                                 .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusXS, style: .continuous))
                                 .buttonStyle(PlatonPressOpacityStyle())
@@ -642,7 +642,7 @@ struct AddFoodView: View {
                                 Button(meal.label) { selectedMeal = meal }
                             }
                         } label: {
-                            HStack(spacing: 7) {
+                            HStack(spacing: PlatonLayout.space7) {
                                 Text(selectedMeal.label)
                                     .platonFont(PlatonType.body, weight: .semibold)
                                     .foregroundStyle(PlatonColor.accent)
@@ -652,7 +652,7 @@ struct AddFoodView: View {
                                     .opacity(0.75)
                             }
                             .padding(.horizontal, PlatonLayout.pillPadH)
-                            .padding(.vertical, 10)
+                            .padding(.vertical, PlatonLayout.space10)
                             .background(PlatonColor.surfaceSecondary)
                             .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusXS, style: .continuous))
                         }
@@ -960,7 +960,7 @@ struct AddFoodView: View {
     /// 12/500. Unlisted nutrients read "not listed"; a listed
     /// nutrient with no valid scale reads "—".
     private func statColumn(label: String, value: Double?, listed: Bool, color: Color, unitSmall: Bool) -> some View {
-        VStack(spacing: 2) {
+        VStack(spacing: PlatonLayout.space2) {
             if !listed {
                 Text("not listed")
                     .platonFont(PlatonType.footnote, weight: .semibold)
@@ -1042,7 +1042,7 @@ struct AddFoodView: View {
             if showDivider {
                 Rectangle().fill(PlatonColor.line).frame(height: 1)
             }
-            HStack(spacing: 11) {
+            HStack(spacing: PlatonLayout.space11) {
                 Text(label)
                     .platonFont(PlatonType.body, weight: .medium)
                     .foregroundStyle(PlatonColor.muted)

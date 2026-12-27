@@ -821,7 +821,7 @@ struct DashboardView: View {
     private func dexaOverdueTile(days: Int, date: Date, profile: Profile) -> some View {
         NavigationLink(value: DashboardPage.dexaDetail) {
             PlatonCard {
-                VStack(alignment: .leading, spacing: 7) {
+                VStack(alignment: .leading, spacing: PlatonLayout.space7) {
                     ZStack {
                         Circle()
                             .fill(PlatonColor.voltSoft)
@@ -830,8 +830,8 @@ struct DashboardView: View {
                             .platonFont(PlatonType.title2)
                             .foregroundStyle(PlatonColor.volt)
                     }
-                    VStack(alignment: .leading, spacing: 4) {
-                        HStack(alignment: .firstTextBaseline, spacing: 4) {
+                    VStack(alignment: .leading, spacing: PlatonLayout.space4) {
+                        HStack(alignment: .firstTextBaseline, spacing: PlatonLayout.space4) {
                             Text("\(abs(days))")
                                 .platonFont(PlatonType.title3, weight: .bold)
                                 .tracking(PlatonType.trackingCardTitle)
@@ -877,7 +877,7 @@ struct DashboardView: View {
                 // D-18: `.stat` gap 7 is icon↔wrapper; number→label
                 // is 4 (`.lbl` margin-top). D-19: maxHeight stretch
                 // keeps the row level.
-                VStack(alignment: .leading, spacing: 7) {
+                VStack(alignment: .leading, spacing: PlatonLayout.space7) {
                     ZStack {
                         Circle()
                             .fill(PlatonColor.voltSoft)
@@ -886,8 +886,8 @@ struct DashboardView: View {
                             .platonFont(PlatonType.title2)
                             .foregroundStyle(PlatonColor.volt)
                     }
-                    VStack(alignment: .leading, spacing: 4) {
-                        HStack(alignment: .firstTextBaseline, spacing: 4) {
+                    VStack(alignment: .leading, spacing: PlatonLayout.space4) {
+                        HStack(alignment: .firstTextBaseline, spacing: PlatonLayout.space4) {
                             Text(days == 0 ? "Today" : days == 1 ? "Tomorrow" : "\(days)")
                                 .platonFont(PlatonType.title3, weight: .bold)
                                 .tracking(PlatonType.trackingCardTitle)
@@ -934,7 +934,7 @@ struct DashboardView: View {
         // Patch 265: the header is the `DashboardGreetingHeader`
         // child, which owns the 60s greeting tick.
         DashboardGreetingHeader(firstName: profile?.firstName) {
-            HStack(spacing: 10) {
+            HStack(spacing: PlatonLayout.space10) {
                 // Pushed (one pattern): PhilosopherStubView is a
                 // pushed page (Worker E converted it in Patch 24).
                 NavigationLink(value: DashboardPage.philosopher) {
@@ -995,7 +995,7 @@ struct DashboardView: View {
                 .frame(minWidth: 44, minHeight: 44)
                 .contentShape(Rectangle())
             }
-            .padding(.top, 2)
+            .padding(.top, PlatonLayout.space2)
         }
     }
 
@@ -1025,7 +1025,7 @@ struct DashboardView: View {
                 // conditions it); gap 7 is icon↔wrapper and
                 // number→label is 4 (D-18); maxHeight stretch
                 // keeps the row level (D-19).
-                VStack(alignment: .leading, spacing: 7) {
+                VStack(alignment: .leading, spacing: PlatonLayout.space7) {
                     ZStack {
                         Circle()
                             .fill(PlatonColor.amberSoft)
@@ -1038,7 +1038,7 @@ struct DashboardView: View {
                         }
                         .frame(width: 20, height: 20)
                     }
-                    VStack(alignment: .leading, spacing: 4) {
+                    VStack(alignment: .leading, spacing: PlatonLayout.space4) {
                         Text("\(snap.streak)")
                             .platonFont(PlatonType.title3, weight: .bold)
                             .tracking(PlatonType.trackingCardTitle)
@@ -1138,7 +1138,7 @@ struct DashboardView: View {
                 // Patch 295: 2pt gaps give each day column
                 // >=44pt at 375pt wide, so the selected ring
                 // (41pt, DayCircle) never overlaps neighbours.
-                HStack(spacing: 2) {
+                HStack(spacing: PlatonLayout.space2) {
                     ForEach(snap.weekDays.indices, id: \.self) { dayIndex in
                         let day = snap.weekDays[dayIndex]
                         let state = snap.weekStates[dayIndex]
@@ -1151,6 +1151,7 @@ struct DashboardView: View {
                             isMissed: state.isMissed,
                             whatLabel: state.whatLabel
                         )
+                        .platonPressHighlight()
                         .onTapGesture { selectedDay = day }
                         // Patch 206 (W4-25): day circles announce
                         // date + state + selection to VoiceOver.
@@ -1196,14 +1197,14 @@ struct DashboardView: View {
                         Spacer()
                         PlatonBackToTodayButton { selectedDay = Date(); weekOffset = 0 }
                     }
-                    .padding(.vertical, 9)
+                    .padding(.vertical, PlatonLayout.space9)
                     .padding(.horizontal, PlatonLayout.margin)
                     .background(PlatonColor.linkSoft, in: RoundedRectangle(cornerRadius: PlatonLayout.radiusM, style: .continuous))
                     .overlay(
                         RoundedRectangle(cornerRadius: PlatonLayout.radiusM, style: .continuous)
                             .stroke(PlatonColor.line, lineWidth: 1)
                     )
-                    .padding(.bottom, 14)
+                    .padding(.bottom, PlatonLayout.space14)
                 }
                 ChecklistRow(
                     title: snap.weightRowTitle,
@@ -2292,7 +2293,7 @@ private struct DailyWeighInSheet: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 11) {
+        VStack(alignment: .leading, spacing: PlatonLayout.space11) {
             header
             Rectangle()
                 .fill(PlatonColor.line)
@@ -2348,6 +2349,9 @@ private struct DailyWeighInSheet: View {
         // that can appear adds its own height so nothing
         // clips when it shows.
         .presentationDetents([.height(sheetHeight)])
+        // Patch 566 (#14): partial detent, so the grabber
+        // shows — same rule as every other partial sheet.
+        .presentationDragIndicator(.visible)
         .presentationBackground(PlatonColor.sheetBg)
         .animation(PlatonMotion.spring, value: notificationsDenied)
         // Patch 100 (M38): the denied state is checked when
@@ -2424,7 +2428,7 @@ private struct DailyWeighInSheet: View {
                 .platonFont(PlatonType.display)
                 .foregroundStyle(PlatonColor.accent)
                 .frame(width: 32, height: 32)
-            VStack(alignment: .leading, spacing: 2) {
+            VStack(alignment: .leading, spacing: PlatonLayout.space2) {
                 Text("Daily Weigh-in")
                     .platonFont(PlatonType.title3, weight: .bold)
                     .foregroundStyle(PlatonColor.text)
@@ -2492,7 +2496,7 @@ private struct DailyWeighInSheet: View {
                     .accessibilityLabel("Weight, type a value in \(unitLabel)")
             } else {
                 Button(action: { withAnimation(PlatonMotion.spring) { beginEditingWeight() } }) {
-                    HStack(alignment: .firstTextBaseline, spacing: 4) {
+                    HStack(alignment: .firstTextBaseline, spacing: PlatonLayout.space4) {
                         Text(weightText)
                             .platonFont(PlatonType.hero, weight: .bold)
                             .monospacedDigit()
@@ -2522,8 +2526,8 @@ private struct DailyWeighInSheet: View {
             }
             .accessibilityLabel("Increase weight")
         }
-        .padding(.horizontal, 8)
-        .padding(.vertical, 10)
+        .padding(.horizontal, PlatonLayout.space8)
+        .padding(.vertical, PlatonLayout.space10)
         .background(PlatonColor.surface2, in: RoundedRectangle(cornerRadius: PlatonLayout.radiusS, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: PlatonLayout.radiusS, style: .continuous)
@@ -2532,7 +2536,7 @@ private struct DailyWeighInSheet: View {
     }
 
     private var remindersRow: some View {
-        HStack(spacing: 4) {
+        HStack(spacing: PlatonLayout.space4) {
             Text("Daily reminders • \(reminderTimeString)")
                 .platonFont(PlatonType.body, weight: .semibold)
                 .foregroundStyle(PlatonColor.text)
@@ -2563,7 +2567,7 @@ private struct DailyWeighInSheet: View {
     /// accent action (beauty #13); the button clears the 44pt
     /// minimum (beauty #10).
     private var deniedRemindersNote: some View {
-        VStack(alignment: .leading, spacing: 4) {
+        VStack(alignment: .leading, spacing: PlatonLayout.space4) {
             Text("Reminders are turned off in iPhone Settings, so the daily weigh-in reminder can't be scheduled.")
                 .platonFont(PlatonType.sub, weight: .medium)
                 .foregroundStyle(PlatonColor.muted)
@@ -2603,7 +2607,7 @@ private struct DailyWeighInSheet: View {
     }
 
     private var timePickerSheet: some View {
-        VStack(spacing: 11) {
+        VStack(spacing: PlatonLayout.space11) {
             Text("Reminder time")
                 .platonFont(PlatonType.title3, weight: .bold)
                 .foregroundStyle(PlatonColor.text)
@@ -2623,7 +2627,7 @@ private struct DailyWeighInSheet: View {
         .padding(.bottom, PlatonLayout.margin)
         .presentationDetents([.fraction(0.4)])
         .presentationBackground(PlatonColor.sheetBg)
-        .presentationDragIndicator(.visible)
+        .presentationDragIndicator(.visible) // Patch 566 (#14): partial detent shows the grabber
     }
 }
 
@@ -2644,7 +2648,7 @@ private struct DayCircle: View {
         // 375pt wide (column ≈44.7pt with the 2pt gaps).
         // The column stays flexible (`maxWidth: .infinity`)
         // and the whole column is the tap target.
-        VStack(spacing: 7) {
+        VStack(spacing: PlatonLayout.space7) {
             Text(day, format: .dateTime.weekday(.abbreviated))
                 .textCase(.uppercase)
                 .platonFont(PlatonType.caption, weight: .semibold)
@@ -2686,8 +2690,8 @@ private struct DayCircle: View {
             }
             .frame(width: 36, height: 36)
         }
-        .padding(.top, 6)
-        .padding(.bottom, 2)
+        .padding(.top, PlatonLayout.space6)
+        .padding(.bottom, PlatonLayout.space2)
         .frame(maxWidth: .infinity, minHeight: 44)
         .contentShape(Rectangle())
     }
@@ -2780,7 +2784,7 @@ private struct ChecklistRow: View {
 
     var body: some View {
         Button(action: action) {
-            HStack(spacing: 11) {
+            HStack(spacing: PlatonLayout.space11) {
                 // Patch 59 (D15): the `.box` — 29×29 circle,
                 // 2pt surface-3 border; when done, volt
                 // fill/border with a 13×13 volt-ink check
@@ -2791,7 +2795,7 @@ private struct ChecklistRow: View {
                 // screen's trim technique + a light success
                 // haptic when the row completes while mounted.
                 PlatonCompletionCheck(isComplete: isDone, isOverRange: isOverRange)
-                VStack(alignment: .leading, spacing: 2) {
+                VStack(alignment: .leading, spacing: PlatonLayout.space2) {
                     // Patch 295: one line each, truncating —
                     // long workout names squeezed the status
                     // word / chevron at the 293 scale.

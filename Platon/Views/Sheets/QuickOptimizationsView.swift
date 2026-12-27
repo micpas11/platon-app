@@ -160,7 +160,7 @@ struct QuickOptimizationsView: View {
                         Text("Everything is progressing — nothing changes")
                             .platonFont(PlatonType.title2, weight: .bold)
                             .tracking(PlatonType.trackingValue)
-                            .padding(.top, 8)
+                            .padding(.top, PlatonLayout.space8)
                         // `.set-note` (L1082): faint 14/500,
                         // line-height 1.45. Verbatim from
                         // `openQO` (L38099–L38100).
@@ -172,7 +172,7 @@ struct QuickOptimizationsView: View {
                         Text("Still building data")
                             .platonFont(PlatonType.title2, weight: .bold)
                             .tracking(PlatonType.trackingValue)
-                            .padding(.top, 8)
+                            .padding(.top, PlatonLayout.space8)
                         Text("Your plan stays exactly as it is for now.")
                             .platonFont(PlatonType.sub, weight: .medium)
                             .lineSpacing(3)
@@ -183,7 +183,7 @@ struct QuickOptimizationsView: View {
                             + Text(" could use a little attention"))
                             .platonFont(PlatonType.title2, weight: .bold)
                             .tracking(PlatonType.trackingValue)
-                            .padding(.top, 8)
+                            .padding(.top, PlatonLayout.space8)
                         Text("A few small tweaks should get them moving again. Review each one — nothing changes unless you confirm it.")
                             .platonFont(PlatonType.sub, weight: .medium)
                             .lineSpacing(3)
@@ -211,12 +211,12 @@ struct QuickOptimizationsView: View {
                                         Text(best)
                                             .platonFont(PlatonType.sub, weight: .medium)
                                             .foregroundStyle(PlatonColor.muted)
-                                            .padding(.top, 2)
+                                            .padding(.top, PlatonLayout.space2)
                                     }
                                     Text(row.suggestion)
                                         .platonFont(PlatonType.sub, weight: .semibold)
                                         .lineSpacing(3)
-                                        .padding(.top, 10)
+                                        .padding(.top, PlatonLayout.space10)
                                     if row.showsDecisionButtons {
                                         // `.qo-btns` (W-52, VERIFIED):
                                         // gap 10, 12pt top margin;
@@ -230,7 +230,7 @@ struct QuickOptimizationsView: View {
                                         // (`.qo-btns button:disabled`,
                                         // L2875), with one of two
                                         // distinct notes below.
-                                        HStack(spacing: 10) {
+                                        HStack(spacing: PlatonLayout.space10) {
                                             Button("Confirm") {
                                                 guard onDecision(row, true) else {
                                                     failedDecisions.insert(row.decisionKey)
@@ -276,13 +276,13 @@ struct QuickOptimizationsView: View {
                                         // renders decided too, not just one
                                         // decided in this visit (local state).
                                         .disabled(isRowDecided(row))
-                                        .padding(.top, 12)
+                                        .padding(.top, PlatonLayout.space12)
                                     }
                                     if failedDecisions.contains(row.decisionKey) {
                                         Text("Couldn't apply this change — it is not in your plan. The exercise may no longer be in your active program.")
                                             .platonFont(PlatonType.sub, weight: .semibold)
                                             .foregroundStyle(PlatonColor.danger)
-                                            .padding(.top, 12)
+                                            .padding(.top, PlatonLayout.space12)
                                     }
                                     if let outcome = rowOutcome(row) {
                                         // `.qo-done-note` (W-52,
@@ -298,7 +298,7 @@ struct QuickOptimizationsView: View {
                                             : "Kept as is — your plan is unchanged.")
                                             .platonFont(PlatonType.sub, weight: .bold)
                                             .foregroundStyle(PlatonColor.volt)
-                                            .padding(.top, 12)
+                                            .padding(.top, PlatonLayout.space12)
                                     }
                                 }
                                 .padding(.vertical, PlatonLayout.cardPadV)
@@ -338,8 +338,8 @@ struct QuickOptimizationsView: View {
                 }
                 .platonPrimary()
                 .padding(.horizontal, PlatonLayout.margin)
-                .padding(.top, 15)
-                .padding(.bottom, 2)
+                .padding(.top, PlatonLayout.space15)
+                .padding(.bottom, PlatonLayout.space2)
                 .background(PlatonColor.sheetBg)
             }
         }

@@ -182,8 +182,10 @@ struct PelotonDetailView: View {
                         Text("Import new Peloton workouts as activities. Only completed workouts are imported. Workouts already imported are skipped, and your other activities are never changed.")
                             .platonFont(PlatonType.sub, weight: .medium)
                             .foregroundStyle(PlatonColor.muted)
-                        Button("Sync now") {
+                        Button {
                             startWork { await syncNow() }
+                        } label: {
+                            PlatonBusyLabel(title: "Sync now", busyTitle: "Syncing…", isBusy: isBusy)
                         }
                         .platonPrimary()
                         .disabled(isBusy)
@@ -263,8 +265,10 @@ struct PelotonDetailView: View {
                 if let errorMessage {
                     PlatonInlineError(message: errorMessage)
                 }
-                Button("Connect") {
+                Button {
                     startWork { await connect() }
+                } label: {
+                    PlatonBusyLabel(title: "Connect", busyTitle: "Connecting…", isBusy: isBusy)
                 }
                 .platonPrimary()
                 .disabled(isBusy || emailText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || passwordText.isEmpty)

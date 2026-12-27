@@ -159,13 +159,25 @@ struct ProfileSetupView: View {
         Group {
             if isPushed {
                 setupContent
+                    // Patch 566 (#14): the pushed form's
+                    // left-edge swipe-back is the same
+                    // bypass in navigation form — off while
+                    // dirty, restored when clean or gone.
+                    .background(
+                        PlatonInteractivePopGuard(disabled: profileDraftsDirty))
             } else {
                 PlatonSheet {
                     PlatonInstantNavigationStack {
                         setupContent
                     }
-                    // First run cannot be swipe-dismissed; edit mode can.
-                    .interactiveDismissDisabled(isFirstRun)
+                    // First run cannot be swipe-dismissed.
+                    // Patch 566 (Apple-feel #14): edit mode
+                    // cannot be swipe-dismissed while dirty
+                    // either — the swipe bypassed the Patch
+                    // 524 discard question and dropped the
+                    // drafts silently. Clean, it dismisses
+                    // as before; dirty, Back/Discard asks.
+                    .interactiveDismissDisabled(isFirstRun || profileDraftsDirty)
                 }
             }
         }
@@ -373,7 +385,7 @@ struct ProfileSetupView: View {
         // concern.
         .overlay(alignment: .bottom) {
             if isSetupKeyboardUp {
-                HStack(alignment: .bottom, spacing: 10) {
+                HStack(alignment: .bottom, spacing: PlatonLayout.space10) {
                     stepPrimaryButton
                     setupDonePill
                 }
@@ -404,21 +416,21 @@ struct ProfileSetupView: View {
                     Text("Your profile edits have not been saved.")
                         .platonFont(PlatonType.body)
                         .lineSpacing(PlatonType.body * 0.55)
-                        .padding(.top, 8)
+                        .padding(.top, PlatonLayout.space8)
                     Button("Discard changes") {
                         showDiscardAlert = false
                         discardProfileChanges()
                         dismiss()
                     }
                     .platonDanger()
-                    .padding(.top, 11)
+                    .padding(.top, PlatonLayout.space11)
                     Button("Keep editing") { showDiscardAlert = false }
                         .platonFont(PlatonType.sub, weight: .semibold)
                         .foregroundStyle(PlatonColor.text)
                         .padding(PlatonLayout.dialogButtonPad)
                         .frame(maxWidth: .infinity, minHeight: 44)
                         .overlay(RoundedRectangle(cornerRadius: PlatonLayout.radiusM, style: .continuous).stroke(PlatonColor.line, lineWidth: 1))
-                        .padding(.top, 11)
+                        .padding(.top, PlatonLayout.space11)
                 }
             }
         }
@@ -450,7 +462,7 @@ struct ProfileSetupView: View {
                 // Patch 524 (approved mockup): Discard beside
                 // Save changes, in flow and floating above the
                 // keyboard with Done via the Patch 105 overlay.
-                HStack(spacing: 10) {
+                HStack(spacing: PlatonLayout.space10) {
                     Button("Discard") {
                         discardProfileChanges()
                     }
@@ -727,8 +739,8 @@ struct ProfileSetupView: View {
                     // Label LEFT, field RIGHT rows. Units ride in
                     // pills beside the fields; no field relies on a
                     // placeholder that disappears while typing.
-                    VStack(alignment: .leading, spacing: 4) {
-                        HStack(spacing: 7) {
+                    VStack(alignment: .leading, spacing: PlatonLayout.space4) {
+                        HStack(spacing: PlatonLayout.space7) {
                             Text("Age")
                                 .platonFont(PlatonType.body, weight: .semibold)
                             Spacer()
@@ -744,8 +756,8 @@ struct ProfileSetupView: View {
 
                     Divider()
 
-                    VStack(alignment: .leading, spacing: 4) {
-                        HStack(spacing: 6) {
+                    VStack(alignment: .leading, spacing: PlatonLayout.space4) {
+                        HStack(spacing: PlatonLayout.space6) {
                             Text("Height")
                                 .platonFont(PlatonType.body, weight: .semibold)
                             Spacer()
@@ -776,8 +788,8 @@ struct ProfileSetupView: View {
                     // read-only: weight changes only by logging
                     // weigh-ins, never by typing here.
                     if isFirstRun {
-                        VStack(alignment: .leading, spacing: 4) {
-                            HStack(spacing: 7) {
+                        VStack(alignment: .leading, spacing: PlatonLayout.space4) {
+                            HStack(spacing: PlatonLayout.space7) {
                                 Text("Current weight")
                                     .platonFont(PlatonType.body, weight: .semibold)
                                 Spacer()
@@ -791,7 +803,7 @@ struct ProfileSetupView: View {
                             }
                         }
                     } else {
-                        HStack(spacing: 7) {
+                        HStack(spacing: PlatonLayout.space7) {
                             // Patch 481 (mockup 6A): this is
                             // the 7-day trend, not today's
                             // scale weight — label it so.

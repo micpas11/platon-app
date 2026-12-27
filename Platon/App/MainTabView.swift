@@ -817,9 +817,9 @@ private struct ReturnToWorkoutBar: View {
         // is too tiny now, lol the actual pill. we fixed
         // the issue with the card") — size restored, the
         // card fix (428) stays.
-        HStack(spacing: 2) {
+        HStack(spacing: PlatonLayout.space2) {
             Button(action: onReturn) {
-                HStack(spacing: 8) {
+                HStack(spacing: PlatonLayout.space8) {
                     Image(systemName: "play.fill")
                         .platonFont(PlatonType.sub, weight: .semibold)
                     Text("Return to workout")
@@ -852,9 +852,9 @@ private struct ReturnToWorkoutBar: View {
             .accessibilityLabel("Discard in-progress workout")
         }
         .foregroundStyle(PlatonColor.buttonInk)
-        .padding(.leading, 14)
-        .padding(.trailing, 2)
-        .padding(.vertical, 2)
+        .padding(.leading, PlatonLayout.space14)
+        .padding(.trailing, PlatonLayout.space2)
+        .padding(.vertical, PlatonLayout.space2)
         .background(PlatonColor.volt, in: Capsule())
         .overlay(alignment: .bottom) {
             // Exercise-progress fill (reference progressWidth).
@@ -865,8 +865,8 @@ private struct ReturnToWorkoutBar: View {
                         .frame(width: geo.size.width * CGFloat(info.doneExercises) / CGFloat(info.totalExercises), height: 3)
                 }
                 .frame(height: 3)
-                .padding(.horizontal, 14)
-                .padding(.bottom, 2)
+                .padding(.horizontal, PlatonLayout.space14)
+                .padding(.bottom, PlatonLayout.space2)
             }
         }
         // Patch 428: no horizontal margin padding and a
@@ -945,7 +945,7 @@ private struct PlatonFloatingTabBar: View {
                 tabButton(item, isDark: isDark)
             }
         }
-        .padding(6)
+        .padding(PlatonLayout.space6)
         // One rounded-rect background + one border + one shadow:
         // the translucent tabbar-bg tint over a backdrop-blur
         // material (SwiftUI has no blur(28px) saturate(1.8)
@@ -978,7 +978,7 @@ private struct PlatonFloatingTabBar: View {
         // `radiusL` corner radius so it spans the straight top
         // edge.
         .overlay(alignment: .top) {
-            RoundedRectangle(cornerRadius: 1, style: .continuous)
+            RoundedRectangle(cornerRadius: PlatonLayout.radius1, style: .continuous)
                 .fill(Color.white.opacity(0.18))
                 .frame(height: 1)
                 .padding(.horizontal, PlatonLayout.radiusL)
@@ -996,6 +996,11 @@ private struct PlatonFloatingTabBar: View {
         // Value-scoped to this bar, so nothing outside it
         // animates. Reduce Motion cuts.
         .animation(PlatonMotion.spring(reduceMotion: reduceMotion), value: selection)
+        // Patch 566 (Apple-feel #13): changing tab ticks
+        // like a selection change (the segment rule);
+        // re-tapping the selected tab changes nothing and
+        // stays silent.
+        .sensoryFeedback(.selection, trigger: selection)
     }
 
     private func tabButton(_ item: TabItem, isDark: Bool) -> some View {
@@ -1023,7 +1028,7 @@ private struct PlatonFloatingTabBar: View {
                 withTransaction(transaction) { selection = item.tag }
             }
         } label: {
-            VStack(spacing: 2) {
+            VStack(spacing: PlatonLayout.space2) {
                 tabIcon(item.icon, color: color)
                 Text(item.label)
                     // Patch 206 (W7-31): caption (11) with
@@ -1044,9 +1049,9 @@ private struct PlatonFloatingTabBar: View {
             }
             .foregroundStyle(color)
             .frame(maxWidth: .infinity, minHeight: 44)
-            .padding(.top, 5)
-            .padding(.horizontal, 2)
-            .padding(.bottom, 4)
+            .padding(.top, PlatonLayout.space5)
+            .padding(.horizontal, PlatonLayout.space2)
+            .padding(.bottom, PlatonLayout.space4)
             // Patch 206 (F219): the active pill is pill-shaped,
             // so it is a Capsule — the old radius-20 literal
             // had no token and squared the pill's ends.

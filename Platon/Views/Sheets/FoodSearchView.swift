@@ -678,7 +678,7 @@ struct FoodSearchView: View {
     /// every match is never stranded out of reach.
     private var searchResultsHeader: some View {
         HStack(spacing: PlatonLayout.gapRow) {
-            VStack(alignment: .leading, spacing: 2) {
+            VStack(alignment: .leading, spacing: PlatonLayout.space2) {
                 Text("Search results")
                     .platonFont(PlatonType.body, weight: .bold)
                     .tracking(PlatonType.trackingSection)
@@ -729,7 +729,7 @@ struct FoodSearchView: View {
     /// time this shows (or failed silently offline), so the
     /// guidance never promises another lookup.
     private var searchEmptyGuidance: some View {
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: PlatonLayout.space6) {
             Text("Check the spelling, or try fewer words.")
             Text("You can also scan the barcode with the Scan tile above.")
             Text("Still can't find it? Add it as a custom food below.")
@@ -1709,7 +1709,7 @@ struct FoodSearchView: View {
                         }
                         .platonPrimary()
                         .padding(.horizontal, PlatonLayout.margin)
-                        .padding(.bottom, 12)
+                        .padding(.bottom, PlatonLayout.space12)
                     }
                 }
                 .padding(PlatonLayout.margin)
@@ -1816,10 +1816,10 @@ struct FoodSearchView: View {
                         VStack(alignment: .leading, spacing: 0) {
                             Text("This saved meal has no foods in it, so nothing was logged.")
                                 .platonFont(PlatonType.body)
-                                .padding(.top, 8)
+                                .padding(.top, PlatonLayout.space8)
                             Button("OK") { showEmptyMealAlert = false }
                                 .platonPopStart()
-                                .padding(.top, 11)
+                                .padding(.top, PlatonLayout.space11)
                         }
                     }
                 }
@@ -1902,9 +1902,9 @@ struct FoodSearchView: View {
                         Text(option.label)
                             .platonFont(PlatonType.body, weight: .semibold)
                             .foregroundStyle(isActive ? PlatonColor.text : PlatonColor.muted)
-                            .padding(.top, 10)
-                            .padding(.horizontal, 4)
-                            .padding(.bottom, 12)
+                            .padding(.top, PlatonLayout.space10)
+                            .padding(.horizontal, PlatonLayout.space4)
+                            .padding(.bottom, PlatonLayout.space12)
                         Rectangle()
                             .fill(isActive ? PlatonColor.accent : Color.clear)
                             .frame(height: 2.5)
@@ -2222,7 +2222,7 @@ struct FoodSearchView: View {
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: PlatonLayout.gapRow) {
                     ForEach(queuedItems) { queued in
-                        HStack(spacing: 6) {
+                        HStack(spacing: PlatonLayout.space6) {
                             Text(queued.item.name)
                                 .platonFont(PlatonType.sub, weight: .semibold)
                                 .foregroundStyle(PlatonColor.accent)
@@ -2243,7 +2243,7 @@ struct FoodSearchView: View {
                             .accessibilityLabel("Remove \(queued.item.name) from selection")
                         }
                         .padding(.horizontal, PlatonLayout.margin)
-                        .padding(.vertical, 8)
+                        .padding(.vertical, PlatonLayout.space8)
                         .background(PlatonColor.surfaceSecondary)
                         .clipShape(Capsule())
                         .id(queued.id)
@@ -2484,7 +2484,7 @@ struct FoodSearchView: View {
                                 pushDestination(.addMeal(meal.persistentModelID))
                             } label: {
                                 HStack(spacing: PlatonLayout.gap) {
-                                    VStack(alignment: .leading, spacing: 1) {
+                                    VStack(alignment: .leading, spacing: PlatonLayout.space1) {
                                         Text(meal.name)
                                             .platonFont(PlatonType.body, weight: .semibold)
                                             .foregroundStyle(PlatonColor.text)
@@ -2499,7 +2499,7 @@ struct FoodSearchView: View {
                                     // Cal over protein, like the
                                     // reference Meals list and the
                                     // saved-meals manage page.
-                                    VStack(alignment: .trailing, spacing: 1) {
+                                    VStack(alignment: .trailing, spacing: PlatonLayout.space1) {
                                         Text("\(meal.snapshotEntries.reduce(0) { $0 + $1.calories }.macroWholeNumber) Cal")
                                             .platonFont(PlatonType.sub, weight: .semibold)
                                             .foregroundStyle(PlatonColor.text)
@@ -2567,7 +2567,7 @@ struct FoodSearchView: View {
             pushDestination(.addRecipe(recipe.persistentModelID))
         } label: {
             HStack(spacing: PlatonLayout.gap) {
-                VStack(alignment: .leading, spacing: 1) {
+                VStack(alignment: .leading, spacing: PlatonLayout.space1) {
                     Text(recipe.name)
                         .platonFont(PlatonType.body, weight: .semibold)
                         .foregroundStyle(PlatonColor.text)
@@ -2578,7 +2578,7 @@ struct FoodSearchView: View {
                         .lineLimit(1)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
-                VStack(alignment: .trailing, spacing: 1) {
+                VStack(alignment: .trailing, spacing: PlatonLayout.space1) {
                     Text("\(perServingCalories.macroWholeNumber) Cal")
                         .platonFont(PlatonType.sub, weight: .semibold)
                         .foregroundStyle(PlatonColor.text)
@@ -2986,8 +2986,8 @@ private struct SearchResultRow: View {
                 // `.foodmain`: text-to-meta gap 10 (source
                 // L775–778); the outer HStack keeps the
                 // `.foodrow` gap of 8.
-                HStack(spacing: 10) {
-                    VStack(alignment: .leading, spacing: 2) {
+                HStack(spacing: PlatonLayout.space10) {
+                    VStack(alignment: .leading, spacing: PlatonLayout.space2) {
                         Text(item.name)
                             .platonFont(PlatonType.body, weight: .semibold)
                             .foregroundStyle(PlatonColor.text)
@@ -3000,7 +3000,7 @@ private struct SearchResultRow: View {
                         }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    VStack(alignment: .trailing, spacing: 1) {
+                    VStack(alignment: .trailing, spacing: PlatonLayout.space1) {
                         Text("\(shownCalories.macroWholeNumber) Cal • \(shownProtein.macroWholeNumber) P")
                             .platonFont(PlatonType.sub, weight: .semibold)
                             .monospacedDigit()
@@ -3015,7 +3015,7 @@ private struct SearchResultRow: View {
                 // Patch 120 (N-23): 7pt vertical padding inside
                 // the row's 11px outer padding (reference
                 // `.foodmain`).
-                .padding(.vertical, 7)
+                .padding(.vertical, PlatonLayout.space7)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain) // Patch 544: scrolling rows never dim (527 precedent)
@@ -3063,10 +3063,10 @@ private struct SearchResultRow: View {
                     .accessibilityHidden(true)
             }
         }
-        .padding(.top, 11)
+        .padding(.top, PlatonLayout.space11)
         .padding(.trailing, PlatonLayout.margin)
-        .padding(.bottom, 11)
-        .padding(.leading, 8)
+        .padding(.bottom, PlatonLayout.space11)
+        .padding(.leading, PlatonLayout.space8)
         // Patch 99.9: the background shape alone carries the
         // card — the old `.background(color).clipShape(...)`
         // clipped the WHOLE row, slicing the star badge that
@@ -3095,15 +3095,15 @@ private struct SearchTile: View {
         // icon stands in for the reference 22x22 stroke-2 SVG
         // glyphs — device-only.
         Button(action: action) {
-            VStack(spacing: 7) {
+            VStack(spacing: PlatonLayout.space7) {
                 Image(systemName: systemImage).platonFont(PlatonLayout.tileLargeGlyph, maxScale: 1.3)
                 Text(title).platonFont(PlatonType.footnote, weight: .semibold)
             }
             .frame(maxWidth: .infinity)
             .foregroundStyle(PlatonColor.accent)
-            .padding(.top, 13)
-            .padding(.horizontal, 4)
-            .padding(.bottom, 11)
+            .padding(.top, PlatonLayout.space13)
+            .padding(.horizontal, PlatonLayout.space4)
+            .padding(.bottom, PlatonLayout.space11)
             .frame(minHeight: 44)
             .background(PlatonColor.surface)
             .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusMD, style: .continuous))
@@ -3202,7 +3202,7 @@ private struct ItemLogSummaryView: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 if !unmatchedItems.isEmpty {
-                    VStack(alignment: .leading, spacing: 4) {
+                    VStack(alignment: .leading, spacing: PlatonLayout.space4) {
                         Text("Couldn't match")
                             .platonFont(PlatonType.body, weight: .bold)
                             .foregroundStyle(PlatonColor.text)
@@ -3231,7 +3231,7 @@ private struct ItemLogSummaryView: View {
                 Button {
                     dismiss()
                 } label: {
-                    HStack(spacing: 7) {
+                    HStack(spacing: PlatonLayout.space7) {
                         Image(systemName: "pencil")
                             .platonFont(PlatonType.body, weight: .semibold)
                         Text("Add foods")
@@ -3259,7 +3259,7 @@ private struct ItemLogSummaryView: View {
                             Button(meal.label) { selectedMeal = meal }
                         }
                     } label: {
-                        HStack(spacing: 7) {
+                        HStack(spacing: PlatonLayout.space7) {
                             Text(selectedMeal.label)
                                 .platonFont(PlatonType.body, weight: .semibold)
                                 .foregroundStyle(PlatonColor.accent)
@@ -3269,7 +3269,7 @@ private struct ItemLogSummaryView: View {
                                 .opacity(0.75)
                         }
                         .padding(.horizontal, PlatonLayout.pillPadH)
-                        .padding(.vertical, 10)
+                        .padding(.vertical, PlatonLayout.space10)
                         .background(PlatonColor.surfaceSecondary)
                         .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusXS, style: .continuous))
                     }
@@ -3285,7 +3285,7 @@ private struct ItemLogSummaryView: View {
                 .disabled(!allConvert)
             }
             .padding(.horizontal, PlatonLayout.margin)
-            .padding(.bottom, 12)
+            .padding(.bottom, PlatonLayout.space12)
         }
         // Patch 453: portion fields use the numeric pad (no
         // Return key) and this page had no Done pill at all —
@@ -3300,10 +3300,10 @@ private struct ItemLogSummaryView: View {
     /// chip, rescaling the meta + totals live).
     private func summaryBlock(queued: Binding<QueuedFood>) -> some View {
         let item = queued.wrappedValue.item
-        return VStack(alignment: .leading, spacing: 10) {
+        return VStack(alignment: .leading, spacing: PlatonLayout.space10) {
             HStack(spacing: PlatonLayout.gap) {
                 MealItemTile(name: item.name)
-                VStack(alignment: .leading, spacing: 2) {
+                VStack(alignment: .leading, spacing: PlatonLayout.space2) {
                     Text(item.name)
                         .platonFont(PlatonType.body, weight: .semibold)
                         .foregroundStyle(PlatonColor.text)
@@ -3316,7 +3316,7 @@ private struct ItemLogSummaryView: View {
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
-                VStack(alignment: .trailing, spacing: 1) {
+                VStack(alignment: .trailing, spacing: PlatonLayout.space1) {
                     if let calories = queued.wrappedValue.scaledCalories,
                        let protein = queued.wrappedValue.scaledProtein {
                         Text("\(cappedInt(calories)) Cal • \(cappedInt(protein)) P")
@@ -3439,7 +3439,7 @@ private struct AddSavedMealView: View {
                             Button(meal.label) { targetMeal = meal }
                         }
                     } label: {
-                        HStack(spacing: 7) {
+                        HStack(spacing: PlatonLayout.space7) {
                             Text(targetMeal.label)
                                 .platonFont(PlatonType.body, weight: .semibold)
                                 .foregroundStyle(PlatonColor.accent)
@@ -3449,7 +3449,7 @@ private struct AddSavedMealView: View {
                                 .opacity(0.75)
                         }
                         .padding(.horizontal, PlatonLayout.pillPadH)
-                        .padding(.vertical, 10)
+                        .padding(.vertical, PlatonLayout.space10)
                         .background(PlatonColor.surfaceSecondary)
                         .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusXS, style: .continuous))
                     }
@@ -3465,7 +3465,7 @@ private struct AddSavedMealView: View {
                 ForEach(savedMeal.snapshotEntries) { item in
                     HStack(spacing: PlatonLayout.gap) {
                         MealItemTile(name: item.name)
-                        VStack(alignment: .leading, spacing: 1) {
+                        VStack(alignment: .leading, spacing: PlatonLayout.space1) {
                             Text(item.name)
                                 .platonFont(PlatonType.body, weight: .semibold)
                                 .foregroundStyle(PlatonColor.text)
@@ -3478,7 +3478,7 @@ private struct AddSavedMealView: View {
                             }
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
-                        VStack(alignment: .trailing, spacing: 1) {
+                        VStack(alignment: .trailing, spacing: PlatonLayout.space1) {
                             Text("\(cappedInt(item.calories)) Cal")
                                 .platonFont(PlatonType.sub, weight: .semibold)
                                 .monospacedDigit()
@@ -3503,22 +3503,31 @@ private struct AddSavedMealView: View {
             // Patch 469 (user, Dec 22, 2026): trash beside
             // the pencil — there was no way to delete a meal
             // from here (only the buried manage page).
-            HStack(spacing: 2) {
+            HStack(spacing: PlatonLayout.space2) {
+                // Patch 566 (Apple-feel #15): trash and edit
+                // answer on 44pt targets; negative padding
+                // keeps their layout slots (and the title's
+                // centring) exactly as the 31.5pt frames had
+                // them.
                 Button { showingDeleteConfirmation = true } label: {
                     Image(systemName: "trash")
                         .platonFont(PlatonLayout.glyphIconButton, weight: .semibold, maxScale: 1.3)
                         .foregroundStyle(PlatonColor.danger)
-                        .frame(width: PlatonLayout.iconButtonSize, height: PlatonLayout.iconButtonSize)
+                        .frame(width: PlatonLayout.hitTarget, height: PlatonLayout.hitTarget)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(PlatonPressOpacityStyle())
+                .padding(.horizontal, -(PlatonLayout.hitTarget - PlatonLayout.iconButtonSize) / 2)
                 .accessibilityLabel("Delete \(savedMeal.name)")
                 Button(action: onEdit) {
                     Image(systemName: "pencil")
                         .platonFont(PlatonLayout.glyphIconButton, weight: .semibold, maxScale: 1.3)
                         .foregroundStyle(PlatonColor.muted)
-                        .frame(width: PlatonLayout.iconButtonSize, height: PlatonLayout.iconButtonSize)
+                        .frame(width: PlatonLayout.hitTarget, height: PlatonLayout.hitTarget)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(PlatonPressOpacityStyle())
+                .padding(.horizontal, -(PlatonLayout.hitTarget - PlatonLayout.iconButtonSize) / 2)
                 .accessibilityLabel("Edit \(savedMeal.name)")
             }
         }
@@ -3538,7 +3547,7 @@ private struct AddSavedMealView: View {
             }
             .platonPrimary()
             .padding(.horizontal, PlatonLayout.margin)
-            .padding(.bottom, 12)
+            .padding(.bottom, PlatonLayout.space12)
         }
     }
 }
@@ -4180,7 +4189,7 @@ struct CustomFoodPage: View {
         // Patch 91.7 ban stands.
         .keyboardFloating(isKeyboardUp: $isCustomFoodKeyboardUp) { lift in
             if isCustomFoodKeyboardUp {
-                HStack(alignment: .bottom, spacing: 10) {
+                HStack(alignment: .bottom, spacing: PlatonLayout.space10) {
                     floatingCustomFoodButton
                     customFoodDonePill
                 }

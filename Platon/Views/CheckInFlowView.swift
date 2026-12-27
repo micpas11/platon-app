@@ -818,10 +818,10 @@ struct CheckInFlowView: View {
                         Text("Your new target can't be priced without a weight trend — log weigh-ins on at least 3 days in the last week, then check in again. Nothing was changed and this check-in stays due.")
                             .platonFont(PlatonType.body)
                             .lineSpacing(PlatonType.body * 0.55)
-                            .padding(.top, 8)
+                            .padding(.top, PlatonLayout.space8)
                         Button("OK") { showMissingTrendWeight = false }
                             .platonPopStart()
-                            .padding(.top, 11)
+                            .padding(.top, PlatonLayout.space11)
                     }
                 }
             } else if showSaveFailed {
@@ -837,10 +837,10 @@ struct CheckInFlowView: View {
                         Text(confidenceInfoText)
                             .platonFont(PlatonType.body)
                             .lineSpacing(PlatonType.body * 0.55)
-                            .padding(.top, 8)
+                            .padding(.top, PlatonLayout.space8)
                         Button("OK") { showConfidenceInfo = false }
                             .platonPopStart()
-                            .padding(.top, 11)
+                            .padding(.top, PlatonLayout.space11)
                     }
                 }
             }
@@ -1043,7 +1043,7 @@ struct CheckInFlowView: View {
                     .disabled(profile == nil)
             }
             .padding(.horizontal, PlatonLayout.margin)
-            .padding(.bottom, 12)
+            .padding(.bottom, PlatonLayout.space12)
         }
         .platonSheetTopChrome(title: "Weekly check-in", onBack: { step = .summary }) { EmptyView() }
     }
@@ -1088,7 +1088,7 @@ struct CheckInFlowView: View {
                             .lineSpacing(14 * 0.5)
                             .foregroundStyle(PlatonColor.text)
                     }
-                    HStack(spacing: 6) {
+                    HStack(spacing: PlatonLayout.space6) {
                         PlatonChip(text: confidencePillText, color: confidencePillColor)
                         Button {
                             showConfidenceInfo = true
@@ -1178,7 +1178,7 @@ struct CheckInFlowView: View {
         case .adjustment:
             let delta = appliedDelta
             if delta < 0 {
-                HStack(spacing: 6) {
+                HStack(spacing: PlatonLayout.space6) {
                     Image(systemName: "arrowtriangle.down.fill")
                         .platonFont(PlatonType.caption)
                     Text("\(-delta) Cal less than current")
@@ -1186,7 +1186,7 @@ struct CheckInFlowView: View {
                 }
                 .foregroundStyle(PlatonColor.danger)
             } else if delta > 0 {
-                HStack(spacing: 6) {
+                HStack(spacing: PlatonLayout.space6) {
                     Image(systemName: "arrowtriangle.up.fill")
                         .platonFont(PlatonType.caption)
                     Text("\(delta) Cal more than current")
@@ -1195,7 +1195,7 @@ struct CheckInFlowView: View {
                 .foregroundStyle(PlatonColor.volt)
             }
         case .keep:
-            HStack(spacing: 6) {
+            HStack(spacing: PlatonLayout.space6) {
                 Image(systemName: "checkmark.circle.fill")
                     .platonFont(PlatonType.sub, weight: .semibold)
                 Text(transitionStep != nil ? "Holding here — no step this week." : guidance == .adherenceHold ? "Keep your target — focus on hitting it this week." : "On pace — no change suggested.")
@@ -1546,7 +1546,7 @@ private struct CheckInSummaryCard: View {
                                 .platonFont(PlatonLayout.tileStandardGlyph, maxScale: 1.3)
                                 .foregroundStyle(PlatonColor.accent)
                         }
-                        VStack(alignment: .leading, spacing: 2) {
+                        VStack(alignment: .leading, spacing: PlatonLayout.space2) {
                             Text(label)
                                 .platonFont(PlatonType.footnote, weight: .semibold)
                                 .foregroundStyle(PlatonColor.muted)
@@ -1560,8 +1560,8 @@ private struct CheckInSummaryCard: View {
                                 .platonFont(PlatonType.footnote, weight: .bold)
                                 .monospacedDigit()
                                 .foregroundStyle(PlatonColor.accent)
-                                .padding(.horizontal, 7)
-                                .padding(.vertical, 3)
+                                .padding(.horizontal, PlatonLayout.space7)
+                                .padding(.vertical, PlatonLayout.space3)
                                 .background(PlatonColor.linkSoft)
                                 .clipShape(Capsule())
                                 .accessibilityLabel(countBadge)
@@ -1582,7 +1582,7 @@ private struct CheckInSummaryCard: View {
                     Rectangle()
                         .fill(PlatonColor.line)
                         .frame(height: 1)
-                        .padding(.top, 12)
+                        .padding(.top, PlatonLayout.space12)
                     Text(explainerHeading)
                         .platonEyebrow()
                         .padding(.top, PlatonLayout.gap)
@@ -1590,7 +1590,7 @@ private struct CheckInSummaryCard: View {
                         .platonFont(PlatonType.sub, weight: .medium)
                         .lineSpacing(14 * 0.5)
                         .foregroundStyle(PlatonColor.muted)
-                        .padding(.top, 4)
+                        .padding(.top, PlatonLayout.space4)
                     }
                     .transition(.identity) // Patch 364: no cross-fade ghost
                 }
@@ -1638,21 +1638,21 @@ private struct CheckInManualTargetsSheet: View {
                             Text("Your nutrition override edits have not been saved.")
                                 .platonFont(PlatonType.body)
                                 .lineSpacing(PlatonType.body * 0.55)
-                                .padding(.top, 8)
+                                .padding(.top, PlatonLayout.space8)
                             Button("Discard changes") {
                                 showDiscardAlert = false
                                 dirty = false
                                 dismiss()
                             }
                             .platonDanger()
-                            .padding(.top, 11)
+                            .padding(.top, PlatonLayout.space11)
                             Button("Keep editing") { showDiscardAlert = false }
                                 .platonFont(PlatonType.sub, weight: .semibold)
                                 .foregroundStyle(PlatonColor.text)
                                 .padding(PlatonLayout.dialogButtonPad)
                                 .frame(maxWidth: .infinity, minHeight: 44)
                                 .overlay(RoundedRectangle(cornerRadius: PlatonLayout.radiusM, style: .continuous).stroke(PlatonColor.line, lineWidth: 1))
-                                .padding(.top, 11)
+                                .padding(.top, PlatonLayout.space11)
                         }
                     }
                 }

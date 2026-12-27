@@ -673,6 +673,7 @@ struct WorkoutPreviewView: View {
             } else {
                 unresolvedSheet("That exercise is no longer in this workout or your library, so there is nothing to swap.") { swapPlanIndex = nil }
                     .presentationDetents([.fraction(0.8)])
+                    .presentationDragIndicator(.visible) // Patch 566 (#14): partial detent shows the grabber
             }
         }
         .platonInstantTransition(value: swapPlanBinding.wrappedValue) // Patch 324
@@ -706,6 +707,7 @@ struct WorkoutPreviewView: View {
             } else {
                 unresolvedSheet("That recorded exercise is no longer in this workout or your library, so there is nothing to swap.") { swapSessionIndex = nil }
                     .presentationDetents([.fraction(0.8)])
+                    .presentationDragIndicator(.visible) // Patch 566 (#14): partial detent shows the grabber
             }
         }
         .platonInstantTransition(value: swapSessionBinding.wrappedValue) // Patch 324
@@ -729,9 +731,11 @@ struct WorkoutPreviewView: View {
                 // Patch 100: taller sheet, matching the
                 // exercise-browser sheets.
                 .presentationDetents([.fraction(0.8)])
+                .presentationDragIndicator(.visible) // Patch 566 (#14): partial detent shows the grabber
             } else {
                 unresolvedSheet("That exercise is no longer in this workout's plan, so its sets can't be edited here.") { editPlanIndex = nil }
                     .presentationDetents([.fraction(0.8)])
+                    .presentationDragIndicator(.visible) // Patch 566 (#14): partial detent shows the grabber
             }
         }
         .platonInstantTransition(value: editPlanBinding.wrappedValue) // Patch 324
@@ -750,6 +754,7 @@ struct WorkoutPreviewView: View {
             } else {
                 unresolvedSheet("That exercise is no longer in this workout's plan, so it can't be grouped.") { supersetSourcePlan = nil }
                     .presentationDetents([.fraction(0.8)])
+                    .presentationDragIndicator(.visible) // Patch 566 (#14): partial detent shows the grabber
             }
         }
         .platonInstantTransition(value: supersetSourcePlan?.id) // Patch 332: item identity
@@ -776,9 +781,11 @@ struct WorkoutPreviewView: View {
                 // Patch 100: taller sheet, matching the
                 // exercise-browser sheets.
                 .presentationDetents([.fraction(0.8)])
+                .presentationDragIndicator(.visible) // Patch 566 (#14): partial detent shows the grabber
             } else {
                 unresolvedSheet("That recorded exercise is no longer in this workout, so its sets can't be edited here.") { editSessionIndex = nil }
                     .presentationDetents([.fraction(0.8)])
+                    .presentationDragIndicator(.visible) // Patch 566 (#14): partial detent shows the grabber
             }
         }
         .platonInstantTransition(value: editSessionBinding.wrappedValue) // Patch 324
@@ -795,6 +802,7 @@ struct WorkoutPreviewView: View {
             } else {
                 unresolvedSheet("That recorded exercise is no longer in this workout, so it can't be grouped.") { supersetSourceSession = nil }
                     .presentationDetents([.fraction(0.8)])
+                    .presentationDragIndicator(.visible) // Patch 566 (#14): partial detent shows the grabber
             }
         }
         .platonInstantTransition(value: supersetSourceSession?.id) // Patch 332: item identity
@@ -818,10 +826,10 @@ struct WorkoutPreviewView: View {
                         Text("This exercise is no longer in your library, so its form guide can't open. The recorded workout is untouched.")
                             .platonFont(PlatonType.body)
                             .lineSpacing(16 * 0.55)
-                            .padding(.top, 8)
+                            .padding(.top, PlatonLayout.space8)
                         Button("OK") { showMissingEntry = false }
                             .platonPopStart()
-                            .padding(.top, 11)
+                            .padding(.top, PlatonLayout.space11)
                     }
                 }
             }
@@ -837,20 +845,20 @@ struct WorkoutPreviewView: View {
                         Text("The exercise and all its sets will be removed from your plan for this workout going forward. A finished workout you already recorded stays in your history.")
                             .platonFont(PlatonType.body)
                             .lineSpacing(16 * 0.55)
-                            .padding(.top, 8)
+                            .padding(.top, PlatonLayout.space8)
                         Button("Remove") {
                             onRemovePlanExercise?(planIndex)
                             removePlanIndex = nil
                         }
                         .platonDanger()
-                        .padding(.top, 11)
+                        .padding(.top, PlatonLayout.space11)
                         Button("Cancel") { removePlanIndex = nil }
                             .platonFont(PlatonType.sub, weight: .semibold)
                             .foregroundStyle(PlatonColor.text)
                             .padding(PlatonLayout.dialogButtonPad)
                             .frame(maxWidth: .infinity, minHeight: 44)
                             .overlay(RoundedRectangle(cornerRadius: PlatonLayout.radiusM, style: .continuous).stroke(PlatonColor.line, lineWidth: 1))
-                            .padding(.top, 11)
+                            .padding(.top, PlatonLayout.space11)
                     }
                 }
             } else if let sessionIndex = removeSessionIndex {
@@ -859,7 +867,7 @@ struct WorkoutPreviewView: View {
                         Text("The recorded exercise and all its sets will be removed from this finished workout.")
                             .platonFont(PlatonType.body)
                             .lineSpacing(16 * 0.55)
-                            .padding(.top, 8)
+                            .padding(.top, PlatonLayout.space8)
                         Button("Remove") {
                             if onRemoveSessionExercise != nil {
                                 tombstoneSessionExercise(at: sessionIndex)
@@ -868,14 +876,14 @@ struct WorkoutPreviewView: View {
                             removeSessionIndex = nil
                         }
                         .platonDanger()
-                        .padding(.top, 11)
+                        .padding(.top, PlatonLayout.space11)
                         Button("Cancel") { removeSessionIndex = nil }
                             .platonFont(PlatonType.sub, weight: .semibold)
                             .foregroundStyle(PlatonColor.text)
                             .padding(PlatonLayout.dialogButtonPad)
                             .frame(maxWidth: .infinity, minHeight: 44)
                             .overlay(RoundedRectangle(cornerRadius: PlatonLayout.radiusM, style: .continuous).stroke(PlatonColor.line, lineWidth: 1))
-                            .padding(.top, 11)
+                            .padding(.top, PlatonLayout.space11)
                     }
                 }
             }
@@ -892,7 +900,7 @@ struct WorkoutPreviewView: View {
                 Spacer()
             }
             .padding(.horizontal, PlatonLayout.margin)
-            .padding(.top, 15)
+            .padding(.top, PlatonLayout.space15)
         }
     }
 
@@ -910,7 +918,7 @@ struct WorkoutPreviewView: View {
     /// header: v.126 draws none (the screenshot's hairline
     /// loses — flagged).
     private var headerView: some View {
-        HStack(alignment: .top, spacing: 10) {
+        HStack(alignment: .top, spacing: PlatonLayout.space10) {
             Button(action: { dismiss() }) {
                 Image(systemName: "arrow.left")
                     .platonFont(PlatonLayout.glyphIconButton, weight: .semibold, maxScale: 1.3)
@@ -929,11 +937,11 @@ struct WorkoutPreviewView: View {
             }
             .buttonStyle(PlatonPressOpacityStyle())
             .accessibilityLabel("Back to schedule")
-            VStack(alignment: .leading, spacing: 2) {
+            VStack(alignment: .leading, spacing: PlatonLayout.space2) {
                 Text(eyebrowText)
                     .platonFont(PlatonType.sub, weight: .medium)
                     .foregroundStyle(PlatonColor.muted)
-                HStack(alignment: .center, spacing: 6) {
+                HStack(alignment: .center, spacing: PlatonLayout.space6) {
                     Text(displayName)
                         .platonFont(PlatonType.title, weight: .bold)
                         .tracking(PlatonType.trackingPageTitle)
@@ -952,7 +960,7 @@ struct WorkoutPreviewView: View {
                     .accessibilityLabel("Edit workout")
                 }
             }
-            .padding(.top, 2)
+            .padding(.top, PlatonLayout.space2)
             .frame(maxWidth: .infinity, alignment: .leading)
             Button(action: onOpenLibrary) {
                 Image(systemName: "bolt.fill")
@@ -987,7 +995,7 @@ struct WorkoutPreviewView: View {
     /// affordance is OMITTED: no v.126 counterpart and no
     /// per-workout history destination exists — flagged.
     private var countRow: some View {
-        HStack(spacing: 10) {
+        HStack(spacing: PlatonLayout.space10) {
             Text(countText)
                 .platonFont(PlatonType.title3, weight: .bold)
                 .tracking(PlatonType.trackingCardTitle)
@@ -1019,7 +1027,7 @@ struct WorkoutPreviewView: View {
             compact: true,
             showsIcon: false
         )
-        .padding(.top, 13)
+        .padding(.top, PlatonLayout.space13)
     }
 
     // MARK: - Exercise rows (`.exrow`)
@@ -1084,9 +1092,9 @@ struct WorkoutPreviewView: View {
             } label: {
                 HStack(spacing: PlatonLayout.gap) {
                     ExerciseThumbnailView(exerciseId: row.exerciseId, size: 55)
-                    VStack(alignment: .leading, spacing: 2) {
+                    VStack(alignment: .leading, spacing: PlatonLayout.space2) {
                         if isSupersetFirst {
-                            HStack(spacing: 3) {
+                            HStack(spacing: PlatonLayout.space3) {
                                 Text("\(groupSets) \(groupSets == 1 ? "SET" : "SETS") • SUPERSET")
                                     .platonFont(PlatonType.sub, weight: .semibold)
                                     .tracking(PlatonType.trackingCaption)
@@ -1301,17 +1309,17 @@ struct WorkoutPreviewView: View {
                     .platonFont(PlatonType.title2, weight: .bold)
                     .tracking(PlatonType.trackingValue)
                     .foregroundStyle(PlatonColor.text)
-                    .padding(.top, 15)
+                    .padding(.top, PlatonLayout.space15)
                 Text(warmupPlan.subtitle)
                     .platonFont(PlatonType.body, weight: .medium)
                     .foregroundStyle(PlatonColor.muted)
-                    .padding(.top, 4)
+                    .padding(.top, PlatonLayout.space4)
                 VStack(spacing: 0) {
                     ForEach(Array(warmupPlan.rows.enumerated()), id: \.offset) { index, row in
                         if index > 0 {
                             Rectangle().fill(PlatonColor.line).frame(height: 1)
                         }
-                        HStack(spacing: 11) {
+                        HStack(spacing: PlatonLayout.space11) {
                             Text(row.0)
                                 .platonFont(PlatonType.body, weight: .medium)
                                 .foregroundStyle(PlatonColor.muted)
@@ -1325,7 +1333,7 @@ struct WorkoutPreviewView: View {
                         .padding(.vertical, PlatonLayout.gap)
                     }
                 }
-                .padding(.top, 11)
+                .padding(.top, PlatonLayout.space11)
                 Spacer()
             }
             .padding(.horizontal, PlatonLayout.margin)
@@ -1423,7 +1431,7 @@ private struct EditPlanSetsSheet: View {
                             ExerciseThumbnailView(exerciseId: exerciseId, size: 55)
                         }
                         .frame(width: 55, height: 55)
-                        VStack(alignment: .leading, spacing: 2) {
+                        VStack(alignment: .leading, spacing: PlatonLayout.space2) {
                             Text(exerciseName)
                                 .platonFont(PlatonType.body, weight: .semibold)
                                 .tracking(PlatonType.trackingRow)
@@ -1438,7 +1446,7 @@ private struct EditPlanSetsSheet: View {
                     }
                     Stepper("Sets: \(sets)", value: $sets, in: 1...8)
                         .platonFont(PlatonType.body, weight: .semibold)
-                    VStack(spacing: 4) {
+                    VStack(spacing: PlatonLayout.space4) {
                         Stepper("From: \(repLower)", value: Binding(
                             get: { repLower },
                             set: { repLower = min($0, repUpper) }
@@ -1456,7 +1464,7 @@ private struct EditPlanSetsSheet: View {
                 Spacer()
             }
             .padding(.horizontal, PlatonLayout.margin)
-            .padding(.top, 15)
+            .padding(.top, PlatonLayout.space15)
         }
     }
 }
@@ -1545,7 +1553,7 @@ private struct EditSessionSetsSheet: View {
                             ExerciseThumbnailView(exerciseId: exerciseId, size: 55)
                         }
                         .frame(width: 55, height: 55)
-                        VStack(alignment: .leading, spacing: 2) {
+                        VStack(alignment: .leading, spacing: PlatonLayout.space2) {
                             Text(exerciseName)
                                 .platonFont(PlatonType.body, weight: .semibold)
                                 .tracking(PlatonType.trackingRow)
@@ -1571,7 +1579,7 @@ private struct EditSessionSetsSheet: View {
                 Spacer()
             }
             .padding(.horizontal, PlatonLayout.margin)
-            .padding(.top, 15)
+            .padding(.top, PlatonLayout.space15)
         }
         .overlay {
             if showHistoryConfirm {
@@ -1580,20 +1588,20 @@ private struct EditSessionSetsSheet: View {
                         Text(historyConfirmText)
                             .platonFont(PlatonType.body)
                             .lineSpacing(16 * 0.55)
-                            .padding(.top, 8)
+                            .padding(.top, PlatonLayout.space8)
                         Button("Change history") {
                             showHistoryConfirm = false
                             onSave(sets, reps)
                         }
                         .platonDanger()
-                        .padding(.top, 11)
+                        .padding(.top, PlatonLayout.space11)
                         Button("Cancel") { showHistoryConfirm = false }
                             .platonFont(PlatonType.sub, weight: .semibold)
                             .foregroundStyle(PlatonColor.text)
                             .padding(PlatonLayout.dialogButtonPad)
                             .frame(maxWidth: .infinity, minHeight: 44)
                             .overlay(RoundedRectangle(cornerRadius: PlatonLayout.radiusM, style: .continuous).stroke(PlatonColor.line, lineWidth: 1))
-                            .padding(.top, 11)
+                            .padding(.top, PlatonLayout.space11)
                     }
                 }
             }
@@ -1707,7 +1715,7 @@ private struct PlanSupersetPickerSheet: View {
                     .platonFont(PlatonType.sub, weight: .medium)
                     .monospacedDigit()
                     .foregroundStyle(PlatonColor.muted)
-                    .padding(.top, 2)
+                    .padding(.top, PlatonLayout.space2)
             }
             Spacer()
         }
@@ -1807,7 +1815,7 @@ private struct SessionSupersetPickerSheet: View {
                     .platonFont(PlatonType.sub, weight: .medium)
                     .monospacedDigit()
                     .foregroundStyle(PlatonColor.muted)
-                    .padding(.top, 2)
+                    .padding(.top, PlatonLayout.space2)
             }
             Spacer()
         }

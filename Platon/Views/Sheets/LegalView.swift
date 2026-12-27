@@ -188,7 +188,7 @@ struct LegalView: View {
                             .platonFont(PlatonLayout.tileLargeGlyph, maxScale: 1.3)
                             .foregroundStyle(PlatonColor.accent)
                     }
-                    VStack(alignment: .leading, spacing: 2) {
+                    VStack(alignment: .leading, spacing: PlatonLayout.space2) {
                         Text(document.title)
                             .platonFont(PlatonType.title3, weight: .bold)
                             .tracking(PlatonType.trackingCardTitle)
@@ -244,7 +244,7 @@ struct LegalView: View {
                 Circle()
                     .fill(PlatonColor.accent)
                     .frame(width: 5, height: 5)
-                    .padding(.top, 7)
+                    .padding(.top, PlatonLayout.space7)
                 Text(inlineText(raw))
                     .platonFont(PlatonType.body, weight: .medium)
                     .foregroundStyle(PlatonColor.text)

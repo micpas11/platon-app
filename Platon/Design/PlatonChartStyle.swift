@@ -1,5 +1,6 @@
 import SwiftUI
 import Charts
+import Accessibility // Patch 566: AXChartDescriptor for VoiceOver chart exploration
 import UIKit // Patch 565: Reduce Motion check for the chart animation
 
 // MARK: - Patch 262: one shared chart style (gold rule)
@@ -175,6 +176,85 @@ extension View {
     }
 }
 
+/// Patch 566 (Apple-feel #16): VoiceOver chart exploration.
+/// None of the six charts carried an `AXChartDescriptor`,
+/// so a VoiceOver user got the surrounding text but could
+/// not explore the data the way Apple's Health/Stocks
+/// charts allow (swipe through points, hear the trend
+/// summary). This is the ONE descriptor every chart now
+/// supplies: categorical x (the date labels already on
+/// the axis), numeric y, one entry per plotted series —
+/// the same series the marks draw, no second data path.
+/// `summary` is one plain sentence (latest value / range),
+/// built by the caller from the same numbers its header
+/// already shows.
+struct PlatonChartDescriptor: AXChartDescriptorRepresentable {
+    struct Series {
+        var name: String
+        var points: [(label: String, value: Double)]
+    }
+
+    var title: String
+    var summary: String
+    var yAxisTitle: String
+    var series: [Series]
+
+    func makeChartDescriptor() -> AXChartDescriptor {
+        var categories: [String] = []
+        for entry in series {
+            for point in entry.points where !categories.contains(point.label) {
+                categories.append(point.label)
+            }
+        }
+        let values = series.flatMap { $0.points.map(\.value) }
+        let low = values.min() ?? 0
+        let high = values.max() ?? 1
+        let pad = max((high - low) * 0.1, 0.5)
+        let yAxis = AXNumericDataAxisDescriptor(
+            title: yAxisTitle,
+            range: (low - pad)...(high + pad),
+            gridlinePositions: []
+        ) { value in
+            value == value.rounded()
+                ? String(format: "%.0f", value)
+                : String(format: "%.1f", value)
+        }
+        let xAxis = AXCategoricalDataAxisDescriptor(
+            title: "",
+            categoryOrder: categories)
+        return AXChartDescriptor(
+            title: title,
+            summary: summary,
+            xAxis: xAxis,
+            yAxis: yAxis,
+            additionalAxes: [],
+            series: series.map { entry in
+                AXDataSeriesDescriptor(
+                    name: entry.name,
+                    isContinuous: false,
+                    dataPoints: entry.points.map {
+                        AXDataPoint(x: $0.label, y: $0.value)
+                    })
+            })
+    }
+}
+
+extension View {
+    /// Patch 566 (#16): attach the shared VoiceOver chart
+    /// descriptor (see `PlatonChartDescriptor`).
+    func platonChartAccessibility(
+        title: String,
+        summary: String,
+        yAxisTitle: String,
+        series: [PlatonChartDescriptor.Series]
+    ) -> some View {
+        accessibilityChartDescriptor(
+            PlatonChartDescriptor(
+                title: title, summary: summary,
+                yAxisTitle: yAxisTitle, series: series))
+    }
+}
+
 /// One row of a chart callout: color dot, label, value.
 struct PlatonChartCalloutRow: Identifiable {
     let id = UUID()
@@ -193,7 +273,7 @@ struct PlatonChartCallout: View {
     var rows: [PlatonChartCalloutRow]
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 2) {
+        VStack(alignment: .leading, spacing: PlatonLayout.space2) {
             Text(title)
                 .platonFont(PlatonType.footnote, weight: .semibold)
                 .foregroundStyle(PlatonColor.muted)
@@ -202,10 +282,10 @@ struct PlatonChartCallout: View {
                 Text(detail)
                     .platonFont(PlatonType.footnote, weight: .medium)
                     .foregroundStyle(PlatonColor.muted)
-                    .padding(.bottom, 4)
+                    .padding(.bottom, PlatonLayout.space4)
             }
             ForEach(rows) { row in
-                HStack(spacing: 7) {
+                HStack(spacing: PlatonLayout.space7) {
                     Circle()
                         .fill(row.color)
                         .frame(width: 8, height: 8)
@@ -219,7 +299,7 @@ struct PlatonChartCallout: View {
                 }
             }
         }
-        .padding(.vertical, 9)
+        .padding(.vertical, PlatonLayout.space9)
         .padding(.horizontal, PlatonLayout.margin)
         .frame(minWidth: 182, alignment: .leading)
         .background(PlatonColor.surfaceSolid)

@@ -386,7 +386,7 @@ struct ProgressView: View {
                     // date. The Change action and destination are
                     // unchanged.
                     PlatonCard {
-                        VStack(alignment: .leading, spacing: 6) {
+                        VStack(alignment: .leading, spacing: PlatonLayout.space6) {
                             // Patch 492 (mockup A): compact
                             // card. The Change button used to
                             // sit in this header row, and its
@@ -420,7 +420,7 @@ struct ProgressView: View {
                                 // date when known, nothing when
                                 // it is not. No placeholder line.
                                 if let changedAt = profile.goalChangedAt {
-                                    HStack(spacing: 6) {
+                                    HStack(spacing: PlatonLayout.space6) {
                                         Image(systemName: "calendar")
                                             .platonFont(PlatonType.sub, weight: .medium)
                                             .foregroundStyle(PlatonColor.faint)
@@ -428,12 +428,10 @@ struct ProgressView: View {
                                             .platonFont(PlatonType.sub, weight: .medium)
                                     }
                                     .foregroundStyle(PlatonColor.muted)
-                                    .padding(.top, 4)
+                                    .padding(.top, PlatonLayout.space4)
                                 }
                             } else {
-                                Text("No goal set yet.")
-                                    .platonFont(PlatonType.sub, weight: .medium)
-                                    .foregroundStyle(PlatonColor.muted)
+                                PlatonEmptyState(message: "No goal set yet.", compact: true, showsIcon: false)
                             }
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -448,7 +446,7 @@ struct ProgressView: View {
                             Button {
                                 path.append(.goal)
                             } label: {
-                                HStack(spacing: 5) {
+                                HStack(spacing: PlatonLayout.space5) {
                                     Text("Change")
                                         .platonFont(PlatonType.sub, weight: .semibold)
                                     Image(systemName: "chevron.right")
@@ -456,7 +454,7 @@ struct ProgressView: View {
                                 }
                             }
                             .foregroundStyle(PlatonColor.accent)
-                            .padding(.horizontal, 2)
+                            .padding(.horizontal, PlatonLayout.space2)
                             .frame(minHeight: PlatonLayout.hitTarget, alignment: .top)
                             .contentShape(Rectangle())
                         }
@@ -809,7 +807,7 @@ struct ProgressView: View {
                                 .foregroundStyle(checkInDirectionColor(delta))
                         }
                         .frame(width: 38, height: 38)
-                        VStack(alignment: .leading, spacing: 1) {
+                        VStack(alignment: .leading, spacing: PlatonLayout.space1) {
                             Text(record.weekStartDate.formatted(.dateTime.month(.wide).day().year()))
                                 .lineLimit(1)
                                 .platonFont(PlatonType.body, weight: .bold)
@@ -847,7 +845,7 @@ struct ProgressView: View {
                     Divider()
                         .padding(.vertical, PlatonLayout.gap)
                     checkInEvidence(record)
-                    HStack(spacing: 8) {
+                    HStack(spacing: PlatonLayout.space8) {
                         // Patch 513: the label names the actual
                         // outcome. An accepted record whose
                         // stored change no longer matches the
@@ -1016,11 +1014,11 @@ struct ProgressView: View {
             }
         } else {
             LazyVGrid(
-                columns: [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)],
-                spacing: 8
+                columns: [GridItem(.flexible(), spacing: PlatonLayout.space8), GridItem(.flexible(), spacing: PlatonLayout.space8)],
+                spacing: PlatonLayout.space8
             ) {
                 ForEach(tiles) { tile in
-                    VStack(alignment: .leading, spacing: 2) {
+                    VStack(alignment: .leading, spacing: PlatonLayout.space2) {
                         Label(tile.label, systemImage: tile.icon)
                             .platonFont(PlatonType.caption, weight: .bold)
                             .foregroundStyle(PlatonColor.faint)
@@ -1039,8 +1037,8 @@ struct ProgressView: View {
                         }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 8)
+                    .padding(.horizontal, PlatonLayout.space10)
+                    .padding(.vertical, PlatonLayout.space8)
                     .background(PlatonColor.surfaceSecondary)
                     .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusM, style: .continuous))
                 }
@@ -1129,6 +1127,7 @@ struct ProgressView: View {
         PlatonCard {
             VStack(alignment: .leading, spacing: 0) {
                 Button {
+                    PlatonHaptics.selection() // Patch 566 (#13)
                     withAnimation(PlatonMotion.spring) { isExpanded.wrappedValue.toggle() }
                 } label: {
                     HStack(spacing: PlatonLayout.gapRow) {
@@ -1147,7 +1146,7 @@ struct ProgressView: View {
                                 .platonFont(PlatonLayout.tileStandardGlyph, maxScale: 1.3)
                                 .foregroundStyle(PlatonColor.accent)
                         }
-                        VStack(alignment: .leading, spacing: 1) {
+                        VStack(alignment: .leading, spacing: PlatonLayout.space1) {
                             Text(eyebrow)
                                 .platonEyebrow()
                             (Text(value)
@@ -1168,7 +1167,7 @@ struct ProgressView: View {
                                 .lineLimit(2)
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
-                        VStack(alignment: .trailing, spacing: 4) {
+                        VStack(alignment: .trailing, spacing: PlatonLayout.space4) {
                             PlatonChip(
                                 text: pillText,
                                 systemImage: pillSystemImage,
@@ -1397,7 +1396,7 @@ struct ProgressView: View {
                         .platonFont(PlatonLayout.tileStandardGlyph, maxScale: 1.3)
                         .foregroundStyle(PlatonColor.accent)
                 }
-                VStack(alignment: .leading, spacing: 1) {
+                VStack(alignment: .leading, spacing: PlatonLayout.space1) {
                     Text(title)
                         .platonFont(PlatonType.body, weight: .bold)
                         .foregroundStyle(PlatonColor.text)
@@ -1461,7 +1460,7 @@ struct ProgressView: View {
             // color. Content verbatim; PlatonCard pads 14/16
             // itself, so no double padding.
             PlatonCard {
-                VStack(alignment: .leading, spacing: 10) {
+                VStack(alignment: .leading, spacing: PlatonLayout.space10) {
                     HStack(spacing: PlatonLayout.gap) {
                         ZStack {
                             RoundedRectangle(cornerRadius: PlatonLayout.radiusM, style: .continuous)
@@ -1510,7 +1509,7 @@ struct ProgressView: View {
             // hand-rolled fill/clip pair.
             PlatonCard(density: .flat, flatFill: PlatonColor.surfaceSecondary) {
             VStack(alignment: .leading, spacing: 0) {
-                HStack(spacing: 6) {
+                HStack(spacing: PlatonLayout.space6) {
                     Text(title)
                         .platonFont(PlatonType.footnote, weight: .semibold)
                         .foregroundStyle(PlatonColor.muted)
@@ -1530,7 +1529,7 @@ struct ProgressView: View {
                     .monospacedDigit()
                     .lineLimit(1)
                     .minimumScaleFactor(0.75)
-                    .padding(.top, 5)
+                    .padding(.top, PlatonLayout.space5)
                 // Patch 308: always reserve the subline row.
                 // The Streak tile passes nil while Avg Calories
                 // and Est. TDEE pass text, which made the
@@ -1544,7 +1543,7 @@ struct ProgressView: View {
                     .foregroundStyle(PlatonColor.muted)
                     .lineLimit(1)
                     .minimumScaleFactor(0.8)
-                    .padding(.top, 3)
+                    .padding(.top, PlatonLayout.space3)
                     .accessibilityHidden(subline == nil)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -1568,10 +1567,10 @@ struct ProgressView: View {
                         Text("Your streak is how many days in a row you've done at least one daily task: log your weight, finish a workout, log food, or log any activity in the Workout tab. If you haven't done one yet today, your streak through yesterday is still going.")
                             .platonFont(PlatonType.body)
                             .lineSpacing(16 * 0.55)
-                            .padding(.top, 8)
+                            .padding(.top, PlatonLayout.space8)
                         Button("Done", action: closeTileDialogs)
                             .platonPopStart()
-                            .padding(.top, 11)
+                            .padding(.top, PlatonLayout.space11)
                     }
                 }
             } else if showAvgCalPopover {
@@ -1580,20 +1579,20 @@ struct ProgressView: View {
                         Text("Average calories per day across days with logged foods only. Days with no logged foods are not counted.")
                             .platonFont(PlatonType.body)
                             .lineSpacing(16 * 0.55)
-                            .padding(.top, 8)
+                            .padding(.top, PlatonLayout.space8)
                         Button("Done", action: closeTileDialogs)
                             .platonPopStart()
-                            .padding(.top, 11)
+                            .padding(.top, PlatonLayout.space11)
                     }
                 }
             } else if showTDEEPopover {
                 PlatonPopDialog(title: "Estimated TDEE", onClose: closeTileDialogs) {
                     VStack(alignment: .leading, spacing: 0) {
                         tdeeDialogContent
-                            .padding(.top, 8)
+                            .padding(.top, PlatonLayout.space8)
                         Button("Done", action: closeTileDialogs)
                             .platonPopStart()
-                            .padding(.top, 11)
+                            .padding(.top, PlatonLayout.space11)
                     }
                 }
             }
@@ -1607,7 +1606,7 @@ struct ProgressView: View {
     }
 
     private var tdeeDialogContent: some View {
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: PlatonLayout.space6) {
             if let breakdown = tdeeBreakdown, let profile {
                 if let logged = PlatonTargets.loggedTDEE(profile: profile) {
                     Text("From your logs")
@@ -2252,7 +2251,7 @@ private struct GoalPickerPage: View {
         .background(KeyboardOverlapReader(overlap: $goalKeyboardHeight, isKeyboardUp: $isGoalKeyboardUp))
         .overlay(alignment: .bottom) {
             if isGoalKeyboardUp, step == 2 {
-                HStack(alignment: .bottom, spacing: 10) {
+                HStack(alignment: .bottom, spacing: PlatonLayout.space10) {
                     paceNextButton
                         .disabled(paceInvalid)
                     goalDonePill
@@ -2277,7 +2276,7 @@ private struct GoalPickerPage: View {
     /// maintain path fills the pace segment as it skips it,
     /// so the bar never reads as unfinished.
     private var progressSegments: some View {
-        HStack(spacing: 6) {
+        HStack(spacing: PlatonLayout.space6) {
             ForEach(0..<4, id: \.self) { index in
                 Capsule()
                     .fill(index <= step ? PlatonColor.accent : PlatonColor.surface3)
@@ -2288,7 +2287,7 @@ private struct GoalPickerPage: View {
     }
 
     private func stepHeading(_ title: String, subtitle: String? = nil) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
+        VStack(alignment: .leading, spacing: PlatonLayout.space4) {
             Text(title)
                 .platonFont(PlatonType.title, weight: .bold)
                 .tracking(PlatonType.trackingPageTitle)
@@ -2298,7 +2297,7 @@ private struct GoalPickerPage: View {
                     .foregroundStyle(PlatonColor.muted)
             }
         }
-        .padding(.top, 6)
+        .padding(.top, PlatonLayout.space6)
     }
 
     private func backButton(to target: Int) -> some View {
@@ -2332,7 +2331,7 @@ private struct GoalPickerPage: View {
             }
             Button("Next") { step = 1 }
                 .platonPrimary()
-                .padding(.top, 6)
+                .padding(.top, PlatonLayout.space6)
         }
     }
 
@@ -2341,7 +2340,7 @@ private struct GoalPickerPage: View {
     /// instead of inventing a number.
     private var onFileCard: some View {
         PlatonCard(density: .flat, flatFill: PlatonColor.linkSoft2, verticalPadding: 12, horizontalPadding: 14) {
-            VStack(alignment: .leading, spacing: 2) {
+            VStack(alignment: .leading, spacing: PlatonLayout.space2) {
                 if let latestDexa, let bodyFatText {
                     Text("Last DEXA: \(bodyFatText) body fat")
                         .platonFont(PlatonType.body, weight: .bold)
@@ -2371,7 +2370,7 @@ private struct GoalPickerPage: View {
 
     private var suggestionStep: some View {
         VStack(alignment: .leading, spacing: PlatonLayout.gapRow) {
-            HStack(spacing: 10) {
+            HStack(spacing: PlatonLayout.space10) {
                 if let uiImage = UIImage(named: "philosopher") {
                     Image(uiImage: uiImage)
                         .resizable()
@@ -2383,14 +2382,14 @@ private struct GoalPickerPage: View {
                     .platonFont(PlatonType.sub, weight: .semibold)
                     .foregroundStyle(PlatonColor.muted)
             }
-            .padding(.top, 6)
+            .padding(.top, PlatonLayout.space6)
             stepHeading(suggestionTitle)
             Text(suggestionWhy)
                 .platonFont(PlatonType.body, weight: .medium)
                 .foregroundStyle(PlatonColor.muted)
             Button(suggestionPrimaryLabel) { chooseGoal(suggestedGoal) }
                 .platonPrimary()
-                .padding(.top, 6)
+                .padding(.top, PlatonLayout.space6)
             if warning != nil {
                 Button("\(goalDisplayName(priorityGoal)) anyway") { chooseGoal(priorityGoal) }
                     .platonSecondary()
@@ -2448,7 +2447,7 @@ private struct GoalPickerPage: View {
                 PlatonPInput(placeholder: "0.5", text: $pace, width: 84)
                 PlatonUnitPill(text: "\(paceUnit)/wk")
             }
-            .padding(.top, 6)
+            .padding(.top, PlatonLayout.space6)
             if paceOverCap {
                 // Patch 206 (W4-24): over-cap pace is REJECTED
                 // (Next disables), never silently clamped.
@@ -2468,7 +2467,7 @@ private struct GoalPickerPage: View {
                 .disabled(paceInvalid || isGoalKeyboardUp)
                 .opacity(isGoalKeyboardUp ? 0 : 1)
                 .accessibilityHidden(isGoalKeyboardUp)
-                .padding(.top, 6)
+                .padding(.top, PlatonLayout.space6)
             backButton(to: 1)
         }
     }
@@ -2552,14 +2551,14 @@ private struct GoalPickerPage: View {
                 .foregroundStyle(PlatonColor.muted)
             Button("Accept new goal") { acceptGoal() }
                 .platonPrimary()
-                .padding(.top, 6)
+                .padding(.top, PlatonLayout.space6)
             backButton(to: goal == .maintain ? 1 : 2)
         }
     }
 
     private var targetsCard: some View {
         PlatonCard {
-            VStack(alignment: .leading, spacing: 10) {
+            VStack(alignment: .leading, spacing: PlatonLayout.space10) {
                 previewRow(
                     label: "Goal",
                     value: goal == .maintain
@@ -2612,7 +2611,7 @@ private struct GoalPickerPage: View {
 
     private var activityRow: some View {
         HStack(spacing: PlatonLayout.gap) {
-            VStack(alignment: .leading, spacing: 1) {
+            VStack(alignment: .leading, spacing: PlatonLayout.space1) {
                 Text("Activity level")
                     .platonFont(PlatonType.body, weight: .semibold)
                 Text(activityLevel.label)
@@ -2818,8 +2817,8 @@ private struct StepGoalDetailView: View {
     }
 
     private var heroSection: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(alignment: .firstTextBaseline, spacing: 6) {
+        VStack(alignment: .leading, spacing: PlatonLayout.space10) {
+            HStack(alignment: .firstTextBaseline, spacing: PlatonLayout.space6) {
                 Text(selectedSteps.map { grouped($0) } ?? "—")
                     .platonFont(PlatonType.hero, weight: .bold)
                     .tracking(PlatonType.trackingHero)
@@ -2854,7 +2853,7 @@ private struct StepGoalDetailView: View {
     private var goalCard: some View {
         PlatonCard(density: .flat, flatFill: PlatonColor.surfaceSecondary, verticalPadding: 14, horizontalPadding: 16) {
             HStack(spacing: PlatonLayout.gap) {
-                VStack(alignment: .leading, spacing: 2) {
+                VStack(alignment: .leading, spacing: PlatonLayout.space2) {
                     Text("Daily goal")
                         .platonFont(PlatonType.body, weight: .bold)
                     Text("Applies to today and going forward")
@@ -2907,7 +2906,7 @@ private struct StepGoalDetailView: View {
                                 y: .value("Steps", Double(day.steps)),
                                 width: .ratio(0.55)
                             )
-                            .cornerRadius(4)
+                            .cornerRadius(PlatonLayout.radius4)
                             .foregroundStyle(
                                 day.steps >= goal ? PlatonColor.volt : PlatonColor.accent
                             )
@@ -2936,6 +2935,16 @@ private struct StepGoalDetailView: View {
                         selection: $selectedTrendDate,
                         tick: scrubIndex.map { days[$0] }
                     )
+                    .platonChartAccessibility(
+                        title: "Step trend, last 14 days",
+                        summary: "Daily goal \(grouped(goal)) steps. Latest day \(grouped(values.last?.steps ?? 0)) steps.",
+                        yAxisTitle: "Steps",
+                        series: [PlatonChartDescriptor.Series(
+                            name: "Steps",
+                            points: values.map {
+                                (label: $0.date.formatted(.dateTime.month(.abbreviated).day()),
+                                 value: Double($0.steps))
+                            })])
                     .frame(height: 180)
 
                     if let scrubIndex {
@@ -2956,9 +2965,9 @@ private struct StepGoalDetailView: View {
                     }
                 }
             } else {
-                Text("No steps logged in the last 14 days.")
-                    .platonFont(PlatonType.sub, weight: .medium)
-                    .foregroundStyle(PlatonColor.muted)
+                // Patch 566 (#16): the shared empty state,
+                // not a hand-rolled line.
+                PlatonEmptyState(message: "No steps logged in the last 14 days.", compact: true, showsIcon: false)
             }
         }
     }
@@ -2985,12 +2994,12 @@ private struct StepGoalDetailView: View {
 
     private func statTile(label: String, value: String, unit: String, delta: (down: Bool, magnitude: Int)?) -> some View {
         PlatonCard(density: .flat, flatFill: PlatonColor.surfaceSecondary, verticalPadding: 14, horizontalPadding: 16) {
-            VStack(alignment: .leading, spacing: 4) {
+            VStack(alignment: .leading, spacing: PlatonLayout.space4) {
                 Text(label)
                     .platonFont(PlatonType.sub, weight: .medium)
                     .foregroundStyle(PlatonColor.muted)
                     .lineLimit(2, reservesSpace: true)
-                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                HStack(alignment: .firstTextBaseline, spacing: PlatonLayout.space6) {
                     Text(value)
                         .platonFont(PlatonType.title2, weight: .bold)
                         .monospacedDigit()
@@ -3003,7 +3012,7 @@ private struct StepGoalDetailView: View {
                         .fixedSize(horizontal: true, vertical: false)
                     if let delta {
                         Spacer()
-                        HStack(spacing: 2) {
+                        HStack(spacing: PlatonLayout.space2) {
                             Image(systemName: delta.down ? "arrow.down" : "arrow.up")
                             Text(grouped(delta.magnitude))
                         }
@@ -3050,7 +3059,7 @@ private struct StepGoalDetailView: View {
     private func syncSection(profile: Profile) -> some View {
         VStack(alignment: .leading, spacing: PlatonLayout.gapRow) {
             Toggle(isOn: healthSyncBinding(profile: profile)) {
-                HStack(spacing: 12) {
+                HStack(spacing: PlatonLayout.space12) {
                     ZStack {
                         RoundedRectangle(cornerRadius: PlatonLayout.radiusM, style: .continuous)
                             .fill(PlatonColor.surfaceSecondary)
@@ -3059,7 +3068,7 @@ private struct StepGoalDetailView: View {
                             .platonFont(PlatonType.title2)
                             .foregroundStyle(PlatonColor.danger)
                     }
-                    VStack(alignment: .leading, spacing: 1) {
+                    VStack(alignment: .leading, spacing: PlatonLayout.space1) {
                         Text("Sync with Apple Health")
                             .platonFont(PlatonType.body, weight: .bold)
                         Text("Auto-import your daily step count")
@@ -3477,7 +3486,7 @@ private struct CheckInPage: View {
     /// (first row: 2pt top padding, no divider), muted 14/600
     /// label, 14/600 tabular right value, line-height 1.45.
     private func wkcRow(label: String, value: String, isFirst: Bool = false) -> some View {
-        HStack(spacing: 11) {
+        HStack(spacing: PlatonLayout.space11) {
             Text(label)
                 .platonFont(PlatonType.sub, weight: .semibold)
                 .foregroundStyle(PlatonColor.muted)
@@ -3488,7 +3497,7 @@ private struct CheckInPage: View {
                 .multilineTextAlignment(.trailing)
         }
         .padding(.top, isFirst ? 2 : 13)
-        .padding(.bottom, 13)
+        .padding(.bottom, PlatonLayout.space13)
         .overlay(alignment: .top) {
             if !isFirst {
                 Rectangle()
@@ -3564,7 +3573,7 @@ private struct CheckInPage: View {
                                 .platonFont(PlatonType.value, weight: .bold)
                                 .tracking(PlatonType.trackingValue)
                                 .lineSpacing(22 * 0.2)
-                                .padding(.top, 4)
+                                .padding(.top, PlatonLayout.space4)
                             if let snapshot = editingRecord?.evidenceSnapshot {
                                 // Patch 255 (rec 6): the frozen
                                 // snapshot, not recomputed
@@ -3573,13 +3582,13 @@ private struct CheckInPage: View {
                                     .platonFont(PlatonType.sub, weight: .medium)
                                     .lineSpacing(14 * 0.55)
                                     .foregroundStyle(PlatonColor.muted)
-                                    .padding(.top, 8)
+                                    .padding(.top, PlatonLayout.space8)
                             } else if editingRecord == nil, let evidenceText {
                                 Text(evidenceText)
                                     .platonFont(PlatonType.sub, weight: .medium)
                                     .lineSpacing(14 * 0.55)
                                     .foregroundStyle(PlatonColor.muted)
-                                    .padding(.top, 8)
+                                    .padding(.top, PlatonLayout.space8)
                             }
                         }
                         .padding(.vertical, PlatonLayout.cardPadV)
@@ -3591,7 +3600,7 @@ private struct CheckInPage: View {
                             RoundedRectangle(cornerRadius: PlatonLayout.radiusS, style: .continuous)
                                 .stroke(PlatonColor.glassLine, lineWidth: 1)
                         )
-                        .padding(.top, 15)
+                        .padding(.top, PlatonLayout.space15)
                         // Evidence rows (D28, `.wkc-rows`) — fresh
                         // check-ins only: they describe the current
                         // weeks, not the week an edited record
@@ -3606,7 +3615,7 @@ private struct CheckInPage: View {
                                     wkcRow(label: "Target rate", value: "\(displayWeight(target, isMetric: isMetricWeight) >= 0 ? "+" : "")\(displayWeight(target, isMetric: isMetricWeight).cleanNumber) \(weightUnit)/week")
                                 }
                             }
-                            .padding(.top, 15)
+                            .padding(.top, PlatonLayout.space15)
                         }
                         if let estimatedTDEE {
                             VStack(alignment: .leading, spacing: 0) {
@@ -3627,16 +3636,16 @@ private struct CheckInPage: View {
                                         .platonFont(PlatonType.body, weight: .semibold)
                                         .foregroundStyle(PlatonColor.muted)
                                 }
-                                .padding(.top, 6)
+                                .padding(.top, PlatonLayout.space6)
                             }
-                            .padding(.top, 12)
+                            .padding(.top, PlatonLayout.space12)
                         }
                         // Confidence note (D28, `.wkc-conf`).
                         Text("Rates within ±\(displayWeight(0.2, isMetric: isMetricWeight).cleanNumber) \(weightUnit)/week of your target count as on track. Advisory only — nothing changes automatically.")
                             .platonFont(PlatonType.sub, weight: .medium)
                             .lineSpacing(14 * 0.5)
                             .foregroundStyle(PlatonColor.muted)
-                            .padding(.top, 10)
+                            .padding(.top, PlatonLayout.space10)
                             .overlay(alignment: .top) {
                                 Rectangle()
                                     .fill(PlatonColor.line)
@@ -3905,7 +3914,7 @@ private struct ProgressEntriesListView: View {
             // Create button card (reference): the old tab-level
             // create button moved here, with its styling.
             Button { onOpenForm(nil) } label: {
-                HStack(spacing: 10) {
+                HStack(spacing: PlatonLayout.space10) {
                     ZStack {
                         Circle()
                             .fill(PlatonColor.accent)
@@ -3943,7 +3952,7 @@ private struct ProgressEntriesListView: View {
             // Patch 275: tape/body-fat trend summary.
             if let trend = progressTrendText {
                 PlatonCard(density: .flat, flatFill: PlatonColor.surface, verticalPadding: 16, horizontalPadding: 16) {
-                    VStack(alignment: .leading, spacing: 4) {
+                    VStack(alignment: .leading, spacing: PlatonLayout.space4) {
                         Text("Trend")
                             .platonFont(PlatonType.body, weight: .bold)
                             .foregroundStyle(PlatonColor.text)
@@ -3961,12 +3970,12 @@ private struct ProgressEntriesListView: View {
                     title: "No progress entries yet",
                     message: "Your photos and measurements will show up here once you add a progress entry."
                 )
-                .padding(.top, 8)
+                .padding(.top, PlatonLayout.space8)
             } else {
                 ForEach(photoSets) { set in
                     PlatonCard(density: .flat, flatFill: PlatonColor.surface, verticalPadding: 16, horizontalPadding: 16) {
-                        VStack(alignment: .leading, spacing: 2) {
-                            HStack(spacing: 10) {
+                        VStack(alignment: .leading, spacing: PlatonLayout.space2) {
+                            HStack(spacing: PlatonLayout.space10) {
                                 Text("\(set.date.formatted(date: .abbreviated, time: .omitted)) Progress Entry")
                                     .platonFont(PlatonType.body, weight: .semibold)
                                     .foregroundStyle(PlatonColor.muted)
@@ -3995,7 +4004,7 @@ private struct ProgressEntriesListView: View {
                                         Spacer()
                                     }
                                 }
-                                .padding(.top, 15)
+                                .padding(.top, PlatonLayout.space15)
                             }
                             if let bodyFatPct = set.bodyFatPct {
                                 measurementRow(label: "Body fat", value: "\(bodyFatPct.cleanNumber)%")
@@ -4035,7 +4044,7 @@ private struct ProgressEntriesListView: View {
     /// value right — the same row shape the tab's old tape
     /// rows used.
     private func measurementRow(label: String, value: String) -> some View {
-        HStack(spacing: 11) {
+        HStack(spacing: PlatonLayout.space11) {
             Text(label)
                 .platonFont(PlatonType.body, weight: .semibold)
                 .foregroundStyle(PlatonColor.accent)
@@ -4047,7 +4056,7 @@ private struct ProgressEntriesListView: View {
                 .lineLimit(1)
                 .fixedSize(horizontal: true, vertical: false)
         }
-        .padding(.top, 15)
+        .padding(.top, PlatonLayout.space15)
     }
 
     /// Average of a site's two readings, or nil when the set
@@ -4105,14 +4114,14 @@ private struct ProgressEntryPhotoView: View {
                     .resizable()
                     .scaledToFill()
             } else {
-                VStack(spacing: 6) {
+                VStack(spacing: PlatonLayout.space6) {
                     Image(systemName: loadFinished ? "photo.badge.exclamationmark" : "camera")
                     Text(loadFinished ? "Photo missing" : "Photo")
                         .platonFont(PlatonType.caption, weight: .semibold)
                         .tracking(PlatonType.trackingCaption)
                         .multilineTextAlignment(.center)
                 }
-                .padding(4)
+                .padding(PlatonLayout.space4)
                 .foregroundStyle(PlatonColor.muted)
             }
         }
@@ -4502,7 +4511,7 @@ private struct ProgressEntryFormView: View {
         // Patch 91.7 ban stands.
         .overlay(alignment: .bottom) {
             if isProgressFormKeyboardUp {
-                HStack(alignment: .bottom, spacing: 10) {
+                HStack(alignment: .bottom, spacing: PlatonLayout.space10) {
                     floatingProgressFormButton
                     progressFormDonePill
                 }
@@ -4592,20 +4601,20 @@ private struct ProgressEntryFormView: View {
                         Text("The saved photos and measurements will be removed.")
                             .platonFont(PlatonType.body)
                             .lineSpacing(16 * 0.55)
-                            .padding(.top, 8)
+                            .padding(.top, PlatonLayout.space8)
                         Button("Delete") {
                             showDeleteConfirm = false
                             deleteEntry()
                         }
                         .platonDanger()
-                        .padding(.top, 11)
+                        .padding(.top, PlatonLayout.space11)
                         Button("Cancel") { showDeleteConfirm = false }
                             .platonFont(PlatonType.sub, weight: .semibold)
                             .foregroundStyle(PlatonColor.text)
                             .padding(PlatonLayout.dialogButtonPad)
                             .frame(maxWidth: .infinity, minHeight: 44)
                             .overlay(RoundedRectangle(cornerRadius: PlatonLayout.radiusM, style: .continuous).stroke(PlatonColor.line, lineWidth: 1))
-                            .padding(.top, 11)
+                            .padding(.top, PlatonLayout.space11)
                     }
                 }
             }
@@ -4732,7 +4741,7 @@ private struct ProgressEntryFormView: View {
                         // file is gone — say so (it rendered
                         // as an empty slot, invisible and,
                         // with no ×, unremovable).
-                        VStack(spacing: 5) {
+                        VStack(spacing: PlatonLayout.space5) {
                             Image(systemName: "photo.badge.exclamationmark")
                                 .platonFont(PlatonType.title3)
                                 .foregroundStyle(PlatonColor.danger)
@@ -4744,9 +4753,9 @@ private struct ProgressEntryFormView: View {
                                 .platonFont(PlatonType.sub, weight: .medium)
                                 .foregroundStyle(PlatonColor.muted)
                         }
-                        .padding(4)
+                        .padding(PlatonLayout.space4)
                     } else {
-                        VStack(spacing: 5) {
+                        VStack(spacing: PlatonLayout.space5) {
                             ZStack {
                                 Circle()
                                     .fill(PlatonColor.accent)
@@ -5040,7 +5049,7 @@ private struct ProgressCameraView: View {
                     .allowsHitTesting(false)
 
                 if showFocusRing {
-                    RoundedRectangle(cornerRadius: 4, style: .continuous)
+                    RoundedRectangle(cornerRadius: PlatonLayout.radius4, style: .continuous)
                         .strokeBorder(PlatonColor.volt, lineWidth: 1.5)
                         .frame(width: 64, height: 64)
                         .position(focusPoint)
@@ -5051,21 +5060,21 @@ private struct ProgressCameraView: View {
                         }
                 }
 
-                VStack(spacing: 10) {
+                VStack(spacing: PlatonLayout.space10) {
                     topBar
                     Text("Fit your whole body in the frame")
                         .platonFont(PlatonType.sub, weight: .semibold)
                         .foregroundStyle(.white)
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 6)
+                        .padding(.horizontal, PlatonLayout.space12)
+                        .padding(.vertical, PlatonLayout.space6)
                         .background(Capsule().fill(Color.black.opacity(0.38)))
                     Spacer()
                     if let cameraError {
                         Text(cameraError)
                             .platonFont(PlatonType.sub, weight: .semibold)
                             .foregroundStyle(.white)
-                            .padding(.horizontal, 12)
-                            .padding(.vertical, 6)
+                            .padding(.horizontal, PlatonLayout.space12)
+                            .padding(.vertical, PlatonLayout.space6)
                             .background(Capsule().fill(PlatonColor.danger.opacity(0.85)))
                     }
                     bottomBar
@@ -5096,14 +5105,14 @@ private struct ProgressCameraView: View {
             Text("\(slotLabel) photo")
                 .platonFont(PlatonType.body, weight: .semibold)
                 .foregroundStyle(.white)
-                .padding(.horizontal, 14)
-                .padding(.vertical, 8)
+                .padding(.horizontal, PlatonLayout.space14)
+                .padding(.vertical, PlatonLayout.space8)
                 .background(Capsule().fill(Color.black.opacity(0.38)))
             Spacer()
             Button {
                 timerSeconds = timerSeconds == 0 ? 3 : (timerSeconds == 3 ? 10 : 0)
             } label: {
-                HStack(spacing: 4) {
+                HStack(spacing: PlatonLayout.space4) {
                     Image(systemName: "timer")
                         .platonFont(PlatonType.body, weight: .semibold)
                     if timerSeconds > 0 {
@@ -5112,7 +5121,7 @@ private struct ProgressCameraView: View {
                     }
                 }
                 .foregroundStyle(timerSeconds > 0 ? PlatonColor.volt : .white)
-                .padding(.horizontal, 12)
+                .padding(.horizontal, PlatonLayout.space12)
                 .frame(height: 44)
                 .background(Capsule().fill(Color.black.opacity(0.38)))
                 .contentShape(Capsule())
@@ -5202,7 +5211,7 @@ private struct ProgressCameraView: View {
             var remaining = timerSeconds
             while remaining > 0 {
                 countdown = remaining
-                UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                PlatonHaptics.light()
                 try? await Task.sleep(nanoseconds: 1_000_000_000)
                 if Task.isCancelled { return }
                 remaining -= 1
@@ -5216,7 +5225,7 @@ private struct ProgressCameraView: View {
         guard !capturing else { return }
         cameraError = nil
         capturing = true
-        UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+        PlatonHaptics.medium()
         captureRequest += 1
     }
 
@@ -5232,12 +5241,12 @@ private struct ProgressCameraView: View {
                 Text("\(slotLabel) photo")
                     .platonFont(PlatonType.body, weight: .semibold)
                     .foregroundStyle(.white)
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 8)
+                    .padding(.horizontal, PlatonLayout.space14)
+                    .padding(.vertical, PlatonLayout.space8)
                     .background(Capsule().fill(Color.black.opacity(0.38)))
                     .padding(.top, 56)
                 Spacer()
-                HStack(spacing: 12) {
+                HStack(spacing: PlatonLayout.space12) {
                     Button {
                         capturedImage = nil
                     } label: {
@@ -5272,7 +5281,7 @@ private struct ProgressCameraView: View {
     // MARK: Camera unavailable / denied
 
     private func denied(message: String) -> some View {
-        VStack(spacing: 14) {
+        VStack(spacing: PlatonLayout.space14) {
             Image(systemName: "camera.slash")
                 .platonFont(40, weight: .medium)
                 .foregroundStyle(.white.opacity(0.85))
@@ -5280,7 +5289,7 @@ private struct ProgressCameraView: View {
                 .platonFont(PlatonType.body, weight: .medium)
                 .foregroundStyle(.white)
                 .multilineTextAlignment(.center)
-            HStack(spacing: 12) {
+            HStack(spacing: PlatonLayout.space12) {
                 Button {
                     onCancel()
                 } label: {
@@ -5736,12 +5745,12 @@ private struct BodyMeasurementsSection: View {
 
     private func measurementCard(_ site: String) -> some View {
         Button { editingSite = site } label: {
-            VStack(alignment: .leading, spacing: 2) {
+            VStack(alignment: .leading, spacing: PlatonLayout.space2) {
                 Text(site)
                     .platonFont(PlatonType.sub, weight: .semibold)
                     .foregroundStyle(PlatonColor.muted)
                     .lineLimit(1)
-                HStack(alignment: .firstTextBaseline, spacing: 3) {
+                HStack(alignment: .firstTextBaseline, spacing: PlatonLayout.space3) {
                     Text(displayText(site))
                         .platonFont(PlatonType.title3, weight: .bold)
                         .foregroundStyle(PlatonColor.text)
@@ -5755,7 +5764,7 @@ private struct BodyMeasurementsSection: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.vertical, PlatonLayout.cardPadV)
-            .padding(.horizontal, 11)
+            .padding(.horizontal, PlatonLayout.space11)
             .frame(minHeight: 58)
             .background(PlatonColor.surfaceSecondary)
             .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusM, style: .continuous))
@@ -5779,7 +5788,7 @@ private struct BodyMeasurementsSection: View {
         let waist = latest("Waist")?.inches
         let hip = latest("Hip")?.inches
         let shoulder = latest("Shoulder")?.inches
-        VStack(spacing: 6) {
+        VStack(spacing: PlatonLayout.space6) {
             Text("Waist-Hip Ratio")
                 .platonFont(PlatonType.body, weight: .bold)
             if let waist, let hip, hip > 0 {
@@ -5851,7 +5860,7 @@ private struct BodyMeasurementsSection: View {
             }
         }
         .frame(height: 16)
-        .padding(.horizontal, 8)
+        .padding(.horizontal, PlatonLayout.space8)
     }
 
     /// Writes one measurement onto the progress entry for
@@ -6060,7 +6069,7 @@ private struct MeasurementEditSheet: View {
         return Button {
             nudge(by: step)
         } label: {
-            VStack(spacing: 2) {
+            VStack(spacing: PlatonLayout.space2) {
                 Image(systemName: symbol)
                     .platonFont(17, weight: .bold)
                     .foregroundStyle(PlatonColor.accent)
@@ -6151,11 +6160,11 @@ private struct MeasurementEditSheet: View {
             // Patch 478 (mockup D): minus/plus circles
             // flank the number, 0.01 a tap, like the
             // mockup he picked over plain tape (A).
-            HStack(alignment: .center, spacing: 4) {
+            HStack(alignment: .center, spacing: PlatonLayout.space4) {
                 nudgeButton(symbol: "minus", step: -0.01,
                             label: "Decrease by 0.01 \(unitLabel)")
                 Spacer()
-                HStack(alignment: .firstTextBaseline, spacing: 4) {
+                HStack(alignment: .firstTextBaseline, spacing: PlatonLayout.space4) {
                     Text(String(format: "%.2f", value))
                         .platonFont(PlatonType.hero, weight: .bold)
                         .monospacedDigit()
@@ -6224,6 +6233,9 @@ private struct MeasurementEditSheet: View {
         // circles make the number row taller and the
         // Clear button must stay inside the detent.
         .presentationDetents([.height(508), .large]) // Patch 538: +8 top clearance
+        // Patch 566 (#14): two detents, so the grabber
+        // shows — the one rule for every partial sheet.
+        .presentationDragIndicator(.visible)
         .background(PlatonField())
         // Patch 483: re-seed once on first appearance
         // from the latest reading, so the tape opens
@@ -6260,6 +6272,7 @@ private struct MeasurementTapeRuler: View {
     /// Reading when the current drag began, so the
     /// tape tracks the finger from where it grabbed.
     @State private var dragStartValue: Double?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     /// Points per display unit. Centimetres scale by
     /// the same 2.54, so the tape moves the same
@@ -6308,10 +6321,39 @@ private struct MeasurementTapeRuler: View {
                 .onChanged { drag in
                     if dragStartValue == nil { dragStartValue = value }
                     let start = dragStartValue ?? value
-                    value = clamped(
-                        start - Double(drag.translation.width) / pointsPerUnit)
+                    // Patch 566 (Apple-feel #12): grabbing
+                    // the tape mid-glide takes it over
+                    // instantly — no animation fights the
+                    // finger.
+                    var transaction = Transaction()
+                    transaction.animation = nil
+                    withTransaction(transaction) {
+                        value = clamped(
+                            start - Double(drag.translation.width) / pointsPerUnit)
+                    }
                 }
-                .onEnded { _ in dragStartValue = nil }
+                .onEnded { drag in
+                    dragStartValue = nil
+                    // Patch 566 (#12): the tape has momentum.
+                    // A flick glides to where the finger's
+                    // velocity was heading (the system's
+                    // predicted end), decelerating on a
+                    // spring, instead of stopping dead at
+                    // lift-off like a dragged picture. A slow
+                    // release predicts ~itself, so precise
+                    // placement is unchanged; the value still
+                    // snaps to 0.01 and clamps to the site
+                    // range. Reduce Motion: no glide.
+                    guard !reduceMotion else { return }
+                    let projected = clamped(
+                        value - Double(
+                            drag.predictedEndTranslation.width
+                                - drag.translation.width) / pointsPerUnit)
+                    guard projected != value else { return }
+                    withAnimation(.spring(response: 0.55, dampingFraction: 0.86)) {
+                        value = projected
+                    }
+                }
         )
         .sensoryFeedback(.selection, trigger: tickIndex)
         .accessibilityElement(children: .ignore)
@@ -6459,7 +6501,7 @@ private struct DailyCheckInTrendCard: View {
                         y: .value("Sleep hours", hours),
                         width: .fixed(16))
                     .foregroundStyle(PlatonColor.accent.opacity(0.45))
-                    .cornerRadius(4)
+                    .cornerRadius(PlatonLayout.radius4)
                 }
             }
             ForEach(plottable.filter { $0.soreness > 0 }) { entry in
@@ -6497,6 +6539,27 @@ private struct DailyCheckInTrendCard: View {
             selection: $selectedDate,
             tick: selectedEntry.flatMap { $0.date }
         )
+        .platonChartAccessibility(
+            title: "Daily check-in trend",
+            summary: "Soreness out of 5 and sleep hours over the last \(plottable.count) check-ins.",
+            yAxisTitle: "Soreness and sleep hours",
+            series: [
+                PlatonChartDescriptor.Series(
+                    name: "Sleep hours",
+                    points: plottable.compactMap { entry in
+                        guard let date = entry.date, let hours = entry.sleepHours
+                        else { return nil }
+                        return (label: date.formatted(.dateTime.month(.abbreviated).day()),
+                                value: hours)
+                    }),
+                PlatonChartDescriptor.Series(
+                    name: "Soreness",
+                    points: plottable.filter { $0.soreness > 0 }.compactMap { entry in
+                        guard let date = entry.date else { return nil }
+                        return (label: date.formatted(.dateTime.month(.abbreviated).day()),
+                                value: Double(entry.soreness))
+                    }),
+            ])
         .frame(height: 118)
         // Patch 532: callout flips to the side away from the
         // scrubbed check-in, like every other chart (it used
@@ -6517,7 +6580,7 @@ private struct DailyCheckInTrendCard: View {
     private var summaryChips: some View {
         let soreness = recent.filter { $0.soreness > 0 }
         let sleep = recent.compactMap(\.sleepHours)
-        return HStack(spacing: 8) {
+        return HStack(spacing: PlatonLayout.space8) {
             summaryChip(icon: "checkmark.circle", color: PlatonColor.volt,
                         text: "\(recent.count) check-in\(recent.count == 1 ? "" : "s")")
             if !soreness.isEmpty {
@@ -6535,7 +6598,7 @@ private struct DailyCheckInTrendCard: View {
     }
 
     private func summaryChip(icon: String, color: Color, text: String) -> some View {
-        HStack(spacing: 5) {
+        HStack(spacing: PlatonLayout.space5) {
             Image(systemName: icon)
                 .platonFont(PlatonType.caption, weight: .bold)
                 .foregroundStyle(color)
@@ -6545,8 +6608,8 @@ private struct DailyCheckInTrendCard: View {
                 .foregroundStyle(PlatonColor.text)
                 .lineLimit(1)
         }
-        .padding(.horizontal, 9)
-        .padding(.vertical, 5)
+        .padding(.horizontal, PlatonLayout.space9)
+        .padding(.vertical, PlatonLayout.space5)
         .background(PlatonColor.surfaceSecondary)
         .clipShape(Capsule())
     }
@@ -6694,7 +6757,7 @@ private struct ProgressPhotoCompareCard: View {
                     }
                 }
             } label: {
-                HStack(spacing: 4) {
+                HStack(spacing: PlatonLayout.space4) {
                     Text(set?.date.formatted(date: .abbreviated, time: .omitted) ?? "—")
                         .platonFont(PlatonType.sub, weight: .bold)
                         .foregroundStyle(PlatonColor.text)
@@ -6714,7 +6777,7 @@ private struct ProgressPhotoCompareCard: View {
                 ZStack {
                     RoundedRectangle(cornerRadius: PlatonLayout.radiusXS, style: .continuous)
                         .fill(PlatonColor.surfaceSecondary)
-                    VStack(spacing: 6) {
+                    VStack(spacing: PlatonLayout.space6) {
                         Image(systemName: "camera")
                         Text("No \(slot) photo")
                             .platonFont(PlatonType.caption, weight: .semibold)

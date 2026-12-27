@@ -292,7 +292,7 @@ struct ExportView: View {
                                     .platonFont(PlatonType.sub, weight: .semibold)
                                     .foregroundStyle(selectedFilenames.contains(section.filename) ? PlatonColor.voltInk : .clear)
                             }
-                            VStack(alignment: .leading, spacing: 1) {
+                            VStack(alignment: .leading, spacing: PlatonLayout.space1) {
                                 Text(section.name)
                                     .platonFont(PlatonType.body, weight: .semibold)
                                     .tracking(PlatonType.trackingRow)
@@ -449,10 +449,10 @@ struct ExportView: View {
                     Text("No files could be written. Nothing was shared — try again.")
                         .platonFont(PlatonType.body)
                         .lineSpacing(PlatonType.body * 0.55)
-                        .padding(.top, 8)
+                        .padding(.top, PlatonLayout.space8)
                     Button("OK") { showExportError = false }
                         .platonPopStart()
-                        .padding(.top, 11)
+                        .padding(.top, PlatonLayout.space11)
                 }
             }
         } else if showImportSummary {
@@ -465,10 +465,10 @@ struct ExportView: View {
                             .frame(maxWidth: .infinity, alignment: .leading)
                     }
                     .frame(maxHeight: 300)
-                    .padding(.top, 8)
+                    .padding(.top, PlatonLayout.space8)
                     Button("OK") { showImportSummary = false; closeImportHostIfNeeded() }
                         .platonPopStart()
-                        .padding(.top, 11)
+                        .padding(.top, PlatonLayout.space11)
                 }
             }
         } else if showImportError {
@@ -481,10 +481,10 @@ struct ExportView: View {
                             .frame(maxWidth: .infinity, alignment: .leading)
                     }
                     .frame(maxHeight: 300)
-                    .padding(.top, 8)
+                    .padding(.top, PlatonLayout.space8)
                     Button("OK") { showImportError = false; closeImportHostIfNeeded() }
                         .platonPopStart()
-                        .padding(.top, 11)
+                        .padding(.top, PlatonLayout.space11)
                 }
             }
         }

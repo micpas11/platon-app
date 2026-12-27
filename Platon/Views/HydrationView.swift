@@ -44,9 +44,9 @@ private struct HydrationBottleView: View {
                     .position(x: w * 0.20, y: h * 0.56)
                 // Cap with ridges.
                 ZStack {
-                    RoundedRectangle(cornerRadius: 5)
+                    RoundedRectangle(cornerRadius: PlatonLayout.radius5)
                         .fill(PlatonColor.accent)
-                    HStack(spacing: 5) {
+                    HStack(spacing: PlatonLayout.space5) {
                         ForEach(0..<5, id: \.self) { _ in
                             Capsule()
                                 .fill(Color.white.opacity(0.55))
@@ -675,7 +675,7 @@ struct HydrationView: View {
             // does not, so centre alignment dropped the
             // total (56) below the to-go number (94).
             HStack(alignment: .top, spacing: 0) {
-                VStack(alignment: .center, spacing: 6) {
+                VStack(alignment: .center, spacing: PlatonLayout.space6) {
                     Text(totalText)
                         .platonFont(PlatonType.hero, weight: .bold, monospacedDigit: true)
                         .tracking(PlatonType.trackingHero)
@@ -688,7 +688,7 @@ struct HydrationView: View {
                 }
                 .frame(width: 104)
                 Spacer()
-                VStack(alignment: .center, spacing: 6) {
+                VStack(alignment: .center, spacing: PlatonLayout.space6) {
                     Text(captionValueText)
                         .platonFont(PlatonType.hero, weight: .bold, monospacedDigit: true)
                         .tracking(PlatonType.trackingHero)
@@ -767,12 +767,28 @@ struct HydrationView: View {
                     // still belongs to the row, as in the
                     // reference (touch handlers exempt
                     // `.food` rows).
-                    PlatonTabHeader(title: "Hydration") {
-                        dayPager
+                    // Patch 566 (Apple-feel #12): header + hero
+                    // are ONE day-swipe unit on the shared
+                    // tracking gesture (Design.swift) — the
+                    // same unit Nutrition now swipes, so both
+                    // pagers behave one way. The inner stack
+                    // carries the same `gap`, so at rest
+                    // nothing moves. Future days stay
+                    // unreachable: the swipe resists toward
+                    // tomorrow and never commits there.
+                    VStack(alignment: .leading, spacing: PlatonLayout.gap) {
+                        PlatonTabHeader(title: "Hydration") {
+                            dayPager
+                        }
+                        heroCard(snap)
                     }
-                    .simultaneousGesture(daySwipeGesture)
-
-                    heroCard(snap)
+                    .platonDaySwipe(
+                        canMove: { direction in
+                            direction < 0
+                                || !selectedDate.isSameDay(as: Date())
+                        },
+                        onMove: { moveDay(by: $0) }
+                    )
 
                     drinksCard(snap)
 
@@ -1207,7 +1223,6 @@ struct HydrationView: View {
         }
         }
         .frame(maxWidth: .infinity)
-        .simultaneousGesture(daySwipeGesture)
     }
 
     private func drinksCard(_ snap: DaySnapshot) -> some View {
@@ -1230,6 +1245,9 @@ struct HydrationView: View {
                 // lives in an overlay above it, so every tap on the pill
                 // toggles except taps on the "+" circle itself.
                 Button {
+                    // Patch 566 (#13): expand/collapse ticks
+                    // like a selection change, app-wide rule.
+                    PlatonHaptics.selection()
                     withAnimation(PlatonMotion.spring) { drinksExpanded.toggle() }
                 } label: {
                     // Patch 307: title/chevron nudged
@@ -1253,7 +1271,7 @@ struct HydrationView: View {
                         Color.clear
                             .frame(width: PlatonLayout.iconButtonSize, height: PlatonLayout.iconButtonSize)
                     }
-                    .padding(.leading, 2)
+                    .padding(.leading, PlatonLayout.space2)
                     .frame(maxWidth: .infinity, minHeight: PlatonLayout.iconButtonSize, alignment: .leading)
                     // Patch 110.2 (F48): hit shape INSIDE the label — the
                     // Button-level contentShape did not make the Spacer gap
@@ -1448,7 +1466,7 @@ struct HydrationView: View {
             Text(snap.entries.count == 1 ? "1 drink logged" : "\(snap.entries.count) drinks logged")
                 .platonFont(PlatonType.sub, weight: .medium)
                 .foregroundStyle(PlatonColor.muted)
-                .padding(.top, 11)
+                .padding(.top, PlatonLayout.space11)
         }
     }
 
@@ -1563,7 +1581,7 @@ struct HydrationView: View {
     private func toggleSelection(_ entry: HydrationEntry) {
         selectedEntryIDs = platonToggledSelection(
             selectedEntryIDs, toggling: entry.persistentModelID)
-        UISelectionFeedbackGenerator().selectionChanged()
+        PlatonHaptics.selection()
     }
 
     /// Picked drinks in log order on the viewed day.
@@ -1682,24 +1700,12 @@ struct HydrationView: View {
         selectedDate = target
     }
 
-    /// Horizontal day-swipe (Patch 76, H-09): the reference
-    /// `hydView` touch handlers (v.126 L6736+) step the day when
-    /// a swipe exceeds 56pt horizontally and 1.4x the vertical
-    /// movement; left steps toward today, right toward
-    /// yesterday. Attached (as a simultaneous gesture, so
-    /// vertical scrolling still works) to the pager + hero
-    /// wrapper only — swipes starting on a logged-drink row
-    /// belong to the row, as in the reference.
-    private var daySwipeGesture: some Gesture {
-        DragGesture(minimumDistance: 12)
-            .onEnded { value in
-                let dx = value.translation.width
-                let dy = value.translation.height
-                if abs(dx) > 56, abs(dx) > abs(dy) * 1.4 {
-                    moveDay(by: dx < 0 ? 1 : -1)
-                }
-            }
-    }
+    // Patch 566 (Apple-feel #12): the Patch 76 threshold-only
+    // day-swipe is deleted; the shared tracking gesture
+    // (`platonDaySwipe`, Design.swift) owns the header+hero
+    // unit above, with the same 56pt / 1.4x commit rule plus
+    // finger tracking and flick velocity. Swipes starting on
+    // a logged-drink row still belong to the row.
 }
 
 /// One logged-drink row: drink name + logged time on the left,
@@ -1761,7 +1767,7 @@ private struct HydrationRow: View {
             HStack {
                 PlatonSelectionCircle(isSelected: isSelected)
                     .frame(minHeight: PlatonLayout.hitTarget)
-                VStack(alignment: .leading, spacing: 1) {
+                VStack(alignment: .leading, spacing: PlatonLayout.space1) {
                     Text(entry.drinkName)
                         .platonFont(PlatonType.body, weight: .semibold)
                         .foregroundStyle(PlatonColor.text)
@@ -1777,12 +1783,13 @@ private struct HydrationRow: View {
                     .lineLimit(1)
                     .fixedSize(horizontal: true, vertical: false)
             }
-            .padding(.vertical, 11)
+            .padding(.vertical, PlatonLayout.space11)
             .padding(.horizontal, PlatonLayout.pillPadH)
             .frame(maxWidth: .infinity)
             .background(PlatonColor.surfaceSolid)
             .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS, style: .continuous))
             .contentShape(Rectangle())
+            .platonPressHighlight()
             .onTapGesture { onToggleSelect() }
             .accessibilityElement(children: .combine)
             .accessibilityLabel("\(entry.drinkName), \(isSelected ? "selected" : "not selected")")
@@ -1847,7 +1854,7 @@ private struct HydrationRow: View {
             // 67, V-92): both stacks below space their two lines by
             // 1pt, not 2pt. Nothing else on this row changes.
             HStack {
-                VStack(alignment: .leading, spacing: 1) {
+                VStack(alignment: .leading, spacing: PlatonLayout.space1) {
                     Text(entry.drinkName)
                         .platonFont(PlatonType.body, weight: .semibold)
                         .foregroundStyle(PlatonColor.text)
@@ -1875,7 +1882,7 @@ private struct HydrationRow: View {
                     .lineLimit(1)
                     .fixedSize(horizontal: true, vertical: false)
             }
-            .padding(.vertical, 11)
+            .padding(.vertical, PlatonLayout.space11)
             .padding(.horizontal, PlatonLayout.pillPadH)
             .frame(maxWidth: .infinity)
             // Surface fill (was the outer row's background): the
@@ -2045,7 +2052,7 @@ private struct HydrationAmountUnitRow: View {
                 .platonFont(PlatonType.body, weight: .semibold)
                 .foregroundStyle(PlatonColor.accent)
                 .padding(.horizontal, PlatonLayout.gap)
-                .padding(.vertical, 10)
+                .padding(.vertical, PlatonLayout.space10)
                 .frame(minHeight: 44)
                 .background(PlatonColor.surfaceSecondary)
                 .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusXS, style: .continuous))
@@ -2282,12 +2289,12 @@ private struct BeverageDetailPage: View {
                 // (inner stack spacing); line-height 1.2 is the
                 // default rendering — SwiftUI has no line-height
                 // modifier, so none is forced.
-                VStack(alignment: .leading, spacing: 4) {
+                VStack(alignment: .leading, spacing: PlatonLayout.space4) {
                     Text(effectiveDrinkName)
                         .platonFont(PlatonType.title2, weight: .bold)
                         .tracking(PlatonType.trackingValue)
                         .foregroundStyle(PlatonColor.text)
-                        .padding(.top, 15)
+                        .padding(.top, PlatonLayout.space15)
                     if let subtitleText {
                         Text(subtitleText)
                             .platonFont(PlatonType.sub, weight: .medium)
@@ -2303,7 +2310,7 @@ private struct BeverageDetailPage: View {
                 // below is untouched (§10 gap — no reference
                 // prompt state).
                 if let totalNumberText {
-                    HStack(alignment: .lastTextBaseline, spacing: 4) {
+                    HStack(alignment: .lastTextBaseline, spacing: PlatonLayout.space4) {
                         Text(totalNumberText)
                             .platonFont(PlatonType.hero, weight: .bold)
                             .tracking(PlatonType.trackingHero)
@@ -2369,7 +2376,7 @@ private struct BeverageDetailPage: View {
                             .platonFont(PlatonType.body, weight: .semibold)
                             .foregroundStyle(PlatonColor.accent)
                             .padding(.horizontal, PlatonLayout.gap)
-                            .padding(.vertical, 10)
+                            .padding(.vertical, PlatonLayout.space10)
                             .frame(minHeight: 44)
                             .background(PlatonColor.surfaceSecondary)
                             .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusXS, style: .continuous))
@@ -3981,7 +3988,7 @@ private struct DrinkRowView: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
+        VStack(alignment: .leading, spacing: PlatonLayout.space4) {
             // `.foodmain` (Patch 76, H-35): 10pt gap between the
             // text block and the meta block, 7pt vertical padding
             // on each stack (v.126 L775–776).
@@ -4031,7 +4038,7 @@ private struct DrinkRowView: View {
                 onFullSwipeLeading: onStar,
                 onFullSwipeTrailing: fullSwipeDeleteAction
             ) {
-                HStack(spacing: 10) {
+                HStack(spacing: PlatonLayout.space10) {
                     // `.favbtn`: 44×44 hit area (Patch 206, W3-11); starred = link color,
                     // unstarred = surface-3. Glyph size unchanged
                     // (20pt — the `.foodrow` favbtn glyph size has no
@@ -4045,7 +4052,7 @@ private struct DrinkRowView: View {
                     }
                     .buttonStyle(PlatonPressOpacityStyle())
                     .accessibilityLabel(isStarred ? "Unstar \(name)" : "Star \(name)")
-                    VStack(alignment: .leading, spacing: 1) {
+                    VStack(alignment: .leading, spacing: PlatonLayout.space1) {
                         // Patch 295: cap wrapping — long
                         // catalogue names ran 3–4 lines and
                         // squeezed the trailing amount.
@@ -4061,7 +4068,7 @@ private struct DrinkRowView: View {
                         }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.vertical, 7)
+                    .padding(.vertical, PlatonLayout.space7)
                     // Trailing amount (Patch 91.1/91.4): the Delete
                     // pill no longer shares this stack — it lives in
                     // the swipe-reveal slot beside the content
@@ -4076,12 +4083,12 @@ private struct DrinkRowView: View {
                         .foregroundStyle(PlatonColor.text)
                         .lineLimit(1)
                         .fixedSize(horizontal: true, vertical: false)
-                        .padding(.vertical, 7)
+                        .padding(.vertical, PlatonLayout.space7)
                 }
-                .padding(.top, 11)
-                .padding(.bottom, 11)
-                .padding(.leading, 8)
-                .padding(.trailing, 8)
+                .padding(.top, PlatonLayout.space11)
+                .padding(.bottom, PlatonLayout.space11)
+                .padding(.leading, PlatonLayout.space8)
+                .padding(.trailing, PlatonLayout.space8)
                 // Surface fill (was the outer row's background):
                 // the host clips to the row shape, so the fill
                 // must live on the content.
@@ -4536,7 +4543,7 @@ private struct NewDrinkPage: View {
                     // subline "It joins your beverage list for
                     // quick logging." (HTML L5348), 16/500 muted,
                     // 4pt below the hero.
-                    VStack(alignment: .leading, spacing: 4) {
+                    VStack(alignment: .leading, spacing: PlatonLayout.space4) {
                         Text(isEditing ? "Edit drink" : "New drink")
                             .platonFont(PlatonType.title2, weight: .bold)
                             .tracking(PlatonType.trackingValue)
@@ -4546,7 +4553,7 @@ private struct NewDrinkPage: View {
                             .foregroundStyle(PlatonColor.muted)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.top, 15)
+                    .padding(.top, PlatonLayout.space15)
                     // `.prow` "Name" label row (Patch 67, V-98):
                     // label "Name" + `.pinput` field (HTML
                     // L5349–5352), matching the detail page's
@@ -4655,7 +4662,7 @@ private struct NewDrinkPage: View {
         // still appears while typing, for one consistent rule.
         .keyboardFloating(isKeyboardUp: $isNewDrinkKeyboardUp) { lift in
             if isNewDrinkKeyboardUp {
-                HStack(alignment: .bottom, spacing: 10) {
+                HStack(alignment: .bottom, spacing: PlatonLayout.space10) {
                     newDrinkSaveButton
                     newDrinkDonePill
                 }

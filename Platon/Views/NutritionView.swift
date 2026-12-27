@@ -366,10 +366,24 @@ struct NutritionView: View {
                     // that pushed this tab's first card
                     // below every other tab's are gone, so
                     // the hero starts on the shared line.
-                    PlatonTabHeader(title: "Nutrition") {
-                        dayPager
+                    // Patch 566 (Apple-feel #12): Nutrition
+                    // gains the day-swipe Hydration already
+                    // had, as the same header+hero unit on
+                    // the shared tracking gesture — one pager
+                    // behaviour on both tabs. Future days
+                    // stay reachable, exactly as the chevrons
+                    // allow. The inner stack carries the same
+                    // `gap`, so at rest nothing moves.
+                    VStack(alignment: .leading, spacing: PlatonLayout.gap) {
+                        PlatonTabHeader(title: "Nutrition") {
+                            dayPager
+                        }
+                        calorieHeroCard(snap)
                     }
-                    calorieHeroCard(snap)
+                    .platonDaySwipe(
+                        canMove: { _ in true },
+                        onMove: { moveDay(by: $0) }
+                    )
                     mealsCard(snap)
                 }
                 .padding(PlatonLayout.margin)
@@ -572,12 +586,12 @@ struct NutritionView: View {
                         }
                     }
                 }
-                .padding(.top, 11)
+                .padding(.top, PlatonLayout.space11)
             }
         } else if let entry = entryToCopy {
             PlatonPopDialog(title: "Copy to meal", onClose: { entryToCopy = nil }) {
                 VStack(alignment: .leading, spacing: PlatonLayout.gap) {
-                    VStack(alignment: .leading, spacing: 2) {
+                    VStack(alignment: .leading, spacing: PlatonLayout.space2) {
                         Text(entry.foodName)
                             .platonFont(PlatonType.body, weight: .semibold)
                             .foregroundStyle(PlatonColor.text)
@@ -612,7 +626,7 @@ struct NutritionView: View {
                         }
                     }
                 }
-                .padding(.top, 11)
+                .padding(.top, PlatonLayout.space11)
             }
         }
     }
@@ -852,8 +866,8 @@ struct NutritionView: View {
                     PlatonSegmentControl(options: [true, false], selection: $showConsumed) { $0 ? "Consumed" : "Remaining" }
                     Spacer()
                 }
-                .padding(.bottom, 4)
-                HStack(alignment: .lastTextBaseline, spacing: 4) {
+                .padding(.bottom, PlatonLayout.space4)
+                HStack(alignment: .lastTextBaseline, spacing: PlatonLayout.space4) {
                     if showConsumed {
                         Text(snap.calories.macroWholeNumber)
                             .platonFont(PlatonType.hero, weight: .bold)
@@ -1010,7 +1024,7 @@ struct NutritionView: View {
         Button { path.append(.breakdown(selectedDate)) } label: {
             // Patch 120 (N-28): text ink (not accent).
             // Patch 206 (F166): chevron on the glyph token.
-            HStack(spacing: 6) {
+            HStack(spacing: PlatonLayout.space6) {
                 Text("Full Breakdown")
                     .platonFont(PlatonType.sub, weight: .semibold)
                 Image(systemName: "chevron.down")
@@ -1177,11 +1191,13 @@ struct NutritionView: View {
             : selectedDate.formatted(.dateTime.weekday(.wide))
     }
 
-    /// Day pager: chevron arrows only (Patch 41 reference form;
-    /// the old separate "Today" button is gone). Swipe day
-    /// navigation is optional in the standing design, not required,
-    /// so none is added (a drag gesture here would fight the vertical
-    /// scroll). Future days stay reachable: nothing is invented for
+    /// Day pager: chevron arrows (Patch 41 reference form;
+    /// the old separate "Today" button is gone) plus, since
+    /// Patch 566 (Apple-feel #12), the shared tracking
+    /// day-swipe on the header+hero unit — the audit's
+    /// one-pager-two-behaviours fix; the gesture rejects
+    /// vertical drags, so it does not fight the scroll.
+    /// Future days stay reachable: nothing is invented for
     /// them — past and future days are honestly empty when nothing
     /// was logged — and "today" wording is used only for today.
     private func moveDay(by offset: Int) {
@@ -1219,6 +1235,9 @@ struct NutritionView: View {
     }
 
     private func toggleMeal(_ meal: Meal) {
+        // Patch 566 (#13): expand/collapse ticks like a
+        // selection change, the app-wide rule.
+        PlatonHaptics.selection()
         let day = Calendar.current.startOfDay(for: selectedDate)
         var meals = expandedMealsByDay[day] ?? []
         if meals.contains(meal) { meals.remove(meal) } else { meals.insert(meal) }
@@ -1255,7 +1274,7 @@ struct NutritionView: View {
                 // `.meal-toggle` gap 10px (L705); `.mt`
                 // tracking −0.01em = −0.16pt at 16pt (L708),
                 // nowrap.
-                HStack(spacing: 10) {
+                HStack(spacing: PlatonLayout.space10) {
                     Text(meal.label)
                         .platonFont(PlatonType.body, weight: .semibold)
                         .tracking(PlatonType.trackingRow)
@@ -1312,7 +1331,7 @@ struct NutritionView: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(PlatonPressOpacityStyle())
-            .padding(.vertical, 5)
+            .padding(.vertical, PlatonLayout.space5)
             // Patch 120 (N-13): the header tap target is 54pt
             // total (5pt vertical padding included) — the
             // reference `.meal-head` height.
@@ -1429,7 +1448,7 @@ struct NutritionView: View {
                     }
                 }
             }
-            .padding(.top, 2)
+            .padding(.top, PlatonLayout.space2)
             .padding(.bottom, PlatonLayout.gap)
             .transition(.identity)
         }
@@ -1489,7 +1508,7 @@ struct NutritionView: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(PlatonPressOpacityStyle())
-        .padding(.top, 2)
+        .padding(.top, PlatonLayout.space2)
         .padding(.bottom, PlatonLayout.gap)
         .accessibilityLabel(
             "Repeat \(dayLabel) \(meal.label), \(previousEntries.count) \(itemWord), \(calories.macroWholeNumber) Cal"
@@ -1507,7 +1526,7 @@ struct NutritionView: View {
         }
         lastRepeatAt[key] = Date()
         if copyMealsFromDate(source: previousDay, meals: [meal], to: selectedDate) {
-            UINotificationFeedbackGenerator().notificationOccurred(.success)
+            PlatonHaptics.success()
         } else {
             showSaveFailedAlert = true
         }
@@ -1536,7 +1555,7 @@ struct NutritionView: View {
     private func toggleSelection(_ entry: FoodEntry) {
         selectedEntryIDs = platonToggledSelection(
             selectedEntryIDs, toggling: entry.persistentModelID)
-        UISelectionFeedbackGenerator().selectionChanged()
+        PlatonHaptics.selection()
     }
 
     /// The picked entries in display order (meal order, then
@@ -2265,7 +2284,7 @@ private struct CopyMealsPage: View {
 
     /// `.cm-grid` gap 4 (L2757).
     private var gridColumns: [GridItem] {
-        Array(repeating: GridItem(.flexible(), spacing: 4), count: 7)
+        Array(repeating: GridItem(.flexible(), spacing: PlatonLayout.space4), count: 7)
     }
 
     var body: some View {
@@ -2279,7 +2298,7 @@ private struct CopyMealsPage: View {
             // page's top padding stands in for the sheet-top row
             // above it); the root stack's uniform `gap` separates
             // everything below.
-            HStack(spacing: 9) {
+            HStack(spacing: PlatonLayout.space9) {
                 CmBannerIconShape()
                     .stroke(PlatonColor.accent, style: StrokeStyle(lineWidth: 2.2, lineCap: .round, lineJoin: .round))
                     .frame(width: 17, height: 17)
@@ -2288,7 +2307,7 @@ private struct CopyMealsPage: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, PlatonLayout.cardPadH)
-            .padding(.vertical, 11)
+            .padding(.vertical, PlatonLayout.space11)
             .background(PlatonColor.linkSoft)
             .foregroundStyle(PlatonColor.accent)
             .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS, style: .continuous))
@@ -2342,7 +2361,7 @@ private struct CopyMealsPage: View {
             // (L2756). `.cm-grid` margin-top 4 (L2757) stays as
             // the grid's top padding inside this block.
             VStack(spacing: 0) {
-                LazyVGrid(columns: gridColumns, spacing: 4) {
+                LazyVGrid(columns: gridColumns, spacing: PlatonLayout.space4) {
                     // Patch 295: enumerated identity — "T"/"S"
                     // repeat, so id: \.self collided.
                     ForEach(Array(["S", "M", "T", "W", "T", "F", "S"].enumerated()), id: \.offset) { _, dow in
@@ -2350,30 +2369,30 @@ private struct CopyMealsPage: View {
                             .platonFont(PlatonType.footnote, weight: .semibold)
                             .foregroundStyle(PlatonColor.muted)
                             .frame(maxWidth: .infinity)
-                            .padding(.vertical, 4)
+                            .padding(.vertical, PlatonLayout.space4)
                     }
                 }
-                LazyVGrid(columns: gridColumns, spacing: 4) {
+                LazyVGrid(columns: gridColumns, spacing: PlatonLayout.space4) {
                     ForEach(dayCells.indices, id: \.self) { index in
                         dayCell(dayCells[index])
                     }
                 }
-                .padding(.top, 4)
+                .padding(.top, PlatonLayout.space4)
             }
             // `.cm-legend` (L2770–2773): 2 items, 14/500 muted,
             // gap 20/7, 7px volt dot, 15×15 r5 dashed box, dynamic
             // destination label ("destination (Nov 30)"). Patch
             // 370: separated by the root stack's uniform `gap`
             // only.
-            HStack(spacing: 11) {
-                HStack(spacing: 7) {
+            HStack(spacing: PlatonLayout.space11) {
+                HStack(spacing: PlatonLayout.space7) {
                     Circle().fill(PlatonColor.volt).frame(width: 7, height: 7)
                     Text("Has logged meals")
                         .platonFont(PlatonType.sub, weight: .medium)
                         .foregroundStyle(PlatonColor.muted)
                 }
-                HStack(spacing: 7) {
-                    RoundedRectangle(cornerRadius: 5, style: .continuous)
+                HStack(spacing: PlatonLayout.space7) {
+                    RoundedRectangle(cornerRadius: PlatonLayout.radius5, style: .continuous)
                         .stroke(PlatonColor.accent, style: StrokeStyle(lineWidth: 1.5, dash: [4, 3]))
                         .frame(width: 15, height: 15)
                     Text("Destination (\(monthDay(destinationDate)))")
@@ -2418,8 +2437,8 @@ private struct CopyMealsPage: View {
                 .platonPrimary()
                 .disabled(!canCopy)
                 .padding(.horizontal, PlatonLayout.margin)
-                .padding(.top, 15)
-                .padding(.bottom, 12)
+                .padding(.top, PlatonLayout.space15)
+                .padding(.bottom, PlatonLayout.space12)
         }
     }
 
@@ -2437,7 +2456,7 @@ private struct CopyMealsPage: View {
             .lineSpacing(4)
             .multilineTextAlignment(.center)
             .frame(maxWidth: .infinity, alignment: .center)
-            .padding(13)
+            .padding(PlatonLayout.space13)
             .background(PlatonColor.surface)
             .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS, style: .continuous))
     }
@@ -2462,7 +2481,7 @@ private struct CopyMealsPage: View {
                 // link-ink + 700 (L2767). Dot: volt, 6px; on the
                 // selected day, link-ink (L2764–2768); no dot
                 // when the day has no logged meals.
-                VStack(spacing: 3) {
+                VStack(spacing: PlatonLayout.space3) {
                     Text("\(calendar.component(.day, from: day))")
                         .platonFont(PlatonType.body, weight: (isSel || isDest) ? .bold : .medium)
                         .monospacedDigit()
@@ -2471,8 +2490,8 @@ private struct CopyMealsPage: View {
                         .frame(width: 6, height: 6)
                 }
                 .frame(maxWidth: .infinity)
-                .padding(.top, 6)
-                .padding(.bottom, 4)
+                .padding(.top, PlatonLayout.space6)
+                .padding(.bottom, PlatonLayout.space4)
                 .frame(minHeight: 44)
                 .background(
                     Group {
@@ -2538,7 +2557,7 @@ private struct CopyMealsPage: View {
                             .monospacedDigit()
                         Spacer()
                     }
-                    .padding(.vertical, 8)
+                    .padding(.vertical, PlatonLayout.space8)
                     .frame(minHeight: 44)
                     // Patch 110.2 (F48): same inside-label hit shape as the
                     // main meal header — the Spacer gap must toggle too.
@@ -2584,18 +2603,19 @@ private struct CopyMealsPage: View {
                         }
                     }
                 }
-                .padding(.top, 2)
-                .padding(.bottom, 12)
+                .padding(.top, PlatonLayout.space2)
+                .padding(.bottom, PlatonLayout.space12)
                 .padding(.leading, 40)
             }
         }
         .padding(.horizontal, PlatonLayout.cardPadH)
-        .padding(.vertical, 4)
+        .padding(.vertical, PlatonLayout.space4)
         .background(PlatonColor.surface)
         .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS, style: .continuous))
     }
 
     private func toggleExpanded(_ meal: Meal) {
+        PlatonHaptics.selection() // Patch 566 (#13)
         if expandedMeals.contains(meal) {
             expandedMeals.remove(meal)
         } else {
@@ -2620,7 +2640,7 @@ private struct CopyMealsPage: View {
                     .lineLimit(1)
             }
         }
-        .padding(.vertical, 7)
+        .padding(.vertical, PlatonLayout.space7)
         .overlay(alignment: .top) {
             Rectangle().fill(PlatonColor.line).frame(height: 1)
         }
@@ -2685,7 +2705,7 @@ private struct SaveMealPage: View {
                 .foregroundStyle(PlatonColor.muted)
                 .multilineTextAlignment(.center)
                 .frame(maxWidth: .infinity)
-                .padding(.top, 15)
+                .padding(.top, PlatonLayout.space15)
             ForEach(Array(Meal.allCases.enumerated()), id: \.offset) { pair in
                 saveMealRow(pair.element)
                     .padding(.top, pair.offset == 0 ? 20 : 10)
@@ -2696,7 +2716,7 @@ private struct SaveMealPage: View {
                     .foregroundStyle(PlatonColor.amber)
                     .multilineTextAlignment(.center)
                     .frame(maxWidth: .infinity)
-                    .padding(.top, 11)
+                    .padding(.top, PlatonLayout.space11)
             }
         }
         .platonPushedPage()
@@ -2721,7 +2741,7 @@ private struct SaveMealPage: View {
                         .platonFont(PlatonLayout.tileStandardGlyph, maxScale: 1.3)
                         .foregroundStyle(PlatonColor.accent)
                 }
-                VStack(alignment: .leading, spacing: 1) {
+                VStack(alignment: .leading, spacing: PlatonLayout.space1) {
                     Text(rowMeal.label)
                         .platonFont(PlatonType.body, weight: .semibold)
                         .foregroundStyle(PlatonColor.text)
@@ -2734,7 +2754,7 @@ private struct SaveMealPage: View {
                 Spacer()
                 // Patch 120 (N-16): trailing `.lm1`/`.lm2` meta —
                 // calories + protein for the meal, right-aligned.
-                VStack(alignment: .trailing, spacing: 1) {
+                VStack(alignment: .trailing, spacing: PlatonLayout.space1) {
                     Text("\(calories(for: rowMeal).macroWholeNumber) Cal")
                         .platonFont(PlatonType.sub, weight: .semibold)
                         .foregroundStyle(PlatonColor.text)
@@ -2786,7 +2806,7 @@ struct NutritionTotalsRow: View {
     }
 
     private func totalsColumn(label: String, value: Double?, color: Color, showsGrams: Bool) -> some View {
-        VStack(spacing: 2) {
+        VStack(spacing: PlatonLayout.space2) {
             if let value {
                 // Patch 560: baseline HStack, not Text
                 // concatenation — each run carries its own
@@ -3461,7 +3481,7 @@ struct SavedMealEditorView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: PlatonLayout.gap) {
-                VStack(alignment: .leading, spacing: 6) {
+                VStack(alignment: .leading, spacing: PlatonLayout.space6) {
                     Text("Meal name")
                         .platonFont(PlatonType.sub, weight: .semibold)
                         .foregroundStyle(PlatonColor.muted)
@@ -3482,7 +3502,7 @@ struct SavedMealEditorView: View {
                 Button {
                     showingFoodPicker = true
                 } label: {
-                    HStack(spacing: 7) {
+                    HStack(spacing: PlatonLayout.space7) {
                         Image(systemName: "plus")
                             .platonFont(PlatonType.body, weight: .semibold)
                         Text("Add foods")
@@ -3572,7 +3592,7 @@ struct SavedMealEditorView: View {
         // Patch 91.7 ban stands.
         .overlay(alignment: .bottom) {
             if isEditorKeyboardUp {
-                HStack(alignment: .bottom, spacing: 10) {
+                HStack(alignment: .bottom, spacing: PlatonLayout.space10) {
                     editorSaveButton
                         .disabled(!canSave)
                     editorDonePill
@@ -3640,11 +3660,11 @@ struct SavedMealEditorView: View {
     /// (Patch 92.1, F4): the gesture sits on the row's
     /// content only, so the × button keeps its own tap.
     private func editorRow(item: SavedMealItem, displayed: SavedMealItem?) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: PlatonLayout.space10) {
             HStack(spacing: PlatonLayout.gap) {
                 HStack(spacing: PlatonLayout.gap) {
                     MealItemTile(name: item.name)
-                    VStack(alignment: .leading, spacing: 1) {
+                    VStack(alignment: .leading, spacing: PlatonLayout.space1) {
                         Text(item.name)
                             .platonFont(PlatonType.body, weight: .semibold)
                             .foregroundStyle(PlatonColor.text)
@@ -3657,7 +3677,7 @@ struct SavedMealEditorView: View {
                         }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    VStack(alignment: .trailing, spacing: 1) {
+                    VStack(alignment: .trailing, spacing: PlatonLayout.space1) {
                         if let displayed {
                             Text("\(cappedInt(displayed.calories)) Cal")
                                 .platonFont(PlatonType.sub, weight: .semibold)
@@ -3676,6 +3696,7 @@ struct SavedMealEditorView: View {
                     }
                 }
                 .contentShape(Rectangle())
+                .platonPressHighlight()
                 .onTapGesture {
                     if !editingItems { editingItems = true }
                 }
@@ -3845,9 +3866,9 @@ private struct SavedMealRow: View {
         // Patch 295: two rows — name/meta, then
         // actions — instead of one crowded line
         // squeezing the name at 375pt.
-        VStack(alignment: .leading, spacing: 2) {
+        VStack(alignment: .leading, spacing: PlatonLayout.space2) {
             HStack(alignment: .top) {
-                VStack(alignment: .leading, spacing: 1) {
+                VStack(alignment: .leading, spacing: PlatonLayout.space1) {
                     Text(meal.name)
                         .platonFont(PlatonType.body, weight: .semibold)
                         .foregroundStyle(PlatonColor.text)
@@ -3856,7 +3877,7 @@ private struct SavedMealRow: View {
                         .foregroundStyle(PlatonColor.muted)
                 }
                 Spacer()
-                VStack(alignment: .trailing, spacing: 1) {
+                VStack(alignment: .trailing, spacing: PlatonLayout.space1) {
                     Text("\(meal.snapshotEntries.reduce(0) { $0 + $1.calories }.macroWholeNumber) Cal")
                         .platonFont(PlatonType.sub, weight: .semibold)
                         .foregroundStyle(PlatonColor.text)
@@ -3935,10 +3956,10 @@ private struct RenameSavedMealPage: View {
                         Text("Choose a different name so saved meals stay distinguishable in the list.")
                             .platonFont(PlatonType.body)
                             .lineSpacing(16 * 0.55)
-                            .padding(.top, 8)
+                            .padding(.top, PlatonLayout.space8)
                         Button("OK") { showDuplicateNameAlert = false }
                             .platonPopStart()
-                            .padding(.top, 11)
+                            .padding(.top, PlatonLayout.space11)
                     }
                 }
             }
@@ -3983,7 +4004,7 @@ struct RecipesPage: View {
             onSelect(recipe)
         } label: {
             HStack {
-                VStack(alignment: .leading, spacing: 1) {
+                VStack(alignment: .leading, spacing: PlatonLayout.space1) {
                     Text(recipe.name)
                         .platonFont(PlatonType.body, weight: .semibold)
                         .foregroundStyle(PlatonColor.text)
@@ -3992,7 +4013,7 @@ struct RecipesPage: View {
                         .foregroundStyle(PlatonColor.muted)
                 }
                 Spacer()
-                VStack(alignment: .trailing, spacing: 1) {
+                VStack(alignment: .trailing, spacing: PlatonLayout.space1) {
                     Text("\(perServingCalories.macroWholeNumber) Cal")
                         .platonFont(PlatonType.sub, weight: .semibold)
                         .foregroundStyle(PlatonColor.text)
@@ -4185,7 +4206,7 @@ struct LogRecipePage: View {
                             .trimmingCharacters(in: .whitespacesAndNewlines)
                             .isEmpty)
                 }
-                .padding(.top, 8)
+                .padding(.top, PlatonLayout.space8)
             }
         } else if showStepSaveFailed {
             // Patch 565: non-modal banner, page stays live.
@@ -4250,7 +4271,7 @@ struct LogRecipePage: View {
     }
 
     private var header: some View {
-        VStack(alignment: .leading, spacing: 2) {
+        VStack(alignment: .leading, spacing: PlatonLayout.space2) {
             Text(recipe.name)
                 .platonFont(PlatonType.title2, weight: .bold)
                 .foregroundStyle(PlatonColor.text)
@@ -4293,7 +4314,7 @@ struct LogRecipePage: View {
             editingStepIndex = nil
             isAddingStep = true
         } label: {
-            HStack(spacing: 7) {
+            HStack(spacing: PlatonLayout.space7) {
                 Image(systemName: "plus")
                     .platonFont(PlatonType.body, weight: .semibold)
                 Text("Add step")
@@ -4371,7 +4392,7 @@ struct LogRecipePage: View {
 
     private var servingsRow: some View {
         HStack(spacing: PlatonLayout.gap) {
-            VStack(alignment: .leading, spacing: 1) {
+            VStack(alignment: .leading, spacing: PlatonLayout.space1) {
                 Text("Servings to log")
                     .platonFont(PlatonType.body, weight: .semibold)
                     .foregroundStyle(PlatonColor.text)
@@ -4423,7 +4444,7 @@ struct LogRecipePage: View {
     }
 
     private func totalCell(label: String, value: String) -> some View {
-        VStack(alignment: .leading, spacing: 1) {
+        VStack(alignment: .leading, spacing: PlatonLayout.space1) {
             Text(value)
                 .platonFont(PlatonType.body, weight: .semibold)
                 .foregroundStyle(PlatonColor.text)
@@ -4444,7 +4465,7 @@ struct LogRecipePage: View {
 
     private func ingredientRow(_ item: SavedMealItem) -> some View {
         HStack {
-            VStack(alignment: .leading, spacing: 1) {
+            VStack(alignment: .leading, spacing: PlatonLayout.space1) {
                 Text(item.name)
                     .platonFont(PlatonType.body, weight: .semibold)
                     .foregroundStyle(PlatonColor.text)
@@ -4454,7 +4475,7 @@ struct LogRecipePage: View {
                     .monospacedDigit()
             }
             Spacer()
-            VStack(alignment: .trailing, spacing: 1) {
+            VStack(alignment: .trailing, spacing: PlatonLayout.space1) {
                 Text("\((item.calories * scale).macroWholeNumber) Cal")
                     .platonFont(PlatonType.sub, weight: .semibold)
                     .foregroundStyle(PlatonColor.text)
@@ -4722,7 +4743,7 @@ private struct MacroColumn: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 6) {
+            HStack(spacing: PlatonLayout.space6) {
                 Circle()
                     .fill(color)
                     // Patch 120 (N-27): 9px dot.
@@ -4755,10 +4776,10 @@ private struct MacroColumn: View {
                 // glide with the hero on the shared spring.
                 .platonRollingNumber(value: shownValue)
                 // Patch 120 (N-27): name→value gap 3pt.
-                .padding(.top, 3)
+                .padding(.top, PlatonLayout.space3)
             if let barTop {
                 PlatonBar(value: value, topOfRange: barTop, fillColor: color, height: 10)
-                    .padding(.top, 6)
+                    .padding(.top, PlatonLayout.space6)
                 // Patch 526 (Card A): range / room caption
                 // under the bar, muted sub size like the
                 // mockup. Patch 526.1: shown with
@@ -4769,13 +4790,13 @@ private struct MacroColumn: View {
                         .foregroundStyle(PlatonColor.muted)
                         .lineLimit(1)
                         .minimumScaleFactor(0.8)
-                        .padding(.top, 6)
+                        .padding(.top, PlatonLayout.space6)
                 }
             } else if showsNoTargetCaption {
                 Text("No target yet")
                     .platonFont(PlatonType.footnote, weight: .semibold)
                     .foregroundStyle(PlatonColor.muted)
-                    .padding(.top, 6)
+                    .padding(.top, PlatonLayout.space6)
             }
         }
     }
@@ -4821,7 +4842,7 @@ private struct MealChips: View {
         // a long meal name ("110 Cal" read "110…" on Breakfast).
         // Patch 295: narrower fixed columns so name + chips +
         // chevron + add fit 375pt without squeeze.
-        HStack(spacing: 2) {
+        HStack(spacing: PlatonLayout.space2) {
             // V-18 / Patch 67: `.mchip` pairings (L711–715) via the
             // shared PlatonChip's fill/ink API — no tracking, no
             // uppercase, tabular numerals (shared component, fixed
@@ -4891,6 +4912,7 @@ private struct FoodRow: View {
             // so swipe copy/delete cannot fire while selecting.
             content
                 .contentShape(Rectangle())
+                .platonPressHighlight()
                 .onTapGesture { onToggleSelect() }
                 .accessibilityElement(children: .combine)
                 .accessibilityLabel("\(entry.foodName), \(isSelected ? "selected" : "not selected")")
@@ -4987,7 +5009,7 @@ private struct FoodRow: View {
                 PlatonSelectionCircle(isSelected: isSelected)
                     .frame(minHeight: PlatonLayout.hitTarget)
             }
-            VStack(alignment: .leading, spacing: 1) {
+            VStack(alignment: .leading, spacing: PlatonLayout.space1) {
                 // Patch 470: fixedSize vertical so a long
                 // name wraps to the height the swipe host
                 // measured instead of truncating to one line
@@ -5005,7 +5027,7 @@ private struct FoodRow: View {
                 }
             }
             Spacer()
-            VStack(alignment: .trailing, spacing: 1) {
+            VStack(alignment: .trailing, spacing: PlatonLayout.space1) {
                 Text("\(entry.calories.macroWholeNumber) Cal")
                     .platonFont(PlatonType.sub, weight: .semibold)
                     .monospacedDigit()
@@ -5015,7 +5037,7 @@ private struct FoodRow: View {
                     .foregroundStyle(PlatonColor.muted)
             }
         }
-        .padding(.vertical, 11)
+        .padding(.vertical, PlatonLayout.space11)
         .padding(.horizontal, PlatonLayout.pillPadH)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(PlatonColor.surfaceSolid)
@@ -5051,10 +5073,10 @@ private struct DisplaySettingsPage: View {
             Text("Choose which nutrition values to display beside your meal logs")
                 .platonFont(PlatonType.sub, weight: .medium)
                 .foregroundStyle(PlatonColor.muted)
-                .padding(.top, 10)
+                .padding(.top, PlatonLayout.space10)
             // Rows container margin-top 14 (static HTML L4211).
             displayRow(preview: DisplayChipPreview(text: "Cal", fill: PlatonColor.linkSoft, ink: PlatonColor.linkLight), label: "Calories", isOn: $showCalories)
-                .padding(.top, 11)
+                .padding(.top, PlatonLayout.space11)
             Rectangle().fill(PlatonColor.line).frame(height: 1)
             displayRow(preview: DisplayChipPreview(text: "P", fill: PlatonColor.macroProteinSoft, ink: PlatonColor.protein), label: "Protein", isOn: $showProtein)
             Rectangle().fill(PlatonColor.line).frame(height: 1)
@@ -5068,7 +5090,7 @@ private struct DisplaySettingsPage: View {
             // preview (the reference row has none). OFF hides the
             // Often-logged section in food search entirely.
             HStack(spacing: PlatonLayout.gap) {
-                VStack(alignment: .leading, spacing: 2) {
+                VStack(alignment: .leading, spacing: PlatonLayout.space2) {
                     Text("Smart suggestions")
                         .platonFont(PlatonType.body, weight: .semibold)
                         .foregroundStyle(PlatonColor.text)
@@ -5082,14 +5104,14 @@ private struct DisplaySettingsPage: View {
                     .accessibilityLabel("Smart suggestions")
                     .platonMesoSwitch()
             }
-            .padding(.vertical, 11)
+            .padding(.vertical, PlatonLayout.space11)
             // V-15: the trailing explainer ("These control the
             // chips...") is REMOVED — no counterpart in the
             // reference sheet. The Done button follows the last
             // row directly (`.logwrap` padding-top 18, L939).
             Button("Done") { dismiss() }
                 .platonPrimary()
-                .padding(.top, 15)
+                .padding(.top, PlatonLayout.space15)
         }
         .platonPushedPage()
     }
@@ -5112,7 +5134,7 @@ private struct DisplaySettingsPage: View {
                 .accessibilityLabel(label)
                 .platonMesoSwitch()
         }
-        .padding(.vertical, 11)
+        .padding(.vertical, PlatonLayout.space11)
     }
 }
 
@@ -5135,7 +5157,7 @@ private struct DisplayChipPreview: View {
             .monospacedDigit()
             .lineLimit(1)
             .padding(.horizontal, PlatonLayout.compactPadH)
-            .padding(.vertical, 5)
+            .padding(.vertical, PlatonLayout.space5)
             .frame(minWidth: 46)
             .background(fill)
             .foregroundStyle(ink)
@@ -5228,7 +5250,7 @@ private struct FullBreakdownPage: View {
                 .foregroundStyle(PlatonColor.muted)
                 .multilineTextAlignment(.center)
                 .frame(maxWidth: .infinity, alignment: .center)
-                .padding(.top, 10)
+                .padding(.top, PlatonLayout.space10)
             // Patch 120 (N-22): no empty-days branch — the
             // sections render unconditionally with zeros, as in
             // the reference.
@@ -5305,10 +5327,10 @@ private struct FullBreakdownPage: View {
                 .platonFont(PlatonType.body, weight: .bold)
                 .tracking(PlatonType.trackingSection)
                 .foregroundStyle(PlatonColor.text)
-                .padding(.bottom, 10)
+                .padding(.bottom, PlatonLayout.space10)
             VStack(alignment: .leading, spacing: 0) { content() }
                 .padding(.horizontal, PlatonLayout.cardPadH)
-                .padding(.vertical, 6)
+                .padding(.vertical, PlatonLayout.space6)
                 .background(PlatonColor.surface)
                 .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS, style: .continuous))
         }
@@ -5357,7 +5379,7 @@ private struct FullBreakdownPage: View {
     /// instead of the top-only form.
     private func breakdownMetricRow(name: String, consumed: Double, top: Double?, rangeLow: Double? = nil, unit: String, fill: Color, showWarn: Bool) -> some View {
         VStack(alignment: .leading, spacing: PlatonLayout.gapRow) {
-            HStack(spacing: 6) {
+            HStack(spacing: PlatonLayout.space6) {
                 Text(name)
                     .platonFont(PlatonType.body, weight: .semibold)
                     .foregroundStyle(PlatonColor.text)
@@ -5403,7 +5425,7 @@ private struct FullBreakdownPage: View {
     /// icon (protein at/above its range low).
     private func breakdownRangeRow(name: String, consumed: Double, range: ClosedRange<Int>, unit: String, fill: Color, showWarn: Bool, showOK: Bool = false, plusSuffix: Bool = false) -> some View {
         VStack(alignment: .leading, spacing: PlatonLayout.gapRow) {
-            HStack(spacing: 6) {
+            HStack(spacing: PlatonLayout.space6) {
                 Text(name)
                     .platonFont(PlatonType.body, weight: .semibold)
                     .foregroundStyle(PlatonColor.text)
@@ -5472,7 +5494,7 @@ private struct FullBreakdownPage: View {
             return c > t
         }()
         VStack(alignment: .leading, spacing: PlatonLayout.gapRow) {
-            HStack(spacing: 6) {
+            HStack(spacing: PlatonLayout.space6) {
                 Text(target.name)
                     .platonFont(PlatonType.body, weight: .semibold)
                     .foregroundStyle(PlatonColor.text)
