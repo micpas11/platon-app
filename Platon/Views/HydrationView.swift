@@ -2524,12 +2524,8 @@ private struct BeverageDetailPage: View {
                     .padding(.horizontal, PlatonLayout.margin)
                     .offset(y: -(lift + 12))
                     .transition(.identity) // Patch 364: no cross-fade ghost
-                    // Patch 252: lift animation scoped to the floating
-                    // button(s) — container-level animation (Patch 104.3/105)
-                    // cross-faded scroll content while the keyboard settled,
-                    // ghosting/duplicating rows and the in-flow button
-                    // (user videos Dec 15, 2026; same root as Patch 129).
-                    .animation(PlatonMotion.keyboard, value: lift)
+                    // Patch 557: no lift animation — the pill tracks
+                    // the keyboard layout guide 1:1 (Patch 257).
             }
         }
     }
@@ -4316,9 +4312,11 @@ private struct HydrationGoalDialog: View {
             // the reader's host must not move, or the measured
             // overlap would chase its own lift.
             .offset(y: isDialogKeyboardUp ? -dialogKeyboardLift : 0)
-            // Patch 105: the lift animates with a fixed 0.25s
-            // ease-out, matching Patch 104.3.
-            .animation(PlatonMotion.keyboard, value: dialogKeyboardLift)
+            // Patch 557: no lift animation; and with the tab
+            // subtree no longer ignoring the keyboard safe
+            // area, this overlay's frame already ends at the
+            // keyboard's top, so the card centers in the
+            // visible space and the overlap settles to zero.
         }
         // Patch 105: the keyboard's height against this
         // dialog's full-tab overlay frame and whether the
@@ -4331,8 +4329,8 @@ private struct HydrationGoalDialog: View {
         // the Patch 105 pattern in this file exactly — it
         // exists only while the keyboard is up, sits directly
         // above the keyboard (the reported overlap plus a 12pt
-        // gap, with the page margin on the side), and carries
-        // the fixed 0.25s ease-out of Patch 104.3. Only the
+        // gap, with the page margin on the side), tracking the
+        // guide 1:1 (Patch 557). Only the
         // Done pill floats: the in-flow Save stays in the card.
         // `.offset` (not padding) carries the lift, so only
         // the pill's own rect is tappable — the scrim beneath
@@ -4347,7 +4345,6 @@ private struct HydrationGoalDialog: View {
                 .padding(.horizontal, PlatonLayout.margin)
                 .offset(y: -(dialogDonePillLift + 12))
                 .transition(.identity) // Patch 364: no cross-fade ghost
-                .animation(PlatonMotion.keyboard, value: dialogDonePillLift)
             }
         }
         .onAppear {
@@ -4653,12 +4650,8 @@ private struct NewDrinkPage: View {
                 .padding(.horizontal, PlatonLayout.margin)
                 .offset(y: -(lift + 12))
                 .transition(.identity) // Patch 364: no cross-fade ghost
-                // Patch 252: lift animation scoped to the floating
-                // button(s) — container-level animation (Patch 104.3/105)
-                // cross-faded scroll content while the keyboard settled,
-                // ghosting/duplicating rows and the in-flow button
-                // (user videos Dec 15, 2026; same root as Patch 129).
-                .animation(PlatonMotion.keyboard, value: lift)
+                // Patch 557: no lift animation — the pill tracks
+                // the keyboard layout guide 1:1 (Patch 257).
             }
         }
     }

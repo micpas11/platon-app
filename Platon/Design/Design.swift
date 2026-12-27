@@ -292,13 +292,12 @@ enum PlatonMotion {
     static func spring(reduceMotion: Bool) -> Animation? {
         reduceMotion ? nil : spring
     }
-    /// Patch 206 (W7-33): the ONE documented exception to the
-    /// spring — keyboard-lift overlays (the floating
-    /// action/Done pills) ride `easeOut 0.25` to match the
-    /// system keyboard's own rise. Every other
-    /// micro-interaction (chevrons, tab selection, swipe
-    /// settles) uses `spring`; do not add a third curve.
-    static let keyboard: Animation = .easeOut(duration: 0.25)
+    // Patch 557 (Apple-feel #2): the old `keyboard` easeOut
+    // token is deleted. Floating action/Done pills track the
+    // keyboard layout guide 1:1 (Patch 257 proved re-animating
+    // each reported step only makes them lag and ghost), so
+    // there is no keyboard curve to name — the system's own
+    // keyboard animation is the motion.
 }
 
 /// Patch 554 (user, Dec 27, 2026): rolling numbers, the
@@ -1975,7 +1974,8 @@ struct PlatonBackToTodayButton: View {
 /// floats like the action pill. The action+Done pattern is
 /// unchanged (search surfaces show Done only; other keyboard
 /// surfaces show action + Done); callers own placement and
-/// the keyboard-lift offset (`PlatonMotion.keyboard`).
+/// the keyboard-lift offset, which tracks the keyboard
+/// layout guide directly with no added animation (Patch 557).
 struct PlatonDonePill: View {
     var title: String = "Done"
     let action: () -> Void
@@ -2630,6 +2630,11 @@ struct PlatonSheet<Content: View>: View {
             .background(PlatonOpaqueNavigationConfigurator())
             // Patch 352: no scroll-edge ghost inside sheets.
             .platonNoScrollEdgeGhost()
+            // Patch 557: interactive keyboard dismissal inside
+            // sheets/covers too, stated here so a presented
+            // hierarchy never depends on inheriting the app
+            // root's value.
+            .scrollDismissesKeyboard(.interactively)
     }
 }
 
@@ -2971,6 +2976,9 @@ extension View {
                 .padding(.bottom, PlatonLayout.margin)
         }
         .platonNoScrollEdgeGhost()
+        // Patch 557: drag-to-dismiss the keyboard on every
+        // pushed page, interactively like the system.
+        .scrollDismissesKeyboard(.interactively)
     }
 
     /// Patch 352 (ghost scroll, app-wide): iOS 26+'s scroll
@@ -3347,6 +3355,11 @@ struct PlatonSearchField: View {
                 .padding(.vertical, 11)
                 .textInputAutocapitalization(.never)
                 .disableAutocorrection(true)
+                // Patch 557: the return key says Search, like
+                // every system search field. (`.searchable`
+                // itself would replace this settled pill with
+                // the system bar — a look change, not taken.)
+                .submitLabel(.search)
             if !text.isEmpty {
                 Button { text = "" } label: {
                     Image(systemName: "xmark.circle.fill")
@@ -4736,6 +4749,11 @@ struct PlatonTextInput: View {
     var placeholder: String
     @Binding var text: String
     var keyboardType: UIKeyboardType = .default
+    /// Patch 557: the return key's label. Done by default;
+    /// lookup/sign-in callers pass `.go` / `.continue`.
+    /// Declared before `fitsContent` so existing call sites
+    /// (which never pass either) are unchanged.
+    var submitLabel: SubmitLabel = .done
     /// Patch 325 (user, Dec 19, 2026): box width follows the
     /// typed text — a long name gets a wider box, a short
     /// name a narrower one — with the text centred. Empty
@@ -4755,6 +4773,7 @@ struct PlatonTextInput: View {
             .font(.system(size: PlatonType.body, weight: .semibold))
             .foregroundStyle(PlatonColor.text)
             .keyboardType(keyboardType)
+            .submitLabel(submitLabel)
     }
 
     /// Patch 325.1: exact fitted width — measured text at
@@ -4816,6 +4835,10 @@ struct PlatonPInput: View {
             .foregroundStyle(PlatonColor.accent)
             .multilineTextAlignment(.center)
             .keyboardType(keyboardType)
+            // Patch 557: pads have no return key; the
+            // numbers-and-punctuation form does, and it
+            // says Done like every other field.
+            .submitLabel(.done)
             .padding(.vertical, 10)
             .padding(.horizontal, 4)
             // Patch 206 (F227): 44pt floor, matching

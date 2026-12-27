@@ -1724,10 +1724,8 @@ struct FoodSearchView: View {
                 // alone reads zero once the keyboard settles.
                 // Patch 104.1: no notification observer and no
                 // toolbar of any kind — the Patch 91.7 ban
-                // stands. The lift animates with a fixed
-                // ease-out (see the animation modifier on the
-                // pill chain in the overlay below); the bridge
-                // carries no duration or curve info.
+                // stands. Patch 557: the lift tracks the guide
+                // directly, no added curve.
                 // Patch 104.3: the floating Done pill,
                 // right-aligned above the keyboard. It exists
                 // only while the keyboard is up; with the
@@ -1736,12 +1734,11 @@ struct FoodSearchView: View {
                 // lift, so only the pill's own rect is tappable.
                 // When the queue footer is showing, the pill
                 // clears it instead of covering the Log button.
-                // Patch 129 (F60): the lift animation lives ON
-                // the pill chain (below), not on this
-                // container — a container-level animation
-                // keyed on the lift cross-faded branch swaps
-                // and row swaps while the keyboard settled,
-                // ghosting old text over new.
+                // Patch 129 (F60) kept any lift animation off
+                // this container (it ghosted row swaps);
+                // Patch 557 removes the pill-chain animation
+                // too — the guide already moves with the
+                // keyboard, so the pill rides it 1:1.
                 .keyboardFloating(isKeyboardUp: $isSearchKeyboardUp) { lift in
                     if isSearchKeyboardUp {
                         searchDonePill
@@ -1751,15 +1748,8 @@ struct FoodSearchView: View {
                             .frame(maxWidth: .infinity, alignment: .trailing)
                             .offset(y: -(lift + 12 + (isQueueFooterVisible ? 56 : 0)))
                             .transition(.identity) // Patch 364: no cross-fade ghost
-                            // Patch 129: the lift animates with
-                            // a fixed 0.25s ease-out, scoped to
-                            // the pill — the bridge reports the
-                            // guide's height but no duration or
-                            // curve, and the guide itself moves
-                            // with the keyboard, so the pill
-                            // glides rather than jumps, and
-                            // nothing else on the page animates.
-                            .animation(PlatonMotion.keyboard, value: lift)
+                            // Patch 557: no lift animation — the
+                            // pill tracks the guide 1:1.
                     }
                 }
                 .platonSheetTopChrome(title: "Add to \(meal.label)", paintsField: false)
@@ -3780,10 +3770,9 @@ private struct QuickLogPage: View {
         // have floating copies). The pill sits right-aligned
         // above the keyboard, like the search screen's Done
         // pill; `.offset` (not padding) carries the lift, so
-        // only the pill's own rect is tappable. The lift
-        // animates with a fixed 0.25s ease-out, scoped to the
-        // pill (Patch 129). No toolbar of any kind — the Patch
-        // 91.7 ban stands.
+        // only the pill's own rect is tappable. Patch 557:
+        // the lift tracks the guide 1:1, no added animation.
+        // No toolbar of any kind — the Patch 91.7 ban stands.
         // Patch 220 (user, Dec 13, 2026): floating Log button
         // above the keyboard, full width, no Done pill — the
         // Add Food / Add Beverage rule (Patches 212/213)
@@ -3795,7 +3784,6 @@ private struct QuickLogPage: View {
                     .padding(.horizontal, PlatonLayout.margin)
                     .offset(y: -(lift + 12))
                     .transition(.identity) // Patch 364: no cross-fade ghost
-                    .animation(PlatonMotion.keyboard, value: lift)
             }
         }
         // No keyboard Done toolbar (Patch 91.7, user-directed):
@@ -4204,12 +4192,8 @@ struct CustomFoodPage: View {
                 .padding(.horizontal, PlatonLayout.margin)
                 .offset(y: -(lift + 12))
                 .transition(.identity) // Patch 364: no cross-fade ghost
-                // Patch 252: lift animation scoped to the floating
-                // button(s) — container-level animation (Patch 104.3/105)
-                // cross-faded scroll content while the keyboard settled,
-                // ghosting/duplicating rows and the in-flow button
-                // (user videos Dec 15, 2026; same root as Patch 129).
-                .animation(PlatonMotion.keyboard, value: lift)
+                // Patch 557: no lift animation — the pill tracks
+                // the keyboard layout guide 1:1 (Patch 257).
             }
         }
         // No Cancel item (UM-22): pushed page, the chrome bar's

@@ -266,6 +266,13 @@ struct PlatonApp: App {
             // Patch 352 (ghost scroll, app-wide): no iOS 26
             // scroll-edge fade under chrome, any tab/sheet.
             .platonNoScrollEdgeGhost()
+            // Patch 557 (Apple-feel #2): dragging any scroll
+            // view dismisses the keyboard interactively, the
+            // system way (Messages/Mail), environment-inherited
+            // by every contained scroll view. The floating
+            // Done/action pills stay — no keyboard toolbar
+            // (Patch 91.7 ban stands).
+            .scrollDismissesKeyboard(.interactively)
             // Patch 556: keep navigation-controller views
             // opaque from the app root (the ghost guard);
             // transitions themselves are native again.

@@ -250,11 +250,12 @@ struct PelotonDetailView: View {
                 Text("Sign in with your Peloton account to import your workouts. Your password is never stored. Your email is saved on this device so Settings can show which account is connected.")
                     .font(.system(size: PlatonType.sub, weight: .medium))
                     .foregroundStyle(PlatonColor.muted)
-                PlatonTextInput(placeholder: "Email", text: $emailText, keyboardType: .emailAddress)
+                PlatonTextInput(placeholder: "Email", text: $emailText, keyboardType: .emailAddress, submitLabel: .continue)
                     .textInputAutocapitalization(.never)
                     .disableAutocorrection(true)
                     .textContentType(.emailAddress)
                 SecureField("Password", text: $passwordText)
+                    .submitLabel(.go)
                     .platonField()
                     .textContentType(.password)
                 if let errorMessage {

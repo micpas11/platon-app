@@ -844,10 +844,8 @@ struct AddFoodView: View {
         // shrinks to the keyboard's top edge, so the overlap
         // alone reads zero once the keyboard settles.
         // Patch 104.1: no notification observer and no toolbar
-        // of any kind — the Patch 91.7 ban stands. The lift
-        // animates with a fixed ease-out (see the animation
-        // modifier after the overlay below); the bridge carries
-        // no duration or curve info.
+        // of any kind — the Patch 91.7 ban stands. Patch 557:
+        // the lift tracks the guide directly, no added curve.
         // Patch 104.3: the floating copy of the Add/Save button,
         // offset to sit directly above the keyboard — the
         // reported overlap plus a 12pt gap, matching the
@@ -1630,10 +1628,9 @@ extension View {
     }
 }
 
-/// Patch 453: see `platonSearchDonePill`. The lift animates
-/// on the pill chain only (Patch 129: a container-level
-/// animation ghosted row swaps), with no cross-fade
-/// (Patch 364).
+/// Patch 453: see `platonSearchDonePill`. Patch 557: the
+/// lift tracks the keyboard guide 1:1 with no added
+/// animation (Patch 257) and no cross-fade (Patch 364).
 struct PlatonSearchDonePillModifier: ViewModifier {
     var footerClearance: CGFloat = 0
     @State private var isKeyboardUp = false
@@ -1648,7 +1645,6 @@ struct PlatonSearchDonePillModifier: ViewModifier {
                 .frame(maxWidth: .infinity, alignment: .trailing)
                 .offset(y: -(lift + 12 + footerClearance))
                 .transition(.identity)
-                .animation(PlatonMotion.keyboard, value: lift)
             }
         }
     }
@@ -1666,9 +1662,10 @@ struct PlatonSearchDonePillModifier: ViewModifier {
 /// floating, and undocked keyboards and rotation are tracked
 /// by the guide itself. `layoutSubviews` fires on every
 /// animation step while the keyboard moves, so the reported
-/// height ramps with the keyboard; SwiftUI animates the lift
-/// with a fixed ease-out (the bridge carries no duration or
-/// curve info). Requires iOS 15+; the app targets iOS 17.
+/// height ramps with the keyboard; callers apply it directly
+/// with no added animation (Patch 557 — re-animating each
+/// step made pills lag the keyboard). Requires iOS 15+;
+/// the app targets iOS 17.
 /// Patch 104.3: the view ALSO reports whether the keyboard is
 /// up, from the guide's own frame height — the container
 /// shrinks to the keyboard's top edge as the keyboard appears

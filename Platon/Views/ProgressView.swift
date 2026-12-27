@@ -2221,7 +2221,6 @@ private struct GoalPickerPage: View {
                 .padding(.horizontal, PlatonLayout.margin)
                 .offset(y: -(goalKeyboardLift + 12))
                 .transition(.identity) // Patch 364: no cross-fade ghost
-                .animation(PlatonMotion.keyboard, value: goalKeyboardLift)
             }
         }
         .onAppear {
@@ -4464,12 +4463,8 @@ private struct ProgressEntryFormView: View {
                 .padding(.horizontal, PlatonLayout.margin)
                 .offset(y: -(progressFormKeyboardLift + 12))
                 .transition(.identity) // Patch 364: no cross-fade ghost
-                // Patch 252: lift animation scoped to the floating
-                // button(s) — container-level animation (Patch 104.3/105)
-                // cross-faded scroll content while the keyboard settled,
-                // ghosting/duplicating rows and the in-flow button
-                // (user videos Dec 15, 2026; same root as Patch 129).
-                .animation(PlatonMotion.keyboard, value: progressFormKeyboardLift)
+                // Patch 557: no lift animation — the pill tracks
+                // the keyboard layout guide 1:1 (Patch 257).
             }
         }
         .photosPicker(isPresented: $showPicker, selection: $pickerItem, matching: .images, photoLibrary: .shared())

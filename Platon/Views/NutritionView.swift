@@ -3643,12 +3643,8 @@ struct SavedMealEditorView: View {
                 .padding(.horizontal, PlatonLayout.margin)
                 .offset(y: -(editorKeyboardLift + 12))
                 .transition(.identity) // Patch 364: no cross-fade ghost
-                // Patch 252: lift animation scoped to the floating
-                // button(s) — container-level animation (Patch 104.3/105)
-                // cross-faded scroll content while the keyboard settled,
-                // ghosting/duplicating rows and the in-flow button
-                // (user videos Dec 15, 2026; same root as Patch 129).
-                .animation(PlatonMotion.keyboard, value: editorKeyboardLift)
+                // Patch 557: no lift animation — the pill tracks
+                // the keyboard layout guide 1:1 (Patch 257).
             }
         }
     }

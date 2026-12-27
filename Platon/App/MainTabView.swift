@@ -473,6 +473,14 @@ struct MainTabView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
             .padding(.bottom, geo.safeAreaInsets.bottom)
             }
+            // Patch 557 (Apple-feel #2): ONLY this chrome pins
+            // to the physical bottom, under the keyboard like
+            // Apple's tab bar. The tab CONTENT below no longer
+            // ignores the keyboard safe area, so scroll views
+            // inset and focused fields auto-scroll natively.
+            // Inside the pinned overlay the geometry's bottom
+            // inset is the home indicator only, keyboard or not.
+            .ignoresSafeArea(.keyboard, edges: .bottom)
         }
         // Patch 533: the undo pill floats in its own overlay
         // above the tab bar / return pill stack (offset math
@@ -488,6 +496,9 @@ struct MainTabView: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
                     .padding(.bottom, geo.safeAreaInsets.bottom + undoPillBottomOffset)
             }
+            // Patch 557: undo chrome pins with the tab bar,
+            // under the keyboard (see the overlay above).
+            .ignoresSafeArea(.keyboard, edges: .bottom)
         }
         // Patch 428: field behind the WHOLE inset region too.
         // The return pill + tab bar live in the safe-area
@@ -500,23 +511,18 @@ struct MainTabView: View {
         // makes the strip gradient-continuous with the page:
         // no card, just the pill floating over the field.
         .background(PlatonField())
-        // Patch 91.6: the floating bar stays at the screen bottom
-        // UNDER the keyboard while it is open, instead of rising
-        // with it. The rise covered the create-drink button: the
-        // keyboard adds to the safe area the inset is placed in.
-        // `.ignoresSafeArea(.keyboard)` must wrap the inset (this
-        // outermost position) — the inset reads its placement safe
-        // area from its parent in the chain, so stripping the
-        // keyboard region here is what pins it. On the bar content
-        // alone it would change nothing: the rect would still be
-        // placed in the keyboard-inclusive safe area. With no
-        // keyboard open the modifier is a no-op; no state, no
-        // notifications, no animation. SCOPE: the whole MainTabView
-        // subtree now sees a keyboard-less safe area, so ScrollViews
-        // no longer auto-inset for the keyboard — a low field is
-        // reached by manual scroll. The keyboard Done toolbar
-        // (input-accessory placement) is unaffected.
-        .ignoresSafeArea(.keyboard)
+        // Patch 557 (Apple-feel #2): NO keyboard safe-area
+        // ignore on the whole subtree. Patch 91.6 put one here
+        // to pin the floating bar under the keyboard, but it
+        // also stripped the keyboard inset from every tab and
+        // pushed page: scroll views never auto-inset and low
+        // fields needed a manual scroll. The bar, return pill,
+        // and undo pill now pin themselves (the two overlays
+        // above); content gets the system's keyboard inset,
+        // auto-scroll to the focused field, and bottom
+        // footers that ride the keyboard — the same behavior
+        // sheets always had. Look at rest is unchanged: with
+        // no keyboard open every value here is identical.
     }
     /// Patch 272 (ghost round 3), kept by Patch 556: tab
     /// CONTENT switches instantly, never cross-fades — that
