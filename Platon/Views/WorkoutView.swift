@@ -3758,6 +3758,10 @@ struct WorkoutView: View {
                 .frame(width: 44, height: 44)
         }
         .buttonStyle(PlatonPressOpacityStyle())
+        // Patch 564: inert while a day card is lifted,
+        // so a hold starting on the kebab drags the
+        // card instead of opening this menu.
+        .disabled(scheduleReorderDragging)
     }
 
     /// Patch 563: the "This Week's Schedule" header ⋯ menu
@@ -9520,6 +9524,7 @@ struct LiveWorkoutView: View {
                     .contentShape(Capsule())
                     }
                     .buttonStyle(PlatonPressOpacityStyle())
+                    .disabled(liveReorderDragging)
                     .accessibilityLabel(isCollapsed ? "Expand superset" : "Collapse superset")
                     Spacer()
                     collapseChevronButton(isCollapsed: isCollapsed) {
@@ -9604,6 +9609,7 @@ struct LiveWorkoutView: View {
                 .contentShape(Rectangle())
         }
         .buttonStyle(PlatonPressOpacityStyle())
+        .disabled(liveReorderDragging)
         .accessibilityLabel(isCollapsed ? "Expand" : "Collapse")
     }
 
@@ -9648,6 +9654,7 @@ struct LiveWorkoutView: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(PlatonPressOpacityStyle())
+        .disabled(liveReorderDragging)
         .accessibilityLabel(noteText != nil ? "Exercise notes. Open notes history." : "Notes. Open notes history.")
     }
 
@@ -9949,6 +9956,14 @@ struct LiveWorkoutView: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 .buttonStyle(PlatonPressOpacityStyle())
+                // Patch 564: header controls disable while
+                // a card is lifted, so grabbing the header
+                // by the name/kebab/chevron can neither
+                // fire it on release nor open its menu
+                // mid-drag (the 553 header-surface risk).
+                // Press style ignores isEnabled, so nothing
+                // dims — the look at rest is unchanged.
+                .disabled(liveReorderDragging)
                 // Patch 178: the rep range is a gray subline
                 // under the name (reference); a fully-completed
                 // exercise shows the DONE pill in the subline's
@@ -10997,6 +11012,7 @@ struct LiveWorkoutView: View {
                 .frame(width: 44, height: 44)
         }
         .buttonStyle(PlatonPressOpacityStyle())
+        .disabled(liveReorderDragging)
     }
 
     /// Set-type picker (Patch 206, F167): the shared centred

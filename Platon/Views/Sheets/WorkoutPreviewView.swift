@@ -1120,6 +1120,11 @@ struct WorkoutPreviewView: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(PlatonPressOpacityStyle())
+            // Patch 564: row controls disable while a
+            // card is lifted, so a hold that starts on
+            // the kebab lifts the card instead of opening
+            // its menu, and release cannot fire the row.
+            .disabled(reorderDragging)
             // The kebab is its own control: the menu on
             // any row with a plan or session target (Patch
             // 99.10), the decorative glyph only when
@@ -1197,6 +1202,7 @@ struct WorkoutPreviewView: View {
                 .contentShape(Rectangle())
         }
         .buttonStyle(PlatonPressOpacityStyle())
+        .disabled(reorderDragging)
         .accessibilityLabel("Exercise options")
     }
 

@@ -2845,6 +2845,9 @@ struct ProgramDayEditorView: View {
                         }
                         .platonFont(PlatonType.sub, weight: .semibold)
                         .foregroundStyle(PlatonColor.accent)
+                        // Patch 564: header controls disable
+                        // while a card is lifted (see live).
+                        .disabled(reorderDragging)
                         .frame(minHeight: 32)
                         .padding(.horizontal, 6)
                         .contentShape(Rectangle())
@@ -2966,6 +2969,7 @@ struct ProgramDayEditorView: View {
             PlatonKebabGlyph()
         }
         .buttonStyle(PlatonPressOpacityStyle())
+        .disabled(reorderDragging)
         .accessibilityLabel("Exercise options")
     }
 
@@ -4278,6 +4282,7 @@ struct AddWorkoutBuilderView: View {
                 exercises.remove(at: index)
             }
         )
+        .disabled(reorderDragging)
     }
 
     /// One builder exercise row: the day-editor `.exrow`
@@ -5766,6 +5771,7 @@ struct AccessoryRoutineEditorView: View {
                 items.remove(at: index)
             }
         )
+        .disabled(reorderDragging)
     }
 
     /// One `pgmItemRow` (v.126 L43199–43208, `.pgm-edrow`

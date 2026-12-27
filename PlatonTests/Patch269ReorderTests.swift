@@ -559,4 +559,37 @@ final class Patch553HoldDragMathTests: XCTestCase {
             spacing: spacing, shiftsNeighbours: false),
             -170, accuracy: 0.001)
     }
+
+    func testEdgeScrollVelocity() {
+        // Patch 564: viewport 100...700, 72pt zones,
+        // 720pt/s at full penetration, squared curve.
+        // Middle and zone boundaries: no scroll.
+        XCTAssertEqual(HoldDragReorderMath.edgeScrollVelocity(
+            fingerY: 400, viewportTop: 100, viewportBottom: 700),
+            0, accuracy: 0.001)
+        XCTAssertEqual(HoldDragReorderMath.edgeScrollVelocity(
+            fingerY: 172, viewportTop: 100, viewportBottom: 700),
+            0, accuracy: 0.001)
+        XCTAssertEqual(HoldDragReorderMath.edgeScrollVelocity(
+            fingerY: 628, viewportTop: 100, viewportBottom: 700),
+            0, accuracy: 0.001)
+        // Halfway into a zone: quarter speed.
+        XCTAssertEqual(HoldDragReorderMath.edgeScrollVelocity(
+            fingerY: 136, viewportTop: 100, viewportBottom: 700),
+            -180, accuracy: 0.001)
+        XCTAssertEqual(HoldDragReorderMath.edgeScrollVelocity(
+            fingerY: 664, viewportTop: 100, viewportBottom: 700),
+            180, accuracy: 0.001)
+        // At or past the edge: full speed, clamped.
+        XCTAssertEqual(HoldDragReorderMath.edgeScrollVelocity(
+            fingerY: 100, viewportTop: 100, viewportBottom: 700),
+            -720, accuracy: 0.001)
+        XCTAssertEqual(HoldDragReorderMath.edgeScrollVelocity(
+            fingerY: 760, viewportTop: 100, viewportBottom: 700),
+            720, accuracy: 0.001)
+        // Degenerate viewport: never scrolls.
+        XCTAssertEqual(HoldDragReorderMath.edgeScrollVelocity(
+            fingerY: 100, viewportTop: 700, viewportBottom: 100),
+            0, accuracy: 0.001)
+    }
 }

@@ -6718,6 +6718,17 @@ func platonToggledSelection<ID: Hashable>(_ selection: Set<ID>, toggling id: ID)
 // the row's own hit testing is off (so releasing cannot
 // also fire its tap-to-edit) and the caller disables
 // scrolling via `onDraggingChanged`.
+//
+// Patch 564 (Apple-feel #9): the residual polish.
+// Holding the lifted row against the top/bottom edge
+// auto-scrolls the enclosing scroll view (speed grows
+// with penetration, Apple's rule) so a long list can be
+// reordered in one hold; release commits immediately —
+// the data lands on finger-up and the row then settles
+// into its already-committed slot, instead of the save
+// waiting for the settle animation; the lift haptic is
+// light, not medium. The 553.1 scroll-freeze release
+// and 553.2 no-jump lift are carried whole.
 
 /// Patch 553: pure slot maths for hold-and-drag, split
 /// out so the target-slot rule is unit-testable without
@@ -6809,11 +6820,41 @@ enum HoldDragReorderMath {
         return 0
     }
 
+    /// Patch 564: edge auto-scroll speed for a finger
+    /// held near the visible top/bottom of the scroll
+    /// viewport. Zero outside the edge zones; inside,
+    /// speed grows with penetration squared (a gentle
+    /// creep at the zone's inner boundary, full speed
+    /// at — or past — the edge), the way Apple's lists
+    /// accelerate. Sign: negative scrolls up (offset
+    /// decreases), positive scrolls down. Pure, so the
+    /// curve is unit-tested without a scroll view.
+    static func edgeScrollVelocity(
+        fingerY: CGFloat, viewportTop: CGFloat,
+        viewportBottom: CGFloat, edge: CGFloat = 72,
+        maxSpeed: CGFloat = 720
+    ) -> CGFloat {
+        guard edge > 0, viewportBottom > viewportTop else { return 0 }
+        if fingerY < viewportTop + edge {
+            let penetration = min(max(
+                (viewportTop + edge - fingerY) / edge, 0), 1)
+            return -maxSpeed * penetration * penetration
+        }
+        if fingerY > viewportBottom - edge {
+            let penetration = min(max(
+                (fingerY - (viewportBottom - edge)) / edge, 0), 1)
+            return maxSpeed * penetration * penetration
+        }
+        return 0
+    }
+
     /// Where the lifted row settles on release: the top
     /// of its slot in the final order, as an offset from
-    /// its resting top. Committing only after this
-    /// settle lands is what stops the row double-drawing
-    /// at its old and new positions.
+    /// its resting top. Patch 564 commits on release
+    /// and compensates the row's offset by exactly this
+    /// amount in the same render, so the row never
+    /// double-draws at its old and new positions while
+    /// it settles into the committed slot.
     static func settleOffset(
         origin: Int, target: Int,
         heights: [CGFloat], spacing: CGFloat,
@@ -6837,6 +6878,56 @@ enum HoldDragReorderMath {
     }
 }
 
+/// Patch 564: finds the scroll view enclosing a
+/// hold-drag list so edge auto-scroll can drive it,
+/// without every caller plumbing a ScrollViewReader
+/// through. Same superview-walk the swipe host uses
+/// (Patch 266); weak both ways — the scroll view owns
+/// the list, never the reverse. Nil-safe: no scroll
+/// view found means no auto-scroll, exactly the
+/// pre-564 behaviour, and nothing else changes.
+private final class HoldDragScrollBox {
+    weak var probeView: UIView?
+    private weak var scrollView: UIScrollView?
+
+    func resolve() -> UIScrollView? {
+        if let scrollView, let probeView,
+           probeView.isDescendant(of: scrollView) {
+            return scrollView
+        }
+        scrollView = nil
+        var ancestor = probeView?.superview
+        while let view = ancestor {
+            if let found = view as? UIScrollView {
+                scrollView = found
+                return found
+            }
+            ancestor = view.superview
+        }
+        return nil
+    }
+}
+
+/// Patch 564: invisible probe parked in the list's
+/// background purely so the box above has a view in
+/// the hierarchy to walk up from. Never hit-tests,
+/// never draws.
+private struct HoldDragScrollProbe: UIViewRepresentable {
+    var box: HoldDragScrollBox
+
+    func makeUIView(context: Context) -> UIView {
+        let view = UIView()
+        view.isUserInteractionEnabled = false
+        view.backgroundColor = .clear
+        box.probeView = view
+        return view
+    }
+
+    func updateUIView(_ uiView: UIView, context: Context) {
+        box.probeView = uiView
+    }
+}
+
 /// Patch 553: drag handle a row attaches to just its
 /// header (live/Edit-day exercises, accessory rows), so
 /// holding a set field, stepper or text input never
@@ -6856,9 +6947,14 @@ struct HoldDragHandle: ViewModifier {
 /// `items` is the caller's display order; `onCommit`
 /// receives the full new order on release and returns
 /// whether it saved — a refused commit slides the row
-/// back home instead of leaving it stranded. Rows are
-/// the caller's real rows, rendered once, never swapped
-/// for a second drag-row rendering.
+/// back home instead of leaving it stranded. Patch 564:
+/// the commit runs on finger-up, before the settle
+/// animation, so returning true must mean the new
+/// order is already applied to `items` (every caller
+/// does this; a confirmation-first caller returns
+/// false and the row slides home while it asks).
+/// Rows are the caller's real rows, rendered once,
+/// never swapped for a second drag-row rendering.
 struct HoldDragReorderList<Item: Identifiable, Row: View>: View
 where Item.ID: Hashable {
     var items: [Item]
@@ -6899,6 +6995,37 @@ where Item.ID: Hashable {
     /// runs on the layout it lifted from.
     @State private var dragHeights: [CGFloat]?
     @State private var isSettling = false
+    /// Patch 564: after a release commit, the settle
+    /// distance subtracted from the row's offset so its
+    /// first render in the new order is pixel-identical
+    /// to its last render in the old one; the settle
+    /// animation then walks it up to `translationY`,
+    /// taking the residual offset to zero in the slot.
+    @State private var settleCompensation: CGFloat = 0
+    /// Patch 564: true once the release commit landed.
+    /// Neighbours stop shifting (their resting layout
+    /// IS the final layout now) and the trade outline
+    /// goes away, while the lifted row finishes settling.
+    @State private var settleCommitted = false
+    /// Patch 564: finger position in window coordinates
+    /// (the drag reads `.global`), for edge auto-scroll.
+    @State private var fingerGlobalY: CGFloat?
+    /// Patch 564: last finger-only (rebased) travel, so
+    /// an auto-scroll tick can recompute the row offset
+    /// between finger events.
+    @State private var lastRebasedY: CGFloat = 0
+    /// Patch 564: how far edge auto-scroll has moved
+    /// the content under the held finger this drag.
+    /// Added to the finger travel so the lifted row
+    /// stays glued to the finger while the list moves.
+    @State private var autoScrollDeltaY: CGFloat = 0
+    @State private var autoScrollTask: Task<Void, Never>?
+    @State private var scrollBox = HoldDragScrollBox()
+    /// Patch 564: rows actually measured at lift. Their
+    /// heights stay frozen (553.2); a row first realized
+    /// by edge auto-scroll adopts its real height once
+    /// instead of dragging against the 64pt fallback.
+    @State private var dragMeasuredIDs: Set<Item.ID> = []
     @State private var heights: [Item.ID: CGFloat] = [:]
     @State private var lastTargetIndex: Int?
     /// Patch 553.1: GestureState resets itself when the
@@ -6914,9 +7041,9 @@ where Item.ID: Hashable {
     /// animation completion from an earlier drag can
     /// never commit or clear a later one.
     @State private var dragSession = 0
-    /// Session whose commit already ran, so the
-    /// endDrag watchdog cannot re-commit while a
-    /// refused row is still sliding home.
+    /// Session whose trade commit already ran, so the
+    /// settle watchdog cannot re-commit a Schedule
+    /// trade while a refused card slides home.
     @State private var finishedSession = -1
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -6964,6 +7091,11 @@ where Item.ID: Hashable {
                 endDrag()
             }
         }
+        .background {
+            // Patch 564: edge auto-scroll's foothold in
+            // the view hierarchy (see HoldDragScrollBox).
+            HoldDragScrollProbe(box: scrollBox)
+        }
         .onDisappear {
             if draggingID != nil { clearDrag() }
         }
@@ -6973,7 +7105,7 @@ where Item.ID: Hashable {
     private func rowView(item: Item, index: Int) -> some View {
         let isDragging = draggingID == item.id
         let shift: CGFloat = {
-            guard shiftsNeighbours,
+            guard shiftsNeighbours, !settleCommitted,
                   let originIndex, let targetIndex, !isDragging else { return 0 }
             return HoldDragReorderMath.shift(
                 index: index, origin: originIndex, target: targetIndex,
@@ -7018,9 +7150,9 @@ where Item.ID: Hashable {
             .animation(
                 PlatonMotion.spring(reduceMotion: reduceMotion),
                 value: isDragging)
-            .offset(y: isDragging ? translationY : shift)
+            .offset(y: isDragging ? translationY - settleCompensation : shift)
             .overlay {
-                if !shiftsNeighbours, draggingID != nil, !isDragging,
+                if !shiftsNeighbours, draggingID != nil, !isDragging, !settleCommitted,
                    targetIndex == index, originIndex != index {
                     RoundedRectangle(cornerRadius: PlatonLayout.radiusRow, style: .continuous)
                         .stroke(PlatonColor.accent, lineWidth: 2)
@@ -7031,7 +7163,7 @@ where Item.ID: Hashable {
                 isDragging && !isSettling
                     ? nil
                     : PlatonMotion.spring(reduceMotion: reduceMotion),
-                value: isDragging ? translationY : shift)
+                value: isDragging ? translationY - settleCompensation : shift)
             .modifier(HoldDragHandle(
                 gesture: gestureOnWholeRow
                     ? AnyGesture(holdDragGesture(item: item).map { _ in () })
@@ -7051,11 +7183,35 @@ where Item.ID: Hashable {
     private func recordHeight(_ height: CGFloat, for id: Item.ID) {
         guard height > 0, abs((heights[id] ?? 0) - height) > 0.5 else { return }
         heights[id] = height
+        // Patch 564: a row edge auto-scroll realizes for
+        // the first time mid-drag adopts its real height
+        // into the frozen snapshot — once, and only if
+        // it was unmeasured at lift. Rows measured at
+        // lift (including the dragged row) stay frozen
+        // exactly as 553.2 left them, so nothing the
+        // finger is already over can jump.
+        if draggingID != nil, !isSettling,
+           !dragMeasuredIDs.contains(id),
+           var snapshot = dragHeights,
+           snapshot.count == items.count,
+           let index = items.firstIndex(where: { $0.id == id }) {
+            snapshot[index] = height
+            dragHeights = snapshot
+            dragMeasuredIDs.insert(id)
+        }
     }
 
     private func holdDragGesture(item: Item) -> some Gesture {
-        LongPressGesture(minimumDuration: 0.35)
-            .sequenced(before: DragGesture(minimumDistance: 0))
+        // Arbitration, stated once: a held press (0.35s,
+        // at most 10pt of drift) lifts; anything faster
+        // or further is a tap, a horizontal swipe, or a
+        // scroll flick and never reaches the drag. The
+        // drag reads `.global` so edge auto-scroll knows
+        // where the finger sits in the window; its
+        // translation is the same travel either way.
+        LongPressGesture(minimumDuration: 0.35, maximumDistance: 10)
+            .sequenced(before: DragGesture(
+                minimumDistance: 0, coordinateSpace: .global))
             .updating($holdGestureActive) { _, state, _ in
                 state = true
             }
@@ -7068,10 +7224,21 @@ where Item.ID: Hashable {
                     translationY = 0
                     dragBaselineY = nil
                     dragHeights = measuredHeights
+                    dragMeasuredIDs = Set(items.compactMap {
+                        heights[$0.id] != nil ? $0.id : nil
+                    })
                     isSettling = false
+                    settleCompensation = 0
+                    settleCommitted = false
+                    fingerGlobalY = nil
+                    lastRebasedY = 0
+                    autoScrollDeltaY = 0
                     lastTargetIndex = originIndex
                     onDraggingChanged(true)
-                    UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+                    // Patch 564: light, like Apple's lift —
+                    // medium read as a thud (audit #9).
+                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                    UISelectionFeedbackGenerator().prepare()
                 case .second(true, let drag):
                     guard draggingID == item.id, let originIndex, let drag else { return }
                     // Patch 553.2: first drag event
@@ -7086,14 +7253,14 @@ where Item.ID: Hashable {
                     let rebased = HoldDragReorderMath.rebasedTranslation(
                         raw: drag.translation.height,
                         baseline: dragBaselineY ?? drag.translation.height)
+                    lastRebasedY = rebased
+                    fingerGlobalY = drag.location.y
                     translationY = HoldDragReorderMath.clampedTranslation(
                         origin: originIndex,
-                        translation: rebased,
+                        translation: rebased + autoScrollDeltaY,
                         heights: activeHeights, spacing: spacing)
-                    if let targetIndex, targetIndex != lastTargetIndex {
-                        lastTargetIndex = targetIndex
-                        UISelectionFeedbackGenerator().selectionChanged()
-                    }
+                    noteTargetChange()
+                    startAutoScrollIfNeeded()
                 default:
                     break
                 }
@@ -7104,89 +7271,260 @@ where Item.ID: Hashable {
             }
     }
 
+    /// Patch 564: one selection tick when the hovered
+    /// slot changes, whether the finger or edge
+    /// auto-scroll moved the row across the boundary.
+    private func noteTargetChange() {
+        if let targetIndex, targetIndex != lastTargetIndex {
+            lastTargetIndex = targetIndex
+            UISelectionFeedbackGenerator().selectionChanged()
+        }
+    }
+
+    /// Patch 564: edge auto-scroll. While the held
+    /// finger sits in the visible top/bottom edge zone,
+    /// a 60fps loop scrolls the enclosing scroll view
+    /// (programmatic offset still works while the
+    /// caller has user scrolling disabled) and folds
+    /// the scrolled distance into the row's travel, so
+    /// the lifted row stays under the finger and the
+    /// target slot keeps advancing. The loop stops
+    /// itself when the finger leaves the zone, the
+    /// content runs out, or the drag ends — and the
+    /// session token means a stale loop can never
+    /// scroll a later drag.
+
+    /// Current edge-scroll speed and its scroll view,
+    /// or nil when the finger is outside both zones
+    /// (or no scroll view encloses the list). Visible
+    /// viewport in window coordinates: the scroll
+    /// view's frame minus its adjusted insets, so the
+    /// edge zones sit above the tab bar / below pinned
+    /// chrome, where the finger can actually reach.
+    private func edgeScrollTarget() -> (UIScrollView, CGFloat)? {
+        guard let fingerGlobalY,
+              let scrollView = scrollBox.resolve() else { return nil }
+        let frame = scrollView.convert(scrollView.bounds, to: nil)
+        let velocity = HoldDragReorderMath.edgeScrollVelocity(
+            fingerY: fingerGlobalY,
+            viewportTop: frame.minY + scrollView.adjustedContentInset.top,
+            viewportBottom: frame.maxY - scrollView.adjustedContentInset.bottom)
+        guard velocity != 0 else { return nil }
+        return (scrollView, velocity)
+    }
+
+    private func startAutoScrollIfNeeded() {
+        guard autoScrollTask == nil, draggingID != nil,
+              !isSettling, edgeScrollTarget() != nil else { return }
+        let session = dragSession
+        autoScrollTask = Task { @MainActor in
+            while !Task.isCancelled, dragSession == session,
+                  draggingID != nil, !isSettling,
+                  let originIndex,
+                  let (scrollView, velocity) = edgeScrollTarget() {
+                // Row already at the list's end in the
+                // scroll direction: more scrolling would
+                // only carry it away from the finger.
+                let limit = HoldDragReorderMath.clampedTranslation(
+                    origin: originIndex,
+                    translation: velocity > 0 ? 1e9 : -1e9,
+                    heights: activeHeights, spacing: spacing)
+                if velocity > 0, translationY >= limit - 0.5 { break }
+                if velocity < 0, translationY <= limit + 0.5 { break }
+                let minOffset = -scrollView.adjustedContentInset.top
+                let maxOffset = max(minOffset,
+                    scrollView.contentSize.height
+                        + scrollView.adjustedContentInset.bottom
+                        - scrollView.bounds.height)
+                let proposed = min(max(
+                    scrollView.contentOffset.y + velocity / 60,
+                    minOffset), maxOffset)
+                let delta = proposed - scrollView.contentOffset.y
+                guard abs(delta) > 0.01 else { break }
+                scrollView.contentOffset.y = proposed
+                autoScrollDeltaY += delta
+                translationY = HoldDragReorderMath.clampedTranslation(
+                    origin: originIndex,
+                    translation: lastRebasedY + autoScrollDeltaY,
+                    heights: activeHeights, spacing: spacing)
+                noteTargetChange()
+                try? await Task.sleep(for: .milliseconds(16))
+            }
+            if dragSession == session {
+                autoScrollTask = nil
+            }
+        }
+    }
+
+    private func stopAutoScroll() {
+        autoScrollTask?.cancel()
+        autoScrollTask = nil
+    }
+
+    /// Patch 564: release commits immediately — the
+    /// save lands on finger-up, Apple's way, instead of
+    /// waiting out the settle spring (audit #9). The
+    /// row then settles into its already-committed
+    /// slot: `settleCompensation` makes its first
+    /// render in the new order pixel-identical to its
+    /// last render in the old one (new resting top +
+    /// residual offset = where the finger left it), so
+    /// committing early cannot jump or double-draw.
+    /// A refused commit (a save failure, Schedule's
+    /// recorded-day confirmation) slides the row home
+    /// exactly as before. The scroll freeze also
+    /// releases on finger-up rather than after the
+    /// settle; clearDrag's repeat call is idempotent
+    /// for every caller (a bool write, tips only on
+    /// the true edge).
     private func endDrag() {
         // Runs once per drag: onEnded and the
         // GestureState reset both arrive on a normal
         // release, and only one may finish the drag.
         guard !isSettling else { return }
+        stopAutoScroll()
         guard let originIndex, let targetIndex else {
             clearDrag()
             return
         }
-        let settle = HoldDragReorderMath.settleOffset(
+        isSettling = true
+        let session = dragSession
+        onDraggingChanged(false)
+        if targetIndex == originIndex {
+            slideHome(session: session)
+            return
+        }
+        if !shiftsNeighbours {
+            // Trade mode (Schedule) keeps settle-then-
+            // commit, deliberately: its items are dates
+            // and the commit swaps their contents, so
+            // committing on finger-up would swap the
+            // workout name under the finger and slide
+            // the wrong label home. Settling onto the
+            // target slot first keeps the dragged
+            // assignment visually continuous, exactly
+            // as 553 shipped it. Insert surfaces — the
+            // item itself moves — commit immediately.
+            tradeSettleThenCommit(
+                session: session, origin: originIndex, target: targetIndex)
+            return
+        }
+        var reordered = items
+        let moved = reordered.remove(at: originIndex)
+        reordered.insert(moved, at: targetIndex)
+        settleCompensation = HoldDragReorderMath.settleOffset(
             origin: originIndex, target: targetIndex,
             heights: activeHeights, spacing: spacing,
             shiftsNeighbours: shiftsNeighbours)
-        isSettling = true
-        let session = dragSession
-        // Patch 553.1: released where it lifted (or
-        // exactly on its slot) there is no animation
-        // to complete, and a completion handler for
-        // an animation that never runs may never
-        // fire — that stranded the scroll freeze in
-        // Michael's video. Finish synchronously.
+        if onCommit(originIndex, targetIndex, reordered) {
+            settleCommitted = true
+            // Released already on its slot: no residual
+            // to animate, and an animation that never
+            // runs may never complete (553.1) — clear
+            // synchronously.
+            if abs(translationY - settleCompensation) < 0.5 {
+                clearDrag()
+                return
+            }
+            let animation = PlatonMotion.spring(reduceMotion: reduceMotion)
+            withAnimation(animation, completionCriteria: .logicallyComplete) {
+                settleCompensation = translationY
+            } completion: {
+                if dragSession == session { clearDrag() }
+            }
+            settleWatchdog(session: session)
+        } else {
+            settleCompensation = 0
+            slideHome(session: session)
+        }
+    }
+
+    /// Refused commit or release at origin: the row
+    /// slides home and neighbours unshift as it goes.
+    private func slideHome(session: Int) {
+        if abs(translationY) < 0.5 {
+            clearDrag()
+            return
+        }
+        let animation = PlatonMotion.spring(reduceMotion: reduceMotion)
+        withAnimation(animation, completionCriteria: .logicallyComplete) {
+            translationY = 0
+        } completion: {
+            if dragSession == session { clearDrag() }
+        }
+        settleWatchdog(session: session)
+    }
+
+    /// Trade mode only: settle onto the target slot,
+    /// then commit once (see endDrag). A refused
+    /// commit — Schedule's recorded-day confirmation —
+    /// slides the card home while the question is up.
+    private func tradeSettleThenCommit(session: Int, origin: Int, target: Int) {
+        let settle = HoldDragReorderMath.settleOffset(
+            origin: origin, target: target,
+            heights: activeHeights, spacing: spacing,
+            shiftsNeighbours: false)
         if abs(settle - translationY) < 0.5 {
-            finishDrag(session: session, origin: originIndex, target: targetIndex)
+            commitTrade(session: session, origin: origin, target: target)
             return
         }
         let animation = PlatonMotion.spring(reduceMotion: reduceMotion)
         withAnimation(animation, completionCriteria: .logicallyComplete) {
             translationY = settle
         } completion: {
-            finishDrag(session: session, origin: originIndex, target: targetIndex)
+            commitTrade(session: session, origin: origin, target: target)
         }
-        // Patch 553.1 watchdog: whatever happens to
-        // the animation, the freeze releases. The
-        // session token stops this firing into a
-        // later drag; finishDrag is once-only.
-        Task { @MainActor in
-            try? await Task.sleep(for: .milliseconds(800))
-            if dragSession == session, isSettling {
-                finishDrag(session: session, origin: originIndex, target: targetIndex)
-            }
+        settleWatchdog(session: session) {
+            commitTrade(session: session, origin: origin, target: target)
         }
     }
 
-    /// Commits (or slides home on a refused commit)
-    /// exactly once for `session`, then clears the
-    /// drag and releases the caller's scroll freeze.
-    private func finishDrag(session: Int, origin: Int, target: Int) {
+    private func commitTrade(session: Int, origin: Int, target: Int) {
         guard dragSession == session, isSettling,
               finishedSession != session else { return }
         finishedSession = session
-        if target == origin {
-            clearDrag()
-            return
-        }
         var reordered = items
         let moved = reordered.remove(at: origin)
         reordered.insert(moved, at: target)
         if onCommit(origin, target, reordered) {
-            // The caller's order now matches the
-            // settled offset, so clearing it in the
-            // same render cannot jump or double-draw.
             clearDrag()
         } else {
-            let animation = PlatonMotion.spring(reduceMotion: reduceMotion)
-            withAnimation(animation, completionCriteria: .logicallyComplete) {
-                translationY = 0
-            } completion: {
-                if dragSession == session { clearDrag() }
-            }
-            Task { @MainActor in
-                try? await Task.sleep(for: .milliseconds(800))
-                if dragSession == session, isSettling { clearDrag() }
+            slideHome(session: session)
+        }
+    }
+
+    /// Patch 553.1 watchdog, kept: whatever happens to
+    /// the settle animation, the drag finishes. The
+    /// session token stops this firing into a later
+    /// drag; trade mode passes its commit as the
+    /// action so a stuck animation cannot strand the
+    /// swap, insert mode just clears (its commit
+    /// already landed on finger-up).
+    private func settleWatchdog(
+        session: Int, action: (() -> Void)? = nil
+    ) {
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(800))
+            if dragSession == session, isSettling {
+                if let action { action() } else { clearDrag() }
             }
         }
     }
 
     private func clearDrag() {
+        stopAutoScroll()
         dragSession += 1
         draggingID = nil
         translationY = 0
         dragBaselineY = nil
         dragHeights = nil
+        dragMeasuredIDs = []
         isSettling = false
+        settleCompensation = 0
+        settleCommitted = false
+        fingerGlobalY = nil
+        lastRebasedY = 0
+        autoScrollDeltaY = 0
         lastTargetIndex = nil
         onDraggingChanged(false)
     }
