@@ -2494,264 +2494,52 @@ struct PlatonDayPager: View {
     }
 }
 
-/// Patch 332 (ghost round 6): Dec 19 late video frame analysis
-/// showed push/pop/tab content already cuts frame-to-frame
-/// (324 works); the remaining overlap sources were the changes
-/// 324 did not scope — same-count path replacements (typed
-/// stacks now scope to the full path), item-sheet identity
-/// swaps, the launch-screen opacity cross-fade, the tab-bar
-/// selection spring gliding after the content cut, and
-/// wizard/check-in/profile step swaps. All cut now.
-/// Patch 324 (ghost, whole app): page transitions are instant
-/// cuts, never slides. Dec 19 video evidence: Hydration ->
-/// Add Beverage -> drink detail -> back, both screens visible
-/// together on every push/pop (incoming page a rounded card
-/// over the outgoing one), even though page backgrounds were
-/// already opaque (272) and shadows/translucency were ruled
-/// out by the 273 A/B. The overlap IS the system slide, so
-/// the fix removes the slide for navigation/presentation
-/// state changes only: `transaction(value:)` scoped to the
-/// path count / presentation flag, with animations disabled
-/// for that one update. In-page animation (charts, expand,
-/// pills) is untouched. Swipe-back still works; it cuts
-/// instead of sliding.
+/// Patch 556 (Apple-feel #1, Michael Dec 27, 2026: "if it
+/// doesnt feel apple like, we dont apply it"): native
+/// navigation/sheet/tab motion is restored. Patches 324-364
+/// made every push/pop, sheet and cover an instant cut (a
+/// zero-duration nav animator behind a delegate proxy, plus
+/// present/dismiss swizzles forcing animated:false) because
+/// the Dec 19 ghost videos showed both pages together during
+/// the system slide. That double image was page transparency,
+/// and the opaque-page guards that fixed it stay exactly as
+/// they are: full-frame opaque sheet/page backgrounds
+/// (272/324, `PlatonSheet`, the sheet-top chrome), the opaque
+/// field behind the TabView, and the opaque navigation-
+/// controller background painted by
+/// `PlatonOpaqueNavigationConfigurator` below. What goes is
+/// only the motion suppression: the cut animator, the proxy,
+/// both swizzles, and the animation=nil transaction this
+/// helper used to apply, so pushes slide, swipe-back tracks
+/// the finger, and sheets slide up and slide home on
+/// drag-release, the system way. The helper and the stack
+/// below keep their historical names so their 53 + 14 call
+/// sites stay byte-untouched in this patch; both are now
+/// pass-throughs to native behavior. Phone check owed in a
+/// Release build: if a true double-image ghost returns (not
+/// the normal slide, where the outgoing page parallaxes
+/// behind the incoming one), that video is the evidence and
+/// reverting this patch is the named way back.
 extension View {
     func platonInstantTransition<Value: Equatable>(value: Value) -> some View {
-        // Patch 344: animation=nil only. disablesAnimations also
-        // interrupted the UIKit push/presentation animation
-        // mid-flight, freezing pages offset/squeezed with the
-        // outgoing screen showing beside them (Dec 20 video:
-        // Settings squeezed, Progress bleeding through the
-        // import cover, meal rows compressed). Page changes cut
-        // via PlatonNavigationCutConfigurator below instead.
-        transaction(value: value) { transaction in
-            transaction.animation = nil
-        }
+        // Patch 556: identity. The value is kept in the
+        // signature for the existing call sites; nothing is
+        // cut any more (see above).
+        self
     }
 }
 
-/// Patch 344 (ghost/glitch round 7): zero-duration animator for
-/// every UINavigationController push/pop, installed by walking
-/// the window hierarchy. SwiftUI transactions never stopped the
-/// UIKit slide (324/332); disabling animations froze it halfway.
-/// A real 0-duration transition cuts cleanly, opaque page to
-/// opaque page, with no squeezed/offset intermediate frames.
-/// The proxy forwards every other delegate call to SwiftUI's
-/// own delegate, so path sync and swipe-back bookkeeping are
-/// untouched; only the animation is replaced.
-final class PlatonCutAnimator: NSObject, UIViewControllerAnimatedTransitioning {
-    func transitionDuration(using transitionContext: UIViewControllerContextTransitioning?) -> TimeInterval { 0 }
-    func animateTransition(using transitionContext: UIViewControllerContextTransitioning) {
-        let container = transitionContext.containerView
-        // Patch 363: opaque container + outgoing view gone
-        // before completion, so no frame can composite the
-        // two pages together (ghost double).
-        container.backgroundColor = UIColor(PlatonColor.sheetBg)
-        container.clipsToBounds = true
-        // Patch 364 (ghost sweep): outgoing page hidden the
-        // moment the cut starts, so no composited frame can
-        // show it beside/through the incoming page.
-        if let fromView = transitionContext.view(forKey: .from) {
-            fromView.isHidden = true
-        }
-        if let toView = transitionContext.view(forKey: .to) {
-            toView.frame = container.bounds
-            toView.isOpaque = true
-            toView.backgroundColor = UIColor(PlatonColor.sheetBg)
-            container.addSubview(toView)
-        }
-        if let fromView = transitionContext.view(forKey: .from) {
-            if transitionContext.transitionWasCancelled {
-                fromView.isHidden = false
-            } else {
-                fromView.removeFromSuperview()
-            }
-        }
-        transitionContext.completeTransition(!transitionContext.transitionWasCancelled)
-    }
-}
-
-final class PlatonNavigationDelegateProxy: NSObject, UINavigationControllerDelegate {
-    weak var forward: UINavigationControllerDelegate?
-    init(forward: UINavigationControllerDelegate?) { self.forward = forward }
-    func navigationController(_ navigationController: UINavigationController,
-                              animationControllerFor operation: UINavigationController.Operation,
-                              from fromVC: UIViewController,
-                              to toVC: UIViewController) -> UIViewControllerAnimatedTransitioning? {
-        PlatonCutAnimator()
-    }
-    func navigationController(_ navigationController: UINavigationController,
-                              interactionControllerFor animationController: UIViewControllerAnimatedTransitioning) -> UIViewControllerInteractiveTransitioning? {
-        nil
-    }
-    func navigationController(_ navigationController: UINavigationController,
-                              willShow viewController: UIViewController, animated: Bool) {
-        forward?.navigationController?(navigationController, willShow: viewController, animated: animated)
-    }
-    func navigationController(_ navigationController: UINavigationController,
-                              didShow viewController: UIViewController, animated: Bool) {
-        forward?.navigationController?(navigationController, didShow: viewController, animated: animated)
-    }
-    func navigationControllerSupportedInterfaceOrientations(_ navigationController: UINavigationController) -> UIInterfaceOrientationMask {
-        forward?.navigationControllerSupportedInterfaceOrientations?(navigationController) ?? .portrait
-    }
-    func navigationControllerPreferredInterfaceOrientationForPresentation(_ navigationController: UINavigationController) -> UIInterfaceOrientation {
-        forward?.navigationControllerPreferredInterfaceOrientationForPresentation?(navigationController) ?? .portrait
-    }
-}
-
-private var platonNavProxyKey: UInt8 = 0
-
-/// Patch 349 (ghost, Add Food detail/back): installing the
-/// proxy by walking the hierarchy was not enough — SwiftUI
-/// can reset a navigation controller's delegate after the
-/// walk (path writes, sheet-stack creation), silently
-/// dropping the proxy, so the next push/pop slid again and
-/// both screens showed together. Swizzling the delegate
-/// setter wraps every delegate SwiftUI installs, whenever it
-/// installs it, so the cut animator can never be dropped.
-/// The walk in the configurator below still covers
-/// controllers whose delegate was set before the swizzle.
-extension PlatonNavigationDelegateProxy {
-    private static let installSwizzleOnce: Void = {
-        guard let original = class_getInstanceMethod(
-                UINavigationController.self,
-                #selector(setter: UINavigationController.delegate)),
-              let swizzled = class_getInstanceMethod(
-                UINavigationController.self,
-                #selector(UINavigationController.platon_setDelegate(_:)))
-        else { return }
-        method_exchangeImplementations(original, swizzled)
-    }()
-
-    static func installDelegateSwizzle() {
-        _ = installSwizzleOnce
-    }
-}
-
-/// Patch 350 (ghost, sheet slide): the Dec 20 1:20 AM video
-/// frames show the Add Food sheet halfway up over Nutrition
-/// on open, and sliding back down over it after Log — the
-/// sheet PRESENTATION slide, which neither the nav cut
-/// animator (344/349, push/pop only) nor the animation=nil
-/// transaction (324) stops: UIKit animates the presentation
-/// itself. (The same video's Recents still read listed
-/// servings, so Patch 349's delegate swizzle was not on
-/// that phone yet — the push/pop ghost in it is not
-/// evidence against 349.) Forcing animated=false on
-/// present/dismiss cuts sheets and covers the same way
-/// pushes cut. Drag-to-dismiss still works; the sheet
-/// follows the finger and is gone on release instead of
-/// sliding the rest of the way. Completion handlers still
-/// run. Armed from the same configurator as the nav cut.
-extension PlatonNavigationDelegateProxy {
-    private static let installPresentationSwizzleOnce: Void = {
-        let pairs: [(Selector, Selector)] = [
-            (#selector(UIViewController.present(_:animated:completion:)),
-             #selector(UIViewController.platon_present(_:animated:completion:))),
-            (#selector(UIViewController.dismiss(animated:completion:)),
-             #selector(UIViewController.platon_dismiss(animated:completion:))),
-        ]
-        for (originalSelector, swizzledSelector) in pairs {
-            guard let original = class_getInstanceMethod(
-                    UIViewController.self, originalSelector),
-                  let swizzled = class_getInstanceMethod(
-                    UIViewController.self, swizzledSelector)
-            else { continue }
-            method_exchangeImplementations(original, swizzled)
-        }
-    }()
-
-    static func installPresentationSwizzle() {
-        _ = installPresentationSwizzleOnce
-    }
-}
-
-extension UIViewController {
-    /// Patch 412: system pickers are exempt from the cut.
-    /// Dec 21 video: the progress-photo camera opened
-    /// squeezed into the left half of the screen and
-    /// "Use Photo" delivered nothing to the slot (twice),
-    /// and the photo-library picker opened half-black.
-    /// UIImagePickerController / PHPickerViewController
-    /// lay themselves out during their presentation
-    /// animation; forcing animated=false left them at a
-    /// stale frame and dropped the pick. They present and
-    /// dismiss the system way; every app page still cuts.
-    /// Patch 423: the share sheet joins them. Dec 21
-    /// 8:36 PM video: tapping Export All jumped straight
-    /// back to the Dashboard and the share sheet only
-    /// appeared ~7 seconds later over it — the activity
-    /// controller is the same kind of system controller,
-    /// preparing its people/app rows during its
-    /// presentation; forcing animated=false left it
-    /// invisible while it prepared and the stack behind
-    /// it unwound to the root. It presents and dismisses
-    /// the system way too (all three share sites:
-    /// Export, WrapUp, Settings calendar).
-    private var platonIsSystemPicker: Bool {
-        if self is UIActivityViewController { return true }
-        // Patch 525: the document picker joins them. It is
-        // the Save to Files picker inside the share sheet
-        // (and the CSV import picker) — the same class of
-        // system controller, laying itself out during its
-        // presentation; forcing animated=false cut its
-        // slide mid-flight and the Dec 25, 2026 export
-        // video shows it ghosting over the page behind as
-        // it leaves. It presents and dismisses the system
-        // way too.
-        if self is UIDocumentPickerViewController { return true }
-        let name = String(describing: type(of: self))
-        return name == "UIImagePickerController"
-            || name == "PHPickerViewController"
-            || name.hasSuffix("PhotosPickerViewController")
-    }
-
-    @objc func platon_present(_ viewControllerToPresent: UIViewController,
-                              animated flag: Bool,
-                              completion: (() -> Void)? = nil) {
-        // After the exchange this selector is the original
-        // present, so this call presents for real — cut,
-        // never slide (Patch 350). System pickers keep
-        // their animation (Patch 412, above).
-        let cut = !viewControllerToPresent.platonIsSystemPicker
-        platon_present(viewControllerToPresent, animated: cut ? false : flag, completion: completion)
-    }
-
-    @objc func platon_dismiss(animated flag: Bool,
-                              completion: (() -> Void)? = nil) {
-        let picker = platonIsSystemPicker
-            || (presentedViewController?.platonIsSystemPicker ?? false)
-        platon_dismiss(animated: picker ? flag : false, completion: completion)
-    }
-}
-
-extension UINavigationController {
-    @objc func platon_setDelegate(_ delegate: UINavigationControllerDelegate?) {
-        // After the exchange this selector is the original
-        // setter, so these calls set the delegate for real.
-        if let delegate, !(delegate is PlatonNavigationDelegateProxy) {
-            let proxy = PlatonNavigationDelegateProxy(forward: delegate)
-            objc_setAssociatedObject(self, &platonNavProxyKey, proxy, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
-            platon_setDelegate(proxy)
-        } else {
-            platon_setDelegate(delegate)
-        }
-    }
-}
-
-/// Invisible background probe: on appear/update it finds every
-/// navigation controller in the window (tab stacks, sheet
-/// stacks) and installs the cut animator once per controller.
-/// Idempotent; the proxy is retained by associated object for
-/// the controller's lifetime.
-struct PlatonNavigationCutConfigurator: UIViewRepresentable {
-    /// Patch 377: coalesce installs queued in the same
-    /// runloop turn. `updateUIView` fires on every parent
-    /// update (per keystroke in sheets) and each queued a
-    /// full VC-tree walk; one queued walk sees every
-    /// controller created before it runs, so semantics are
-    /// unchanged. Main-thread only (UIViewRepresentable).
+/// Patch 556: invisible background probe that keeps every
+/// navigation controller's own view opaque (the Patch 363
+/// ghost guard), and nothing else. It no longer installs a
+/// delegate proxy or any swizzle, so SwiftUI's navigation
+/// delegate, the system push/pop animator, interactive
+/// swipe-back, and sheet/cover presentation all run native.
+/// Idempotent; installs are coalesced per runloop turn
+/// (Patch 377: `updateUIView` fires per keystroke in sheets,
+/// and one queued walk sees every controller created before
+/// it runs). Main-thread only (UIViewRepresentable).
+struct PlatonOpaqueNavigationConfigurator: UIViewRepresentable {
     private static var installQueued = false
 
     private static func queueInstall(from view: UIView) {
@@ -2774,12 +2562,6 @@ struct PlatonNavigationCutConfigurator: UIViewRepresentable {
         Self.queueInstall(from: uiView)
     }
     private static func install(from view: UIView) {
-        // Patch 349: arm the delegate-setter swizzle first, so
-        // controllers created later (sheet stacks) and delegate
-        // resets by SwiftUI keep the cut animator.
-        PlatonNavigationDelegateProxy.installDelegateSwizzle()
-        // Patch 350: sheet/cover presentations cut too.
-        PlatonNavigationDelegateProxy.installPresentationSwizzle()
         guard let window = view.window else { return }
         var controllers: [UINavigationController] = []
         func walk(_ vc: UIViewController) {
@@ -2789,27 +2571,21 @@ struct PlatonNavigationCutConfigurator: UIViewRepresentable {
         }
         if let root = window.rootViewController { walk(root) }
         for nav in controllers {
-            // Patch 363: opaque controller background even
-            // when the proxy arrived via the delegate-setter
-            // swizzle (sheet stacks) — those controllers
-            // skipped this walk's background paint, so the
-            // outgoing page showed through the incoming
-            // page's clear areas during the cut.
+            // Patch 363 guard, kept by Patch 556: opaque
+            // controller background, so no clear area of a
+            // sliding page can show the page behind it.
             let sheetBg = UIColor(PlatonColor.sheetBg)
             if nav.view.backgroundColor != sheetBg {
                 nav.view.backgroundColor = sheetBg
             }
-            if nav.delegate is PlatonNavigationDelegateProxy { continue }
-            let proxy = PlatonNavigationDelegateProxy(forward: nav.delegate)
-            objc_setAssociatedObject(nav, &platonNavProxyKey, proxy, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
-            nav.delegate = proxy
         }
     }
 }
 
-/// Patch 324: a NavigationStack whose push/pop cuts instantly
-/// (see above). Owns its path only so the count can scope the
-/// transaction; destinations/links inside behave as before.
+/// Patch 324 stack, Patch 556 behavior: a plain
+/// NavigationStack that owns its path (place-keeping is
+/// unchanged); push/pop and swipe-back are the system's.
+/// Historical name kept for its 14 call sites.
 struct PlatonInstantNavigationStack<Content: View>: View {
     @State private var path = NavigationPath()
     let content: Content
@@ -2822,7 +2598,6 @@ struct PlatonInstantNavigationStack<Content: View>: View {
         NavigationStack(path: $path) {
             content
         }
-        .platonInstantTransition(value: path.count)
     }
 }
 
@@ -2852,7 +2627,7 @@ struct PlatonSheet<Content: View>: View {
             // presentation background makes the whole sheet,
             // pushed pages included, sheetBg.
             .presentationBackground(PlatonColor.sheetBg)
-            .background(PlatonNavigationCutConfigurator())
+            .background(PlatonOpaqueNavigationConfigurator())
             // Patch 352: no scroll-edge ghost inside sheets.
             .platonNoScrollEdgeGhost()
     }
@@ -3121,7 +2896,7 @@ private struct PlatonSheetTopChromeModifier<Trailing: View>: ViewModifier {
         }
         .navigationBarBackButtonHidden(true)
         .toolbar(.hidden, for: .navigationBar)
-        .background(PlatonNavigationCutConfigurator())
+        .background(PlatonOpaqueNavigationConfigurator())
     }
 }
 

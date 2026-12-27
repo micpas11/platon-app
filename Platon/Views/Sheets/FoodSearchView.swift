@@ -1793,28 +1793,22 @@ struct FoodSearchView: View {
                             date: date,
                             onSelect: { item in
                                 pendingScannerHandoff = .select(item)
-                                // Patch 399: cut, don't slide —
-                                // the cover dismissal animation
-                                // was dead time on every scan
-                                // before Add Food could push.
-                                // Sequencing (Patch 243) is
-                                // unchanged: push still waits
-                                // for onDismiss.
-                                UIView.performWithoutAnimation {
-                                    showingScanner = false
-                                }
+                                // Patch 556: native cover
+                                // dismissal slide (Apple-feel
+                                // #1; Patch 399's cut is
+                                // retired). Sequencing (Patch
+                                // 243) is unchanged: the Add
+                                // Food push still waits for
+                                // onDismiss.
+                                showingScanner = false
                             },
                             onAddCustom: { prefill in
                                 pendingScannerHandoff = .addCustom(prefill)
-                                UIView.performWithoutAnimation {
-                                    showingScanner = false
-                                }
+                                showingScanner = false
                             },
                             onMealEstimate: { queries in
                                 pendingScannerHandoff = .mealEstimate(queries)
-                                UIView.performWithoutAnimation {
-                                    showingScanner = false
-                                }
+                                showingScanner = false
                             },
                             onBack: { showingScanner = false }
                         )

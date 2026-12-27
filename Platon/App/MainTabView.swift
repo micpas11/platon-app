@@ -4,6 +4,7 @@ import UIKit
 
 struct MainTabView: View {
     @Environment(\.modelContext) private var modelContext
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Query private var profiles: [Profile]
     @State private var selection = 2 // Dashboard is the middle tab.
     /// Whether the floating tab bar is hidden because the
@@ -310,30 +311,31 @@ struct MainTabView: View {
         // lands there by default; this covers foregrounding from
         // the background, where the last tab would otherwise stay.
         .onReceive(NotificationCenter.default.publisher(for: .platonWeighInReminderOpened)) { _ in
-            selectTabWithoutCrossFade(2)
+            selectTab(2)
         }
         // Patch 119 (P1): the check-in flow's "Review food logs"
         // posts this after dismissing itself; select the
         // Nutrition tab (tag 1) on receipt.
         .onReceive(NotificationCenter.default.publisher(for: .platonOpenNutritionTab)) { _ in
-            selectTabWithoutCrossFade(1)
+            selectTab(1)
         }
         // Patch 284: the check-in flow's visual prompt posts
         // this after dismissing itself; select Progress
         // (tag 4) — ProgressView pushes Progress Entries.
         .onReceive(NotificationCenter.default.publisher(for: .platonOpenProgressPhotos)) { _ in
-            selectTabWithoutCrossFade(4)
+            selectTab(4)
         }
         .onReceive(NotificationCenter.default.publisher(for: .platonOpenWorkoutTab)) { _ in
-            selectTabWithoutCrossFade(3)
+            selectTab(3)
         }
         // Patch 304.3: CSV import lives at the root. The
         // cover is outside the Settings navigation stack;
         // closing it returns to Export exactly as left.
         .onReceive(NotificationCenter.default.publisher(for: .platonOpenCSVImport)) { _ in
-            // Patch 344: present without animation so the cover
-            // never sits offset over the tabs (Progress bleed).
-            UIView.performWithoutAnimation { showCSVImport = true }
+            // Patch 556: native cover slide; the opaque
+            // PlatonSheet inside keeps Progress from bleeding
+            // through while it rises.
+            showCSVImport = true
         }
         .fullScreenCover(isPresented: $showCSVImport) {
             PlatonSheet {
@@ -358,7 +360,7 @@ struct MainTabView: View {
             returnWorkoutSnapshot = nil
             returnReviewedSession = nil
             RestLiveActivity.end()
-            selectTabWithoutCrossFade(3)
+            selectTab(3)
         }) {
             if let snapshot = returnWorkoutSnapshot {
                 LiveWorkoutView(
@@ -381,7 +383,7 @@ struct MainTabView: View {
             }
         }
         .platonInstantTransition(value: showReturnWorkout)
-        .background(PlatonNavigationCutConfigurator())
+        .background(PlatonOpaqueNavigationConfigurator())
         .platonInstantTransition(value: showCSVImport) // Patch 324
         // Patch 525: export share host at the root, the
         // Patch 304.3 import-host pattern (see
@@ -443,8 +445,18 @@ struct MainTabView: View {
                 }
                 if !tabBarHidden {
                     PlatonFloatingTabBar(selection: $selection)
+                        // Patch 556 (#7 transition part): the
+                        // bar slides down and fades as a page
+                        // pushes, and slides back on pop, the
+                        // way the system tab bar leaves.
+                        .transition(.move(edge: .bottom).combined(with: .opacity))
                 }
             }
+            // Patch 556: value-scoped, and inside the Patch
+            // 271 nil-animation transaction below, so only
+            // the bar's own hide/show animates; other stack
+            // layout changes still cut. Reduce Motion cuts.
+            .animation(PlatonMotion.spring(reduceMotion: reduceMotion), value: tabBarHidden)
             // Patch 271 (ghost round 2): the inset height
             // change when tabBarHidden flips mid-push/pop (or
             // the return bar appears) must not animate — an
@@ -506,15 +518,15 @@ struct MainTabView: View {
         // (input-accessory placement) is unaffected.
         .ignoresSafeArea(.keyboard)
     }
-    /// Patch 272 (ghost round 3): tab switches must be
-    /// instant cuts, never cross-fades. The floating bar's
-    /// selection spring (`.animation(value: selection)` in
-    /// the bar) put the selection change in an animated
-    /// transaction, and the TabView content switch rode it:
+    /// Patch 272 (ghost round 3), kept by Patch 556: tab
+    /// CONTENT switches instantly, never cross-fades — that
+    /// is also what Apple's own tab bar does. The floating
+    /// bar's selection spring put the selection change in an
+    /// animated transaction and the TabView content rode it:
     /// both tab titles semi-transparent mid-switch in the
     /// Dec 16 video. Setting selection inside a nil-animation
-    /// transaction cuts the content instantly; the bar's own
-    /// pill still springs via its value-scoped animation.
+    /// transaction cuts the content; the bar's pill still
+    /// slides via its value-scoped animation (Patch 556).
     /// Patch 295: the checked-save failure alert, presented
     /// from the TOPMOST view controller so it is visible over
     /// sheets and full-screen covers (where the drafts it
@@ -544,7 +556,7 @@ struct MainTabView: View {
         }
     }
 
-    private func selectTabWithoutCrossFade(_ tag: Int) {
+    private func selectTab(_ tag: Int) {
         var transaction = Transaction()
         transaction.animation = nil
         // Patch 344: no disablesAnimations — it froze UIKit
@@ -575,7 +587,7 @@ struct MainTabView: View {
         // here if the cache somehow lags the stored JSON.
         let cached = returnBarCache.json == inProgressWorkoutJSON ? returnBarCache.snapshot : nil
         guard let snapshot = cached ?? decodeInProgressSnapshot(from: inProgressWorkoutJSON) else {
-            selectTabWithoutCrossFade(3)
+            selectTab(3)
             return
         }
         if snapshot.reviewedSessionDate != nil {
@@ -596,12 +608,10 @@ struct MainTabView: View {
         } else {
             returnReviewedSession = nil
         }
-        var transaction = Transaction()
-        transaction.animation = nil
-        withTransaction(transaction) {
-            returnWorkoutSnapshot = snapshot
-            showReturnWorkout = true
-        }
+        // Patch 556: native cover slide, like every other
+        // presentation now.
+        returnWorkoutSnapshot = snapshot
+        showReturnWorkout = true
     }
 }
 
@@ -906,6 +916,8 @@ private struct ReturnToWorkoutBar: View {
 private struct PlatonFloatingTabBar: View {
     @Binding var selection: Int
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Namespace private var pillNamespace
 
     private enum TabIcon {
         case droplet
@@ -976,8 +988,12 @@ private struct PlatonFloatingTabBar: View {
         // 4pt outside it); selection rides the shared spring.
         .padding(.horizontal, PlatonLayout.margin)
         .padding(.bottom, PlatonLayout.gap)
-        // Patch 332: no selection spring — pill and labels cut
-        // with the tab content instead of gliding after it (ghost).
+        // Patch 556: the pill slides to the tapped tab on the
+        // shared spring (matched geometry in tabButton);
+        // tab content still cuts, like Apple's tab bar.
+        // Value-scoped to this bar, so nothing outside it
+        // animates. Reduce Motion cuts.
+        .animation(PlatonMotion.spring(reduceMotion: reduceMotion), value: selection)
     }
 
     private func tabButton(_ item: TabItem, isDark: Bool) -> some View {
@@ -986,9 +1002,9 @@ private struct PlatonFloatingTabBar: View {
             ? PlatonColor.volt
             : PlatonColor.muted
         return Button {
-            // Patch 272: instant cut, no tab cross-fade (see
-            // selectTabWithoutCrossFade). The pill springs via
-            // the bar's value-scoped animation below.
+            // Patch 272: content cuts, no tab cross-fade
+            // (see selectTab). The pill slides via the
+            // bar's value-scoped animation (Patch 556).
             var transaction = Transaction()
             transaction.animation = nil
             withTransaction(transaction) { selection = item.tag }
@@ -1017,10 +1033,16 @@ private struct PlatonFloatingTabBar: View {
             // Patch 206 (F219): the active pill is pill-shaped,
             // so it is a Capsule — the old radius-20 literal
             // had no token and squared the pill's ends.
-            .background(
-                isSelected ? PlatonFloatingTabBarStyle.activePillColor(isDark: isDark) : .clear,
-                in: Capsule()
-            )
+            // Patch 556: one pill, matched across buttons, so
+            // it slides instead of cutting. Same fill, same
+            // frame at rest.
+            .background {
+                if isSelected {
+                    Capsule()
+                        .fill(PlatonFloatingTabBarStyle.activePillColor(isDark: isDark))
+                        .matchedGeometryEffect(id: "tabPill", in: pillNamespace)
+                }
+            }
             .contentShape(Capsule())
         }
         .buttonStyle(PlatonPressOpacityStyle())
