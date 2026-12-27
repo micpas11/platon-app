@@ -489,6 +489,24 @@ final class Patch553HoldDragMathTests: XCTestCase {
             -170, accuracy: 0.001)
     }
 
+    func testRebasedTranslationStartsAtLift() {
+        // Patch 553.2: finger drifted 8pt during the
+        // hold, so the first drag event reports raw 8.
+        // Rebased, the row has not moved: no jump at
+        // lift. Moving to raw 58 is 50pt of drag from
+        // the grab point; raw -12 is 20pt above it.
+        XCTAssertEqual(HoldDragReorderMath.rebasedTranslation(
+            raw: 8, baseline: 8), 0, accuracy: 0.001)
+        XCTAssertEqual(HoldDragReorderMath.rebasedTranslation(
+            raw: 58, baseline: 8), 50, accuracy: 0.001)
+        XCTAssertEqual(HoldDragReorderMath.rebasedTranslation(
+            raw: -12, baseline: 8), -20, accuracy: 0.001)
+        // No drift during the hold: baseline 0, raw
+        // passes through unchanged.
+        XCTAssertEqual(HoldDragReorderMath.rebasedTranslation(
+            raw: 42, baseline: 0), 42, accuracy: 0.001)
+    }
+
     func testNeighbourShiftMakesRoom() {
         // Row 0 hovering slot 2: rows 1 and 2 slide up by
         // dragged height + gap; row 0 itself never shifts.

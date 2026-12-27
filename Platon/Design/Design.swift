@@ -6239,6 +6239,23 @@ enum HoldDragReorderMath {
         return min(max(translation, minTranslation), maxTranslation)
     }
 
+    /// Patch 553.2: finger travel measured from the
+    /// lift, not from touch-down. The sequenced drag
+    /// reports translation from the original touch, so
+    /// the drift during the 0.35s hold (and any page
+    /// scroll that drift caused) was applied to the row
+    /// in one frame on the first drag event — the row
+    /// jumped away from the finger, double-counting
+    /// the drift. Subtracting the first drag event's
+    /// raw value as the baseline makes the row start
+    /// exactly where it lifted and follow the finger
+    /// 1:1 from the grab point.
+    static func rebasedTranslation(
+        raw: CGFloat, baseline: CGFloat
+    ) -> CGFloat {
+        raw - baseline
+    }
+
     /// The slot the lifted row would land in: its centre
     /// crossing a neighbour's centre moves the slot past
     /// that neighbour (Apple's list rule).
@@ -6357,6 +6374,19 @@ where Item.ID: Hashable {
 
     @State private var draggingID: Item.ID?
     @State private var translationY: CGFloat = 0
+    /// Patch 553.2: raw drag translation captured on
+    /// the first drag event after lift; every later
+    /// event is rebased against it (see
+    /// `HoldDragReorderMath.rebasedTranslation`), so
+    /// holding a row can never jump it.
+    @State private var dragBaselineY: CGFloat?
+    /// Patch 553.2: row heights frozen at lift. Live
+    /// re-measurement mid-drag (a timer tick, a rolling
+    /// number, a lazy row realizing) changed the slot
+    /// maths under the finger and shifted neighbours
+    /// or the settle landing in one frame. The drag
+    /// runs on the layout it lifted from.
+    @State private var dragHeights: [CGFloat]?
     @State private var isSettling = false
     @State private var heights: [Item.ID: CGFloat] = [:]
     @State private var lastTargetIndex: Int?
@@ -6383,6 +6413,18 @@ where Item.ID: Hashable {
         items.map { heights[$0.id] ?? 64 }
     }
 
+    /// Patch 553.2: the heights the current drag's
+    /// maths runs on — the lift-time snapshot while
+    /// dragging, live measurements otherwise. A count
+    /// mismatch (items changed under the drag) falls
+    /// back to live rather than indexing stale slots.
+    private var activeHeights: [CGFloat] {
+        if let dragHeights, dragHeights.count == items.count {
+            return dragHeights
+        }
+        return measuredHeights
+    }
+
     private var originIndex: Int? {
         guard let draggingID else { return nil }
         return items.firstIndex { $0.id == draggingID }
@@ -6392,7 +6434,7 @@ where Item.ID: Hashable {
         guard let originIndex else { return nil }
         return HoldDragReorderMath.targetIndex(
             origin: originIndex, translation: translationY,
-            heights: measuredHeights, spacing: spacing)
+            heights: activeHeights, spacing: spacing)
     }
 
     var body: some View {
@@ -6424,7 +6466,7 @@ where Item.ID: Hashable {
                   let originIndex, let targetIndex, !isDragging else { return 0 }
             return HoldDragReorderMath.shift(
                 index: index, origin: originIndex, target: targetIndex,
-                draggedHeight: measuredHeights[originIndex], spacing: spacing)
+                draggedHeight: activeHeights[originIndex], spacing: spacing)
         }()
         row(item, index, HoldDragHandle(
             gesture: gestureOnWholeRow
@@ -6447,12 +6489,25 @@ where Item.ID: Hashable {
                         }
                 }
             }
-            .offset(y: isDragging ? translationY : shift)
             .scaleEffect(isDragging && !reduceMotion ? 1.02 : 1)
             .shadow(
                 color: .black.opacity(isDragging ? 0.18 : 0),
                 radius: isDragging ? 12 : 0,
                 y: isDragging ? 6 : 0)
+            // Patch 553.2: the lift itself animates on
+            // the shared spring. Before, scale and
+            // shadow flipped in the same frame the row
+            // lifted (the offset animation below is nil
+            // while dragging), so the row popped bigger
+            // instead of rising like Apple's. This
+            // animation wraps only scale/shadow: the
+            // offset sits outside it, so neither the
+            // 1:1 drag nor the commit-time offset reset
+            // can ever be animated by the lift.
+            .animation(
+                PlatonMotion.spring(reduceMotion: reduceMotion),
+                value: isDragging)
+            .offset(y: isDragging ? translationY : shift)
             .overlay {
                 if !shiftsNeighbours, draggingID != nil, !isDragging,
                    targetIndex == index, originIndex != index {
@@ -6500,16 +6555,30 @@ where Item.ID: Hashable {
                     dragSession += 1
                     draggingID = item.id
                     translationY = 0
+                    dragBaselineY = nil
+                    dragHeights = measuredHeights
                     isSettling = false
                     lastTargetIndex = originIndex
                     onDraggingChanged(true)
                     UIImpactFeedbackGenerator(style: .medium).impactOccurred()
                 case .second(true, let drag):
                     guard draggingID == item.id, let originIndex, let drag else { return }
+                    // Patch 553.2: first drag event
+                    // after lift only sets the baseline
+                    // — the row stays exactly where it
+                    // lifted, whatever drift the hold
+                    // accumulated. Later events follow
+                    // the finger 1:1 from there.
+                    if dragBaselineY == nil {
+                        dragBaselineY = drag.translation.height
+                    }
+                    let rebased = HoldDragReorderMath.rebasedTranslation(
+                        raw: drag.translation.height,
+                        baseline: dragBaselineY ?? drag.translation.height)
                     translationY = HoldDragReorderMath.clampedTranslation(
                         origin: originIndex,
-                        translation: drag.translation.height,
-                        heights: measuredHeights, spacing: spacing)
+                        translation: rebased,
+                        heights: activeHeights, spacing: spacing)
                     if let targetIndex, targetIndex != lastTargetIndex {
                         lastTargetIndex = targetIndex
                         UISelectionFeedbackGenerator().selectionChanged()
@@ -6535,7 +6604,7 @@ where Item.ID: Hashable {
         }
         let settle = HoldDragReorderMath.settleOffset(
             origin: originIndex, target: targetIndex,
-            heights: measuredHeights, spacing: spacing,
+            heights: activeHeights, spacing: spacing,
             shiftsNeighbours: shiftsNeighbours)
         isSettling = true
         let session = dragSession
@@ -6604,6 +6673,8 @@ where Item.ID: Hashable {
         dragSession += 1
         draggingID = nil
         translationY = 0
+        dragBaselineY = nil
+        dragHeights = nil
         isSettling = false
         lastTargetIndex = nil
         onDraggingChanged(false)
