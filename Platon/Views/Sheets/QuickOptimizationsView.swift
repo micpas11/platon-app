@@ -158,34 +158,34 @@ struct QuickOptimizationsView: View {
                     // rendering only; no threshold changes.
                     if rows.isEmpty && buildingCount == 0 {
                         Text("Everything is progressing — nothing changes")
-                            .font(.system(size: PlatonType.title2, weight: .bold))
+                            .platonFont(PlatonType.title2, weight: .bold)
                             .tracking(PlatonType.trackingValue)
                             .padding(.top, 8)
                         // `.set-note` (L1082): faint 14/500,
                         // line-height 1.45. Verbatim from
                         // `openQO` (L38099–L38100).
                         Text("Every exercise in this workout beat or matched its benchmark over the last 4 workouts, so your plan stays exactly as it is.")
-                            .font(.system(size: PlatonType.sub, weight: .medium))
+                            .platonFont(PlatonType.sub, weight: .medium)
                             .lineSpacing(3)
                             .foregroundStyle(PlatonColor.muted)
                     } else if rows.isEmpty {
                         Text("Still building data")
-                            .font(.system(size: PlatonType.title2, weight: .bold))
+                            .platonFont(PlatonType.title2, weight: .bold)
                             .tracking(PlatonType.trackingValue)
                             .padding(.top, 8)
                         Text("Your plan stays exactly as it is for now.")
-                            .font(.system(size: PlatonType.sub, weight: .medium))
+                            .platonFont(PlatonType.sub, weight: .medium)
                             .lineSpacing(3)
                             .foregroundStyle(PlatonColor.muted)
                     } else {
                         (Text("\(rows.count) \(rows.count == 1 ? "exercise" : "exercises")")
                             .foregroundStyle(PlatonColor.accent)
                             + Text(" could use a little attention"))
-                            .font(.system(size: PlatonType.title2, weight: .bold))
+                            .platonFont(PlatonType.title2, weight: .bold)
                             .tracking(PlatonType.trackingValue)
                             .padding(.top, 8)
                         Text("A few small tweaks should get them moving again. Review each one — nothing changes unless you confirm it.")
-                            .font(.system(size: PlatonType.sub, weight: .medium))
+                            .platonFont(PlatonType.sub, weight: .medium)
                             .lineSpacing(3)
                             .foregroundStyle(PlatonColor.muted)
                     }
@@ -204,17 +204,17 @@ struct QuickOptimizationsView: View {
                                 // 1.5 line-height, 10pt top margin.
                                 VStack(alignment: .leading, spacing: 0) {
                                     Text(row.exerciseName)
-                                        .font(.system(size: PlatonType.body, weight: .semibold))
+                                        .platonFont(PlatonType.body, weight: .semibold)
                                         .tracking(PlatonType.trackingRow)
                                         .foregroundStyle(PlatonColor.text)
                                     if let best = bestLine(for: row) {
                                         Text(best)
-                                            .font(.system(size: PlatonType.sub, weight: .medium))
+                                            .platonFont(PlatonType.sub, weight: .medium)
                                             .foregroundStyle(PlatonColor.muted)
                                             .padding(.top, 2)
                                     }
                                     Text(row.suggestion)
-                                        .font(.system(size: PlatonType.sub, weight: .semibold))
+                                        .platonFont(PlatonType.sub, weight: .semibold)
                                         .lineSpacing(3)
                                         .padding(.top, 10)
                                     if row.showsDecisionButtons {
@@ -249,7 +249,7 @@ struct QuickOptimizationsView: View {
                                                 // records the outcome.
                                                 recordPRDecision(workoutName: workoutName, count: completionCount, exerciseId: row.exerciseId, confirmed: true)
                                             }
-                                            .font(.system(size: PlatonType.sub, weight: .bold))
+                                            .platonFont(PlatonType.sub, weight: .bold)
                                             .frame(maxWidth: .infinity, minHeight: 44)
                                             .background(PlatonGradient.primaryButton)
                                             .foregroundStyle(PlatonColor.buttonInk)
@@ -263,7 +263,7 @@ struct QuickOptimizationsView: View {
                                                 // the Confirm button above).
                                                 recordPRDecision(workoutName: workoutName, count: completionCount, exerciseId: row.exerciseId, confirmed: false)
                                             }
-                                            .font(.system(size: PlatonType.sub, weight: .bold))
+                                            .platonFont(PlatonType.sub, weight: .bold)
                                             .frame(maxWidth: .infinity, minHeight: 44)
                                             .background(PlatonColor.surfaceSecondary)
                                             .foregroundStyle(PlatonColor.text)
@@ -281,7 +281,7 @@ struct QuickOptimizationsView: View {
                                     }
                                     if failedDecisions.contains(row.decisionKey) {
                                         Text("Couldn't apply this change — it is not in your plan. The exercise may no longer be in your active program.")
-                                            .font(.system(size: PlatonType.sub, weight: .semibold))
+                                            .platonFont(PlatonType.sub, weight: .semibold)
                                             .foregroundStyle(PlatonColor.danger)
                                             .padding(.top, 12)
                                     }
@@ -297,7 +297,7 @@ struct QuickOptimizationsView: View {
                                         Text(outcome
                                             ? "Confirmed — this change applies starting with today's workout."
                                             : "Kept as is — your plan is unchanged.")
-                                            .font(.system(size: PlatonType.sub, weight: .bold))
+                                            .platonFont(PlatonType.sub, weight: .bold)
                                             .foregroundStyle(PlatonColor.volt)
                                             .padding(.top, 12)
                                     }
@@ -317,7 +317,7 @@ struct QuickOptimizationsView: View {
                     // building exercises are never rows.
                     if buildingCount > 0 {
                         Text("\(buildingCount)\(buildingCount == 1 ? " newer exercise is" : " newer exercises are") still building data — \(buildingCount == 1 ? "it'll" : "they'll") be part of your next check-in.")
-                            .font(.system(size: PlatonType.sub, weight: .medium))
+                            .platonFont(PlatonType.sub, weight: .medium)
                             .lineSpacing(3)
                             .foregroundStyle(PlatonColor.muted)
                             .padding(.top, PlatonLayout.gap)

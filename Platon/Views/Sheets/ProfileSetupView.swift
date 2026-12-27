@@ -293,7 +293,7 @@ struct ProfileSetupView: View {
         if !isFirstRun {
             Button(action: profilePencilTapped) {
                 Image(systemName: "pencil")
-                    .font(.system(size: PlatonLayout.glyphIconButton, weight: .semibold))
+                    .platonFont(PlatonLayout.glyphIconButton, weight: .semibold, maxScale: 1.3)
                     .foregroundStyle(isEditingProfile ? PlatonColor.accent : PlatonColor.muted)
                     .frame(width: PlatonLayout.iconButtonSize, height: PlatonLayout.iconButtonSize)
                     .background(PlatonColor.surfaceSecondary)
@@ -402,7 +402,7 @@ struct ProfileSetupView: View {
             PlatonPopDialog(title: "Discard unsaved changes?", onClose: { showDiscardAlert = false }) {
                 VStack(alignment: .leading, spacing: 0) {
                     Text("Your profile edits have not been saved.")
-                        .font(.system(size: PlatonType.body))
+                        .platonFont(PlatonType.body)
                         .lineSpacing(PlatonType.body * 0.55)
                         .padding(.top, 8)
                     Button("Discard changes") {
@@ -413,7 +413,7 @@ struct ProfileSetupView: View {
                     .platonDanger()
                     .padding(.top, 11)
                     Button("Keep editing") { showDiscardAlert = false }
-                        .font(.system(size: PlatonType.sub, weight: .semibold))
+                        .platonFont(PlatonType.sub, weight: .semibold)
                         .foregroundStyle(PlatonColor.text)
                         .padding(PlatonLayout.dialogButtonPad)
                         .frame(maxWidth: .infinity, minHeight: 44)
@@ -432,10 +432,10 @@ struct ProfileSetupView: View {
         if showSavedPill {
             HStack(spacing: 7) {
                 Image(systemName: "checkmark.circle.fill")
-                    .font(.system(size: PlatonType.body, weight: .semibold))
+                    .platonFont(PlatonType.body, weight: .semibold)
                     .foregroundStyle(PlatonColor.volt)
                 Text("Saved")
-                    .font(.system(size: PlatonType.body, weight: .semibold))
+                    .platonFont(PlatonType.body, weight: .semibold)
                     .foregroundStyle(PlatonColor.text)
             }
             .padding(.horizontal, PlatonLayout.pillPadH)
@@ -583,7 +583,7 @@ struct ProfileSetupView: View {
             // profile, so the text must not appear there.
             if isFirstRun {
                 Text("Nothing is prefilled — sex, age, height, and current weight are yours to enter.")
-                    .font(.system(size: PlatonType.sub, weight: .medium))
+                    .platonFont(PlatonType.sub, weight: .medium)
                     .foregroundStyle(PlatonColor.muted)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
@@ -603,14 +603,14 @@ struct ProfileSetupView: View {
             PlatonCard {
                 VStack(alignment: .leading, spacing: PlatonLayout.gap) {
                     Text("Units & week start")
-                        .font(.system(size: PlatonType.sub, weight: .semibold))
+                        .platonFont(PlatonType.sub, weight: .semibold)
                         .foregroundStyle(PlatonColor.muted)
                     Text("These decide how you enter the measurements below.")
-                        .font(.system(size: PlatonType.sub, weight: .medium))
+                        .platonFont(PlatonType.sub, weight: .medium)
                         .foregroundStyle(PlatonColor.muted)
                     VStack(alignment: .leading, spacing: PlatonLayout.gapRow) {
                         Text("Weight")
-                            .font(.system(size: PlatonType.sub, weight: .semibold))
+                            .platonFont(PlatonType.sub, weight: .semibold)
                             .foregroundStyle(PlatonColor.muted)
                         mesoPctRow(
                             labels: ["Pounds (lbs)", "Kilograms (kg)"],
@@ -625,7 +625,7 @@ struct ProfileSetupView: View {
                     }
                     VStack(alignment: .leading, spacing: PlatonLayout.gapRow) {
                         Text("Length & measurements")
-                            .font(.system(size: PlatonType.sub, weight: .semibold))
+                            .platonFont(PlatonType.sub, weight: .semibold)
                             .foregroundStyle(PlatonColor.muted)
                         mesoPctRow(
                             labels: ["Inches (in)", "Centimeters (cm)"],
@@ -640,7 +640,7 @@ struct ProfileSetupView: View {
                     }
                     VStack(alignment: .leading, spacing: PlatonLayout.gapRow) {
                         Text("Distance")
-                            .font(.system(size: PlatonType.sub, weight: .semibold))
+                            .platonFont(PlatonType.sub, weight: .semibold)
                             .foregroundStyle(PlatonColor.muted)
                         mesoPctRow(
                             labels: ["Miles (mi)", "Kilometers (km)"],
@@ -653,7 +653,7 @@ struct ProfileSetupView: View {
                     }
                     VStack(alignment: .leading, spacing: PlatonLayout.gapRow) {
                         Text("Week starts on")
-                            .font(.system(size: PlatonType.sub, weight: .semibold))
+                            .platonFont(PlatonType.sub, weight: .semibold)
                             .foregroundStyle(PlatonColor.muted)
                         mesoPctRow(
                             labels: ["Sunday", "Monday"],
@@ -678,7 +678,7 @@ struct ProfileSetupView: View {
                     // shows the stored name.
                     HStack {
                         Text("First name")
-                            .font(.system(size: PlatonType.body, weight: .semibold))
+                            .platonFont(PlatonType.body, weight: .semibold)
                         Spacer()
                         // Patch 67 (V-82): `.pinput input.wide`
                         // (L833): width 130, LEFT-aligned,
@@ -709,7 +709,7 @@ struct ProfileSetupView: View {
                     // gone. The group label is `.pg-l` (muted
                     // 14/600, V-80).
                     Text("Sex")
-                        .font(.system(size: PlatonType.body, weight: .semibold))
+                        .platonFont(PlatonType.body, weight: .semibold)
                         .foregroundStyle(PlatonColor.muted)
                     // Patch 206 (F239): shared option rows
                     // (stacked; check shows the selection).
@@ -729,7 +729,7 @@ struct ProfileSetupView: View {
                     }
                     if showSexRequired {
                         Text("Sex is required for the calculations.")
-                            .font(.system(size: PlatonType.sub, weight: .medium))
+                            .platonFont(PlatonType.sub, weight: .medium)
                             .foregroundStyle(PlatonColor.danger)
                     }
                 }
@@ -745,7 +745,7 @@ struct ProfileSetupView: View {
                     VStack(alignment: .leading, spacing: 4) {
                         HStack(spacing: 7) {
                             Text("Age")
-                                .font(.system(size: PlatonType.body, weight: .semibold))
+                                .platonFont(PlatonType.body, weight: .semibold)
                             Spacer()
                             // Patch 59 (F-03/F-04): `.pinput`, 84pt.
                             // Patch 325.1 (user, Dec 19, 2026):
@@ -754,7 +754,7 @@ struct ProfileSetupView: View {
                         }
                         if let ageError {
                             Text(ageError)
-                                .font(.system(size: PlatonType.sub, weight: .medium))
+                                .platonFont(PlatonType.sub, weight: .medium)
                                 .foregroundStyle(PlatonColor.danger)
                         }
                     }
@@ -764,7 +764,7 @@ struct ProfileSetupView: View {
                     VStack(alignment: .leading, spacing: 4) {
                         HStack(spacing: 6) {
                             Text("Height")
-                                .font(.system(size: PlatonType.body, weight: .semibold))
+                                .platonFont(PlatonType.body, weight: .semibold)
                             Spacer()
                             if useMetricLength {
                                 // Patch 59 (F-03/F-04/F-05):
@@ -783,7 +783,7 @@ struct ProfileSetupView: View {
                         }
                         if let heightError {
                             Text(heightError)
-                                .font(.system(size: PlatonType.sub, weight: .medium))
+                                .platonFont(PlatonType.sub, weight: .medium)
                                 .foregroundStyle(PlatonColor.danger)
                         }
                     }
@@ -798,7 +798,7 @@ struct ProfileSetupView: View {
                         VStack(alignment: .leading, spacing: 4) {
                             HStack(spacing: 7) {
                                 Text("Current weight")
-                                    .font(.system(size: PlatonType.body, weight: .semibold))
+                                    .platonFont(PlatonType.body, weight: .semibold)
                                 Spacer()
                                 // Patch 59 (F-03/F-04): `.pinput`,
                                 // 84pt, + `.punit` pill.
@@ -807,7 +807,7 @@ struct ProfileSetupView: View {
                             }
                             if let weightError {
                                 Text(weightError)
-                                    .font(.system(size: PlatonType.sub, weight: .medium))
+                                    .platonFont(PlatonType.sub, weight: .medium)
                                     .foregroundStyle(PlatonColor.danger)
                             }
                         }
@@ -817,15 +817,15 @@ struct ProfileSetupView: View {
                             // the 7-day trend, not today's
                             // scale weight — label it so.
                             Text("Trend weight")
-                                .font(.system(size: PlatonType.body, weight: .semibold))
+                                .platonFont(PlatonType.body, weight: .semibold)
                             Spacer()
                             if let text = displayTrendText {
                                 Text(text)
-                                    .font(.system(size: PlatonType.body, weight: .semibold))
+                                    .platonFont(PlatonType.body, weight: .semibold)
                                     .foregroundStyle(PlatonColor.accent)
                             } else {
                                 Text("—")
-                                    .font(.system(size: PlatonType.body, weight: .semibold))
+                                    .platonFont(PlatonType.body, weight: .semibold)
                                     .foregroundStyle(PlatonColor.muted)
                             }
                             PlatonUnitPill(text: profile.unitsWeight.label, fontWeight: .semibold)
@@ -846,7 +846,7 @@ struct ProfileSetupView: View {
                      : displayTrendIsStale
                      ? "Your 7-day trend from your last logged week. Log a weigh-in to update it."
                      : "Your 7-day trend from your logged weigh-ins. Log weigh-ins to update it.")
-                    .font(.system(size: PlatonType.sub, weight: .medium))
+                    .platonFont(PlatonType.sub, weight: .medium)
                     .foregroundStyle(PlatonColor.muted)
             }
 

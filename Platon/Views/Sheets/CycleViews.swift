@@ -257,7 +257,7 @@ struct CycleTrackingView: View {
                 PlatonPopDialog(title: "Delete this logged start?", onClose: { pendingDeleteStart = nil }) {
                     VStack(alignment: .leading, spacing: 0) {
                         Text("The logged start on \(start.formatted(date: .abbreviated, time: .omitted)) will be removed. This cannot be undone.")
-                            .font(.system(size: PlatonType.body))
+                            .platonFont(PlatonType.body)
                             .lineSpacing(PlatonType.body * 0.55)
                             .padding(.top, 8)
                         Button("Delete") {
@@ -275,7 +275,7 @@ struct CycleTrackingView: View {
                         .platonDanger()
                         .padding(.top, 11)
                         Button("Cancel") { pendingDeleteStart = nil }
-                            .font(.system(size: PlatonType.sub, weight: .semibold))
+                            .platonFont(PlatonType.sub, weight: .semibold)
                             .foregroundStyle(PlatonColor.text)
                             .padding(PlatonLayout.dialogButtonPad)
                             .frame(maxWidth: .infinity, minHeight: 44)
@@ -323,18 +323,18 @@ struct CycleTrackingView: View {
         let next = predictedNextStart(starts: starts)
         return VStack(alignment: .leading, spacing: 0) {
             Text(result.map { cyclePhaseDisplayName($0.phase) } ?? "—")
-                .font(.system(size: PlatonType.title2, weight: .bold))
+                .platonFont(PlatonType.title2, weight: .bold)
                 .foregroundStyle(PlatonColor.cycle)
             if let result {
                 Text("Day \(result.cycleDay) of your cycle")
-                    .font(.system(size: PlatonType.body, weight: .semibold))
+                    .platonFont(PlatonType.body, weight: .semibold)
                     .foregroundStyle(PlatonColor.text)
                     .padding(.top, 2)
             }
             Text(next.map {
                 "Next period around \(cycleShortDateFormatter.string(from: $0)) — a prediction from your average cycle"
             } ?? "Log another period to see predictions")
-                .font(.system(size: PlatonType.sub, weight: .medium))
+                .platonFont(PlatonType.sub, weight: .medium)
                 .foregroundStyle(PlatonColor.muted)
                 .padding(.top, 4)
             // "Calendar & history" sits INSIDE the hero (Patch 84,
@@ -370,17 +370,17 @@ struct CycleTrackingView: View {
             HStack(spacing: PlatonLayout.gap) {
                 VStack(alignment: .leading, spacing: 0) {
                     Text("Calendar & history")
-                        .font(.system(size: PlatonType.body, weight: .semibold))
+                        .platonFont(PlatonType.body, weight: .semibold)
                         .tracking(PlatonType.trackingRow)
                         .foregroundStyle(PlatonColor.text)
                     Text(starts.count == 1 ? "1 period logged" : "\(starts.count) periods logged")
-                        .font(.system(size: PlatonType.sub, weight: .medium))
+                        .platonFont(PlatonType.sub, weight: .medium)
                         .foregroundStyle(PlatonColor.muted)
                         .padding(.top, 2)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 Image(systemName: "chevron.right")
-                    .font(.system(size: PlatonLayout.glyphChevron, weight: .semibold))
+                    .platonFont(PlatonLayout.glyphChevron, weight: .semibold, maxScale: 1.3)
                     .foregroundStyle(PlatonColor.faint)
             }
             .padding(.vertical, PlatonLayout.cardPadV)
@@ -426,7 +426,7 @@ struct CycleTrackingView: View {
     /// `.set-note` text: faint, 14/500 (v.126 L1082).
     private func cycleSetNote(_ text: String) -> some View {
         Text(text)
-            .font(.system(size: PlatonType.sub, weight: .medium))
+            .platonFont(PlatonType.sub, weight: .medium)
             .foregroundStyle(PlatonColor.muted)
     }
 
@@ -447,11 +447,11 @@ struct CycleTrackingView: View {
         let expanded = expandedResearchSections.contains(key)
         return VStack(alignment: .leading, spacing: 0) {
             Text(title)
-                .font(.system(size: PlatonType.body, weight: .bold))
+                .platonFont(PlatonType.body, weight: .bold)
                 .tracking(PlatonType.trackingSection)
                 .foregroundStyle(PlatonColor.text)
             Text(body)
-                .font(.system(size: PlatonType.sub, weight: .medium))
+                .platonFont(PlatonType.sub, weight: .medium)
                 .foregroundStyle(PlatonColor.text)
                 // Patch 84 (G4/W-61): `.cy-sec p` line-height
                 // 1.55 (v.126 L2840): 1.55 × 14 = 21.7, minus 14
@@ -471,11 +471,11 @@ struct CycleTrackingView: View {
                 } label: {
                     HStack {
                         Text("What the research says")
-                            .font(.system(size: PlatonLayout.glyphChevron, weight: .semibold))
+                            .platonFont(PlatonLayout.glyphChevron, weight: .semibold, maxScale: 1.3)
                             .foregroundStyle(PlatonColor.cycle)
                         Spacer()
                         Image(systemName: expanded ? "chevron.up" : "chevron.down")
-                            .font(.system(size: PlatonLayout.glyphChevron, weight: .semibold))
+                            .platonFont(PlatonLayout.glyphChevron, weight: .semibold, maxScale: 1.3)
                             .foregroundStyle(PlatonColor.cycle)
                     }
                     // `.cy-research-btn` padding `10px 0 0` INSIDE
@@ -490,7 +490,7 @@ struct CycleTrackingView: View {
             .padding(.top, 12)
             if expanded {
                 Text(research)
-                    .font(.system(size: PlatonType.sub, weight: .medium))
+                    .platonFont(PlatonType.sub, weight: .medium)
                     .foregroundStyle(PlatonColor.muted)
                     // Patch 84 (G4/W-61): `.cy-research`
                     // line-height 1.55 (v.126 L2844) — same
@@ -539,7 +539,7 @@ struct CycleTrackingView: View {
             // tracking, already correct — only the top margin
             // changes, 6 → 18.
             Text(cycleMonthFormatter.string(from: Date()))
-                .font(.system(size: PlatonType.title2, weight: .bold))
+                .platonFont(PlatonType.title2, weight: .bold)
                 .tracking(PlatonType.trackingValue)
                 .foregroundStyle(PlatonColor.text)
                 .padding(.top, PlatonLayout.gap)
@@ -549,7 +549,7 @@ struct CycleTrackingView: View {
             ) {
                 ForEach(cycleWeekdayHeaders, id: \.self) { header in
                     Text(header)
-                        .font(.system(size: PlatonType.caption, weight: .bold))
+                        .platonFont(PlatonType.caption, weight: .bold)
                         .foregroundStyle(PlatonColor.muted)
                         .padding(.vertical, 4)
                         .frame(maxWidth: .infinity)
@@ -603,7 +603,7 @@ struct CycleTrackingView: View {
             let predicted = !logged && isPredictedPeriodDay(date, starts: starts)
             let isToday = Calendar.current.isDateInToday(date)
             Text("\(Calendar.current.component(.day, from: date))")
-                .font(.system(size: PlatonType.sub, weight: .semibold))
+                .platonFont(PlatonType.sub, weight: .semibold)
                 .monospacedDigit()
                 .foregroundStyle(logged ? Color.white : predicted ? PlatonColor.cycle : PlatonColor.text)
                 .padding(.vertical, 8)
@@ -649,7 +649,7 @@ struct CycleTrackingView: View {
                 Text("Predicted period days")
             }
         }
-        .font(.system(size: PlatonType.caption, weight: .semibold))
+        .platonFont(PlatonType.caption, weight: .semibold)
         .foregroundStyle(PlatonColor.muted)
     }
 
@@ -689,22 +689,22 @@ struct CycleTrackingView: View {
         if let trend = cycleTrend(starts: starts) {
             VStack(alignment: .leading, spacing: 0) {
                 Text("Cycle trend")
-                    .font(.system(size: PlatonType.title3, weight: .bold))
+                    .platonFont(PlatonType.title3, weight: .bold)
                     .tracking(PlatonType.trackingCardTitle)
                     .foregroundStyle(PlatonColor.text)
                     .padding(.top, PlatonLayout.gap)
                 Text("Recent cycles: " + trend.intervalsDays.suffix(6).map { "\($0) days" }.joined(separator: ", "))
-                    .font(.system(size: PlatonType.sub, weight: .medium))
+                    .platonFont(PlatonType.sub, weight: .medium)
                     .foregroundStyle(PlatonColor.text)
                     .padding(.top, 12)
                 Text("Average \(trend.averageDays) days · shortest \(trend.shortestDays) days · longest \(trend.longestDays) days, from \(starts.count) logged periods.")
-                    .font(.system(size: PlatonType.sub, weight: .medium))
+                    .platonFont(PlatonType.sub, weight: .medium)
                     .foregroundStyle(PlatonColor.muted)
                     .padding(.top, 6)
                 Text(trend.predictedEarliest == trend.predictedLatest
                     ? "Next period predicted around \(cycleShortDateFormatter.string(from: trend.predictedEarliest)) — a prediction from your logged cycles, never certain."
                     : "Next period predicted between \(cycleShortDateFormatter.string(from: trend.predictedEarliest)) and \(cycleShortDateFormatter.string(from: trend.predictedLatest)) — a range from your shortest and longest logged cycles, never certain.")
-                    .font(.system(size: PlatonType.sub, weight: .medium))
+                    .platonFont(PlatonType.sub, weight: .medium)
                     .foregroundStyle(PlatonColor.muted)
                     .padding(.top, 6)
             }
@@ -722,7 +722,7 @@ struct CycleTrackingView: View {
             // The rows' top padding (14) below is the .wo-sec
             // bottom margin and is unchanged.
             Text("Cycle history")
-                .font(.system(size: PlatonType.title3, weight: .bold))
+                .platonFont(PlatonType.title3, weight: .bold)
                 .tracking(PlatonType.trackingCardTitle)
                 .foregroundStyle(PlatonColor.text)
                 .padding(.top, PlatonLayout.gap)
@@ -733,7 +733,7 @@ struct CycleTrackingView: View {
             }
             .padding(.top, PlatonLayout.gap)
             Text("Delete a wrong date, then log the correct one, to fix a mistyped start.")
-                .font(.system(size: PlatonType.sub, weight: .medium))
+                .platonFont(PlatonType.sub, weight: .medium)
                 .foregroundStyle(PlatonColor.muted)
                 .padding(.top, 12)
         }
@@ -757,10 +757,10 @@ struct CycleTrackingView: View {
                 // Edit/Delete keep their targets uncrowded.
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Period started \(cycleHistoryDateFormatter.string(from: start))")
-                        .font(.system(size: PlatonType.sub, weight: .semibold))
+                        .platonFont(PlatonType.sub, weight: .semibold)
                         .foregroundStyle(PlatonColor.text)
                     Text(rightText)
-                        .font(.system(size: PlatonType.sub, weight: .medium))
+                        .platonFont(PlatonType.sub, weight: .medium)
                         .foregroundStyle(PlatonColor.muted)
                 }
                 Spacer()
@@ -774,11 +774,11 @@ struct CycleTrackingView: View {
                 // vertical padding is removed below so the
                 // 44pt target does not stack on top of it.
                 .frame(minWidth: 44, minHeight: 44)
-                .font(.system(size: PlatonType.sub, weight: .medium))
+                .platonFont(PlatonType.sub, weight: .medium)
                 .foregroundStyle(PlatonColor.accent)
                 Button("Delete") { pendingDeleteStart = start }
                     .frame(minWidth: 44, minHeight: 44)
-                    .font(.system(size: PlatonType.sub, weight: .medium))
+                    .platonFont(PlatonType.sub, weight: .medium)
                     .foregroundStyle(PlatonColor.danger)
             }
             .padding(.vertical, 0)
@@ -794,7 +794,7 @@ struct CycleTrackingView: View {
     private var discreetToggleRow: some View {
         HStack(spacing: PlatonLayout.gap) {
             Text("Discreet mode")
-                .font(.system(size: PlatonType.body, weight: .semibold))
+                .platonFont(PlatonType.body, weight: .semibold)
                 .foregroundStyle(PlatonColor.text)
             Spacer()
             Toggle("", isOn: discreetBinding)
@@ -870,7 +870,7 @@ struct CyclePhasePill: View {
                         // below 2 starts.
                         averageCycleLengthDays: starts.count >= 2 ? cycleState?.averageCycleLengthDays : nil
                     ))
-                    .font(.system(size: PlatonType.body, weight: .semibold))
+                    .platonFont(PlatonType.body, weight: .semibold)
                     .tracking(PlatonType.trackingRow)
                     .foregroundStyle(PlatonColor.text)
                     Spacer()
@@ -932,7 +932,7 @@ private struct CycleLogSheet: View {
                         .datePickerStyle(.graphical)
                     if let futureError {
                         Text(futureError)
-                            .font(.system(size: PlatonType.sub, weight: .medium))
+                            .platonFont(PlatonType.sub, weight: .medium)
                             .foregroundStyle(PlatonColor.danger)
                     }
                     Button("Save") {

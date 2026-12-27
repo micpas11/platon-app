@@ -187,7 +187,7 @@ struct OmniScannerPage: View {
                 if cameraDenied {
                     VStack(alignment: .leading, spacing: PlatonLayout.gap) {
                         Text(message ?? "Camera access is off. Allow camera access in Settings to scan, or pick a photo below.")
-                            .font(.system(size: PlatonType.sub, weight: .medium))
+                            .platonFont(PlatonType.sub, weight: .medium)
                             .foregroundStyle(PlatonColor.muted)
                         Button("Open settings") {
                             if let url = URL(string: UIApplication.openSettingsURLString) {
@@ -206,7 +206,7 @@ struct OmniScannerPage: View {
                 }
 
                 Text(status)
-                    .font(.system(size: PlatonType.sub, weight: .medium))
+                    .platonFont(PlatonType.sub, weight: .medium)
                     .foregroundStyle(PlatonColor.muted)
                     // Patch 295: reserve two lines so status
                     // changes do not shift the chrome below.
@@ -216,14 +216,14 @@ struct OmniScannerPage: View {
                     HStack(spacing: PlatonLayout.gapRow) {
                         ProgressView()
                         Text(phase == .checking ? "Looking up…" : "Reading photo…")
-                            .font(.system(size: PlatonType.sub, weight: .medium))
+                            .platonFont(PlatonType.sub, weight: .medium)
                             .foregroundStyle(PlatonColor.muted)
                     }
                 }
 
                 if let message, !cameraDenied {
                     Text(message)
-                        .font(.system(size: PlatonType.sub, weight: .medium))
+                        .platonFont(PlatonType.sub, weight: .medium)
                         .foregroundStyle(PlatonColor.muted)
                 }
 
@@ -331,7 +331,7 @@ struct OmniScannerPage: View {
                 torchOn.toggle()
             } label: {
                 Image(systemName: torchOn ? "bolt.fill" : "bolt.slash")
-                    .font(.system(size: PlatonType.body, weight: .semibold))
+                    .platonFont(PlatonType.body, weight: .semibold)
                     .frame(width: 44, height: 44)
                     .background(PlatonColor.surface)
                     .clipShape(Circle())
@@ -372,7 +372,7 @@ struct OmniScannerPage: View {
 
             PhotosPicker(selection: $galleryItem, matching: .images) {
                 Image(systemName: "photo.on.rectangle")
-                    .font(.system(size: PlatonType.body, weight: .semibold))
+                    .platonFont(PlatonType.body, weight: .semibold)
                     .frame(width: 44, height: 44)
                     .background(PlatonColor.surface)
                     .clipShape(Circle())
@@ -431,7 +431,7 @@ struct OmniScannerPage: View {
                     .platonSecondary()
             }
             Text("Or type or paste the barcode digits:")
-                .font(.system(size: PlatonType.sub, weight: .medium))
+                .platonFont(PlatonType.sub, weight: .medium)
                 .foregroundStyle(PlatonColor.muted)
             HStack(spacing: PlatonLayout.gapRow) {
                 PlatonTextInput(placeholder: "Barcode digits", text: $barcodeText, submitLabel: .go)
@@ -439,7 +439,7 @@ struct OmniScannerPage: View {
                     .autocorrectionDisabled()
                     .onSubmit { manualLookUp() }
                 Button("Look up") { manualLookUp() }
-                    .font(.system(size: PlatonType.body, weight: .bold))
+                    .platonFont(PlatonType.body, weight: .bold)
                     .foregroundStyle(PlatonColor.accent)
                     .padding(.horizontal, PlatonLayout.pillPadH)
                     .padding(.vertical, 10)
@@ -455,7 +455,7 @@ struct OmniScannerPage: View {
     private var labelBody: some View {
         VStack(alignment: .leading, spacing: PlatonLayout.gap) {
             Text("The label is read on this device. Check every value before saving — anything the scan could not read stays blank.")
-                .font(.system(size: PlatonType.sub, weight: .medium))
+                .platonFont(PlatonType.sub, weight: .medium)
                 .foregroundStyle(PlatonColor.muted)
             if let labelPrefill {
                 Button("Review label values") {
@@ -485,7 +485,7 @@ struct OmniScannerPage: View {
     private var mealBody: some View {
         VStack(alignment: .leading, spacing: PlatonLayout.gap) {
             Text("The meal photo is read on this device — it never leaves the phone. Keep the foods that are really there; portions and macros are estimated from the food database in the review, where you fix them before anything logs.")
-                .font(.system(size: PlatonType.sub, weight: .medium))
+                .platonFont(PlatonType.sub, weight: .medium)
                 .foregroundStyle(PlatonColor.muted)
             if !mealSuggestions.isEmpty {
                 ForEach(mealSuggestions) { suggestion in
@@ -499,14 +499,14 @@ struct OmniScannerPage: View {
                         HStack(spacing: PlatonLayout.gapRow) {
                             Image(systemName: mealKept.contains(suggestion.query)
                                   ? "checkmark.circle.fill" : "circle")
-                                .font(.system(size: PlatonType.body, weight: .semibold))
+                                .platonFont(PlatonType.body, weight: .semibold)
                                 .foregroundStyle(PlatonColor.accent)
                             Text(suggestion.query.capitalized)
-                                .font(.system(size: PlatonType.body, weight: .semibold))
+                                .platonFont(PlatonType.body, weight: .semibold)
                                 .foregroundStyle(PlatonColor.text)
                             Spacer()
                             Text("\(Int((suggestion.confidence * 100).rounded()))%")
-                                .font(.system(size: PlatonType.sub, weight: .medium))
+                                .platonFont(PlatonType.sub, weight: .medium)
                                 .foregroundStyle(PlatonColor.muted)
                         }
                         .frame(minHeight: PlatonLayout.hitTarget)

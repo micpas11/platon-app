@@ -60,7 +60,7 @@ extension View {
                 AxisValueLabel {
                     if let number = value.as(Double.self) {
                         Text(format?(number) ?? number.cleanNumber)
-                            .font(.system(size: PlatonType.footnote, weight: .medium))
+                            .platonFont(PlatonType.footnote, weight: .medium)
                             .foregroundStyle(PlatonColor.muted)
                     }
                 }
@@ -74,7 +74,7 @@ extension View {
         chartXAxis {
             AxisMarks(values: desiredCount.map { .automatic(desiredCount: $0) } ?? .automatic) { _ in
                 AxisValueLabel()
-                    .font(.system(size: PlatonType.footnote, weight: .medium))
+                    .platonFont(PlatonType.footnote, weight: .medium)
                     .foregroundStyle(PlatonColor.muted)
             }
         }
@@ -89,11 +89,11 @@ extension View {
             AxisMarks(values: dates) { _ in
                 if longRange {
                     AxisValueLabel(format: .dateTime.month(.abbreviated).year(.twoDigits), centered: true)
-                        .font(.system(size: PlatonType.footnote, weight: .medium))
+                        .platonFont(PlatonType.footnote, weight: .medium)
                         .foregroundStyle(PlatonColor.muted)
                 } else {
                     AxisValueLabel(format: .dateTime.month(.abbreviated).day(), centered: true)
-                        .font(.system(size: PlatonType.footnote, weight: .medium))
+                        .platonFont(PlatonType.footnote, weight: .medium)
                         .foregroundStyle(PlatonColor.muted)
                 }
             }
@@ -106,7 +106,7 @@ extension View {
         chartXAxis {
             AxisMarks(values: .stride(by: .day, count: 1)) { _ in
                 AxisValueLabel(format: .dateTime.weekday(.narrow), centered: true)
-                    .font(.system(size: PlatonType.footnote, weight: .semibold))
+                    .platonFont(PlatonType.footnote, weight: .semibold)
                     .foregroundStyle(PlatonColor.muted)
             }
         }
@@ -118,7 +118,7 @@ extension View {
         chartXAxis {
             AxisMarks(values: .stride(by: .month, count: 1)) { _ in
                 AxisValueLabel(format: .dateTime.month(.abbreviated), centered: true)
-                    .font(.system(size: PlatonType.footnote, weight: .medium))
+                    .platonFont(PlatonType.footnote, weight: .medium)
                     .foregroundStyle(PlatonColor.muted)
             }
         }
@@ -187,12 +187,12 @@ struct PlatonChartCallout: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(title)
-                .font(.system(size: PlatonType.footnote, weight: .semibold))
+                .platonFont(PlatonType.footnote, weight: .semibold)
                 .foregroundStyle(PlatonColor.muted)
                 .padding(.bottom, detail == nil ? 4 : 1)
             if let detail {
                 Text(detail)
-                    .font(.system(size: PlatonType.footnote, weight: .medium))
+                    .platonFont(PlatonType.footnote, weight: .medium)
                     .foregroundStyle(PlatonColor.muted)
                     .padding(.bottom, 4)
             }
@@ -202,11 +202,11 @@ struct PlatonChartCallout: View {
                         .fill(row.color)
                         .frame(width: 8, height: 8)
                     Text(row.label)
-                        .font(.system(size: PlatonType.sub, weight: .medium))
+                        .platonFont(PlatonType.sub, weight: .medium)
                         .foregroundStyle(PlatonColor.muted)
                     Spacer()
                     Text(row.value)
-                        .font(.system(size: PlatonType.sub, weight: .bold))
+                        .platonFont(PlatonType.sub, weight: .bold)
                         .monospacedDigit()
                 }
             }

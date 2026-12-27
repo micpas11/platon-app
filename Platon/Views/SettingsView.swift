@@ -289,7 +289,7 @@ struct SettingsView: View {
                 // thumbnails used as fallback tile art.
                 Link("Exercise data by RepDB (repdb.co)",
                      destination: URL(string: "https://repdb.co")!)
-                    .font(.system(size: PlatonType.caption, weight: .medium))
+                    .platonFont(PlatonType.caption, weight: .medium)
                     .foregroundStyle(PlatonColor.muted)
 
                 // Patch 59 (S-13): both footer lines removed —
@@ -652,11 +652,11 @@ struct SettingsView: View {
                             } label: {
                                 HStack(spacing: PlatonLayout.gap) {
                                     Text("Update location for sunrise/sunset")
-                                        .font(.system(size: PlatonType.body, weight: .semibold))
+                                        .platonFont(PlatonType.body, weight: .semibold)
                                         .foregroundStyle(PlatonColor.text)
                                     Spacer()
                                     Image(systemName: "location.fill")
-                                        .font(.system(size: PlatonType.body, weight: .semibold))
+                                        .platonFont(PlatonType.body, weight: .semibold)
                                         .foregroundStyle(PlatonColor.accent)
                                 }
                                 .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
@@ -669,7 +669,7 @@ struct SettingsView: View {
                             || solarLocationProvider.authorizationStatus == .restricted {
                             setNoteText("Location is turned off for Platón, so System uses 7:00 AM to 7:00 PM. To use sunrise and sunset instead, allow location in iPhone Settings. Your location is only used on this device to work out sunrise and sunset.")
                             Button("Open iPhone Settings") { openLocationSettings() }
-                                .font(.system(size: PlatonType.body, weight: .semibold))
+                                .platonFont(PlatonType.body, weight: .semibold)
                                 .foregroundStyle(PlatonColor.accent)
                                 .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                                 .accessibilityLabel("Open iPhone Settings to allow location for Platón")
@@ -756,7 +756,7 @@ struct SettingsView: View {
                 setNoteText("Display only — your recorded numbers stay exactly as logged; only how they're shown changes, everywhere in the app.")
                 VStack(alignment: .leading, spacing: PlatonLayout.gapRow) {
                     Text("Weight")
-                        .font(.system(size: PlatonType.sub, weight: .semibold))
+                        .platonFont(PlatonType.sub, weight: .semibold)
                         .foregroundStyle(PlatonColor.muted)
                     mesoPctRow(
                         labels: ["Pounds (lbs)", "Kilograms (kg)"],
@@ -769,7 +769,7 @@ struct SettingsView: View {
                 }
                 VStack(alignment: .leading, spacing: PlatonLayout.gapRow) {
                     Text("Length & measurements")
-                        .font(.system(size: PlatonType.sub, weight: .semibold))
+                        .platonFont(PlatonType.sub, weight: .semibold)
                         .foregroundStyle(PlatonColor.muted)
                     mesoPctRow(
                         labels: ["Inches (in)", "Centimeters (cm)"],
@@ -782,7 +782,7 @@ struct SettingsView: View {
                 }
                 VStack(alignment: .leading, spacing: PlatonLayout.gapRow) {
                     Text("Distance")
-                        .font(.system(size: PlatonType.sub, weight: .semibold))
+                        .platonFont(PlatonType.sub, weight: .semibold)
                         .foregroundStyle(PlatonColor.muted)
                     mesoPctRow(
                         labels: ["Miles (mi)", "Kilometers (km)"],
@@ -796,7 +796,7 @@ struct SettingsView: View {
                 setSectionHeading("Week")
                 VStack(alignment: .leading, spacing: PlatonLayout.gapRow) {
                     Text("Week starts on")
-                        .font(.system(size: PlatonType.sub, weight: .semibold))
+                        .platonFont(PlatonType.sub, weight: .semibold)
                         .foregroundStyle(PlatonColor.muted)
                     mesoPctRow(
                         labels: ["Sunday", "Monday"],
@@ -842,7 +842,7 @@ struct SettingsView: View {
                         // until the paid-account switch (see
                         // HealthKitService.swift header).
                         Text(HealthKitService.dormantReason ?? "Apple Health sync reads steps, sleep, resting heart rate, and HRV, and can write your weigh-ins. Platón never writes steps back, so your step count cannot double up.")
-                            .font(.system(size: PlatonType.sub, weight: .medium))
+                            .platonFont(PlatonType.sub, weight: .medium)
                             .foregroundStyle(PlatonColor.muted)
                     }
                 }
@@ -852,13 +852,13 @@ struct SettingsView: View {
                         // Patch 31 (UN-3c): bare status Texts are
                         // now styled like the surrounding body text.
                         Text("Not connected.")
-                            .font(.system(size: PlatonType.body))
+                            .platonFont(PlatonType.body)
                     case .unavailable(let reason):
                         Text(reason)
-                            .font(.system(size: PlatonType.body))
+                            .platonFont(PlatonType.body)
                     case .connected:
                         Text("Connected.")
-                            .font(.system(size: PlatonType.body))
+                            .platonFont(PlatonType.body)
                     }
                 }
             }
@@ -923,7 +923,7 @@ struct SettingsView: View {
                         CycleTrackingView()
                     } label: {
                         Text("Open cycle tracking")
-                            .font(.system(size: PlatonType.body, weight: .semibold))
+                            .platonFont(PlatonType.body, weight: .semibold)
                             .foregroundStyle(PlatonColor.accent)
                     }
                     .buttonStyle(PlatonPressOpacityStyle())
@@ -1297,19 +1297,19 @@ private struct DexaSeriesChartView: View {
             VStack(alignment: .leading, spacing: 8) {
                 HStack(alignment: .firstTextBaseline) {
                     Text(title)
-                        .font(.system(size: PlatonType.body, weight: .bold))
+                        .platonFont(PlatonType.body, weight: .bold)
                         .tracking(PlatonType.trackingSection)
                     Spacer()
                     if let latest {
                         Text("\(latest.value.cleanNumber) \(unit)")
-                            .font(.system(size: PlatonType.body, weight: .bold))
+                            .platonFont(PlatonType.body, weight: .bold)
                             .foregroundStyle(color)
                     }
                 }
                 if let first, let latest {
                     let change = latest.value - first.value
                     Text("\(change > 0 ? "+" : "")\(change.cleanNumber) \(unit) since \(first.date.formatted(date: .abbreviated, time: .omitted))")
-                        .font(.system(size: PlatonType.footnote, weight: .medium))
+                        .platonFont(PlatonType.footnote, weight: .medium)
                         .foregroundStyle(PlatonColor.muted)
                 }
                 ZStack(alignment: scrubOnTrailing ? .topTrailing : .topLeading) {
@@ -1487,7 +1487,7 @@ private struct DexaDetailContent: View {
                                     )
                                     .overlay(
                                         Text("Set date")
-                                            .font(.system(size: PlatonType.body, weight: .semibold))
+                                            .platonFont(PlatonType.body, weight: .semibold)
                                             .foregroundStyle(PlatonColor.muted)
                                     )
                             }
@@ -1498,7 +1498,7 @@ private struct DexaDetailContent: View {
                 }
                 if let dexaDate = profile.dexaDate, daysUntil(from: Date(), to: dexaDate) < 0 {
                     Text("This DEXA date has passed. Set a new date — the Dashboard shows 'DEXA date passed' until you do.")
-                        .font(.system(size: PlatonType.sub, weight: .medium))
+                        .platonFont(PlatonType.sub, weight: .medium)
                         .foregroundStyle(PlatonColor.danger)
                 } else if profile.dexaDate == nil {
                     setNoteText("Pick the date of your next DEXA and the countdown appears on the Dashboard.")
@@ -1532,7 +1532,7 @@ private struct DexaDetailContent: View {
                 }
             }
             Button("+ Log a past result") { showDexaResultEntry = true }
-                .font(.system(size: PlatonType.body, weight: .semibold))
+                .platonFont(PlatonType.body, weight: .semibold)
                 .frame(maxWidth: .infinity, minHeight: 44)
                 .background(PlatonGradient.primaryButton)
                 .foregroundStyle(PlatonColor.buttonInk)
@@ -1548,7 +1548,7 @@ private struct DexaDetailContent: View {
             Button(isReadingDexaPDF ? "Reading PDF…" : "Upload DEXA PDF") {
                 presentDexaPDFPicker()
             }
-            .font(.system(size: PlatonType.body, weight: .semibold))
+            .platonFont(PlatonType.body, weight: .semibold)
             .frame(maxWidth: .infinity, minHeight: 44)
             .background(PlatonColor.surface2)
             .foregroundStyle(PlatonColor.accent)
@@ -1581,7 +1581,7 @@ private struct DexaDetailContent: View {
                 PlatonPopDialog(title: "Couldn't read that PDF", onClose: { self.pdfErrorText = nil }) {
                     VStack(alignment: .leading, spacing: 0) {
                         Text(pdfErrorText)
-                            .font(.system(size: PlatonType.body))
+                            .platonFont(PlatonType.body)
                             .lineSpacing(PlatonType.body * 0.55)
                             .padding(.top, 8)
                         Button("OK") { self.pdfErrorText = nil }
@@ -1656,7 +1656,7 @@ private struct DexaDetailContent: View {
             }
             .platonSecondary()
             Button("Done") { commitDexaDatePicker() }
-                .font(.system(size: PlatonType.body, weight: .bold))
+                .platonFont(PlatonType.body, weight: .bold)
                 .frame(maxWidth: .infinity, minHeight: 44)
                 .background(PlatonGradient.primaryButton)
                 .foregroundStyle(PlatonColor.buttonInk)
@@ -1960,16 +1960,16 @@ private struct DexaDetailContent: View {
                     VStack(alignment: .leading, spacing: 4) {
                         HStack {
                             Text(result.date.formatted(date: .abbreviated, time: .omitted))
-                                .font(.system(size: PlatonType.body, weight: .semibold))
+                                .platonFont(PlatonType.body, weight: .semibold)
                                 .foregroundStyle(PlatonColor.text)
                                 .monospacedDigit()
                             Spacer()
                             Image(systemName: isExpanded ? "chevron.up" : "chevron.down")
-                                .font(.system(size: PlatonLayout.glyphChevron, weight: .semibold))
+                                .platonFont(PlatonLayout.glyphChevron, weight: .semibold, maxScale: 1.3)
                                 .foregroundStyle(PlatonColor.faint)
                         }
                         Text(dexaScanSummary(result))
-                            .font(.system(size: PlatonType.sub, weight: .medium))
+                            .platonFont(PlatonType.sub, weight: .medium)
                             .foregroundStyle(PlatonColor.muted)
                             .monospacedDigit()
                     }
@@ -1985,7 +1985,7 @@ private struct DexaDetailContent: View {
                     // wrong entry could only be deleted and
                     // re-logged field by field.
                     Button("Edit this result") { editTarget = result }
-                        .font(.system(size: PlatonType.body, weight: .semibold))
+                        .platonFont(PlatonType.body, weight: .semibold)
                         .foregroundStyle(PlatonColor.accent)
                         .frame(maxWidth: .infinity, minHeight: 44)
                         .buttonStyle(PlatonPressOpacityStyle())
@@ -1993,7 +1993,7 @@ private struct DexaDetailContent: View {
                         deleteTarget = result
                         showDeleteConfirm = true
                     }
-                    .font(.system(size: PlatonType.body, weight: .semibold))
+                    .platonFont(PlatonType.body, weight: .semibold)
                     .foregroundStyle(PlatonColor.danger)
                     .frame(maxWidth: .infinity, minHeight: 44)
                     .buttonStyle(PlatonPressOpacityStyle())
@@ -2022,7 +2022,7 @@ private struct DexaDetailContent: View {
                !notes.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 dexaDetailGroup(title: "Notes") {
                     Text(notes)
-                        .font(.system(size: PlatonType.sub, weight: .medium))
+                        .platonFont(PlatonType.sub, weight: .medium)
                         .foregroundStyle(PlatonColor.text)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
@@ -2103,7 +2103,7 @@ private struct DexaDetailContent: View {
     private func dexaDetailGroup<Content: View>(title: String, @ViewBuilder rows: () -> Content) -> some View {
         VStack(alignment: .leading, spacing: PlatonLayout.gapRow) {
             Text(title)
-                .font(.system(size: PlatonType.body, weight: .bold))
+                .platonFont(PlatonType.body, weight: .bold)
                 .tracking(PlatonType.trackingSection)
                 .foregroundStyle(PlatonColor.text)
                 .padding(.top, 10)
@@ -2133,17 +2133,17 @@ private struct DexaDetailContent: View {
     private func dexaDetailRow(label: String, value: Double?, decimals: Int, unit: String, delta: String? = nil) -> some View {
         HStack(alignment: .top, spacing: PlatonLayout.gap) {
             Text(label)
-                .font(.system(size: PlatonType.sub, weight: .medium))
+                .platonFont(PlatonType.sub, weight: .medium)
                 .foregroundStyle(PlatonColor.text)
             Spacer()
             VStack(alignment: .trailing, spacing: 2) {
                 Text(dexaFormattedValue(value, decimals: decimals, unit: unit))
-                    .font(.system(size: PlatonType.sub, weight: .semibold))
+                    .platonFont(PlatonType.sub, weight: .semibold)
                     .foregroundStyle(value == nil ? PlatonColor.muted : PlatonColor.text)
                     .monospacedDigit()
                 if let delta {
                     Text(delta)
-                        .font(.system(size: PlatonType.footnote, weight: .medium))
+                        .platonFont(PlatonType.footnote, weight: .medium)
                         .foregroundStyle(PlatonColor.muted)
                         .monospacedDigit()
                         .multilineTextAlignment(.trailing)
@@ -2379,11 +2379,11 @@ private struct DexaResultEntryView: View {
                 HStack {
                     Text(editing != nil ? "Edit result"
                          : (prefill != nil ? "Check the numbers" : "Log a past result"))
-                        .font(.system(size: PlatonType.title3, weight: .bold))
+                        .platonFont(PlatonType.title3, weight: .bold)
                         .foregroundStyle(PlatonColor.text)
                     Spacer()
                     Button("Cancel") { dexaCancelTapped() }
-                        .font(.system(size: PlatonType.body, weight: .semibold))
+                        .platonFont(PlatonType.body, weight: .semibold)
                         .foregroundStyle(PlatonColor.accent)
                         .frame(minHeight: 44)
                 }
@@ -2402,7 +2402,7 @@ private struct DexaResultEntryView: View {
                 entryFieldRow(label: "Weight (\(entryMassUnit))", placeholder: "Required", text: $weightText)
                 if !weightText.trimmingCharacters(in: .whitespaces).isEmpty, parsedWeight == nil {
                     Text("Enter a weight between \(entryIsMetric ? lbsToKg(50).cleanNumber : "50") and \(entryIsMetric ? lbsToKg(600).cleanNumber : "600") \(entryMassUnit).")
-                        .font(.system(size: PlatonType.sub, weight: .medium))
+                        .platonFont(PlatonType.sub, weight: .medium)
                         .foregroundStyle(PlatonColor.danger)
                 }
                 entrySection(title: "Core", fields: coreFields)
@@ -2417,11 +2417,11 @@ private struct DexaResultEntryView: View {
                 // as no note.
                 VStack(alignment: .leading, spacing: PlatonLayout.gapRow) {
                     Text("Notes")
-                        .font(.system(size: PlatonType.body, weight: .bold))
+                        .platonFont(PlatonType.body, weight: .bold)
                         .tracking(PlatonType.trackingSection)
                         .foregroundStyle(PlatonColor.text)
                     TextEditor(text: $notesText)
-                        .font(.system(size: PlatonType.body))
+                        .platonFont(PlatonType.body)
                         .foregroundStyle(PlatonColor.text)
                         .scrollContentBackground(.hidden)
                         .padding(PlatonLayout.gapRow)
@@ -2435,12 +2435,12 @@ private struct DexaResultEntryView: View {
                         .accessibilityLabel("Notes for this scan, such as how you prepped")
                     if notesText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                         Text("Optional — for example, how you prepped for this scan.")
-                            .font(.system(size: PlatonType.sub, weight: .medium))
+                            .platonFont(PlatonType.sub, weight: .medium)
                             .foregroundStyle(PlatonColor.muted)
                     }
                 }
                 Button(editing == nil ? "Save result" : "Save changes") { saveResult() }
-                    .font(.system(size: PlatonType.body, weight: .semibold))
+                    .platonFont(PlatonType.body, weight: .semibold)
                     .frame(maxWidth: .infinity, minHeight: 44)
                     .background(PlatonGradient.primaryButton)
                     .foregroundStyle(PlatonColor.buttonInk)
@@ -2507,7 +2507,7 @@ private struct DexaResultEntryView: View {
                 PlatonPopDialog(title: "Discard unsaved changes?", onClose: { showDexaDiscardAlert = false }) {
                     VStack(alignment: .leading, spacing: 0) {
                         Text("Your DEXA entry has not been saved.")
-                            .font(.system(size: PlatonType.body))
+                            .platonFont(PlatonType.body)
                             .lineSpacing(PlatonType.body * 0.55)
                             .padding(.top, 8)
                         Button("Discard changes") {
@@ -2517,7 +2517,7 @@ private struct DexaResultEntryView: View {
                         .platonDanger()
                         .padding(.top, 11)
                         Button("Keep editing") { showDexaDiscardAlert = false }
-                            .font(.system(size: PlatonType.sub, weight: .semibold))
+                            .platonFont(PlatonType.sub, weight: .semibold)
                             .foregroundStyle(PlatonColor.text)
                             .padding(PlatonLayout.dialogButtonPad)
                             .frame(maxWidth: .infinity, minHeight: 44)
@@ -2537,7 +2537,7 @@ private struct DexaResultEntryView: View {
                 PlatonPopDialog(title: "Check this value", onClose: { dexaValidationMessage = nil }) {
                     VStack(alignment: .leading, spacing: 0) {
                         Text(message)
-                            .font(.system(size: PlatonType.body))
+                            .platonFont(PlatonType.body)
                             .lineSpacing(PlatonType.body * 0.55)
                             .padding(.top, 8)
                         Button("OK") { dexaValidationMessage = nil }
@@ -2664,7 +2664,7 @@ private struct DexaResultEntryView: View {
     /// in-flow button. It exists only while the keyboard is up.
     private var floatingSaveButton: some View {
         Button(editing == nil ? "Save result" : "Save changes") { saveResult() }
-            .font(.system(size: PlatonType.body, weight: .semibold))
+            .platonFont(PlatonType.body, weight: .semibold)
             .frame(maxWidth: .infinity, minHeight: 44)
             .background(PlatonGradient.primaryButton)
             .foregroundStyle(PlatonColor.buttonInk)
@@ -2687,7 +2687,7 @@ private struct DexaResultEntryView: View {
     private func entrySection(title: String, fields: [DexaEntryField]) -> some View {
         VStack(alignment: .leading, spacing: PlatonLayout.gapRow) {
             Text(title)
-                .font(.system(size: PlatonType.body, weight: .bold))
+                .platonFont(PlatonType.body, weight: .bold)
                 .tracking(PlatonType.trackingSection)
                 .foregroundStyle(PlatonColor.text)
             ForEach(fields, id: \.key) { field in
@@ -2711,7 +2711,7 @@ private struct DexaResultEntryView: View {
             // Patch 206 (F236): label weight matches
             // PlatonLabeledRow (semibold).
             Text(label)
-                .font(.system(size: PlatonType.body, weight: .semibold))
+                .platonFont(PlatonType.body, weight: .semibold)
                 .tracking(PlatonType.trackingRow)
                 .foregroundStyle(PlatonColor.text)
                 .lineLimit(2)
@@ -2728,7 +2728,7 @@ private struct DexaResultEntryView: View {
                     }
                 } label: {
                     Text("±")
-                        .font(.system(size: PlatonType.body, weight: .bold))
+                        .platonFont(PlatonType.body, weight: .bold)
                         .foregroundStyle(PlatonColor.accent)
                         .frame(width: PlatonLayout.iconButtonSize, height: 44)
                         .contentShape(Rectangle())
@@ -2989,7 +2989,7 @@ private func setSectionHeading(_ title: String, isFirst: Bool = false) -> some V
 /// the whole frame-to-frame gap after the note.
 private func setNoteText(_ text: String) -> some View {
     Text(text)
-        .font(.system(size: PlatonType.sub, weight: .medium))
+        .platonFont(PlatonType.sub, weight: .medium)
         .foregroundStyle(PlatonColor.muted)
         .lineSpacing(3)
 }
@@ -3011,7 +3011,7 @@ private func mesoToggleRow(label: String, isOn: Binding<Bool>) -> some View {
         Toggle(isOn: isOn) {
             HStack {
                 Text(label)
-                    .font(.system(size: PlatonType.body, weight: .semibold))
+                    .platonFont(PlatonType.body, weight: .semibold)
                 Spacer()
             }
         }
@@ -3024,7 +3024,7 @@ private func mesoToggleRow(label: String, isOn: Binding<Bool>) -> some View {
 /// fill, 1px line border, radius 10, 16/600 text, padding 10/12.
 private func mesoDateField(_ text: String) -> some View {
     Text(text)
-        .font(.system(size: PlatonType.body, weight: .semibold))
+        .platonFont(PlatonType.body, weight: .semibold)
         .foregroundStyle(PlatonColor.text)
         .padding(.vertical, 10)
         .padding(.horizontal, PlatonLayout.margin)
@@ -3062,7 +3062,7 @@ func mesoPctRow(labels: [String], selectedIndex: Int?, onSelect: @escaping (Int)
                 onSelect(index)
             } label: {
                 Text(labels[index])
-                    .font(.system(size: PlatonType.body, weight: .semibold))
+                    .platonFont(PlatonType.body, weight: .semibold)
                     .foregroundStyle(isSelected ? PlatonColor.accent : PlatonColor.muted)
                     .lineLimit(1)
                     // Padding sits INSIDE the 52pt min-height
@@ -3161,7 +3161,7 @@ private struct NutritionDetailPage: View {
                 PlatonPopDialog(title: "Discard unsaved changes?", onClose: { showDiscardAlert = false }) {
                     VStack(alignment: .leading, spacing: 0) {
                         Text("Your nutrition override edits have not been saved.")
-                            .font(.system(size: PlatonType.body))
+                            .platonFont(PlatonType.body)
                             .lineSpacing(PlatonType.body * 0.55)
                             .padding(.top, 8)
                         Button("Discard changes") {
@@ -3172,7 +3172,7 @@ private struct NutritionDetailPage: View {
                         .platonDanger()
                         .padding(.top, 11)
                         Button("Keep editing") { showDiscardAlert = false }
-                            .font(.system(size: PlatonType.sub, weight: .semibold))
+                            .platonFont(PlatonType.sub, weight: .semibold)
                             .foregroundStyle(PlatonColor.text)
                             .padding(PlatonLayout.dialogButtonPad)
                             .frame(maxWidth: .infinity, minHeight: 44)
@@ -3454,7 +3454,7 @@ struct MesocycleDetailView: View {
                 prowRow {
                     HStack {
                         Text("Hard training weeks")
-                            .font(.system(size: PlatonType.body, weight: .semibold))
+                            .platonFont(PlatonType.body, weight: .semibold)
                         Spacer()
                         HStack(spacing: 11) {
                             Button {
@@ -3462,7 +3462,7 @@ struct MesocycleDetailView: View {
                                 modelContext.platonSaveChecked()
                             } label: {
                                 Image(systemName: "minus")
-                                    .font(.system(size: PlatonType.title3, weight: .bold))
+                                    .platonFont(PlatonType.title3, weight: .bold)
                                     .foregroundStyle(PlatonColor.text)
                                     .frame(width: 44, height: 44)
                                     .background(PlatonColor.surface2)
@@ -3473,7 +3473,7 @@ struct MesocycleDetailView: View {
                             .disabled(profile.mesocycleHardWeeks <= 1)
                             .accessibilityLabel("One fewer hard week")
                             Text("\(profile.mesocycleHardWeeks)")
-                                .font(.system(size: PlatonType.title2, weight: .bold))
+                                .platonFont(PlatonType.title2, weight: .bold)
                                 .monospacedDigit()
                                 .frame(minWidth: 30)
                             Button {
@@ -3481,7 +3481,7 @@ struct MesocycleDetailView: View {
                                 modelContext.platonSaveChecked()
                             } label: {
                                 Image(systemName: "plus")
-                                    .font(.system(size: PlatonType.title3, weight: .bold))
+                                    .platonFont(PlatonType.title3, weight: .bold)
                                     .foregroundStyle(PlatonColor.text)
                                     .frame(width: 44, height: 44)
                                     .background(PlatonColor.surface2)
@@ -3501,7 +3501,7 @@ struct MesocycleDetailView: View {
                 prowRow {
                     HStack {
                         Text("Deload length")
-                            .font(.system(size: PlatonType.body, weight: .semibold))
+                            .platonFont(PlatonType.body, weight: .semibold)
                         Spacer()
                         HStack(spacing: 11) {
                             Button {
@@ -3509,7 +3509,7 @@ struct MesocycleDetailView: View {
                                 modelContext.platonSaveChecked()
                             } label: {
                                 Image(systemName: "minus")
-                                    .font(.system(size: PlatonType.title3, weight: .bold))
+                                    .platonFont(PlatonType.title3, weight: .bold)
                                     .foregroundStyle(PlatonColor.text)
                                     .frame(width: 44, height: 44)
                                     .background(PlatonColor.surface2)
@@ -3520,7 +3520,7 @@ struct MesocycleDetailView: View {
                             .disabled(profile.mesocycleDeloadWeeks <= 1)
                             .accessibilityLabel("One fewer deload week")
                             Text("\(profile.mesocycleDeloadWeeks)")
-                                .font(.system(size: PlatonType.title2, weight: .bold))
+                                .platonFont(PlatonType.title2, weight: .bold)
                                 .monospacedDigit()
                                 .frame(minWidth: 30)
                             Button {
@@ -3528,7 +3528,7 @@ struct MesocycleDetailView: View {
                                 modelContext.platonSaveChecked()
                             } label: {
                                 Image(systemName: "plus")
-                                    .font(.system(size: PlatonType.title3, weight: .bold))
+                                    .platonFont(PlatonType.title3, weight: .bold)
                                     .foregroundStyle(PlatonColor.text)
                                     .frame(width: 44, height: 44)
                                     .background(PlatonColor.surface2)
@@ -3563,7 +3563,7 @@ struct MesocycleDetailView: View {
                                 profile.mesocycleStartDate = Date().dayStart
                                 modelContext.platonSaveChecked()
                             }
-                            .font(.system(size: PlatonType.body, weight: .semibold))
+                            .platonFont(PlatonType.body, weight: .semibold)
                             .foregroundStyle(PlatonColor.accent)
                             .frame(minHeight: 44)
                             .buttonStyle(PlatonPressOpacityStyle())
@@ -3577,7 +3577,7 @@ struct MesocycleDetailView: View {
                         profile.mesocycleStartDate = nil
                         modelContext.platonSaveChecked()
                     }
-                    .font(.system(size: PlatonType.body, weight: .semibold))
+                    .platonFont(PlatonType.body, weight: .semibold)
                     .foregroundStyle(PlatonColor.danger)
                     .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                     .buttonStyle(PlatonPressOpacityStyle())
@@ -3596,20 +3596,20 @@ struct MesocycleDetailView: View {
                     prowRow {
                         HStack {
                             Text("Hard training ends")
-                                .font(.system(size: PlatonType.body, weight: .semibold))
+                                .platonFont(PlatonType.body, weight: .semibold)
                             Spacer()
                             Text(hardEnd.formatted(date: .abbreviated, time: .omitted))
-                                .font(.system(size: PlatonType.body, weight: .semibold))
+                                .platonFont(PlatonType.body, weight: .semibold)
                                 .foregroundStyle(PlatonColor.muted)
                         }
                     }
                     prowRow {
                         HStack {
                             Text("Deload ends")
-                                .font(.system(size: PlatonType.body, weight: .semibold))
+                                .platonFont(PlatonType.body, weight: .semibold)
                             Spacer()
                             Text(deloadEnd.formatted(date: .abbreviated, time: .omitted))
-                                .font(.system(size: PlatonType.body, weight: .semibold))
+                                .platonFont(PlatonType.body, weight: .semibold)
                                 .foregroundStyle(PlatonColor.muted)
                         }
                     }
@@ -3633,14 +3633,14 @@ struct MesocycleDetailView: View {
                     prowRow {
                         VStack(alignment: .leading, spacing: 10) {
                             Text("Week 1 reps — % of usual")
-                                .font(.system(size: PlatonType.body, weight: .semibold))
+                                .platonFont(PlatonType.body, weight: .semibold)
                             deloadPctRow(options: mesocycleRampStartChipOptions, selection: rampStartBinding)
                         }
                     }
                     prowRow {
                         VStack(alignment: .leading, spacing: 10) {
                             Text("Final hard week reps — % of usual")
-                                .font(.system(size: PlatonType.body, weight: .semibold))
+                                .platonFont(PlatonType.body, weight: .semibold)
                             deloadPctRow(options: mesocycleRampEndChipOptions, selection: rampEndBinding)
                         }
                     }
@@ -3657,21 +3657,21 @@ struct MesocycleDetailView: View {
                 prowRow {
                     VStack(alignment: .leading, spacing: 10) {
                         Text("Reps — % of usual")
-                            .font(.system(size: PlatonType.body, weight: .semibold))
+                            .platonFont(PlatonType.body, weight: .semibold)
                         deloadPctRow(options: mesocycleDeloadRepChipOptions, selection: deloadRepsBinding)
                     }
                 }
                 prowRow {
                     VStack(alignment: .leading, spacing: 10) {
                         Text("Sets — % of usual")
-                            .font(.system(size: PlatonType.body, weight: .semibold))
+                            .platonFont(PlatonType.body, weight: .semibold)
                         deloadPctRow(options: mesocycleDeloadSetsChipOptions, selection: deloadSetsBinding)
                     }
                 }
                 prowRow {
                     VStack(alignment: .leading, spacing: 10) {
                         Text("Weight — % of usual")
-                            .font(.system(size: PlatonType.body, weight: .semibold))
+                            .platonFont(PlatonType.body, weight: .semibold)
                         deloadPctRow(options: mesocycleDeloadWeightChipOptions, selection: deloadWeightBinding)
                     }
                 }
@@ -4067,28 +4067,28 @@ struct NutritionTargetsDetailView: View {
                 prowRow {
                     PlatonLabeledRow(label: "Calories") {
                         Text("\(cappedInt(center)) Cal")
-                            .font(.system(size: PlatonType.body, weight: .semibold))
+                            .platonFont(PlatonType.body, weight: .semibold)
                             .foregroundStyle(PlatonColor.muted)
                     }
                 }
                 prowRow {
                     PlatonLabeledRow(label: "Protein") {
                         Text("\(cappedInt(macros.protein)) g")
-                            .font(.system(size: PlatonType.body, weight: .semibold))
+                            .platonFont(PlatonType.body, weight: .semibold)
                             .foregroundStyle(PlatonColor.muted)
                     }
                 }
                 prowRow {
                     PlatonLabeledRow(label: "Carbs") {
                         Text("\(cappedInt(macros.carbs)) g")
-                            .font(.system(size: PlatonType.body, weight: .semibold))
+                            .platonFont(PlatonType.body, weight: .semibold)
                             .foregroundStyle(PlatonColor.muted)
                     }
                 }
                 prowRow {
                     PlatonLabeledRow(label: "Fat") {
                         Text("\(cappedInt(macros.fat)) g")
-                            .font(.system(size: PlatonType.body, weight: .semibold))
+                            .platonFont(PlatonType.body, weight: .semibold)
                             .foregroundStyle(PlatonColor.muted)
                     }
                 }
@@ -4141,12 +4141,12 @@ struct NutritionTargetsDetailView: View {
             // N-05/N-07 EXCLUDED (unavailable): hint-text styling
             // is left exactly as it was — do not restyle.
             Text("Only calories can be changed — protein, carbs and fat follow your goal split automatically. Leave calories blank to return to the recommendation.")
-                .font(.system(size: PlatonType.sub, weight: .medium))
+                .platonFont(PlatonType.sub, weight: .medium)
                 .foregroundStyle(PlatonColor.muted)
 
             if let hint = saveHint {
                 Text(hint)
-                    .font(.system(size: PlatonType.sub, weight: .medium))
+                    .platonFont(PlatonType.sub, weight: .medium)
                     .foregroundStyle(PlatonColor.muted)
             }
 
@@ -4165,7 +4165,7 @@ struct NutritionTargetsDetailView: View {
                 .opacity(isFloatingTargetsPillsVisible ? 0 : 1)
                 .accessibilityHidden(isFloatingTargetsPillsVisible)
             Text("Press and hold to save, or tap and then confirm, so an accidental tap cannot change your targets.")
-                .font(.system(size: PlatonType.sub, weight: .medium))
+                .platonFont(PlatonType.sub, weight: .medium)
                 .foregroundStyle(PlatonColor.muted)
                 // Patch 114.1: hidden with the pills it sits
                 // between while the floating stack is live — the
@@ -4205,7 +4205,7 @@ struct NutritionTargetsDetailView: View {
 
             if let savedMessage {
                 Text(savedMessage)
-                    .font(.system(size: PlatonType.sub, weight: .medium))
+                    .platonFont(PlatonType.sub, weight: .medium)
                     .foregroundStyle(PlatonColor.volt)
             }
         }
@@ -4319,7 +4319,7 @@ struct NutritionTargetsDetailView: View {
                         switch kind {
                         case .confirmOverride:
                             Text("Your nutrition targets on the Nutrition tab will use these values.")
-                                .font(.system(size: PlatonType.body))
+                                .platonFont(PlatonType.body)
                                 .lineSpacing(PlatonType.body * 0.55)
                                 .padding(.top, 8)
                             Button("Save") {
@@ -4329,7 +4329,7 @@ struct NutritionTargetsDetailView: View {
                             .platonPopStart()
                             .padding(.top, 11)
                             Button("Cancel") { targetsAlert = nil }
-                                .font(.system(size: PlatonType.sub, weight: .semibold))
+                                .platonFont(PlatonType.sub, weight: .semibold)
                                 .foregroundStyle(PlatonColor.text)
                                 .padding(PlatonLayout.dialogButtonPad)
                                 .frame(maxWidth: .infinity, minHeight: 44)
@@ -4337,7 +4337,7 @@ struct NutritionTargetsDetailView: View {
                                 .padding(.top, 11)
                         case .confirmClear:
                             Text("Your hand-set override will be cleared and the recommendation used again. Unsaved edits in the field will also be discarded.")
-                                .font(.system(size: PlatonType.body))
+                                .platonFont(PlatonType.body)
                                 .lineSpacing(PlatonType.body * 0.55)
                                 .padding(.top, 8)
                             Button("Use recommendation") {
@@ -4347,7 +4347,7 @@ struct NutritionTargetsDetailView: View {
                             .platonPopStart()
                             .padding(.top, 11)
                             Button("Cancel") { targetsAlert = nil }
-                                .font(.system(size: PlatonType.sub, weight: .semibold))
+                                .platonFont(PlatonType.sub, weight: .semibold)
                                 .foregroundStyle(PlatonColor.text)
                                 .padding(PlatonLayout.dialogButtonPad)
                                 .frame(maxWidth: .infinity, minHeight: 44)
@@ -4355,7 +4355,7 @@ struct NutritionTargetsDetailView: View {
                                 .padding(.top, 11)
                         case .holdSaved:
                             Text(savedMessage ?? Self.savedMessageText)
-                                .font(.system(size: PlatonType.body))
+                                .platonFont(PlatonType.body)
                                 .lineSpacing(PlatonType.body * 0.55)
                                 .padding(.top, 8)
                             Button("OK") {
@@ -4515,7 +4515,7 @@ struct NutritionTargetsDetailView: View {
             PlatonLabeledRow(label: label) {
                 HStack(spacing: 7) {
                     Text(value)
-                        .font(.system(size: PlatonType.body, weight: .semibold))
+                        .platonFont(PlatonType.body, weight: .semibold)
                         .foregroundStyle(PlatonColor.text)
                         .monospacedDigit()
                         .frame(minWidth: 44, alignment: .trailing)
@@ -4524,7 +4524,7 @@ struct NutritionTargetsDetailView: View {
                     // editable field, and these values cannot
                     // be changed.
                     Text(unit)
-                        .font(.system(size: PlatonType.body, weight: .semibold))
+                        .platonFont(PlatonType.body, weight: .semibold)
                         .foregroundStyle(PlatonColor.text)
                 }
             }
@@ -4665,7 +4665,7 @@ private struct WorkoutCalendarDetailView: View {
             if let program = activeProgram {
                 setNoteText("Put \(program.name) on your calendar. Pick how far ahead, what time workouts start, and how long they run — then add them to iOS Calendar or share an .ics file. Nothing is added until you tap.")
                 Text("How far ahead")
-                    .font(.system(size: PlatonType.sub, weight: .semibold))
+                    .platonFont(PlatonType.sub, weight: .semibold)
                     .foregroundStyle(PlatonColor.muted)
                 mesoPctRow(labels: ["4 weeks", "8 weeks", "12 weeks"],
                            selectedIndex: [4, 8, 12].firstIndex(of: weeks),
@@ -4674,7 +4674,7 @@ private struct WorkoutCalendarDetailView: View {
                     PlatonDateField(date: $startTime, components: .hourAndMinute)
                 }
                 Text("Length")
-                    .font(.system(size: PlatonType.sub, weight: .semibold))
+                    .platonFont(PlatonType.sub, weight: .semibold)
                     .foregroundStyle(PlatonColor.muted)
                 mesoPctRow(labels: ["45 min", "60 min", "90 min"],
                            selectedIndex: [45, 60, 90].firstIndex(of: durationMinutes),
@@ -4693,7 +4693,7 @@ private struct WorkoutCalendarDetailView: View {
                 setNoteText("Adding asks iOS for write-only calendar permission — Platón can add these workouts but cannot read your calendar. Adding twice creates duplicates; delete the old set in Calendar first if you re-add.")
                 if let message {
                     Text(message)
-                        .font(.system(size: PlatonType.sub, weight: .semibold))
+                        .platonFont(PlatonType.sub, weight: .semibold)
                         .foregroundStyle(PlatonColor.text)
                 }
             } else {

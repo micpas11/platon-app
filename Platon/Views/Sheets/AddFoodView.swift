@@ -346,12 +346,12 @@ struct AddFoodView: View {
                 HStack(alignment: .top, spacing: PlatonLayout.gap) {
                     VStack(alignment: .leading, spacing: 0) {
                         Text(effectiveFood.name) // Patch 280 (N2): edited identity
-                            .font(.system(size: PlatonType.title2, weight: .bold))
+                            .platonFont(PlatonType.title2, weight: .bold)
                             .tracking(PlatonType.trackingValue)
                             .foregroundStyle(PlatonColor.text)
                         if let brand = effectiveFood.brand {
                             Text(brand)
-                                .font(.system(size: PlatonType.sub, weight: .medium))
+                                .platonFont(PlatonType.sub, weight: .medium)
                                 .foregroundStyle(PlatonColor.muted)
                                 .padding(.top, 4)
                         }
@@ -395,7 +395,7 @@ struct AddFoodView: View {
                         showingCustomFoodEditor = true
                         } label: {
                             Image(systemName: "pencil")
-                                .font(.system(size: PlatonLayout.tileLargeGlyph))
+                                .platonFont(PlatonLayout.tileLargeGlyph, maxScale: 1.3)
                                 .foregroundStyle(PlatonColor.muted)
                                 .frame(width: PlatonLayout.iconButtonSize, height: PlatonLayout.iconButtonSize)
                                 .background(Circle().fill(PlatonColor.surfaceSecondary))
@@ -412,7 +412,7 @@ struct AddFoodView: View {
                     if existingEntry != nil {
                         Button { deleteExistingEntry() } label: {
                             Image(systemName: "trash")
-                                .font(.system(size: PlatonLayout.tileLargeGlyph))
+                                .platonFont(PlatonLayout.tileLargeGlyph, maxScale: 1.3)
                                 .foregroundStyle(PlatonColor.danger)
                                 .frame(width: PlatonLayout.iconButtonSize, height: PlatonLayout.iconButtonSize)
                                 .background(Circle().fill(PlatonColor.surfaceSecondary))
@@ -429,7 +429,7 @@ struct AddFoodView: View {
                         // backing out used to lose it silently.
                         Button { toggleFavorite() } label: {
                             Image(systemName: "star.fill")
-                                .font(.system(size: PlatonLayout.tileLargeGlyph))
+                                .platonFont(PlatonLayout.tileLargeGlyph, maxScale: 1.3)
                                 .foregroundStyle(isFavorite ? PlatonColor.accent : PlatonColor.muted)
                                 .frame(width: PlatonLayout.iconButtonSize, height: PlatonLayout.iconButtonSize)
                                 .background(Circle().fill(PlatonColor.surfaceSecondary))
@@ -447,7 +447,7 @@ struct AddFoodView: View {
                 // foods carry the serving in the facts below.
                 if effectiveFood.source == "Custom food" {
                     Text(listedServingText)
-                        .font(.system(size: PlatonType.sub, weight: .medium)).foregroundStyle(PlatonColor.muted)
+                        .platonFont(PlatonType.sub, weight: .medium).foregroundStyle(PlatonColor.muted)
                 }
                 // Patch 227: own foods are editable — values,
                 // serving, and serving weight (1 serving =
@@ -491,7 +491,7 @@ struct AddFoodView: View {
                 // the old 9.5 gap read uneven beside it.
                 HStack(spacing: PlatonLayout.cardPadH) {
                     Text("Portion")
-                        .font(.system(size: PlatonType.body, weight: .semibold))
+                        .platonFont(PlatonType.body, weight: .semibold)
                         .foregroundStyle(PlatonColor.text)
                     Spacer()
                     PlatonPInput(text: $amountText)
@@ -525,14 +525,14 @@ struct AddFoodView: View {
                     VStack(alignment: .leading, spacing: 10) {
                         HStack(spacing: PlatonLayout.gap) {
                             Text("Custom unit")
-                                .font(.system(size: PlatonType.body, weight: .semibold))
+                                .platonFont(PlatonType.body, weight: .semibold)
                                 .foregroundStyle(PlatonColor.text)
                             Spacer()
                             Button("Cancel") {
                                 showingCustomUnitEditor = false
                                 customUnitFieldFocused = false
                             }
-                            .font(.system(size: PlatonType.body, weight: .semibold))
+                            .platonFont(PlatonType.body, weight: .semibold)
                             .foregroundStyle(PlatonColor.muted)
                             .buttonStyle(PlatonPressOpacityStyle())
                         }
@@ -542,11 +542,11 @@ struct AddFoodView: View {
                             PlatonPInput(text: $customUnitGramsText)
                                 .focused($customUnitFieldFocused)
                             Text("g")
-                                .font(.system(size: PlatonType.body, weight: .medium))
+                                .platonFont(PlatonType.body, weight: .medium)
                                 .foregroundStyle(PlatonColor.muted)
                             Spacer()
                             Button("Save unit") { saveCustomUnitFromEditor() }
-                                .font(.system(size: PlatonType.body, weight: .bold))
+                                .platonFont(PlatonType.body, weight: .bold)
                                 .foregroundStyle(customUnitFormValid ? PlatonColor.accent : PlatonColor.muted)
                                 .padding(.horizontal, PlatonLayout.pillPadH)
                                 .padding(.vertical, 10)
@@ -557,18 +557,18 @@ struct AddFoodView: View {
                         }
                         if customUnitNameIsReserved {
                             Text("That name is already a unit — pick another.")
-                                .font(.system(size: PlatonType.sub, weight: .semibold))
+                                .platonFont(PlatonType.sub, weight: .semibold)
                                 .foregroundStyle(PlatonColor.danger)
                         } else if customUnitNameIsServingUnit {
                             Text("That name is this food's serving unit — pick another.")
-                                .font(.system(size: PlatonType.sub, weight: .semibold))
+                                .platonFont(PlatonType.sub, weight: .semibold)
                                 .foregroundStyle(PlatonColor.danger)
                         } else {
                             // Patch 206 (F152): grams start blank;
                             // the weight comes from the user, never
                             // from the listed serving.
                             Text("Enter the grams in one unit — from the label or a scale.")
-                                .font(.system(size: PlatonType.sub, weight: .medium))
+                                .platonFont(PlatonType.sub, weight: .medium)
                                 .foregroundStyle(PlatonColor.muted)
                         }
                     }
@@ -582,13 +582,20 @@ struct AddFoodView: View {
                             Button {
                                 applyCustomUnit(name: suggestion.unit, grams: suggestion.grams)
                             } label: {
-                                (Text("Use ")
-                                    + Text(suggestion.unit)
-                                        .font(.system(size: PlatonType.sub, weight: .bold))
+                                // Patch 560: baseline HStack
+                                // (see statColumn); the outer
+                                // font/color now sit on the
+                                // stack, the unit run keeps
+                                // its own.
+                                HStack(alignment: .firstTextBaseline, spacing: 0) {
+                                    Text("Use ")
+                                    Text(suggestion.unit)
+                                        .platonFont(PlatonType.sub, weight: .bold)
                                         .foregroundStyle(PlatonColor.accent)
-                                    + Text("? 1 \(suggestion.unit) = \(suggestion.grams.cleanNumber) g"))
-                                    .font(.system(size: PlatonType.sub, weight: .medium))
-                                    .foregroundStyle(PlatonColor.muted)
+                                    Text("? 1 \(suggestion.unit) = \(suggestion.grams.cleanNumber) g")
+                                }
+                                .platonFont(PlatonType.sub, weight: .medium)
+                                .foregroundStyle(PlatonColor.muted)
                             }
                             .buttonStyle(PlatonPressOpacityStyle())
                             .frame(minHeight: PlatonLayout.hitTarget)
@@ -596,7 +603,7 @@ struct AddFoodView: View {
                         }
                         Spacer()
                         Button("Custom unit") { openCustomUnitEditor() }
-                            .font(.system(size: PlatonType.sub, weight: .semibold))
+                            .platonFont(PlatonType.sub, weight: .semibold)
                             .foregroundStyle(PlatonColor.accent)
                             .buttonStyle(PlatonPressOpacityStyle())
                             .frame(minHeight: PlatonLayout.hitTarget)
@@ -609,7 +616,7 @@ struct AddFoodView: View {
                     // ".sheet-note" label conflated two classes):
                     // muted 14/500, margin-top 12 (the stack gap).
                     Text(unavailableText)
-                        .font(.system(size: PlatonType.sub, weight: .medium))
+                        .platonFont(PlatonType.sub, weight: .medium)
                         .foregroundStyle(PlatonColor.muted)
                 }
 
@@ -627,7 +634,7 @@ struct AddFoodView: View {
                 // a menu; no new meal-picker page is invented.
                 HStack(spacing: PlatonLayout.gap) {
                         Text("Meal")
-                            .font(.system(size: PlatonType.body, weight: .semibold))
+                            .platonFont(PlatonType.body, weight: .semibold)
                             .foregroundStyle(PlatonColor.text)
                         Spacer()
                         Menu {
@@ -637,10 +644,10 @@ struct AddFoodView: View {
                         } label: {
                             HStack(spacing: 7) {
                                 Text(selectedMeal.label)
-                                    .font(.system(size: PlatonType.body, weight: .semibold))
+                                    .platonFont(PlatonType.body, weight: .semibold)
                                     .foregroundStyle(PlatonColor.accent)
                                 Image(systemName: "chevron.down")
-                                    .font(.system(size: PlatonType.micro, weight: .semibold))
+                                    .platonFont(PlatonType.micro, weight: .semibold)
                                     .foregroundStyle(PlatonColor.accent)
                                     .opacity(0.75)
                             }
@@ -667,7 +674,7 @@ struct AddFoodView: View {
                 // shows the logged amount, matching the
                 // "Logged amount" line above.
                 Text("Nutrition facts")
-                    .font(.system(size: PlatonType.body, weight: .bold))
+                    .platonFont(PlatonType.body, weight: .bold)
                     .foregroundStyle(PlatonColor.text)
                 VStack(spacing: 0) {
                     factRow(label: servingFactLabel, value: servingFactValue, showDivider: false)
@@ -880,7 +887,7 @@ struct AddFoodView: View {
                 PlatonPopDialog(title: "Couldn't save", onClose: { showSaveFailedAlert = false }) {
                         VStack(alignment: .leading, spacing: 0) {
                             Text("That didn't save, so nothing changed. Your entry is still here — tap again to retry.")
-                                .font(.system(size: PlatonType.body))
+                                .platonFont(PlatonType.body)
                                 .lineSpacing(16 * 0.55)
                                 .padding(.top, 8)
                             Button("OK") { showSaveFailedAlert = false }
@@ -962,23 +969,31 @@ struct AddFoodView: View {
         VStack(spacing: 2) {
             if !listed {
                 Text("not listed")
-                    .font(.system(size: PlatonType.footnote, weight: .semibold))
+                    .platonFont(PlatonType.footnote, weight: .semibold)
                     .tracking(PlatonType.trackingRow)
                     .foregroundStyle(PlatonColor.muted)
             } else if let value {
-                (Text("\(cappedInt(value))")
-                    .font(.system(size: PlatonType.title3, weight: .bold))
-                    .monospacedDigit()
-                    + (unitSmall ? Text("g").font(.system(size: PlatonType.body, weight: .bold)) : Text("")))
-                    .foregroundStyle(color)
+                // Patch 560: baseline HStack, not Text
+                // concatenation — each run carries its own
+                // scaled font (platonFont is a View modifier).
+                HStack(alignment: .firstTextBaseline, spacing: 0) {
+                    Text("\(cappedInt(value))")
+                        .platonFont(PlatonType.title3, weight: .bold)
+                        .monospacedDigit()
+                    if unitSmall {
+                        Text("g")
+                            .platonFont(PlatonType.body, weight: .bold)
+                    }
+                }
+                .foregroundStyle(color)
                     .lineLimit(1)
             } else {
                 Text("—")
-                    .font(.system(size: PlatonType.title3, weight: .bold))
+                    .platonFont(PlatonType.title3, weight: .bold)
                     .foregroundStyle(PlatonColor.muted)
             }
             Text(label)
-                .font(.system(size: PlatonType.footnote, weight: .medium))
+                .platonFont(PlatonType.footnote, weight: .medium)
                 .foregroundStyle(PlatonColor.muted)
         }
         .frame(maxWidth: .infinity)
@@ -1035,12 +1050,12 @@ struct AddFoodView: View {
             }
             HStack(spacing: 11) {
                 Text(label)
-                    .font(.system(size: PlatonType.body, weight: .medium))
+                    .platonFont(PlatonType.body, weight: .medium)
                     .foregroundStyle(PlatonColor.muted)
                     .padding(.leading, isSub ? 16 : 0)
                 Spacer()
                 Text(value)
-                    .font(.system(size: PlatonType.body, weight: .semibold))
+                    .platonFont(PlatonType.body, weight: .semibold)
                     .monospacedDigit()
                     .foregroundStyle(PlatonColor.text)
                     .lineLimit(1)

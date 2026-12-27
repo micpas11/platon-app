@@ -653,10 +653,10 @@ struct FoodSearchView: View {
         } label: {
             HStack(spacing: PlatonLayout.gapRow) {
                 Text(listFilter.label)
-                    .font(.system(size: PlatonType.sub, weight: .semibold))
+                    .platonFont(PlatonType.sub, weight: .semibold)
                     .foregroundStyle(PlatonColor.muted)
                 Image(systemName: "slider.horizontal.3")
-                    .font(.system(size: PlatonType.sub, weight: .semibold))
+                    .platonFont(PlatonType.sub, weight: .semibold)
                     .foregroundStyle(PlatonColor.muted)
                     .accessibilityHidden(true)
             }
@@ -680,7 +680,7 @@ struct FoodSearchView: View {
         HStack(spacing: PlatonLayout.gapRow) {
             VStack(alignment: .leading, spacing: 2) {
                 Text("Search results")
-                    .font(.system(size: PlatonType.body, weight: .bold))
+                    .platonFont(PlatonType.body, weight: .bold)
                     .tracking(PlatonType.trackingSection)
                     .foregroundStyle(PlatonColor.text)
                 // Patch 363: stale rows stay visible while the
@@ -688,7 +688,7 @@ struct FoodSearchView: View {
                 // header says so instead of passing them off
                 // as this query's results.
                 Text(isSearchPending ? "Searching…" : "From your food database")
-                    .font(.system(size: PlatonType.sub, weight: .medium))
+                    .platonFont(PlatonType.sub, weight: .medium)
                     .foregroundStyle(PlatonColor.muted)
             }
             Spacer()
@@ -734,7 +734,7 @@ struct FoodSearchView: View {
             Text("You can also scan the barcode with the Scan tile above.")
             Text("Still can't find it? Add it as a custom food below.")
         }
-        .font(.system(size: PlatonType.sub, weight: .medium))
+        .platonFont(PlatonType.sub, weight: .medium)
         .foregroundStyle(PlatonColor.muted)
         .frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -1559,7 +1559,7 @@ struct FoodSearchView: View {
                                     ? "Search the built-in food database, or use a tile above."
                                     : "The built-in food database couldn't load. Your custom foods and live search still work — try searching, or add a custom food.")
 
-                                    .font(.system(size: PlatonType.sub, weight: .medium))
+                                    .platonFont(PlatonType.sub, weight: .medium)
                                     .foregroundStyle(PlatonColor.muted)
                                 // Patch 99: pin the hint to the top
                                 // (Meals-tab precedent) — without an
@@ -1815,7 +1815,7 @@ struct FoodSearchView: View {
                     PlatonPopDialog(title: "Nothing to log", onClose: { showEmptyMealAlert = false }) {
                         VStack(alignment: .leading, spacing: 0) {
                             Text("This saved meal has no foods in it, so nothing was logged.")
-                                .font(.system(size: PlatonType.body))
+                                .platonFont(PlatonType.body)
                                 .padding(.top, 8)
                             Button("OK") { showEmptyMealAlert = false }
                                 .platonPopStart()
@@ -1827,7 +1827,7 @@ struct FoodSearchView: View {
                     PlatonPopDialog(title: "Couldn't save", onClose: { showSaveFailedAlert = false }) {
                         VStack(alignment: .leading, spacing: 0) {
                             Text("That didn't save, so nothing was logged. Your items are still here — tap again to retry.")
-                                .font(.system(size: PlatonType.body))
+                                .platonFont(PlatonType.body)
                                 .lineSpacing(16 * 0.55)
                                 .padding(.top, 8)
                             Button("OK") { showSaveFailedAlert = false }
@@ -1905,7 +1905,7 @@ struct FoodSearchView: View {
                 Button { tab = option } label: {
                     VStack(spacing: 0) {
                         Text(option.label)
-                            .font(.system(size: PlatonType.body, weight: .semibold))
+                            .platonFont(PlatonType.body, weight: .semibold)
                             .foregroundStyle(isActive ? PlatonColor.text : PlatonColor.muted)
                             .padding(.top, 10)
                             .padding(.horizontal, 4)
@@ -1961,11 +1961,11 @@ struct FoodSearchView: View {
                         .fill(PlatonGradient.primaryButton)
                         .frame(width: 26, height: 26)
                     Image(systemName: "plus")
-                        .font(.system(size: PlatonType.sub, weight: .bold))
+                        .platonFont(PlatonType.sub, weight: .bold)
                         .foregroundStyle(PlatonColor.buttonInk)
                 }
                 Text("Create custom food")
-                    .font(.system(size: PlatonType.body, weight: .semibold))
+                    .platonFont(PlatonType.body, weight: .semibold)
                     .foregroundStyle(PlatonColor.accent)
                 Spacer()
             }
@@ -1989,11 +1989,11 @@ struct FoodSearchView: View {
     private var describeBar: some View {
         VStack(alignment: .leading, spacing: PlatonLayout.gapRow) {
             Text("Describe your meal. Each item is estimated from the food database on this device — you review and fix portions before anything logs.")
-                .font(.system(size: PlatonType.sub, weight: .medium))
+                .platonFont(PlatonType.sub, weight: .medium)
                 .foregroundStyle(PlatonColor.muted)
             ZStack(alignment: .topLeading) {
                 TextEditor(text: $describeText)
-                    .font(.system(size: PlatonType.body))
+                    .platonFont(PlatonType.body)
                     .foregroundStyle(PlatonColor.text)
                     .scrollContentBackground(.hidden)
                     .padding(.horizontal, PlatonLayout.pillPadH)
@@ -2003,7 +2003,7 @@ struct FoodSearchView: View {
                     .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusMD, style: .continuous))
                 if describeText.isEmpty {
                     Text("e.g. 2 eggs and toast with butter")
-                        .font(.system(size: PlatonType.body))
+                        .platonFont(PlatonType.body)
                         .foregroundStyle(PlatonColor.muted)
                         .padding(.horizontal, PlatonLayout.pillPadH + 5)
                         .padding(.vertical, PlatonLayout.gap + 8)
@@ -2012,7 +2012,7 @@ struct FoodSearchView: View {
             }
             if let describeEstimateMessage {
                 Text(describeEstimateMessage)
-                    .font(.system(size: PlatonType.sub, weight: .medium))
+                    .platonFont(PlatonType.sub, weight: .medium)
                     .foregroundStyle(PlatonColor.muted)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
@@ -2216,7 +2216,7 @@ struct FoodSearchView: View {
     private var selectedFoodsStrip: some View {
         HStack(spacing: PlatonLayout.gapRow) {
             Image(systemName: "list.bullet")
-                .font(.system(size: PlatonLayout.glyphIconButton, weight: .semibold))
+                .platonFont(PlatonLayout.glyphIconButton, weight: .semibold, maxScale: 1.3)
                 .foregroundStyle(PlatonColor.accent)
                 .accessibilityHidden(true)
             // Patch 453: the strip scrolls to the newest chip
@@ -2229,7 +2229,7 @@ struct FoodSearchView: View {
                     ForEach(queuedItems) { queued in
                         HStack(spacing: 6) {
                             Text(queued.item.name)
-                                .font(.system(size: PlatonType.sub, weight: .semibold))
+                                .platonFont(PlatonType.sub, weight: .semibold)
                                 .foregroundStyle(PlatonColor.accent)
                                 .lineLimit(1)
                                 .truncationMode(.tail)
@@ -2238,7 +2238,7 @@ struct FoodSearchView: View {
                                 removeQueued(id: queued.id)
                             } label: {
                                 Image(systemName: "xmark")
-                                    .font(.system(size: PlatonType.caption, weight: .bold))
+                                    .platonFont(PlatonType.caption, weight: .bold)
                                     .foregroundStyle(PlatonColor.accent)
                                     // Patch 295: 44pt hit target.
                                     .frame(width: PlatonLayout.hitTarget, height: PlatonLayout.hitTarget)
@@ -2327,7 +2327,7 @@ struct FoodSearchView: View {
                 }
                 if filteredRecentItems.isEmpty {
                     Text(filterEmptyBrowseNote)
-                        .font(.system(size: PlatonType.sub, weight: .medium))
+                        .platonFont(PlatonType.sub, weight: .medium)
                         .foregroundStyle(PlatonColor.muted)
                 }
                 ForEach(filteredRecentItems, id: \.id) { item in
@@ -2381,18 +2381,18 @@ struct FoodSearchView: View {
                 // shown — never silently local-only.
                 if liveSearchPending {
                     Text("Checking live results…")
-                        .font(.system(size: PlatonType.sub, weight: .medium))
+                        .platonFont(PlatonType.sub, weight: .medium)
                         .foregroundStyle(PlatonColor.muted)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 } else if liveSearchFailed {
                     Text("Live results couldn't load — showing foods on this device only.")
-                        .font(.system(size: PlatonType.sub, weight: .medium))
+                        .platonFont(PlatonType.sub, weight: .medium)
                         .foregroundStyle(PlatonColor.muted)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 if !databaseAvailable {
                     Text("The built-in food database couldn't load — showing your foods and live results only.")
-                        .font(.system(size: PlatonType.sub, weight: .medium))
+                        .platonFont(PlatonType.sub, weight: .medium)
                         .foregroundStyle(PlatonColor.muted)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
@@ -2491,11 +2491,11 @@ struct FoodSearchView: View {
                                 HStack(spacing: PlatonLayout.gap) {
                                     VStack(alignment: .leading, spacing: 1) {
                                         Text(meal.name)
-                                            .font(.system(size: PlatonType.body, weight: .semibold))
+                                            .platonFont(PlatonType.body, weight: .semibold)
                                             .foregroundStyle(PlatonColor.text)
                                             .lineLimit(1)
                                         Text("\(meal.snapshotEntries.count) \(meal.snapshotEntries.count == 1 ? "item" : "items")")
-                                            .font(.system(size: PlatonType.footnote, weight: .medium))
+                                            .platonFont(PlatonType.footnote, weight: .medium)
                                             .foregroundStyle(PlatonColor.muted)
                                     }
                                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -2506,18 +2506,18 @@ struct FoodSearchView: View {
                                     // saved-meals manage page.
                                     VStack(alignment: .trailing, spacing: 1) {
                                         Text("\(meal.snapshotEntries.reduce(0) { $0 + $1.calories }.macroWholeNumber) Cal")
-                                            .font(.system(size: PlatonType.sub, weight: .semibold))
+                                            .platonFont(PlatonType.sub, weight: .semibold)
                                             .foregroundStyle(PlatonColor.text)
                                             .monospacedDigit()
                                             .lineLimit(1)
                                         Text("\(meal.snapshotEntries.reduce(0) { $0 + $1.protein }.macroWholeNumber)g protein")
-                                            .font(.system(size: PlatonType.footnote, weight: .medium))
+                                            .platonFont(PlatonType.footnote, weight: .medium)
                                             .foregroundStyle(PlatonColor.muted)
                                             .monospacedDigit()
                                             .lineLimit(1)
                                     }
                                     Image(systemName: "chevron.right")
-                                        .font(.system(size: PlatonLayout.glyphChevron, weight: .semibold))
+                                        .platonFont(PlatonLayout.glyphChevron, weight: .semibold, maxScale: 1.3)
                                         .foregroundStyle(PlatonColor.faint)
                                 }
                                 .padding(.horizontal, PlatonLayout.cardPadH)
@@ -2574,29 +2574,29 @@ struct FoodSearchView: View {
             HStack(spacing: PlatonLayout.gap) {
                 VStack(alignment: .leading, spacing: 1) {
                     Text(recipe.name)
-                        .font(.system(size: PlatonType.body, weight: .semibold))
+                        .platonFont(PlatonType.body, weight: .semibold)
                         .foregroundStyle(PlatonColor.text)
                         .lineLimit(1)
                     Text(verbatim: "Makes \(servings) " + (servings == 1 ? "serving" : "servings") + " \u{00B7} \(items.count) " + (items.count == 1 ? "ingredient" : "ingredients"))
-                        .font(.system(size: PlatonType.footnote, weight: .medium))
+                        .platonFont(PlatonType.footnote, weight: .medium)
                         .foregroundStyle(PlatonColor.muted)
                         .lineLimit(1)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 VStack(alignment: .trailing, spacing: 1) {
                     Text("\(perServingCalories.macroWholeNumber) Cal")
-                        .font(.system(size: PlatonType.sub, weight: .semibold))
+                        .platonFont(PlatonType.sub, weight: .semibold)
                         .foregroundStyle(PlatonColor.text)
                         .monospacedDigit()
                         .lineLimit(1)
                     Text("\(perServingProtein.macroWholeNumber)g protein")
-                        .font(.system(size: PlatonType.footnote, weight: .medium))
+                        .platonFont(PlatonType.footnote, weight: .medium)
                         .foregroundStyle(PlatonColor.muted)
                         .monospacedDigit()
                         .lineLimit(1)
                 }
                 Image(systemName: "chevron.right")
-                    .font(.system(size: PlatonLayout.glyphChevron, weight: .semibold))
+                    .platonFont(PlatonLayout.glyphChevron, weight: .semibold, maxScale: 1.3)
                     .foregroundStyle(PlatonColor.faint)
             }
             .padding(.horizontal, PlatonLayout.cardPadH)
@@ -2943,7 +2943,7 @@ private struct SearchResultRow: View {
                 // (generic glyphs, no reference artwork);
                 // star badge overlay below unchanged.
                 Text(foodIconEmoji(forName: item.name))
-                    .font(.system(size: PlatonType.title))
+                    .platonFont(PlatonType.title)
                     .accessibilityHidden(true)
             }
             .frame(minHeight: PlatonLayout.hitTarget)
@@ -2970,7 +2970,7 @@ private struct SearchResultRow: View {
                 // whole inside the row's leading/top padding.
                 Button(action: onToggleFavorite) {
                     Image(systemName: "star.fill")
-                        .font(.system(size: PlatonType.sub, weight: .medium))
+                        .platonFont(PlatonType.sub, weight: .medium)
                         .foregroundStyle(isFavorite ? PlatonColor.accent : PlatonColor.muted)
                         .frame(width: 20, height: 20)
                         .background(Circle().fill(PlatonColor.surface))
@@ -2994,12 +2994,12 @@ private struct SearchResultRow: View {
                 HStack(spacing: 10) {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(item.name)
-                            .font(.system(size: PlatonType.body, weight: .semibold))
+                            .platonFont(PlatonType.body, weight: .semibold)
                             .foregroundStyle(PlatonColor.text)
                             .lineLimit(2)
                         if !sublineText.isEmpty {
                             Text(sublineText)
-                                .font(.system(size: PlatonType.footnote, weight: .medium))
+                                .platonFont(PlatonType.footnote, weight: .medium)
                                 .foregroundStyle(PlatonColor.muted)
                                 .lineLimit(1)
                         }
@@ -3007,12 +3007,12 @@ private struct SearchResultRow: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     VStack(alignment: .trailing, spacing: 1) {
                         Text("\(shownCalories.macroWholeNumber) Cal • \(shownProtein.macroWholeNumber) P")
-                            .font(.system(size: PlatonType.sub, weight: .semibold))
+                            .platonFont(PlatonType.sub, weight: .semibold)
                             .monospacedDigit()
                             .foregroundStyle(PlatonColor.text)
                             .lineLimit(1)
                         Text(lastPortion.map { "\($0.amount.cleanNumber) \($0.unit)" } ?? "\(item.serving.cleanNumber) \(item.servingUnit)")
-                            .font(.system(size: PlatonType.footnote, weight: .medium))
+                            .platonFont(PlatonType.footnote, weight: .medium)
                             .foregroundStyle(PlatonColor.muted)
                             .lineLimit(1)
                     }
@@ -3050,7 +3050,7 @@ private struct SearchResultRow: View {
                                     .frame(width: 24, height: 24)
                             )
                         Image(systemName: "checkmark")
-                            .font(.system(size: 12, weight: .bold))
+                            .platonFont(12, weight: .bold)
                             .foregroundStyle(isQueued ? PlatonColor.voltInk : Color.clear)
                     }
                     .frame(width: PlatonLayout.hitTarget, height: PlatonLayout.hitTarget)
@@ -3101,8 +3101,8 @@ private struct SearchTile: View {
         // glyphs — device-only.
         Button(action: action) {
             VStack(spacing: 7) {
-                Image(systemName: systemImage).font(.system(size: PlatonLayout.tileLargeGlyph))
-                Text(title).font(.system(size: PlatonType.footnote, weight: .semibold))
+                Image(systemName: systemImage).platonFont(PlatonLayout.tileLargeGlyph, maxScale: 1.3)
+                Text(title).platonFont(PlatonType.footnote, weight: .semibold)
             }
             .frame(maxWidth: .infinity)
             .foregroundStyle(PlatonColor.accent)
@@ -3192,7 +3192,7 @@ private struct ItemLogSummaryView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: PlatonLayout.gap) {
                 Text(pickMode ? "Adding to this meal" : "Logging to \(selectedMeal.label) · \(date, style: .date)")
-                    .font(.system(size: PlatonType.sub, weight: .medium))
+                    .platonFont(PlatonType.sub, weight: .medium)
                     .foregroundStyle(PlatonColor.muted)
                 NutritionTotalsRow(
                     calories: totals.calories,
@@ -3202,18 +3202,18 @@ private struct ItemLogSummaryView: View {
                 )
                 if isDescribeEstimate {
                     Text("Estimated from your description. Check each item and portion — tap a portion to fix it, or remove an item that isn't right — then log.")
-                        .font(.system(size: PlatonType.sub, weight: .medium))
+                        .platonFont(PlatonType.sub, weight: .medium)
                         .foregroundStyle(PlatonColor.muted)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 if !unmatchedItems.isEmpty {
                     VStack(alignment: .leading, spacing: 4) {
                         Text("Couldn't match")
-                            .font(.system(size: PlatonType.body, weight: .bold))
+                            .platonFont(PlatonType.body, weight: .bold)
                             .foregroundStyle(PlatonColor.text)
                         ForEach(unmatchedItems, id: \.self) { item in
                             Text("• \(item) — tap Add foods below to add it, or add it as a custom food.")
-                                .font(.system(size: PlatonType.sub, weight: .medium))
+                                .platonFont(PlatonType.sub, weight: .medium)
                                 .foregroundStyle(PlatonColor.muted)
                         }
                     }
@@ -3230,7 +3230,7 @@ private struct ItemLogSummaryView: View {
                 // unconvertible portion — never say so.
                 if !queuedItems.isEmpty, !allConvert {
                     Text("One portion can't be converted for its food. Choose a different unit to log.")
-                        .font(.system(size: PlatonType.sub, weight: .medium))
+                        .platonFont(PlatonType.sub, weight: .medium)
                         .foregroundStyle(PlatonColor.muted)
                 }
                 Button {
@@ -3238,9 +3238,9 @@ private struct ItemLogSummaryView: View {
                 } label: {
                     HStack(spacing: 7) {
                         Image(systemName: "pencil")
-                            .font(.system(size: PlatonType.body, weight: .semibold))
+                            .platonFont(PlatonType.body, weight: .semibold)
                         Text("Add foods")
-                            .font(.system(size: PlatonType.body, weight: .semibold))
+                            .platonFont(PlatonType.body, weight: .semibold)
                     }
                     .foregroundStyle(PlatonColor.accent)
                     .frame(maxWidth: .infinity, minHeight: PlatonLayout.hitTarget)
@@ -3266,10 +3266,10 @@ private struct ItemLogSummaryView: View {
                     } label: {
                         HStack(spacing: 7) {
                             Text(selectedMeal.label)
-                                .font(.system(size: PlatonType.body, weight: .semibold))
+                                .platonFont(PlatonType.body, weight: .semibold)
                                 .foregroundStyle(PlatonColor.accent)
                             Image(systemName: "chevron.down")
-                                .font(.system(size: PlatonType.micro, weight: .semibold))
+                                .platonFont(PlatonType.micro, weight: .semibold)
                                 .foregroundStyle(PlatonColor.accent)
                                 .opacity(0.75)
                         }
@@ -3310,12 +3310,12 @@ private struct ItemLogSummaryView: View {
                 MealItemTile(name: item.name)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(item.name)
-                        .font(.system(size: PlatonType.body, weight: .semibold))
+                        .platonFont(PlatonType.body, weight: .semibold)
                         .foregroundStyle(PlatonColor.text)
                         .lineLimit(2)
                     if let brand = item.brand, !brand.isEmpty {
                         Text(brand)
-                            .font(.system(size: PlatonType.footnote, weight: .medium))
+                            .platonFont(PlatonType.footnote, weight: .medium)
                             .foregroundStyle(PlatonColor.muted)
                             .lineLimit(1)
                     }
@@ -3325,17 +3325,17 @@ private struct ItemLogSummaryView: View {
                     if let calories = queued.wrappedValue.scaledCalories,
                        let protein = queued.wrappedValue.scaledProtein {
                         Text("\(cappedInt(calories)) Cal • \(cappedInt(protein)) P")
-                            .font(.system(size: PlatonType.sub, weight: .semibold))
+                            .platonFont(PlatonType.sub, weight: .semibold)
                             .monospacedDigit()
                             .foregroundStyle(PlatonColor.text)
                             .lineLimit(1)
                     } else {
                         Text("—")
-                            .font(.system(size: PlatonType.sub, weight: .semibold))
+                            .platonFont(PlatonType.sub, weight: .semibold)
                             .foregroundStyle(PlatonColor.muted)
                     }
                     Text("\(queued.wrappedValue.amountText) \(queued.wrappedValue.unit)")
-                        .font(.system(size: PlatonType.footnote, weight: .medium))
+                        .platonFont(PlatonType.footnote, weight: .medium)
                         .foregroundStyle(PlatonColor.muted)
                         .lineLimit(1)
                 }
@@ -3345,7 +3345,7 @@ private struct ItemLogSummaryView: View {
                     queuedItems.removeAll { $0.id == queued.wrappedValue.id }
                 } label: {
                     Image(systemName: "trash")
-                        .font(.system(size: PlatonType.body, weight: .semibold))
+                        .platonFont(PlatonType.body, weight: .semibold)
                         .foregroundStyle(PlatonColor.muted)
                         .frame(width: PlatonLayout.hitTarget, height: PlatonLayout.hitTarget)
                         .contentShape(Rectangle())
@@ -3422,7 +3422,7 @@ private struct AddSavedMealView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: PlatonLayout.gap) {
                 Text(savedMeal.name)
-                    .font(.system(size: PlatonType.title2, weight: .bold))
+                    .platonFont(PlatonType.title2, weight: .bold)
                     .tracking(PlatonType.trackingCardTitle)
                     .foregroundStyle(PlatonColor.text)
                 Rectangle().fill(PlatonColor.line).frame(height: 1)
@@ -3436,7 +3436,7 @@ private struct AddSavedMealView: View {
                 // Add Food edit-only Meal row construction).
                 HStack(spacing: PlatonLayout.gap) {
                     Text("Meal")
-                        .font(.system(size: PlatonType.body, weight: .semibold))
+                        .platonFont(PlatonType.body, weight: .semibold)
                         .foregroundStyle(PlatonColor.text)
                     Spacer()
                     Menu {
@@ -3446,10 +3446,10 @@ private struct AddSavedMealView: View {
                     } label: {
                         HStack(spacing: 7) {
                             Text(targetMeal.label)
-                                .font(.system(size: PlatonType.body, weight: .semibold))
+                                .platonFont(PlatonType.body, weight: .semibold)
                                 .foregroundStyle(PlatonColor.accent)
                             Image(systemName: "chevron.down")
-                                .font(.system(size: PlatonType.micro, weight: .semibold))
+                                .platonFont(PlatonType.micro, weight: .semibold)
                                 .foregroundStyle(PlatonColor.accent)
                                 .opacity(0.75)
                         }
@@ -3465,19 +3465,19 @@ private struct AddSavedMealView: View {
                 .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS, style: .continuous))
                 Rectangle().fill(PlatonColor.line).frame(height: 1)
                 Text("Meal items")
-                    .font(.system(size: PlatonType.body, weight: .bold))
+                    .platonFont(PlatonType.body, weight: .bold)
                     .foregroundStyle(PlatonColor.text)
                 ForEach(savedMeal.snapshotEntries) { item in
                     HStack(spacing: PlatonLayout.gap) {
                         MealItemTile(name: item.name)
                         VStack(alignment: .leading, spacing: 1) {
                             Text(item.name)
-                                .font(.system(size: PlatonType.body, weight: .semibold))
+                                .platonFont(PlatonType.body, weight: .semibold)
                                 .foregroundStyle(PlatonColor.text)
                                 .lineLimit(2)
                             if let brand = item.brand, !brand.isEmpty {
                                 Text(brand)
-                                    .font(.system(size: PlatonType.footnote, weight: .medium))
+                                    .platonFont(PlatonType.footnote, weight: .medium)
                                     .foregroundStyle(PlatonColor.muted)
                                     .lineLimit(1)
                             }
@@ -3485,12 +3485,12 @@ private struct AddSavedMealView: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                         VStack(alignment: .trailing, spacing: 1) {
                             Text("\(cappedInt(item.calories)) Cal")
-                                .font(.system(size: PlatonType.sub, weight: .semibold))
+                                .platonFont(PlatonType.sub, weight: .semibold)
                                 .monospacedDigit()
                                 .foregroundStyle(PlatonColor.text)
                                 .lineLimit(1)
                             Text("\(item.servingAmount.cleanNumber) \(item.servingUnit)")
-                                .font(.system(size: PlatonType.footnote, weight: .medium))
+                                .platonFont(PlatonType.footnote, weight: .medium)
                                 .foregroundStyle(PlatonColor.muted)
                                 .lineLimit(1)
                         }
@@ -3511,7 +3511,7 @@ private struct AddSavedMealView: View {
             HStack(spacing: 2) {
                 Button { showingDeleteConfirmation = true } label: {
                     Image(systemName: "trash")
-                        .font(.system(size: PlatonLayout.glyphIconButton, weight: .semibold))
+                        .platonFont(PlatonLayout.glyphIconButton, weight: .semibold, maxScale: 1.3)
                         .foregroundStyle(PlatonColor.danger)
                         .frame(width: PlatonLayout.iconButtonSize, height: PlatonLayout.iconButtonSize)
                 }
@@ -3519,7 +3519,7 @@ private struct AddSavedMealView: View {
                 .accessibilityLabel("Delete \(savedMeal.name)")
                 Button(action: onEdit) {
                     Image(systemName: "pencil")
-                        .font(.system(size: PlatonLayout.glyphIconButton, weight: .semibold))
+                        .platonFont(PlatonLayout.glyphIconButton, weight: .semibold, maxScale: 1.3)
                         .foregroundStyle(PlatonColor.muted)
                         .frame(width: PlatonLayout.iconButtonSize, height: PlatonLayout.iconButtonSize)
                 }
@@ -3596,7 +3596,7 @@ private struct FoodFormProw: View {
         // rides the component exactly as Add Food's fields do.
         HStack(spacing: PlatonLayout.gap) {
             Text(label)
-                .font(.system(size: PlatonType.body, weight: .semibold))
+                .platonFont(PlatonType.body, weight: .semibold)
                 .foregroundStyle(labelColor)
             Spacer()
             if keyboardType == .default {
@@ -3611,7 +3611,7 @@ private struct FoodFormProw: View {
             Group {
                 if let unitSuffix {
                     Text(unitSuffix)
-                        .font(.system(size: PlatonType.body, weight: .semibold))
+                        .platonFont(PlatonType.body, weight: .semibold)
                         .foregroundStyle(PlatonColor.muted)
                 } else if keyboardType != .default {
                     // Patch 230 (user, Dec 14, 2026): numeric rows
@@ -3619,7 +3619,7 @@ private struct FoodFormProw: View {
                     // slot invisibly, so every field box aligns
                     // with the "g" rows below it.
                     Text("g")
-                        .font(.system(size: PlatonType.body, weight: .semibold))
+                        .platonFont(PlatonType.body, weight: .semibold)
                         .foregroundStyle(.clear)
                         .accessibilityHidden(true)
                 }
@@ -3714,7 +3714,7 @@ private struct QuickLogPage: View {
                 // `.prow` rows with "g" unit suffixes on the
                 // macros, and the button reads "Log it".
                 (Text("Log calories and macros straight to ") + Text(meal.label).bold() + Text(" — no food entry needed."))
-                    .font(.system(size: PlatonType.sub, weight: .medium))
+                    .platonFont(PlatonType.sub, weight: .medium)
                     .foregroundStyle(PlatonColor.muted)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 FoodFormProw(label: "Name", text: $name, placeholder: "Quick log", keyboardType: .default, textAlignment: .leading, focus: $nameFocused)
@@ -3730,13 +3730,13 @@ private struct QuickLogPage: View {
                 // auto-filled from macros (user, Dec 13, 2026).
                 if let note = quickLogConsistencyNote {
                     Text(note)
-                        .font(.system(size: PlatonType.sub, weight: .medium))
+                        .platonFont(PlatonType.sub, weight: .medium)
                         .foregroundStyle(PlatonColor.muted)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 if let message = quickLogErrorMessage {
                     Text(message)
-                        .font(.system(size: PlatonType.sub, weight: .semibold))
+                        .platonFont(PlatonType.sub, weight: .semibold)
                         .foregroundStyle(PlatonColor.danger)
                 }
                 // Patch 220.2 (user screenshot, Dec 13, 2026):
@@ -4053,7 +4053,7 @@ struct CustomFoodPage: View {
                 // the spacing around the boxes reads even.
                 HStack(spacing: PlatonLayout.cardPadH) {
                     Text("Serving")
-                        .font(.system(size: PlatonType.body, weight: .semibold))
+                        .platonFont(PlatonType.body, weight: .semibold)
                         .foregroundStyle(PlatonColor.text)
                     Spacer()
                     // Patch 206 (F227): shared numeric
@@ -4080,7 +4080,7 @@ struct CustomFoodPage: View {
                 .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS, style: .continuous))
                 FoodFormProw(label: "1 serving =", text: $servingWeight, placeholder: "100", unitSuffix: "g", focus: $fieldFocused)
                 Text("Set what one serving weighs — then you can log portions in grams (150 g of a 100 g serving scales the macros). Leave blank if not listed; it is never guessed.")
-                    .font(.system(size: PlatonType.sub, weight: .medium)).foregroundStyle(PlatonColor.muted)
+                    .platonFont(PlatonType.sub, weight: .medium).foregroundStyle(PlatonColor.muted)
                 FoodFormProw(label: "Calories", text: $calories, focus: $fieldFocused)
                 FoodFormProw(label: "Protein", text: $protein, unitSuffix: "g", focus: $fieldFocused)
                 FoodFormProw(label: "Carbs", text: $carbs, unitSuffix: "g", focus: $fieldFocused)
@@ -4091,17 +4091,17 @@ struct CustomFoodPage: View {
                 FoodFormProw(label: "Barcode", text: $barcode, placeholder: "Barcode digits", keyboardType: .default, textAlignment: .leading, disableCorrections: true, focus: $fieldFocused)
                 if let duplicateBarcodeFood {
                     Text("Another custom food (\(duplicateBarcodeFood.name)) already uses this barcode. Change or clear the barcode, or use that food instead.")
-                        .font(.system(size: PlatonType.sub, weight: .semibold))
+                        .platonFont(PlatonType.sub, weight: .semibold)
                         .foregroundStyle(PlatonColor.danger)
                 }
                 if isDuplicateCustomFood {
                     Text("A custom food with this name and brand already exists. Find it in search instead of creating a duplicate.")
-                        .font(.system(size: PlatonType.sub, weight: .semibold))
+                        .platonFont(PlatonType.sub, weight: .semibold)
                         .foregroundStyle(PlatonColor.danger)
                 }
                 if let message = customFoodErrorMessage {
                     Text(message)
-                        .font(.system(size: PlatonType.sub, weight: .semibold))
+                        .platonFont(PlatonType.sub, weight: .semibold)
                         .foregroundStyle(PlatonColor.danger)
                 }
                 // "Save" keeps the food for later without
@@ -4144,7 +4144,7 @@ struct CustomFoodPage: View {
             if let editing, editing.modelContext != nil {
                 Button { showingDeleteConfirmation = true } label: {
                     Image(systemName: "trash")
-                        .font(.system(size: PlatonLayout.tileLargeGlyph))
+                        .platonFont(PlatonLayout.tileLargeGlyph, maxScale: 1.3)
                         .foregroundStyle(PlatonColor.danger)
                         .frame(width: PlatonLayout.iconButtonSize, height: PlatonLayout.iconButtonSize)
                         .background(Circle().fill(PlatonColor.surfaceSecondary))

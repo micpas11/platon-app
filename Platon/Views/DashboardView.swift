@@ -827,25 +827,25 @@ struct DashboardView: View {
                             .fill(PlatonColor.voltSoft)
                             .frame(width: 28, height: 28)
                         Image(systemName: "calendar")
-                            .font(.system(size: PlatonType.title2))
+                            .platonFont(PlatonType.title2)
                             .foregroundStyle(PlatonColor.volt)
                     }
                     VStack(alignment: .leading, spacing: 4) {
                         HStack(alignment: .firstTextBaseline, spacing: 4) {
                             Text("\(abs(days))")
-                                .font(.system(size: PlatonType.title3, weight: .bold))
+                                .platonFont(PlatonType.title3, weight: .bold)
                                 .tracking(PlatonType.trackingCardTitle)
                                 .monospacedDigit()
                             Text(days == -1 ? "day ago" : "days ago")
-                                .font(.system(size: PlatonType.caption, weight: .semibold))
+                                .platonFont(PlatonType.caption, weight: .semibold)
                                 .foregroundStyle(PlatonColor.muted)
                         }
                         VStack(alignment: .leading, spacing: 0) {
                             Text("DEXA date passed")
-                                .font(.system(size: PlatonType.footnote, weight: .semibold))
+                                .platonFont(PlatonType.footnote, weight: .semibold)
                                 .foregroundStyle(PlatonColor.text)
                             Text(date.formatted(date: .abbreviated, time: .omitted))
-                                .font(.system(size: PlatonType.footnote, weight: .medium))
+                                .platonFont(PlatonType.footnote, weight: .medium)
                                 .foregroundStyle(PlatonColor.muted)
                                 .lineLimit(2, reservesSpace: true)
                         }
@@ -883,27 +883,27 @@ struct DashboardView: View {
                             .fill(PlatonColor.voltSoft)
                             .frame(width: 28, height: 28)
                         Image(systemName: "calendar")
-                            .font(.system(size: PlatonType.title2))
+                            .platonFont(PlatonType.title2)
                             .foregroundStyle(PlatonColor.volt)
                     }
                     VStack(alignment: .leading, spacing: 4) {
                         HStack(alignment: .firstTextBaseline, spacing: 4) {
                             Text(days == 0 ? "Today" : days == 1 ? "Tomorrow" : "\(days)")
-                                .font(.system(size: PlatonType.title3, weight: .bold))
+                                .platonFont(PlatonType.title3, weight: .bold)
                                 .tracking(PlatonType.trackingCardTitle)
                                 .monospacedDigit()
                             if days >= 2 {
                                 Text("days")
-                                    .font(.system(size: PlatonType.caption, weight: .semibold))
+                                    .platonFont(PlatonType.caption, weight: .semibold)
                                     .foregroundStyle(PlatonColor.muted)
                             }
                         }
                         VStack(alignment: .leading, spacing: 0) {
                             Text(days == 0 ? "DEXA day" : days == 1 ? "next DEXA" : "to next DEXA")
-                                .font(.system(size: PlatonType.footnote, weight: .semibold))
+                                .platonFont(PlatonType.footnote, weight: .semibold)
                                 .foregroundStyle(PlatonColor.text)
                             Text(date.formatted(date: .abbreviated, time: .omitted))
-                                .font(.system(size: PlatonType.footnote, weight: .medium))
+                                .platonFont(PlatonType.footnote, weight: .medium)
                                 .foregroundStyle(PlatonColor.muted)
                                 .lineLimit(2, reservesSpace: true)
                         }
@@ -957,7 +957,7 @@ struct DashboardView: View {
                                 .clipShape(Circle())
                         } else {
                             Image(systemName: "scroll.fill")
-                                .font(.system(size: PlatonType.title2))
+                                .platonFont(PlatonType.title2)
                                 .foregroundStyle(PlatonColor.accent)
                         }
                     }
@@ -974,7 +974,7 @@ struct DashboardView: View {
                 NavigationLink(value: DashboardPage.settings) {
                     Image(systemName: "gearshape")
                         .foregroundStyle(PlatonColor.muted)
-                        .font(.system(size: PlatonType.title2))
+                        .platonFont(PlatonType.title2)
                         .frame(width: 44, height: 44)
                         .background {
                             // Patch 352: opaque, no material (ghost scroll).
@@ -1040,15 +1040,15 @@ struct DashboardView: View {
                     }
                     VStack(alignment: .leading, spacing: 4) {
                         Text("\(snap.streak)")
-                            .font(.system(size: PlatonType.title3, weight: .bold))
+                            .platonFont(PlatonType.title3, weight: .bold)
                             .tracking(PlatonType.trackingCardTitle)
                             .monospacedDigit()
                         VStack(alignment: .leading, spacing: 0) {
                             Text("Day streak")
-                                .font(.system(size: PlatonType.footnote, weight: .semibold))
+                                .platonFont(PlatonType.footnote, weight: .semibold)
                                 .foregroundStyle(PlatonColor.text)
                             Text("Complete any task to keep it going!")
-                                .font(.system(size: PlatonType.footnote, weight: .medium))
+                                .platonFont(PlatonType.footnote, weight: .medium)
                                 .foregroundStyle(PlatonColor.muted)
                                 // Patch 295: reserve both lines so
                                 // this tile matches the DEXA tile.
@@ -1112,7 +1112,7 @@ struct DashboardView: View {
                     HStack(spacing: PlatonLayout.gapRow) {
                         Button { stepWeek(by: -1) } label: {
                             Image(systemName: "chevron.left")
-                                .font(.system(size: PlatonLayout.glyphChevron, weight: .semibold))
+                                .platonFont(PlatonLayout.glyphChevron, weight: .semibold, maxScale: 1.3)
                                 .foregroundStyle(PlatonColor.accent)
                                 // Patch 206 (F233): height capped so
                                 // the header row is not inflated by
@@ -1122,11 +1122,11 @@ struct DashboardView: View {
                         .buttonStyle(PlatonPressOpacityStyle())
                         .accessibilityLabel("Previous week")
                         Text(snap.weekRangeLabel)
-                            .font(.system(size: PlatonType.sub, weight: .medium))
+                            .platonFont(PlatonType.sub, weight: .medium)
                             .foregroundStyle(PlatonColor.muted)
                         Button { stepWeek(by: 1) } label: {
                             Image(systemName: "chevron.right")
-                                .font(.system(size: PlatonLayout.glyphChevron, weight: .semibold))
+                                .platonFont(PlatonLayout.glyphChevron, weight: .semibold, maxScale: 1.3)
                                 .foregroundStyle(weekOffset == 0 ? PlatonColor.muted : PlatonColor.accent)
                                 .frame(minWidth: PlatonLayout.hitTarget, minHeight: PlatonLayout.hitTarget)
                         }
@@ -1192,7 +1192,7 @@ struct DashboardView: View {
                 if !selectedDay.isSameDay(as: Date()) {
                     HStack(spacing: PlatonLayout.gap) {
                         Text("Showing \(selectedDay.formatted(.dateTime.weekday(.wide).month(.wide).day().year()))")
-                            .font(.system(size: PlatonType.sub, weight: .semibold))
+                            .platonFont(PlatonType.sub, weight: .semibold)
                             .foregroundStyle(PlatonColor.text)
                         Spacer()
                         PlatonBackToTodayButton { selectedDay = Date(); weekOffset = 0 }
@@ -2281,17 +2281,17 @@ private struct DailyWeighInSheet: View {
                 .fill(PlatonColor.line)
                 .frame(height: 1)
             Text(headingText)
-                .font(.system(size: PlatonType.body, weight: .semibold))
+                .platonFont(PlatonType.body, weight: .semibold)
                 .foregroundStyle(PlatonColor.text)
             if isFutureDay {
                 Text("Weigh-ins can't be logged for future days.")
-                    .font(.system(size: PlatonType.sub, weight: .medium))
+                    .platonFont(PlatonType.sub, weight: .medium)
                     .foregroundStyle(PlatonColor.muted)
             }
             stepperField
             if typedWeightInvalid {
                 Text("That weight can't be read — type it like 142.5, with a dot for decimals.")
-                    .font(.system(size: PlatonType.sub, weight: .semibold))
+                    .platonFont(PlatonType.sub, weight: .semibold)
                     .foregroundStyle(PlatonColor.danger)
             }
             remindersRow
@@ -2308,7 +2308,7 @@ private struct DailyWeighInSheet: View {
                 Button("Remove weigh-in", role: .destructive) {
                     deleteWeighIn()
                 }
-                .font(.system(size: PlatonType.sub, weight: .semibold))
+                .platonFont(PlatonType.sub, weight: .semibold)
                 .frame(maxWidth: .infinity, minHeight: 44)
             }
             if cycleVisible {
@@ -2401,21 +2401,21 @@ private struct DailyWeighInSheet: View {
     private var header: some View {
         HStack(alignment: .top, spacing: PlatonLayout.gap) {
             Image(systemName: "scalemass")
-                .font(.system(size: PlatonType.display))
+                .platonFont(PlatonType.display)
                 .foregroundStyle(PlatonColor.accent)
                 .frame(width: 32, height: 32)
             VStack(alignment: .leading, spacing: 2) {
                 Text("Daily Weigh-in")
-                    .font(.system(size: PlatonType.title3, weight: .bold))
+                    .platonFont(PlatonType.title3, weight: .bold)
                     .foregroundStyle(PlatonColor.text)
                 Text(lastLine)
-                    .font(.system(size: PlatonType.sub, weight: .medium))
+                    .platonFont(PlatonType.sub, weight: .medium)
                     .foregroundStyle(PlatonColor.muted)
             }
             Spacer()
             Button(action: { dismiss() }) {
                 Image(systemName: "xmark")
-                    .font(.system(size: PlatonType.body, weight: .semibold))
+                    .platonFont(PlatonType.body, weight: .semibold)
                     .foregroundStyle(PlatonColor.muted)
                     .frame(width: 44, height: 44)
                     .contentShape(Rectangle())
@@ -2428,7 +2428,7 @@ private struct DailyWeighInSheet: View {
         HStack(spacing: 0) {
             Button(action: { stepWeight(by: -0.1) }) {
                 Image(systemName: "minus")
-                    .font(.system(size: PlatonType.title2, weight: .semibold))
+                    .platonFont(PlatonType.title2, weight: .semibold)
                     .foregroundStyle(PlatonColor.accent)
                     .frame(width: 44, height: 44)
             }
@@ -2445,7 +2445,7 @@ private struct DailyWeighInSheet: View {
             // spring (beauty #1).
             if isEditingWeight {
                 TextField("Weight", text: $typedWeightText)
-                    .font(.system(size: PlatonType.hero, weight: .bold))
+                    .platonFont(PlatonType.hero, weight: .bold)
                     .monospacedDigit()
                     .foregroundStyle(PlatonColor.text)
                     .multilineTextAlignment(.center)
@@ -2474,7 +2474,7 @@ private struct DailyWeighInSheet: View {
                 Button(action: { withAnimation(PlatonMotion.spring) { beginEditingWeight() } }) {
                     HStack(alignment: .firstTextBaseline, spacing: 4) {
                         Text(weightText)
-                            .font(.system(size: PlatonType.hero, weight: .bold))
+                            .platonFont(PlatonType.hero, weight: .bold)
                             .monospacedDigit()
                             // Patch 100 Delta 3 (beauty #2): the
                             // weigh-in number glides to its new
@@ -2484,7 +2484,7 @@ private struct DailyWeighInSheet: View {
                             .platonRollingNumber(value: weight ?? 0)
                             .foregroundStyle(PlatonColor.text)
                         Text(unitLabel)
-                            .font(.system(size: PlatonType.sub, weight: .medium))
+                            .platonFont(PlatonType.sub, weight: .medium)
                             .foregroundStyle(PlatonColor.muted)
                     }
                     .frame(minHeight: 44)
@@ -2496,7 +2496,7 @@ private struct DailyWeighInSheet: View {
             Spacer()
             Button(action: { stepWeight(by: 0.1) }) {
                 Image(systemName: "plus")
-                    .font(.system(size: PlatonType.title2, weight: .semibold))
+                    .platonFont(PlatonType.title2, weight: .semibold)
                     .foregroundStyle(PlatonColor.accent)
                     .frame(width: 44, height: 44)
             }
@@ -2514,10 +2514,10 @@ private struct DailyWeighInSheet: View {
     private var remindersRow: some View {
         HStack(spacing: 4) {
             Text("Daily reminders • \(reminderTimeString)")
-                .font(.system(size: PlatonType.body, weight: .semibold))
+                .platonFont(PlatonType.body, weight: .semibold)
                 .foregroundStyle(PlatonColor.text)
             Button("Edit") { showTimePicker = true }
-                .font(.system(size: PlatonType.sub, weight: .semibold))
+                .platonFont(PlatonType.sub, weight: .semibold)
                 .foregroundStyle(PlatonColor.accent)
                 .frame(minWidth: 44, minHeight: 44)
                 .contentShape(Rectangle())
@@ -2545,10 +2545,10 @@ private struct DailyWeighInSheet: View {
     private var deniedRemindersNote: some View {
         VStack(alignment: .leading, spacing: 4) {
             Text("Reminders are turned off in iPhone Settings, so the daily weigh-in reminder can't be scheduled.")
-                .font(.system(size: PlatonType.sub, weight: .medium))
+                .platonFont(PlatonType.sub, weight: .medium)
                 .foregroundStyle(PlatonColor.muted)
             Button("Open iPhone Settings") { openNotificationSettings() }
-                .font(.system(size: PlatonType.body, weight: .semibold))
+                .platonFont(PlatonType.body, weight: .semibold)
                 .foregroundStyle(PlatonColor.accent)
                 .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                 .accessibilityLabel("Open iPhone Settings to turn notifications on")
@@ -2557,7 +2557,7 @@ private struct DailyWeighInSheet: View {
 
     private var saveButton: some View {
         Button("Save weight") { saveWeight() }
-            .font(.system(size: PlatonType.body, weight: .bold))
+            .platonFont(PlatonType.body, weight: .bold)
             .frame(maxWidth: .infinity, minHeight: 44)
             .background(PlatonGradient.primaryButton)
             .foregroundStyle(PlatonColor.buttonInk)
@@ -2576,7 +2576,7 @@ private struct DailyWeighInSheet: View {
                 logPeriodStart()
             }
         }
-        .font(.system(size: PlatonType.sub, weight: .semibold))
+        .platonFont(PlatonType.sub, weight: .semibold)
         .foregroundStyle(periodLoggedForDay ? PlatonColor.volt : PlatonColor.accent)
         .frame(maxWidth: .infinity, minHeight: 44)
         .disabled(isFutureDay)
@@ -2585,13 +2585,13 @@ private struct DailyWeighInSheet: View {
     private var timePickerSheet: some View {
         VStack(spacing: 11) {
             Text("Reminder time")
-                .font(.system(size: PlatonType.title3, weight: .bold))
+                .platonFont(PlatonType.title3, weight: .bold)
                 .foregroundStyle(PlatonColor.text)
             DatePicker("", selection: timeBinding, displayedComponents: .hourAndMinute)
                 .datePickerStyle(.wheel)
                 .labelsHidden()
             Button("Done") { showTimePicker = false }
-                .font(.system(size: PlatonType.body, weight: .bold))
+                .platonFont(PlatonType.body, weight: .bold)
                 .frame(maxWidth: .infinity, minHeight: 44)
                 .background(PlatonGradient.primaryButton)
                 .foregroundStyle(PlatonColor.buttonInk)
@@ -2627,7 +2627,7 @@ private struct DayCircle: View {
         VStack(spacing: 7) {
             Text(day, format: .dateTime.weekday(.abbreviated))
                 .textCase(.uppercase)
-                .font(.system(size: PlatonType.caption, weight: .semibold))
+                .platonFont(PlatonType.caption, weight: .semibold)
                 .tracking(PlatonType.trackingCaption)
                 // D10/D11: selected → link; today (when not
                 // selected) → volt; otherwise faint.
@@ -2661,7 +2661,7 @@ private struct DayCircle: View {
                         .frame(width: 41, height: 41)
                 }
                 Text(day, format: .dateTime.day())
-                    .font(.system(size: PlatonType.body, weight: isToday ? .bold : .semibold).monospacedDigit())
+                    .platonFont(PlatonType.body, weight: isToday ? .bold : .semibold, monospacedDigit: true)
                     .foregroundStyle(ballTextColor)
             }
             .frame(width: 36, height: 36)
@@ -2774,12 +2774,12 @@ private struct ChecklistRow: View {
                     // long workout names squeezed the status
                     // word / chevron at the 293 scale.
                     Text(title)
-                        .font(.system(size: PlatonType.body, weight: .semibold))
+                        .platonFont(PlatonType.body, weight: .semibold)
                         .tracking(PlatonType.trackingRow)
                         .foregroundStyle(isDone ? PlatonColor.muted : PlatonColor.text)
                         .lineLimit(1)
                     Text(subline)
-                        .font(.system(size: PlatonType.sub, weight: .medium))
+                        .platonFont(PlatonType.sub, weight: .medium)
                         .foregroundStyle(PlatonColor.muted)
                         .lineLimit(1)
                 }
@@ -2795,12 +2795,12 @@ private struct ChecklistRow: View {
                     Text(status.label)
                         .lineLimit(1)
                         .fixedSize(horizontal: true, vertical: false)
-                        .font(.system(size: PlatonType.footnote, weight: .semibold))
+                        .platonFont(PlatonType.footnote, weight: .semibold)
                         .foregroundStyle(status.color)
                 }
                 if showsChevron {
                     Image(systemName: "chevron.right")
-                        .font(.system(size: PlatonLayout.glyphChevron, weight: .semibold))
+                        .platonFont(PlatonLayout.glyphChevron, weight: .semibold, maxScale: 1.3)
                         .foregroundStyle(PlatonColor.accent)
                 }
                 // No chevron on other rows: the reference rows

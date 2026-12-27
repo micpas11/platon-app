@@ -434,6 +434,8 @@ private enum HydrationPage: Hashable {
 
 struct HydrationView: View {
     @Environment(\.modelContext) private var modelContext
+    /// Patch 560: hero height floor at accessibility sizes.
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     // Patch 265: fetchLimit 1 — only `profiles.first` (the
     // singleton profile) is read here. `allEntries` below
     // stays unbounded on purpose: the viewed day is
@@ -675,12 +677,12 @@ struct HydrationView: View {
             HStack(alignment: .top, spacing: 0) {
                 VStack(alignment: .center, spacing: 6) {
                     Text(totalText)
-                        .font(.system(size: PlatonType.hero, weight: .bold).monospacedDigit())
+                        .platonFont(PlatonType.hero, weight: .bold, monospacedDigit: true)
                         .tracking(PlatonType.trackingHero)
                         .platonRollingNumber(value: snap.totalOz)
                         .foregroundStyle(PlatonColor.text)
                     Text("oz")
-                        .font(.system(size: PlatonType.sub, weight: .semibold))
+                        .platonFont(PlatonType.sub, weight: .semibold)
                         .tracking(PlatonType.trackingRow)
                         .foregroundStyle(PlatonColor.muted)
                 }
@@ -688,7 +690,7 @@ struct HydrationView: View {
                 Spacer()
                 VStack(alignment: .center, spacing: 6) {
                     Text(captionValueText)
-                        .font(.system(size: PlatonType.hero, weight: .bold).monospacedDigit())
+                        .platonFont(PlatonType.hero, weight: .bold, monospacedDigit: true)
                         .tracking(PlatonType.trackingHero)
                         // Patch 554: pass the shown amount
                         // so "to go" rolls down as drinks
@@ -704,7 +706,7 @@ struct HydrationView: View {
                     // "Cal" at sub size — it sat one step
                     // larger at body size.
                     Text(captionUnitText)
-                        .font(.system(size: PlatonType.sub, weight: .semibold))
+                        .platonFont(PlatonType.sub, weight: .semibold)
                         .tracking(PlatonType.trackingRow)
                         .foregroundStyle(captionColor)
                     PlatonChip(
@@ -721,10 +723,21 @@ struct HydrationView: View {
         // `maxWidth` with `height` (Xcode: extra argument
         // 'height'). Chained, same 187.5pt area.
         .frame(maxWidth: .infinity)
+        // Patch 560: exact height at normal text sizes
+        // (Patch 484 parity); a floor at accessibility
+        // sizes, where the scaled hero text needs the
+        // room and the tab scrolls instead.
         .frame(
-            height: PlatonLayout.tabHeroCardHeight
+            minHeight: PlatonLayout.tabHeroCardHeight
                 - PlatonLayout.cardPadV * 2
                 - PlatonLayout.hitTarget
+        )
+        .frame(
+            height: dynamicTypeSize.isAccessibilitySize
+                ? nil
+                : PlatonLayout.tabHeroCardHeight
+                    - PlatonLayout.cardPadV * 2
+                    - PlatonLayout.hitTarget
         )
         .accessibilityElement(children: .combine)
         .accessibilityLabel("\(totalText) oz, \(snap.goalCaption)")
@@ -875,7 +888,7 @@ struct HydrationView: View {
                 PlatonPopDialog(title: "Couldn't save", onClose: { showSaveFailedAlert = false }) {
                     VStack(alignment: .leading, spacing: 0) {
                         Text("That didn't save, so nothing changed. Tap again to retry.")
-                            .font(.system(size: PlatonType.body))
+                            .platonFont(PlatonType.body)
                             .lineSpacing(16 * 0.55)
                             .padding(.top, 8)
                         Button("OK") { showSaveFailedAlert = false }
@@ -1135,7 +1148,7 @@ struct HydrationView: View {
                 }
                 HStack {
                     Text(relativeDayLabel)
-                        .font(.system(size: PlatonType.body, weight: .bold))
+                        .platonFont(PlatonType.body, weight: .bold)
                         .tracking(PlatonType.trackingSection)
                         .foregroundStyle(PlatonColor.text)
                     Spacer()
@@ -1216,12 +1229,12 @@ struct HydrationView: View {
                     // centre-aligned top-to-bottom.
                     HStack(alignment: .center, spacing: PlatonLayout.gapRow) {
                         Text("Drinks")
-                            .font(.system(size: PlatonType.body, weight: .bold))
+                            .platonFont(PlatonType.body, weight: .bold)
                             .tracking(PlatonType.trackingSection)
                             .foregroundStyle(PlatonColor.text)
                         Image(systemName: "chevron.down")
                             .rotationEffect(.degrees(drinksExpanded ? 180 : 0))
-                            .font(.system(size: PlatonLayout.glyphChevron, weight: .medium))
+                            .platonFont(PlatonLayout.glyphChevron, weight: .medium, maxScale: 1.3)
                             .foregroundStyle(PlatonColor.faint)
                         Spacer()
                         // Patch 110.1: clear spacer reserving the "+" circle's
@@ -1267,7 +1280,7 @@ struct HydrationView: View {
                                     }
                                 }
                             }
-                            .font(.system(size: PlatonType.body, weight: .semibold))
+                            .platonFont(PlatonType.body, weight: .semibold)
                             .foregroundStyle(PlatonColor.accent)
                             .frame(minHeight: PlatonLayout.hitTarget)
                             .contentShape(Rectangle())
@@ -1286,7 +1299,7 @@ struct HydrationView: View {
                                 // the old 16pt body glyph read smaller
                                 // than the meal `+` glyph in the same
                                 // 36pt circle.
-                                .font(.system(size: PlatonLayout.glyphIconButton, weight: .semibold))
+                                .platonFont(PlatonLayout.glyphIconButton, weight: .semibold, maxScale: 1.3)
                                 .foregroundStyle(PlatonColor.accent)
                         }
                         // Patch 206 (W3-11): 44pt hit
@@ -1423,7 +1436,7 @@ struct HydrationView: View {
             // the BOTTOM of the expanded card, not
             // in the header.
             Text(snap.entries.count == 1 ? "1 drink logged" : "\(snap.entries.count) drinks logged")
-                .font(.system(size: PlatonType.sub, weight: .medium))
+                .platonFont(PlatonType.sub, weight: .medium)
                 .foregroundStyle(PlatonColor.muted)
                 .padding(.top, 11)
         }
@@ -1740,16 +1753,16 @@ private struct HydrationRow: View {
                     .frame(minHeight: PlatonLayout.hitTarget)
                 VStack(alignment: .leading, spacing: 1) {
                     Text(entry.drinkName)
-                        .font(.system(size: PlatonType.body, weight: .semibold))
+                        .platonFont(PlatonType.body, weight: .semibold)
                         .foregroundStyle(PlatonColor.text)
                         .fixedSize(horizontal: false, vertical: true)
                     Text(entry.date, style: .time)
-                        .font(.system(size: PlatonType.footnote, weight: .medium))
+                        .platonFont(PlatonType.footnote, weight: .medium)
                         .foregroundStyle(PlatonColor.muted)
                 }
                 Spacer()
                 Text("\(hydrationOzDisplayText(entry.amountOz)) oz")
-                    .font(.system(size: PlatonType.sub, weight: .semibold).monospacedDigit())
+                    .platonFont(PlatonType.sub, weight: .semibold, monospacedDigit: true)
                     .foregroundStyle(PlatonColor.text)
                     .lineLimit(1)
                     .fixedSize(horizontal: true, vertical: false)
@@ -1826,7 +1839,7 @@ private struct HydrationRow: View {
             HStack {
                 VStack(alignment: .leading, spacing: 1) {
                     Text(entry.drinkName)
-                        .font(.system(size: PlatonType.body, weight: .semibold))
+                        .platonFont(PlatonType.body, weight: .semibold)
                         .foregroundStyle(PlatonColor.text)
                         .fixedSize(horizontal: false, vertical: true)
                     // Log time (user preference, Nov 30, 2026 — keep):
@@ -1834,7 +1847,7 @@ private struct HydrationRow: View {
                     // the user wants the time. Kept everywhere,
                     // including pushed pages.
                     Text(entry.date, style: .time)
-                        .font(.system(size: PlatonType.footnote, weight: .medium))
+                        .platonFont(PlatonType.footnote, weight: .medium)
                         .foregroundStyle(PlatonColor.muted)
                 }
                 Spacer()
@@ -1847,7 +1860,7 @@ private struct HydrationRow: View {
                 // Trailing clearance stays the existing 14pt
                 // horizontal padding — already clear of the edge.
                 Text("\(hydrationOzDisplayText(entry.amountOz)) oz")
-                    .font(.system(size: PlatonType.sub, weight: .semibold).monospacedDigit())
+                    .platonFont(PlatonType.sub, weight: .semibold, monospacedDigit: true)
                     .foregroundStyle(PlatonColor.text)
                     .lineLimit(1)
                     .fixedSize(horizontal: true, vertical: false)
@@ -1979,7 +1992,7 @@ private struct HydrationAmountUnitRow: View {
     /// (D-14): 16/600 in the text color.
     private var amountLabel: some View {
         Text("Amount")
-            .font(.system(size: PlatonType.body, weight: .semibold))
+            .platonFont(PlatonType.body, weight: .semibold)
             .foregroundStyle(PlatonColor.text)
             .fixedSize(horizontal: true, vertical: false)
     }
@@ -2018,7 +2031,7 @@ private struct HydrationAmountUnitRow: View {
             }
         } label: {
             Text(unit)
-                .font(.system(size: PlatonType.body, weight: .semibold))
+                .platonFont(PlatonType.body, weight: .semibold)
                 .foregroundStyle(PlatonColor.accent)
                 .padding(.horizontal, PlatonLayout.gap)
                 .padding(.vertical, 10)
@@ -2260,13 +2273,13 @@ private struct BeverageDetailPage: View {
                 // modifier, so none is forced.
                 VStack(alignment: .leading, spacing: 4) {
                     Text(effectiveDrinkName)
-                        .font(.system(size: PlatonType.title2, weight: .bold))
+                        .platonFont(PlatonType.title2, weight: .bold)
                         .tracking(PlatonType.trackingValue)
                         .foregroundStyle(PlatonColor.text)
                         .padding(.top, 15)
                     if let subtitleText {
                         Text(subtitleText)
-                            .font(.system(size: PlatonType.sub, weight: .medium))
+                            .platonFont(PlatonType.sub, weight: .medium)
                             .foregroundStyle(PlatonColor.muted)
                     }
                 }
@@ -2281,16 +2294,16 @@ private struct BeverageDetailPage: View {
                 if let totalNumberText {
                     HStack(alignment: .lastTextBaseline, spacing: 4) {
                         Text(totalNumberText)
-                            .font(.system(size: PlatonType.hero, weight: .bold))
+                            .platonFont(PlatonType.hero, weight: .bold)
                             .tracking(PlatonType.trackingHero)
                             .foregroundStyle(PlatonColor.text)
                         Text(totalUnitText)
-                            .font(.system(size: PlatonType.sub, weight: .semibold))
+                            .platonFont(PlatonType.sub, weight: .semibold)
                             .foregroundStyle(PlatonColor.muted)
                     }
                 } else {
                     Text("Enter an amount")
-                        .font(.system(size: PlatonType.title3, weight: .bold))
+                        .platonFont(PlatonType.title3, weight: .bold)
                         .foregroundStyle(PlatonColor.muted)
                 }
                 // Amount row (Patch 59, D-14; Patch 76, H-15/H-16/
@@ -2307,7 +2320,7 @@ private struct BeverageDetailPage: View {
                 // reference value for a pushed page).
                 HStack(spacing: PlatonLayout.gap) {
                     Text("Amount")
-                        .font(.system(size: PlatonType.body, weight: .semibold))
+                        .platonFont(PlatonType.body, weight: .semibold)
                         .foregroundStyle(PlatonColor.text)
                         .fixedSize(horizontal: true, vertical: false)
                     Spacer()
@@ -2342,7 +2355,7 @@ private struct BeverageDetailPage: View {
                         // No chevron (Patch 76, H-20): the
                         // reference `.punit` select renders none.
                         Text(unit)
-                            .font(.system(size: PlatonType.body, weight: .semibold))
+                            .platonFont(PlatonType.body, weight: .semibold)
                             .foregroundStyle(PlatonColor.accent)
                             .padding(.horizontal, PlatonLayout.gap)
                             .padding(.vertical, 10)
@@ -2358,7 +2371,7 @@ private struct BeverageDetailPage: View {
                 .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS, style: .continuous))
                 if let amountErrorText {
                     Text(amountErrorText)
-                        .font(.system(size: PlatonType.sub, weight: .semibold))
+                        .platonFont(PlatonType.sub, weight: .semibold)
                         .foregroundStyle(PlatonColor.danger)
                 }
                 beverageSaveButton
@@ -2422,7 +2435,7 @@ private struct BeverageDetailPage: View {
                                 .frame(width: PlatonLayout.iconButtonSize, height: PlatonLayout.iconButtonSize)
                                 .overlay(Circle().stroke(PlatonColor.glassLine, lineWidth: 1))
                             Image(systemName: "pencil")
-                                .font(.system(size: PlatonLayout.tileLargeGlyph, weight: .semibold))
+                                .platonFont(PlatonLayout.tileLargeGlyph, weight: .semibold, maxScale: 1.3)
                                 .foregroundStyle(PlatonColor.muted)
                         }
                         // Patch 206 (W3-11): 44pt hit target,
@@ -2440,7 +2453,7 @@ private struct BeverageDetailPage: View {
                             .frame(width: PlatonLayout.iconButtonSize, height: PlatonLayout.iconButtonSize)
                             .overlay(Circle().stroke(PlatonColor.glassLine, lineWidth: 1))
                         Image(systemName: isStarred ? "star.fill" : "star")
-                            .font(.system(size: PlatonLayout.tileLargeGlyph, weight: .semibold))
+                            .platonFont(PlatonLayout.tileLargeGlyph, weight: .semibold, maxScale: 1.3)
                             .foregroundStyle(isStarred ? PlatonColor.accent : PlatonColor.muted)
                     }
                     .frame(width: 44, height: 44)
@@ -3392,10 +3405,10 @@ private struct BeverageSearchView: View {
         } label: {
             HStack(spacing: PlatonLayout.gapRow) {
                 Text(drinkFilter.label)
-                    .font(.system(size: PlatonType.sub, weight: .semibold))
+                    .platonFont(PlatonType.sub, weight: .semibold)
                     .foregroundStyle(PlatonColor.muted)
                 Image(systemName: "slider.horizontal.3")
-                    .font(.system(size: PlatonLayout.glyphChevron, weight: .semibold))
+                    .platonFont(PlatonLayout.glyphChevron, weight: .semibold, maxScale: 1.3)
                     .foregroundStyle(PlatonColor.muted)
                     .accessibilityHidden(true)
             }
@@ -3469,11 +3482,11 @@ private struct BeverageSearchView: View {
                         .fill(PlatonGradient.primaryButton)
                         .frame(width: 26, height: 26)
                     Image(systemName: "plus")
-                        .font(.system(size: PlatonType.sub, weight: .bold))
+                        .platonFont(PlatonType.sub, weight: .bold)
                         .foregroundStyle(PlatonColor.buttonInk)
                 }
                 Text("Create custom drink")
-                    .font(.system(size: PlatonType.body, weight: .semibold))
+                    .platonFont(PlatonType.body, weight: .semibold)
                     .foregroundStyle(PlatonColor.accent)
                 Spacer()
             }
@@ -3796,7 +3809,7 @@ private struct BeverageSearchView: View {
                 // DrinkCatalogueSnapshot.isFallback).
                 if catalogue?.isFallback == true {
                     Text("The full drink list couldn't load, so only basic drinks are shown. Your custom drinks still work — try reopening the app.")
-                        .font(.system(size: PlatonType.sub, weight: .semibold))
+                        .platonFont(PlatonType.sub, weight: .semibold)
                         .foregroundStyle(PlatonColor.danger)
                 }
             }
@@ -4014,7 +4027,7 @@ private struct DrinkRowView: View {
                     // reference value; §10 gap, not changed).
                     Button(action: onStar) {
                         Image(systemName: isStarred ? "star.fill" : "star")
-                            .font(.system(size: PlatonLayout.tileStandardGlyph))
+                            .platonFont(PlatonLayout.tileStandardGlyph, maxScale: 1.3)
                             .foregroundStyle(isStarred ? PlatonColor.accent : PlatonColor.surface3)
                             .frame(width: 44, height: 44)
                             .contentShape(Rectangle())
@@ -4026,12 +4039,12 @@ private struct DrinkRowView: View {
                         // catalogue names ran 3–4 lines and
                         // squeezed the trailing amount.
                         Text(name)
-                            .font(.system(size: PlatonType.body, weight: .semibold))
+                            .platonFont(PlatonType.body, weight: .semibold)
                             .foregroundStyle(PlatonColor.text)
                             .lineLimit(2)
                         if let subtitle {
                             Text(subtitle)
-                                .font(.system(size: PlatonType.footnote, weight: .medium))
+                                .platonFont(PlatonType.footnote, weight: .medium)
                                 .foregroundStyle(PlatonColor.muted)
                                 .lineLimit(1)
                         }
@@ -4048,7 +4061,7 @@ private struct DrinkRowView: View {
                     // the amount previously sat flush on the row's
                     // trailing edge and read as cropped.
                     Text("\(hydrationOzDisplayText(defaultOz)) oz")
-                        .font(.system(size: PlatonType.sub, weight: .semibold).monospacedDigit())
+                        .platonFont(PlatonType.sub, weight: .semibold, monospacedDigit: true)
                         .foregroundStyle(PlatonColor.text)
                         .lineLimit(1)
                         .fixedSize(horizontal: true, vertical: false)
@@ -4120,7 +4133,7 @@ private struct DrinkRowView: View {
                 // opens the detail page, where typing an amount
                 // logs it. Only the default is unusable.
                 Text("This drink has no usable default amount. Tap it and type an amount to log it, or delete it and create it again with an amount greater than 0.")
-                    .font(.system(size: PlatonType.sub, weight: .medium))
+                    .platonFont(PlatonType.sub, weight: .medium)
                     .foregroundStyle(PlatonColor.danger)
             }
         }
@@ -4240,7 +4253,7 @@ private struct HydrationGoalDialog: View {
                         PlatonPInput(placeholder: "128", text: $goalText, width: 140)
                             .focused($goalFieldFocused)
                         Text("oz")
-                            .font(.system(size: PlatonType.body, weight: .semibold))
+                            .platonFont(PlatonType.body, weight: .semibold)
                             .foregroundStyle(PlatonColor.muted)
                         Spacer()
                     }
@@ -4257,7 +4270,7 @@ private struct HydrationGoalDialog: View {
                     // the file's other inline message.
                     if showsGoalRangeError {
                         Text("Enter a goal between 1 and 1000 oz")
-                            .font(.system(size: PlatonType.sub, weight: .medium))
+                            .platonFont(PlatonType.sub, weight: .medium)
                             .foregroundStyle(PlatonColor.danger)
                             .frame(maxWidth: .infinity)
                             .multilineTextAlignment(.center)
@@ -4380,12 +4393,12 @@ private struct RenameDrinkEntryPage: View {
             // `platonField()` now carries the same geometry).
             PlatonTextInput(placeholder: "Drink name", text: $nameText)
             Text("Only this logged entry is renamed. Other entries with the old name keep it, and no drink definition is changed.")
-                .font(.system(size: PlatonType.sub, weight: .medium))
+                .platonFont(PlatonType.sub, weight: .medium)
                 .foregroundStyle(PlatonColor.muted)
             if nameText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 // Patch 295: say why Save is disabled.
                 Text("Enter a name to save.")
-                    .font(.system(size: PlatonType.sub, weight: .semibold))
+                    .platonFont(PlatonType.sub, weight: .semibold)
                     .foregroundStyle(PlatonColor.danger)
             }
             Button("Save changes") {
@@ -4517,11 +4530,11 @@ private struct NewDrinkPage: View {
                     // 4pt below the hero.
                     VStack(alignment: .leading, spacing: 4) {
                         Text(isEditing ? "Edit drink" : "New drink")
-                            .font(.system(size: PlatonType.title2, weight: .bold))
+                            .platonFont(PlatonType.title2, weight: .bold)
                             .tracking(PlatonType.trackingValue)
                             .foregroundStyle(PlatonColor.text)
                         Text(validationMessage ?? (isEditing ? "Update the name, amount, or brand for this drink." : "It joins your beverage list for quick logging."))
-                            .font(.system(size: PlatonType.sub, weight: .medium))
+                            .platonFont(PlatonType.sub, weight: .medium)
                             .foregroundStyle(PlatonColor.muted)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -4537,7 +4550,7 @@ private struct NewDrinkPage: View {
                     // surface rows, not children of a glass card.
                     HStack(spacing: PlatonLayout.gap) {
                         Text("Name")
-                            .font(.system(size: PlatonType.body, weight: .semibold))
+                            .platonFont(PlatonType.body, weight: .semibold)
                             .foregroundStyle(PlatonColor.text)
                             .fixedSize(horizontal: true, vertical: false)
                         Spacer()
@@ -4563,7 +4576,7 @@ private struct NewDrinkPage: View {
                     // no reference value exists for this field.
                     HStack(spacing: PlatonLayout.gap) {
                         Text("Brand")
-                            .font(.system(size: PlatonType.body, weight: .semibold))
+                            .platonFont(PlatonType.body, weight: .semibold)
                             .foregroundStyle(PlatonColor.text)
                             .fixedSize(horizontal: true, vertical: false)
                         Spacer()

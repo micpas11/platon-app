@@ -185,23 +185,23 @@ struct LegalView: View {
                             height: PlatonLayout.tileLarge
                         )
                         Image(systemName: document.systemImage)
-                            .font(.system(size: PlatonLayout.tileLargeGlyph))
+                            .platonFont(PlatonLayout.tileLargeGlyph, maxScale: 1.3)
                             .foregroundStyle(PlatonColor.accent)
                     }
                     VStack(alignment: .leading, spacing: 2) {
                         Text(document.title)
-                            .font(.system(size: PlatonType.title3, weight: .bold))
+                            .platonFont(PlatonType.title3, weight: .bold)
                             .tracking(PlatonType.trackingCardTitle)
                             .foregroundStyle(PlatonColor.text)
                         Text("Effective December 18, 2026")
-                            .font(.system(size: PlatonType.sub, weight: .medium))
+                            .platonFont(PlatonType.sub, weight: .medium)
                             .foregroundStyle(PlatonColor.muted)
                     }
                     Spacer(minLength: 0)
                 }
 
                 Text(document.summary)
-                    .font(.system(size: PlatonType.body, weight: .semibold))
+                    .platonFont(PlatonType.body, weight: .semibold)
                     .foregroundStyle(PlatonColor.text)
                     .lineSpacing(4)
                     .fixedSize(horizontal: false, vertical: true)
@@ -210,10 +210,10 @@ struct LegalView: View {
                     ForEach(document.keyPoints, id: \.self) { point in
                         HStack(alignment: .top, spacing: PlatonLayout.gapRow) {
                             Image(systemName: "checkmark.circle.fill")
-                                .font(.system(size: PlatonType.body))
+                                .platonFont(PlatonType.body)
                                 .foregroundStyle(PlatonColor.volt)
                             Text(point)
-                                .font(.system(size: PlatonType.body, weight: .medium))
+                                .platonFont(PlatonType.body, weight: .medium)
                                 .foregroundStyle(PlatonColor.text)
                                 .fixedSize(horizontal: false, vertical: true)
                         }
@@ -228,14 +228,14 @@ struct LegalView: View {
         switch block {
         case .heading(let raw, _):
             Text(inlineText(raw))
-                .font(.system(size: PlatonType.body, weight: .bold))
+                .platonFont(PlatonType.body, weight: .bold)
                 .tracking(PlatonType.trackingSection)
                 .foregroundStyle(PlatonColor.text)
                 .padding(.top, PlatonLayout.gapRow)
                 .textSelection(.enabled)
         case .quote(let raw):
             Text(inlineText(raw))
-                .font(.system(size: PlatonType.body, weight: .medium))
+                .platonFont(PlatonType.body, weight: .medium)
                 .foregroundStyle(PlatonColor.muted)
                 .lineSpacing(5)
                 .textSelection(.enabled)
@@ -246,7 +246,7 @@ struct LegalView: View {
                     .frame(width: 5, height: 5)
                     .padding(.top, 7)
                 Text(inlineText(raw))
-                    .font(.system(size: PlatonType.body, weight: .medium))
+                    .platonFont(PlatonType.body, weight: .medium)
                     .foregroundStyle(PlatonColor.text)
                     .lineSpacing(5)
                     .fixedSize(horizontal: false, vertical: true)
@@ -254,7 +254,7 @@ struct LegalView: View {
             }
         case .paragraph(let raw):
             Text(inlineText(raw))
-                .font(.system(size: PlatonType.body, weight: .medium))
+                .platonFont(PlatonType.body, weight: .medium)
                 .foregroundStyle(PlatonColor.text)
                 .lineSpacing(5)
                 .fixedSize(horizontal: false, vertical: true)
@@ -266,7 +266,7 @@ struct LegalView: View {
         PlatonCard {
             VStack(alignment: .leading, spacing: PlatonLayout.gap) {
                 Text(inlineText(section.title))
-                    .font(.system(size: PlatonType.title3, weight: .bold))
+                    .platonFont(PlatonType.title3, weight: .bold)
                     .tracking(PlatonType.trackingCardTitle)
                     .foregroundStyle(PlatonColor.text)
                     .fixedSize(horizontal: false, vertical: true)

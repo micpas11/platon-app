@@ -66,6 +66,92 @@ enum PlatonType {
     static let trackingPageTitle: CGFloat = -0.60
     static let trackingHero: CGFloat = -0.71
     static let trackingCaption: CGFloat = 0.46
+
+    /// Patch 560 (Apple-feel #5, Dynamic Type): how far a
+    /// role may grow past its locked Patch 296 size when
+    /// the user raises the system text size. Smaller
+    /// roles grow most (they are the ones that were hard
+    /// to read); hero/timer/display sizes grow least, so
+    /// the one-window tabs and fixed chrome survive the
+    /// accessibility sizes and simply scroll. The caps
+    /// keep the hierarchy in order at every size: body
+    /// tops out at 23.5, title3 at 24, title at 29.4,
+    /// hero at 35. Below the default size the same scale
+    /// shrinks text, exactly like Apple's own apps.
+    static func maxScale(for baseSize: CGFloat) -> CGFloat {
+        switch baseSize {
+        case ..<13: return 1.7
+        case ..<16: return 1.6
+        case ..<18: return 1.5
+        case ..<21: return 1.45
+        case ..<26.5: return 1.4
+        case ..<40: return 1.32
+        default: return 1.15
+        }
+    }
+}
+
+/// Patch 560 (Apple-feel #5, Dynamic Type): the ONE way
+/// text gets its font. Every `.font(.system(size:))` in
+/// the app became `.platonFont(<role>, weight:)` — same
+/// locked size at the default text size, so the app
+/// looks identical until the user changes Settings →
+/// Display & Brightness → Text Size (or Accessibility →
+/// Larger Text). `@ScaledMetric(relativeTo: .body)`
+/// tracks that setting live, including while the app is
+/// open; `PlatonType.maxScale` caps the growth (see
+/// above). Glyphs (chevrons, tile icons) pass a tighter
+/// `maxScale` at the call site so they stay inside
+/// their fixed circles/tiles. New text uses this, never
+/// `.font(.system(size:))` — a fixed size opts out of
+/// Dynamic Type entirely.
+struct PlatonScaledFont: ViewModifier {
+    private let baseSize: CGFloat
+    private let weight: Font.Weight
+    private let design: Font.Design
+    private let monospacedDigit: Bool
+    private let maxScale: CGFloat
+    @ScaledMetric(relativeTo: .body) private var scaledSize: CGFloat
+
+    init(
+        baseSize: CGFloat,
+        weight: Font.Weight,
+        design: Font.Design,
+        monospacedDigit: Bool,
+        maxScale: CGFloat?
+    ) {
+        self.baseSize = baseSize
+        self.weight = weight
+        self.design = design
+        self.monospacedDigit = monospacedDigit
+        self.maxScale = maxScale ?? PlatonType.maxScale(for: baseSize)
+        _scaledSize = ScaledMetric(wrappedValue: baseSize, relativeTo: .body)
+    }
+
+    func body(content: Content) -> some View {
+        let size = min(scaledSize, baseSize * maxScale)
+        let font = Font.system(size: size, weight: weight, design: design)
+        return content.font(monospacedDigit ? font.monospacedDigit() : font)
+    }
+}
+
+extension View {
+    /// Patch 560: scaled role font (see `PlatonScaledFont`).
+    func platonFont(
+        _ baseSize: CGFloat,
+        weight: Font.Weight = .regular,
+        design: Font.Design = .default,
+        monospacedDigit: Bool = false,
+        maxScale: CGFloat? = nil
+    ) -> some View {
+        modifier(PlatonScaledFont(
+            baseSize: baseSize,
+            weight: weight,
+            design: design,
+            monospacedDigit: monospacedDigit,
+            maxScale: maxScale
+        ))
+    }
 }
 
 // MARK: - Layout
@@ -433,7 +519,7 @@ struct PlatonTabHeader<Trailing: View>: View {
                         .platonEyebrow()
                 }
                 Text(title)
-                    .font(.system(size: PlatonType.title, weight: .bold))
+                    .platonFont(PlatonType.title, weight: .bold)
                     .tracking(PlatonType.trackingPageTitle)
                     .foregroundStyle(PlatonColor.text)
                     .lineSpacing(-2)
@@ -1681,7 +1767,7 @@ struct PlatonButtonStyle: ButtonStyle {
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .font(.system(size: PlatonType.body, weight: .bold))
+            .platonFont(PlatonType.body, weight: .bold)
             // Patch 93.1 (G4): total height is 44pt — the user
             // asked for the pill smaller ("a bit too big"), and
             // the change lands here, at the shared source, so
@@ -1749,7 +1835,7 @@ extension View {
     /// `PlatonTextInput`, numbers `PlatonPInput`, search
     /// `PlatonSearchField`.
     func platonField() -> some View {
-        font(.system(size: PlatonType.body, weight: .semibold))
+        platonFont(PlatonType.body, weight: .semibold)
             .foregroundStyle(PlatonColor.text)
             .padding(.vertical, 11)
             .frame(minHeight: PlatonLayout.hitTarget)
@@ -1846,7 +1932,7 @@ struct PlatonChip: View {
         // Patch 216: under squeeze the label shrinks slightly
         // instead of truncating ("110 Cal" read "110…").
         .minimumScaleFactor(0.8)
-        .font(.system(size: PlatonType.caption, weight: .bold))
+        .platonFont(PlatonType.caption, weight: .bold)
         .monospacedDigit()
         .padding(.horizontal, horizontalPadding)
         .padding(.vertical, 4)
@@ -1902,7 +1988,7 @@ struct PlatonSectionHeader: View {
         // text-only header gains the same centred row.
         HStack {
             Text(title)
-                .font(.system(size: PlatonType.body, weight: .bold))
+                .platonFont(PlatonType.body, weight: .bold)
                 .tracking(PlatonType.trackingSection)
                 .foregroundStyle(PlatonColor.text)
             Spacer()
@@ -1910,7 +1996,7 @@ struct PlatonSectionHeader: View {
                 trailingView
             } else if let trailing {
                 Text(trailing)
-                    .font(.system(size: PlatonType.sub, weight: .medium))
+                    .platonFont(PlatonType.sub, weight: .medium)
                     .foregroundStyle(PlatonColor.muted)
             }
         }
@@ -1939,7 +2025,7 @@ extension View {
     /// eyebrows render verbatim, so pass already-uppercased
     /// text. Apply to a `Text`.
     func platonEyebrow(color: Color = PlatonColor.muted) -> some View {
-        font(.system(size: PlatonType.footnote, weight: .bold))
+        platonFont(PlatonType.footnote, weight: .bold)
             .tracking(PlatonType.trackingEyebrow)
             .foregroundStyle(color)
     }
@@ -1966,7 +2052,7 @@ struct PlatonBackToTodayButton: View {
 
     var body: some View {
         Button("Back to today", action: action)
-            .font(.system(size: PlatonType.sub, weight: .semibold))
+            .platonFont(PlatonType.sub, weight: .semibold)
             .padding(.vertical, PlatonLayout.gapRow)
             .padding(.horizontal, PlatonLayout.pillPadH)
             .frame(minHeight: PlatonLayout.hitTarget)
@@ -1999,7 +2085,7 @@ struct PlatonDonePill: View {
     var body: some View {
         Button(action: action) {
             Text(title)
-                .font(.system(size: PlatonType.body, weight: .semibold))
+                .platonFont(PlatonType.body, weight: .semibold)
                 .foregroundStyle(PlatonColor.text)
                 .padding(.horizontal, PlatonLayout.pillPadH)
                 .padding(.vertical, 10)
@@ -2113,7 +2199,7 @@ struct PlatonUndoPill: View {
             if let item = center.item {
                 HStack(spacing: PlatonLayout.gapRow) {
                     Text(item.message)
-                        .font(.system(size: PlatonType.body, weight: .semibold))
+                        .platonFont(PlatonType.body, weight: .semibold)
                         .tracking(PlatonType.trackingRow)
                         .foregroundStyle(PlatonColor.text)
                         .lineLimit(1)
@@ -2121,7 +2207,7 @@ struct PlatonUndoPill: View {
                     Spacer(minLength: 0)
                     Button { center.undo() } label: {
                         Text("Undo")
-                            .font(.system(size: PlatonType.body, weight: .bold))
+                            .platonFont(PlatonType.body, weight: .bold)
                             .foregroundStyle(PlatonColor.accent)
                             .padding(.horizontal, PlatonLayout.pillPadH)
                             .frame(minHeight: PlatonLayout.hitTarget)
@@ -2195,19 +2281,19 @@ struct PlatonPickerOptionRow<Badge: View>: View {
                 badge()
                 VStack(alignment: .leading, spacing: 2) {
                     Text(label)
-                        .font(.system(size: PlatonType.body, weight: .semibold))
+                        .platonFont(PlatonType.body, weight: .semibold)
                         .tracking(PlatonType.trackingRow)
                         .foregroundStyle(PlatonColor.text)
                     if let description {
                         Text(description)
-                            .font(.system(size: PlatonType.sub, weight: .medium))
+                            .platonFont(PlatonType.sub, weight: .medium)
                             .foregroundStyle(PlatonColor.muted)
                             .lineSpacing(2)
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 Image(systemName: "checkmark")
-                    .font(.system(size: PlatonType.title2, weight: .bold))
+                    .platonFont(PlatonType.title2, weight: .bold)
                     .foregroundStyle(PlatonColor.accent)
                     .opacity(isSelected ? 1 : 0)
                     .accessibilityHidden(!isSelected)
@@ -2304,12 +2390,12 @@ struct PlatonMenuRow: View {
             HStack(spacing: PlatonLayout.gap) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(title)
-                        .font(.system(size: PlatonType.body, weight: .semibold))
+                        .platonFont(PlatonType.body, weight: .semibold)
                         .tracking(PlatonType.trackingRow)
                         .foregroundStyle(isDanger ? PlatonColor.danger : PlatonColor.text)
                     if let description {
                         Text(description)
-                            .font(.system(size: PlatonType.sub, weight: .medium))
+                            .platonFont(PlatonType.sub, weight: .medium)
                             .foregroundStyle(PlatonColor.muted)
                             .lineSpacing(2)
                     }
@@ -2317,7 +2403,7 @@ struct PlatonMenuRow: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 if let systemImage {
                     Image(systemName: systemImage)
-                        .font(.system(size: PlatonType.title2))
+                        .platonFont(PlatonType.title2)
                         .foregroundStyle(PlatonColor.muted)
                 }
             }
@@ -2471,7 +2557,7 @@ struct PlatonDayPager: View {
         VStack(spacing: 2) {
             HStack(spacing: 3) {
                 Text(title)
-                    .font(.system(size: PlatonType.body, weight: .semibold))
+                    .platonFont(PlatonType.body, weight: .semibold)
                     .tracking(PlatonType.trackingRow)
                     .foregroundStyle(PlatonColor.text)
                     // Patch 300: one line in the header slot —
@@ -2480,11 +2566,11 @@ struct PlatonDayPager: View {
                     .lineLimit(1)
                     .minimumScaleFactor(0.85)
                 Image(systemName: "chevron.down")
-                    .font(.system(size: PlatonType.micro, weight: .semibold))
+                    .platonFont(PlatonType.micro, weight: .semibold)
                     .foregroundStyle(PlatonColor.muted)
             }
             Text(dateText)
-                .font(.system(size: PlatonType.footnote, weight: .semibold))
+                .platonFont(PlatonType.footnote, weight: .semibold)
                 .foregroundStyle(PlatonColor.muted)
                 .lineLimit(1)
                 .minimumScaleFactor(0.85)
@@ -2499,7 +2585,7 @@ struct PlatonDayPager: View {
     ) -> some View {
         Button(action: action) {
             Image(systemName: systemName)
-                .font(.system(size: PlatonLayout.glyphChevron, weight: .semibold))
+                .platonFont(PlatonLayout.glyphChevron, weight: .semibold, maxScale: 1.3)
                 .foregroundStyle(enabled ? PlatonColor.text : PlatonColor.faint)
                 .frame(width: 44, height: 44)
                 .background(PlatonColor.surface)
@@ -2750,7 +2836,7 @@ struct PlatonSheetScaffold<Content: View>: View {
         ) {
             if let doneLabel, let onDone {
                 Button(doneLabel, action: onDone)
-                    .font(.system(size: PlatonType.body, weight: .semibold))
+                    .platonFont(PlatonType.body, weight: .semibold)
                     .foregroundStyle(PlatonColor.accent)
                     .frame(minHeight: PlatonLayout.iconButtonSize)
             } else {
@@ -2809,7 +2895,7 @@ struct PlatonSheetTopBar<Trailing: View>: View {
         // under the side slots.
         ZStack {
             Text(title)
-                .font(.system(size: PlatonType.body, weight: .bold))
+                .platonFont(PlatonType.body, weight: .bold)
                 .tracking(PlatonType.trackingRow)
                 .foregroundStyle(PlatonColor.text)
                 // Patch 295: long chrome titles shrink to
@@ -2823,7 +2909,7 @@ struct PlatonSheetTopBar<Trailing: View>: View {
                 if showsBack {
                 Button(action: onBack) {
                     Image(systemName: "arrow.left")
-                        .font(.system(size: PlatonLayout.glyphIconButton, weight: .semibold))
+                        .platonFont(PlatonLayout.glyphIconButton, weight: .semibold, maxScale: 1.3)
                         .foregroundStyle(PlatonColor.muted)
                         .frame(width: PlatonLayout.iconButtonSize, height: PlatonLayout.iconButtonSize)
                         .background(PlatonColor.surfaceSecondary)
@@ -3065,11 +3151,11 @@ struct PlatonOptionRow: View {
             HStack {
                 VStack(alignment: .leading, spacing: 1) {
                     Text(label)
-                        .font(.system(size: PlatonType.body, weight: labelWeight))
+                        .platonFont(PlatonType.body, weight: labelWeight)
                         .tracking(PlatonType.trackingRow)
                     if let subtitle {
                         Text(subtitle)
-                            .font(.system(size: PlatonType.sub, weight: .medium))
+                            .platonFont(PlatonType.sub, weight: .medium)
                             .foregroundStyle(PlatonColor.muted)
                     }
                 }
@@ -3092,7 +3178,7 @@ struct PlatonOptionRow: View {
                                 .stroke(isSelected ? PlatonColor.volt : PlatonColor.surface3, lineWidth: 2)
                         )
                     Image(systemName: "checkmark")
-                        .font(.system(size: checkmarkSize, weight: .semibold))
+                        .platonFont(checkmarkSize, weight: .semibold)
                         .foregroundStyle(isSelected ? checkmarkColor : .clear)
                 }
             }
@@ -3223,7 +3309,7 @@ struct PlatonLabeledRow<Trailing: View>: View {
     var body: some View {
         HStack {
             Text(label)
-                .font(.system(size: PlatonType.body, weight: labelWeight))
+                .platonFont(PlatonType.body, weight: labelWeight)
                 .tracking(PlatonType.trackingRow)
                 .foregroundStyle(PlatonColor.text)
             Spacer()
@@ -3261,7 +3347,7 @@ struct PlatonUnitPill: View {
 
     var body: some View {
         Text(text)
-            .font(.system(size: PlatonType.body, weight: fontWeight))
+            .platonFont(PlatonType.body, weight: fontWeight)
             .multilineTextAlignment(.center)
             .padding(.horizontal, horizontalPadding)
             .padding(.vertical, 10)
@@ -3314,7 +3400,7 @@ struct PlatonDateField: View {
                 .colorMultiply(.clear)
                 .frame(minHeight: PlatonLayout.hitTarget)
             Text(label)
-                .font(.system(size: PlatonType.body, weight: .semibold))
+                .platonFont(PlatonType.body, weight: .semibold)
                 .foregroundStyle(PlatonColor.text)
                 .padding(.vertical, 10)
                 .padding(.horizontal, PlatonLayout.pillPadH)
@@ -3365,10 +3451,10 @@ struct PlatonSearchField: View {
                 // this shared field serves both the food search
                 // and the beverage picker, so both read the
                 // same size.
-                .font(.system(size: PlatonLayout.glyphSearch))
+                .platonFont(PlatonLayout.glyphSearch, maxScale: 1.3)
                 .foregroundStyle(iconColor ?? PlatonColor.accent)
             TextField(placeholder, text: $text)
-                .font(.system(size: PlatonType.body, weight: .semibold))
+                .platonFont(PlatonType.body, weight: .semibold)
                 .foregroundStyle(PlatonColor.text)
                 .padding(.vertical, 11)
                 .textInputAutocapitalization(.never)
@@ -3474,7 +3560,7 @@ struct PlatonCardRow<Trailing: View>: View {
             if let isStarred, let onStar {
                 Button(action: onStar) {
                     Image(systemName: isStarred ? "star.fill" : "star")
-                        .font(.system(size: PlatonType.title2))
+                        .platonFont(PlatonType.title2)
                         // Patch 67 (N-04): `.favbtn` (L770–774) —
                         // surface-3 when off, link when on. Glyph
                         // size is unquoted in the source, so the
@@ -3503,20 +3589,20 @@ struct PlatonCardRow<Trailing: View>: View {
                         // (The star glyph above keeps its 20pt:
                         // `.favbtn` size is unquoted. Patch 206:
                         // 21 is `tileLargeGlyph`.)
-                        .font(.system(size: PlatonLayout.tileLargeGlyph))
+                        .platonFont(PlatonLayout.tileLargeGlyph, maxScale: 1.3)
                         .foregroundStyle(PlatonColor.accent)
                 }
             }
             VStack(alignment: .leading, spacing: 1) {
                 Text(title)
-                    .font(.system(size: PlatonType.body, weight: .semibold))
+                    .platonFont(PlatonType.body, weight: .semibold)
                     .tracking(PlatonType.trackingRow)
                     // Patch 67 (V-07): `.set-row` (L1112) title
                     // color is var(--text), not SwiftUI `.primary`.
                     .foregroundStyle(PlatonColor.text)
                 if let subtitle {
                     Text(subtitle)
-                        .font(.system(size: PlatonType.sub, weight: .medium))
+                        .platonFont(PlatonType.sub, weight: .medium)
                         .foregroundStyle(PlatonColor.muted)
                         // Patch 295: cap at two lines — long
                         // subtitles wrapped rows very tall at
@@ -3529,7 +3615,7 @@ struct PlatonCardRow<Trailing: View>: View {
             trailing
             if showChevron {
                 Image(systemName: "chevron.right")
-                    .font(.system(size: PlatonLayout.glyphChevron, weight: .semibold))
+                    .platonFont(PlatonLayout.glyphChevron, weight: .semibold, maxScale: 1.3)
                     .foregroundStyle(PlatonColor.faint)
             }
         }
@@ -3613,9 +3699,9 @@ struct PlatonSwipeDeleteButton: View {
         Button(action: action) {
             VStack(spacing: 3) {
                 Image(systemName: "trash")
-                    .font(.system(size: PlatonType.body, weight: .semibold))
+                    .platonFont(PlatonType.body, weight: .semibold)
                 Text("Delete")
-                    .font(.system(size: PlatonType.footnote, weight: .semibold))
+                    .platonFont(PlatonType.footnote, weight: .semibold)
             }
         }
         // Patch 520: label answers the press like every other
@@ -3647,9 +3733,9 @@ struct PlatonSwipeActionButton: View {
         Button(action: action) {
             VStack(spacing: 3) {
                 Image(systemName: systemImage)
-                    .font(.system(size: PlatonType.body, weight: .semibold))
+                    .platonFont(PlatonType.body, weight: .semibold)
                 Text(title)
-                    .font(.system(size: PlatonType.footnote, weight: .semibold))
+                    .platonFont(PlatonType.footnote, weight: .semibold)
                     .tracking(PlatonType.trackingCaption)
             }
         }
@@ -4703,12 +4789,12 @@ struct PlatonEmptyState: View {
             }
             if !title.isEmpty {
                 Text(title)
-                    .font(.system(size: compact ? PlatonType.body : PlatonType.title3, weight: .bold))
+                    .platonFont(compact ? PlatonType.body : PlatonType.title3, weight: .bold)
                     .foregroundStyle(PlatonColor.text)
                     .multilineTextAlignment(.center)
             }
             Text(message)
-                .font(.system(size: PlatonType.sub, weight: .medium))
+                .platonFont(PlatonType.sub, weight: .medium)
                 .foregroundStyle(PlatonColor.muted)
                 .multilineTextAlignment(.center)
             if let actionTitle, let action {
@@ -4716,7 +4802,7 @@ struct PlatonEmptyState: View {
                     action()
                 } label: {
                     Text(actionTitle)
-                        .font(.system(size: PlatonType.body, weight: .semibold))
+                        .platonFont(PlatonType.body, weight: .semibold)
                         .foregroundStyle(PlatonColor.accent)
                         .padding(.horizontal, PlatonLayout.pillPadH)
                         .frame(minHeight: PlatonLayout.hitTarget)
@@ -4766,7 +4852,7 @@ struct PlatonEmptyState: View {
                             height: compact ? PlatonLayout.hitTarget : PlatonLayout.emptyStateIconCircle
                         )
                     Image(systemName: systemImage == "philosopher" ? "person.crop.circle" : systemImage)
-                        .font(.system(size: compact ? PlatonLayout.glyphIconButton : PlatonLayout.tileLargeGlyph, weight: .semibold))
+                        .platonFont(compact ? PlatonLayout.glyphIconButton : PlatonLayout.tileLargeGlyph, weight: .semibold, maxScale: 1.3)
                         .foregroundStyle(PlatonColor.accent)
                 }
             }
@@ -4925,9 +5011,15 @@ struct PlatonTextInput: View {
     /// the row's Spacer regardless of the hidden text.
     var fitsContent: Bool = false
 
+    /// Patch 560: the field's font scales with Dynamic
+    /// Type, so the fitted-width measurement must too —
+    /// same cap rule as `platonFont`.
+    @ScaledMetric(relativeTo: .body)
+    private var scaledBodySize: CGFloat = PlatonType.body
+
     private var field: some View {
         TextField("", text: $text, prompt: Text(placeholder).foregroundStyle(PlatonColor.muted))
-            .font(.system(size: PlatonType.body, weight: .semibold))
+            .platonFont(PlatonType.body, weight: .semibold)
             .foregroundStyle(PlatonColor.text)
             .keyboardType(keyboardType)
             .submitLabel(submitLabel)
@@ -4938,7 +5030,11 @@ struct PlatonTextInput: View {
     /// both sides, floored at 84 and capped at 230.
     private var fittedWidth: CGFloat {
         let shown = text.isEmpty ? placeholder : text
-        let font = UIFont.systemFont(ofSize: PlatonType.body, weight: .semibold)
+        let measuredSize = min(
+            scaledBodySize,
+            PlatonType.body * PlatonType.maxScale(for: PlatonType.body)
+        )
+        let font = UIFont.systemFont(ofSize: measuredSize, weight: .semibold)
         let textWidth = (shown as NSString).size(withAttributes: [.font: font]).width
         return min(max(ceil(textWidth) + PlatonLayout.pillPadH * 2, 84), 230)
     }
@@ -4987,7 +5083,7 @@ struct PlatonPInput: View {
 
     var body: some View {
         TextField("", text: $text, prompt: Text(placeholder).foregroundStyle(PlatonColor.muted))
-            .font(.system(size: PlatonType.body, weight: fontWeight))
+            .platonFont(PlatonType.body, weight: fontWeight)
             .monospacedDigit()
             .foregroundStyle(PlatonColor.accent)
             .multilineTextAlignment(.center)
@@ -5151,7 +5247,7 @@ struct PlatonSegmentControl<Value: Hashable>: View {
                             .lineLimit(1)
                             .minimumScaleFactor(0.85)
                     }
-                    .font(.system(size: PlatonType.sub, weight: .semibold))
+                    .platonFont(PlatonType.sub, weight: .semibold)
                     // Patch 73 (SH-05): governing unified `.seg`
                     // rule (L2664): 40pt min-height, 8/16
                     // padding — the 36pt/7pt base rule (L1008)
@@ -5338,12 +5434,12 @@ struct PlatonPopDialog<Content: View>: View {
                     HStack(alignment: .top, spacing: PlatonLayout.gap) {
                         VStack(alignment: .leading, spacing: 2) {
                             Text(title)
-                                .font(.system(size: titleSize, weight: .bold))
+                                .platonFont(titleSize, weight: .bold)
                                 .tracking(PlatonType.trackingCardTitle)
                                 .foregroundStyle(PlatonColor.text)
                             if let subtitle {
                                 Text(subtitle)
-                                    .font(.system(size: subtitleSize))
+                                    .platonFont(subtitleSize)
                                     .foregroundStyle(PlatonColor.muted)
                             }
                         }
@@ -5353,14 +5449,14 @@ struct PlatonPopDialog<Content: View>: View {
                                 // Patch 177: plain X (effort dialog
                                 // only) — no circled background.
                                 Image(systemName: "xmark")
-                                    .font(.system(size: PlatonType.title2, weight: .semibold))
+                                    .platonFont(PlatonType.title2, weight: .semibold)
                                     .foregroundStyle(PlatonColor.text)
                                     .frame(width: 44, height: 44)
                             } else {
                                 Image(systemName: "xmark")
                                     // Patch 67 (V-03): 16×16 SVG,
                                     // stroke 2.4 (was 14pt semibold).
-                                    .font(.system(size: PlatonType.body, weight: .semibold))
+                                    .platonFont(PlatonType.body, weight: .semibold)
                                     .foregroundStyle(PlatonColor.muted)
                                     .frame(width: 32, height: 32)
                                     .background(PlatonColor.surfaceSecondary)
@@ -5423,7 +5519,7 @@ struct PlatonPopDialog<Content: View>: View {
 struct PlatonPopStartButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .font(.system(size: PlatonType.body, weight: .bold))
+            .platonFont(PlatonType.body, weight: .bold)
             .padding(.horizontal, PlatonLayout.pillPadH)
             .padding(.vertical, 10)
             .frame(maxWidth: .infinity, minHeight: 44)
@@ -5467,7 +5563,7 @@ extension Button {
 struct PlatonDangerButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .font(.system(size: PlatonType.body, weight: .bold))
+            .platonFont(PlatonType.body, weight: .bold)
             .foregroundStyle(PlatonColor.danger)
             .padding(PlatonLayout.dialogButtonPad)
             .frame(maxWidth: .infinity, minHeight: 44)
@@ -6297,7 +6393,7 @@ struct PlatonSelectionCircle: View {
                 .frame(width: 24, height: 24)
             if isSelected {
                 Image(systemName: "checkmark")
-                    .font(.system(size: PlatonType.caption, weight: .bold))
+                    .platonFont(PlatonType.caption, weight: .bold)
                     .foregroundStyle(Color.white)
             }
         }
@@ -6320,9 +6416,9 @@ struct PlatonSelectionBarButton: View {
         Button(action: action) {
             VStack(spacing: 2) {
                 Image(systemName: systemImage)
-                    .font(.system(size: PlatonType.body, weight: .semibold))
+                    .platonFont(PlatonType.body, weight: .semibold)
                 Text(title)
-                    .font(.system(size: PlatonType.caption, weight: .semibold))
+                    .platonFont(PlatonType.caption, weight: .semibold)
                     .lineLimit(1)
             }
             .foregroundStyle(isDestructive ? PlatonColor.danger : PlatonColor.accent)
@@ -6349,7 +6445,7 @@ struct PlatonSelectionActionBar<Actions: View>: View {
     var body: some View {
         VStack(spacing: 2) {
             Text(selectedCount == 1 ? "1 selected" : "\(selectedCount) selected")
-                .font(.system(size: PlatonType.sub, weight: .semibold))
+                .platonFont(PlatonType.sub, weight: .semibold)
                 .foregroundStyle(PlatonColor.text)
                 .monospacedDigit()
             HStack(spacing: PlatonLayout.gapRow) {

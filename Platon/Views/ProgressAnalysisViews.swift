@@ -730,9 +730,9 @@ struct AnalysisLinkButton: View {
                 Text(title)
                 Spacer(minLength: 0)
                 Image(systemName: "arrow.right")
-                    .font(.system(size: PlatonType.body, weight: .semibold))
+                    .platonFont(PlatonType.body, weight: .semibold)
             }
-            .font(.system(size: PlatonType.sub, weight: .semibold))
+            .platonFont(PlatonType.sub, weight: .semibold)
             .foregroundStyle(PlatonColor.accent)
             .padding(.horizontal, PlatonLayout.cardPadH + 4)
             .frame(maxWidth: .infinity, minHeight: PlatonLayout.hitTarget)
@@ -759,9 +759,9 @@ struct AnalysisShowAllButton: View {
             HStack(spacing: 5) {
                 Text(isShowingAll ? "Show less" : "Show all \(totalCount)")
                 Image(systemName: isShowingAll ? "chevron.up" : "chevron.down")
-                    .font(.system(size: PlatonType.footnote, weight: .bold))
+                    .platonFont(PlatonType.footnote, weight: .bold)
             }
-            .font(.system(size: PlatonType.sub, weight: .semibold))
+            .platonFont(PlatonType.sub, weight: .semibold)
             .foregroundStyle(PlatonColor.accent)
             .frame(maxWidth: .infinity, minHeight: PlatonLayout.hitTarget)
             .contentShape(Rectangle())
@@ -787,6 +787,9 @@ struct AnalysisSectionDisclosure: View {
     @Binding var isExpanded: Bool
     var alwaysExpanded: Bool = false
     var content: AnyView
+    /// Patch 560: at accessibility text sizes the summary
+    /// wraps instead of shrinking back down.
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     private func header(showChevron: Bool) -> some View {
         HStack(spacing: PlatonLayout.gapRow) {
@@ -794,15 +797,15 @@ struct AnalysisSectionDisclosure: View {
                 Text(title)
                     .platonEyebrow()
                 Text(summary)
-                    .font(.system(size: PlatonType.sub, weight: .medium))
+                    .platonFont(PlatonType.sub, weight: .medium)
                     .foregroundStyle(PlatonColor.muted)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.8)
+                    .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
+                    .minimumScaleFactor(dynamicTypeSize.isAccessibilitySize ? 1 : 0.8)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             if showChevron {
                 Image(systemName: "chevron.down")
-                    .font(.system(size: PlatonLayout.glyphChevron, weight: .semibold))
+                    .platonFont(PlatonLayout.glyphChevron, weight: .semibold, maxScale: 1.3)
                     .foregroundStyle(PlatonColor.faint)
                     .rotationEffect(.degrees(isExpanded ? 180 : 0))
             }
@@ -850,15 +853,18 @@ struct WorkoutProgressSummaryView: View {
         VStack(alignment: .leading, spacing: PlatonLayout.gapRow) {
             HStack(alignment: .top, spacing: PlatonLayout.gapRow) {
                 VStack(alignment: .leading, spacing: 1) {
-                    (Text("\(consistency.percent)%")
-                        .font(.system(size: PlatonType.title, weight: .bold))
-                        .monospacedDigit()
-                     + Text(" consistent")
-                        .font(.system(size: PlatonType.body, weight: .medium))
-                        .foregroundStyle(PlatonColor.muted))
+                    // Patch 560: baseline HStack.
+                    HStack(alignment: .firstTextBaseline, spacing: 0) {
+                        Text("\(consistency.percent)%")
+                            .platonFont(PlatonType.title, weight: .bold)
+                            .monospacedDigit()
+                        Text(" consistent")
+                            .platonFont(PlatonType.body, weight: .medium)
+                            .foregroundStyle(PlatonColor.muted)
+                    }
                         .lineLimit(1)
                     Text("Last 4 weeks")
-                        .font(.system(size: PlatonType.footnote, weight: .medium))
+                        .platonFont(PlatonType.footnote, weight: .medium)
                         .foregroundStyle(PlatonColor.muted)
                 }
                 Spacer(minLength: 0)
@@ -896,12 +902,12 @@ struct WorkoutProgressSummaryView: View {
             }
             HStack(alignment: .firstTextBaseline, spacing: PlatonLayout.gapRow) {
                 Text("Recent PRs")
-                    .font(.system(size: PlatonType.body, weight: .bold))
+                    .platonFont(PlatonType.body, weight: .bold)
                     .tracking(PlatonType.trackingSection)
                 Spacer(minLength: 0)
                 if !records.isEmpty {
                     Text("\(records.count)")
-                        .font(.system(size: PlatonType.sub, weight: .semibold))
+                        .platonFont(PlatonType.sub, weight: .semibold)
                         .monospacedDigit()
                         .foregroundStyle(PlatonColor.muted)
                 }
@@ -961,7 +967,7 @@ struct AnalysisPRRow: View {
                 // Patch 481 (mockup 4A): long PR names wrap
                 // to two lines instead of truncating.
                 Text(record.name)
-                    .font(.system(size: PlatonType.body, weight: .semibold))
+                    .platonFont(PlatonType.body, weight: .semibold)
                     .lineLimit(2)
                     .fixedSize(horizontal: false, vertical: true)
                 // Patch 306: date and the vs-previous-best delta
@@ -975,7 +981,7 @@ struct AnalysisPRRow: View {
                             .foregroundStyle(PlatonColor.volt)
                     }
                 }
-                .font(.system(size: PlatonType.footnote, weight: .medium))
+                .platonFont(PlatonType.footnote, weight: .medium)
                 .monospacedDigit()
                 .lineLimit(1)
             }
@@ -983,7 +989,7 @@ struct AnalysisPRRow: View {
             // Patch 206 (F157): badge weight in the preference
             // unit, labelled — it was unlabelled pounds.
             Text("\((isMetric ? lbsToKg(record.weight) : record.weight).cleanNumber) \(isMetric ? "kg" : "lbs") × \(record.reps)")
-                .font(.system(size: PlatonType.footnote, weight: .bold))
+                .platonFont(PlatonType.footnote, weight: .bold)
                 .monospacedDigit()
                 .lineLimit(1)
                 .fixedSize(horizontal: true, vertical: false)
@@ -1387,7 +1393,7 @@ struct WeightChartView: View {
                                 .lineStyle(StrokeStyle(lineWidth: 2, lineCap: .round))
                                 .annotation(position: .top, alignment: .center) {
                                     Text(tick.change > 0 ? "+\(tick.change) Cal" : "\(tick.change) Cal")
-                                        .font(.system(size: PlatonType.caption, weight: .bold))
+                                        .platonFont(PlatonType.caption, weight: .bold)
                                         .foregroundStyle(PlatonColor.volt)
                                         .lineLimit(1)
                                         .fixedSize()
@@ -1405,7 +1411,7 @@ struct WeightChartView: View {
                                 .annotation(position: .top, alignment: .center) {
                                     if let pctText = mark.pctText {
                                         Text(pctText)
-                                            .font(.system(size: PlatonType.caption, weight: .bold))
+                                            .platonFont(PlatonType.caption, weight: .bold)
                                             .foregroundStyle(PlatonColor.amber)
                                             .lineLimit(1)
                                             .fixedSize()
@@ -1539,7 +1545,7 @@ struct WeightChartView: View {
                 .fill(color)
                 .frame(width: 18, height: thickness)
             Text(label)
-                .font(.system(size: PlatonType.footnote, weight: .semibold))
+                .platonFont(PlatonType.footnote, weight: .semibold)
                 .foregroundStyle(PlatonColor.muted)
                 .lineLimit(1)
         }
@@ -1577,16 +1583,16 @@ struct AnalysisMiniCard: View {
                 // Patch 295: one line each — tiles wrapped at
                 // the 293 scale and heights mismatched.
                 Text(title)
-                    .font(.system(size: PlatonType.footnote, weight: .semibold))
+                    .platonFont(PlatonType.footnote, weight: .semibold)
                     .foregroundStyle(PlatonColor.muted)
                     .lineLimit(1)
                 Text(valueText)
-                    .font(.system(size: PlatonType.title2, weight: .bold))
+                    .platonFont(PlatonType.title2, weight: .bold)
                     .monospacedDigit()
                     .lineLimit(1)
                     .minimumScaleFactor(0.75)
                 Text(subline)
-                    .font(.system(size: PlatonType.footnote, weight: .medium))
+                    .platonFont(PlatonType.footnote, weight: .medium)
                     .foregroundStyle(PlatonColor.muted)
                     .lineLimit(1)
                     .minimumScaleFactor(0.8)
@@ -1604,7 +1610,7 @@ struct WeightAnalysisHeaderView: View {
             Text("YOUR PROGRESS")
                 .platonEyebrow()
             Text(analysisRangeTitle(range))
-                .font(.system(size: PlatonType.title, weight: .bold))
+                .platonFont(PlatonType.title, weight: .bold)
                 .tracking(PlatonType.trackingPageTitle)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -1646,6 +1652,9 @@ struct WeightMiniCardsView: View {
 /// keep the rendering: one-decimal medians (Patch 173), arrow +
 /// `cleanNumber` changes (amber up / volt down).
 struct WeightChangeTableView: View {
+    /// Patch 560: wrap at accessibility sizes (see
+    /// `AnalysisSectionDisclosure`).
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     var medians: [WeeklyMedian]
     /// Patch 303: newest first, capped at eight rows so the
     /// list never grows into a wall; Show all expands it.
@@ -1699,10 +1708,10 @@ struct WeightChangeTableView: View {
                 HStack(alignment: .top, spacing: PlatonLayout.gap) {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Weekly trends")
-                            .font(.system(size: PlatonType.title3, weight: .bold))
+                            .platonFont(PlatonType.title3, weight: .bold)
                             .lineLimit(1)
                         Text("Your trend, week by week")
-                            .font(.system(size: PlatonType.footnote, weight: .medium))
+                            .platonFont(PlatonType.footnote, weight: .medium)
                             .foregroundStyle(PlatonColor.muted)
                             .lineLimit(1)
                     }
@@ -1722,7 +1731,7 @@ struct WeightChangeTableView: View {
                     Text("Change")
                         .frame(width: 76, alignment: .trailing)
                 }
-                .font(.system(size: PlatonType.caption, weight: .bold))
+                .platonFont(PlatonType.caption, weight: .bold)
                 .foregroundStyle(PlatonColor.muted)
                 .padding(.horizontal, 10)
                 if rows.isEmpty {
@@ -1738,9 +1747,9 @@ struct WeightChangeTableView: View {
                             HStack(spacing: 5) {
                                 Text(showAllWeeks ? "Show fewer weeks" : "Show all \(rows.count) weeks")
                                 Image(systemName: showAllWeeks ? "chevron.up" : "chevron.down")
-                                    .font(.system(size: PlatonType.caption, weight: .bold))
+                                    .platonFont(PlatonType.caption, weight: .bold)
                             }
-                            .font(.system(size: PlatonType.sub, weight: .semibold))
+                            .platonFont(PlatonType.sub, weight: .semibold)
                             .foregroundStyle(PlatonColor.accent)
                             .frame(maxWidth: .infinity)
                             .frame(minHeight: 44)
@@ -1759,19 +1768,19 @@ struct WeightChangeTableView: View {
         HStack(spacing: 10) {
             VStack(alignment: .leading, spacing: 1) {
                 Text(row.label)
-                    .font(.system(size: PlatonType.body, weight: .semibold))
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.75)
+                    .platonFont(PlatonType.body, weight: .semibold)
+                    .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
+                    .minimumScaleFactor(dynamicTypeSize.isAccessibilitySize ? 1 : 0.75)
                 if isLatest {
                     Text("Latest week")
-                        .font(.system(size: PlatonType.caption, weight: .bold))
+                        .platonFont(PlatonType.caption, weight: .bold)
                         .foregroundStyle(PlatonColor.accent)
                         .lineLimit(1)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             Text("\(row.medianLbs.isFinite ? String(format: "%.1f", displayWeight(row.medianLbs, isMetric: isMetric)) : "—") \(weightUnit)")
-                .font(.system(size: PlatonType.body, weight: .bold))
+                .platonFont(PlatonType.body, weight: .bold)
                 .monospacedDigit()
                 .lineLimit(1)
                 .frame(width: 76, alignment: .leading)
@@ -1790,9 +1799,9 @@ struct WeightChangeTableView: View {
             let color = change == 0 ? PlatonColor.muted : change > 0 ? PlatonColor.amber : PlatonColor.volt
             HStack(spacing: 3) {
                 Image(systemName: change == 0 ? "minus" : change > 0 ? "arrow.up.right" : "arrow.down.right")
-                    .font(.system(size: PlatonType.caption, weight: .bold))
+                    .platonFont(PlatonType.caption, weight: .bold)
                 Text(abs(displayWeight(change, isMetric: isMetric)).cleanNumber)
-                    .font(.system(size: PlatonType.footnote, weight: .bold))
+                    .platonFont(PlatonType.footnote, weight: .bold)
                     .monospacedDigit()
                     .lineLimit(1)
             }
@@ -1803,7 +1812,7 @@ struct WeightChangeTableView: View {
             .clipShape(Capsule())
         } else {
             Text("--")
-                .font(.system(size: PlatonType.footnote, weight: .semibold))
+                .platonFont(PlatonType.footnote, weight: .semibold)
                 .foregroundStyle(PlatonColor.muted)
                 .padding(.horizontal, 8)
                 .padding(.vertical, 4)
@@ -1852,7 +1861,7 @@ struct WeightConfidenceCardView: View {
                         .platonEyebrow()
                     Spacer()
                     Text(result.band.rawValue.uppercased())
-                        .font(.system(size: PlatonType.sub, weight: .bold))
+                        .platonFont(PlatonType.sub, weight: .bold)
                         .foregroundStyle(bandColor)
                 }
                 HStack(spacing: 5) {
@@ -1864,7 +1873,7 @@ struct WeightConfidenceCardView: View {
                 }
                 .padding(.top, 13)
                 Text("Score \(Int(result.score.rounded()))/100 · \(loggedDays) of the last 30 days logged · \(gapText) · \(recency)")
-                    .font(.system(size: PlatonType.sub, weight: .medium))
+                    .platonFont(PlatonType.sub, weight: .medium)
                     .lineSpacing(14 * 0.55)
                     .foregroundStyle(PlatonColor.muted)
                     .padding(.top, 15)
@@ -1901,10 +1910,10 @@ struct CheckInSummaryCardView: View {
                 HStack(spacing: PlatonLayout.gapRow) {
                     VStack(alignment: .leading, spacing: 3) {
                         Text("Last check-in")
-                            .font(.system(size: PlatonType.footnote, weight: .medium))
+                            .platonFont(PlatonType.footnote, weight: .medium)
                             .foregroundStyle(PlatonColor.muted)
                         Text(latest.map { $0.weekStartDate.formatted(date: .abbreviated, time: .omitted) } ?? "None yet")
-                            .font(.system(size: PlatonType.body, weight: .semibold))
+                            .platonFont(PlatonType.body, weight: .semibold)
                             .foregroundStyle(PlatonColor.text)
                             .monospacedDigit()
                             .lineLimit(1)
@@ -1912,29 +1921,29 @@ struct CheckInSummaryCardView: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     VStack(alignment: .leading, spacing: 3) {
                         Text("Check-in day")
-                            .font(.system(size: PlatonType.footnote, weight: .medium))
+                            .platonFont(PlatonType.footnote, weight: .medium)
                             .foregroundStyle(PlatonColor.muted)
                         Text(weekdayName)
-                            .font(.system(size: PlatonType.body, weight: .semibold))
+                            .platonFont(PlatonType.body, weight: .semibold)
                             .foregroundStyle(PlatonColor.text)
                             .lineLimit(1)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                     VStack(alignment: .leading, spacing: 3) {
                         Text("Verdict")
-                            .font(.system(size: PlatonType.footnote, weight: .medium))
+                            .platonFont(PlatonType.footnote, weight: .medium)
                             .foregroundStyle(PlatonColor.muted)
                         // Patch 329: full verdict, wraps — never
                         // truncated.
                         Text(latest?.verdict ?? "—")
-                            .font(.system(size: PlatonType.body, weight: .semibold))
+                            .platonFont(PlatonType.body, weight: .semibold)
                             .foregroundStyle(PlatonColor.text)
                             .multilineTextAlignment(.leading)
                             .fixedSize(horizontal: false, vertical: true)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                     Image(systemName: "chevron.right")
-                        .font(.system(size: PlatonLayout.glyphChevron, weight: .semibold))
+                        .platonFont(PlatonLayout.glyphChevron, weight: .semibold, maxScale: 1.3)
                         .foregroundStyle(PlatonColor.faint)
                 }
                 .padding(.vertical, 11)
@@ -1993,13 +2002,13 @@ struct WeeklyCheckInHistoryView: View {
                     HStack(alignment: .top, spacing: PlatonLayout.gap) {
                         VStack(alignment: .leading, spacing: 3) {
                             Text(record.weekStartDate.formatted(.dateTime.month(.wide).day().year()))
-                                .font(.system(size: PlatonType.body, weight: .bold))
+                                .platonFont(PlatonType.body, weight: .bold)
                                 .foregroundStyle(PlatonColor.text)
                                 .lineLimit(1)
                             // Full verdict, wraps — the whole
                             // point of this page.
                             Text(record.verdict)
-                                .font(.system(size: PlatonType.body, weight: .semibold))
+                                .platonFont(PlatonType.body, weight: .semibold)
                                 .foregroundStyle(PlatonColor.muted)
                                 .multilineTextAlignment(.leading)
                                 .fixedSize(horizontal: false, vertical: true)
@@ -2007,7 +2016,7 @@ struct WeeklyCheckInHistoryView: View {
                                 let applied = record.verdict.contains("Accepted — target updated")
                                 Label(applied ? "Applied to target" : "Suggested, not applied",
                                       systemImage: applied ? "checkmark.circle.fill" : "lightbulb")
-                                    .font(.system(size: PlatonType.footnote, weight: .semibold))
+                                    .platonFont(PlatonType.footnote, weight: .semibold)
                                     .foregroundStyle(applied ? PlatonColor.volt : PlatonColor.muted)
                                     .padding(.top, 2)
                             }
@@ -2015,7 +2024,7 @@ struct WeeklyCheckInHistoryView: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                         if hasEvidence {
                             Image(systemName: expanded ? "chevron.up" : "chevron.down")
-                                .font(.system(size: PlatonLayout.glyphChevron, weight: .semibold))
+                                .platonFont(PlatonLayout.glyphChevron, weight: .semibold, maxScale: 1.3)
                                 .foregroundStyle(PlatonColor.faint)
                                 .padding(.top, 4)
                         }
@@ -2030,7 +2039,7 @@ struct WeeklyCheckInHistoryView: View {
                     Divider()
                         .padding(.vertical, PlatonLayout.gap)
                     Text(snapshot)
-                        .font(.system(size: PlatonType.sub, weight: .medium))
+                        .platonFont(PlatonType.sub, weight: .medium)
                         .foregroundStyle(PlatonColor.muted)
                         .fixedSize(horizontal: false, vertical: true)
                 }
@@ -2119,7 +2128,7 @@ struct WeightAnalysisView: View {
                 if showPeriodMarkers, !periodStarts.isEmpty {
                     AnyView(
                         Text("Pink dots mark logged period days. Values are never changed or dropped.")
-                            .font(.system(size: PlatonType.sub, weight: .medium))
+                            .platonFont(PlatonType.sub, weight: .medium)
                             .foregroundStyle(PlatonColor.muted)
                     )
                 }
@@ -2218,16 +2227,16 @@ struct WeeklyMacroChartView: View {
                     HStack(spacing: 11) {
                         Button { weekOffset = min(1, weekOffset + 1) } label: {
                             Image(systemName: "chevron.left")
-                                .font(.system(size: PlatonLayout.glyphChevron, weight: .semibold))
+                                .platonFont(PlatonLayout.glyphChevron, weight: .semibold, maxScale: 1.3)
                                 .frame(minWidth: 44, minHeight: 44)
                                 .foregroundStyle(PlatonColor.muted)
                         }
                         .buttonStyle(PlatonPressOpacityStyle())
                         Text(weekOffset == 0 ? "This week" : "Last week")
-                            .font(.system(size: PlatonType.body, weight: .semibold))
+                            .platonFont(PlatonType.body, weight: .semibold)
                         Button { weekOffset = max(0, weekOffset - 1) } label: {
                             Image(systemName: "chevron.right")
-                                .font(.system(size: PlatonLayout.glyphChevron, weight: .semibold))
+                                .platonFont(PlatonLayout.glyphChevron, weight: .semibold, maxScale: 1.3)
                                 .frame(minWidth: 44, minHeight: 44)
                                 .foregroundStyle(PlatonColor.muted)
                         }
@@ -2298,7 +2307,7 @@ struct WeeklyMacroChartView: View {
                                 AxisValueLabel {
                                     if let number = value.as(Double.self) {
                                         Text(analysisGroupedInteger(number))
-                                            .font(.system(size: PlatonType.footnote, weight: .medium))
+                                            .platonFont(PlatonType.footnote, weight: .medium)
                                             .foregroundStyle(PlatonColor.muted)
                                     }
                                 }
@@ -2361,7 +2370,7 @@ struct WeeklyMacroChartView: View {
                             Text("Target range")
                         }
                     }
-                    .font(.system(size: PlatonType.footnote, weight: .medium))
+                    .platonFont(PlatonType.footnote, weight: .medium)
                     .foregroundStyle(PlatonColor.muted)
                     .frame(maxWidth: .infinity)
                     .padding(.top, 9)
@@ -2413,24 +2422,24 @@ struct AnalysisStatTile: View {
             VStack(alignment: .leading, spacing: 4) {
                 // Patch 295: one line each (see AnalysisMiniCard).
                 Text(title)
-                    .font(.system(size: PlatonType.footnote, weight: .semibold))
+                    .platonFont(PlatonType.footnote, weight: .semibold)
                     .foregroundStyle(PlatonColor.muted)
                     .lineLimit(1)
                 Text(valueText)
-                    .font(.system(size: PlatonType.title2, weight: .bold))
+                    .platonFont(PlatonType.title2, weight: .bold)
                     .monospacedDigit()
                     .lineLimit(1)
                     .minimumScaleFactor(0.75)
                 if let subline {
                     Text(subline)
-                        .font(.system(size: PlatonType.footnote, weight: .medium))
+                        .platonFont(PlatonType.footnote, weight: .medium)
                         .foregroundStyle(PlatonColor.muted)
                         .lineLimit(1)
                         .minimumScaleFactor(0.7)
                 }
                 if let deltaText {
                     Text(deltaText)
-                        .font(.system(size: PlatonType.footnote, weight: .semibold))
+                        .platonFont(PlatonType.footnote, weight: .semibold)
                         .foregroundStyle(PlatonColor.muted)
                         .lineLimit(1)
                         .minimumScaleFactor(0.7)
@@ -2626,7 +2635,7 @@ struct AdherenceCalendarView: View {
                 } label: {
                     VStack(spacing: 0) {
                         Text("\(calendar.component(.day, from: day))")
-                            .font(.system(size: PlatonType.body, weight: isSelected ? .bold : .semibold))
+                            .platonFont(PlatonType.body, weight: isSelected ? .bold : .semibold)
                             .monospacedDigit()
                             .foregroundStyle(dayForeground(dayState))
                             .frame(width: PlatonLayout.iconButtonSize, height: PlatonLayout.iconButtonSize)
@@ -2637,7 +2646,7 @@ struct AdherenceCalendarView: View {
                                     .stroke(PlatonColor.accent, lineWidth: isSelected ? 2 : 0)
                             )
                         Image(systemName: "star.fill")
-                            .font(.system(size: PlatonType.micro, weight: .bold))
+                            .platonFont(PlatonType.micro, weight: .bold)
                             .foregroundStyle(PlatonColor.amber)
                             .frame(height: 10)
                             .opacity(dayState == .allMacrosHit ? 1 : 0)
@@ -2699,14 +2708,14 @@ struct AdherenceCalendarView: View {
         return PlatonCard(density: .flat, flatFill: PlatonColor.surfaceSecondary, verticalPadding: 14, horizontalPadding: 16) {
             VStack(alignment: .leading, spacing: 6) {
                 Text(selectedDay, style: .date)
-                    .font(.system(size: PlatonType.body, weight: .bold))
+                    .platonFont(PlatonType.body, weight: .bold)
                 if dayState == .todayPending, sum == nil {
                     Text("Today isn't over yet, so we won't score it until the day ends.")
-                        .font(.system(size: PlatonType.footnote, weight: .medium))
+                        .platonFont(PlatonType.footnote, weight: .medium)
                         .foregroundStyle(PlatonColor.muted)
                 } else if dayState == .future {
                     Text("Future day — nothing logged yet.")
-                        .font(.system(size: PlatonType.footnote, weight: .medium))
+                        .platonFont(PlatonType.footnote, weight: .medium)
                         .foregroundStyle(PlatonColor.muted)
                 } else if let sum {
                     detailRow(label: "Calories", value: sum.calories, unit: "Cal", band: calorieBand)
@@ -2721,7 +2730,7 @@ struct AdherenceCalendarView: View {
                     }
                 } else {
                     Text("Nothing logged this day.")
-                        .font(.system(size: PlatonType.footnote, weight: .medium))
+                        .platonFont(PlatonType.footnote, weight: .medium)
                         .foregroundStyle(PlatonColor.muted)
                 }
             }
@@ -2732,16 +2741,16 @@ struct AdherenceCalendarView: View {
     private func detailRow(label: String, value: Double, unit: String, band: (low: Double, high: Double)?) -> some View {
         HStack {
             Text(label)
-                .font(.system(size: PlatonType.footnote, weight: .medium))
+                .platonFont(PlatonType.footnote, weight: .medium)
                 .foregroundStyle(PlatonColor.muted)
             Spacer()
             if let band {
                 Text("\(value.macroWholeNumber) \(unit)  ·  target \(band.low.macroWholeNumber)–\(band.high.macroWholeNumber) \(unit)")
-                    .font(.system(size: PlatonType.footnote, weight: .semibold))
+                    .platonFont(PlatonType.footnote, weight: .semibold)
                     .monospacedDigit()
             } else {
                 Text("\(value.macroWholeNumber) \(unit)")
-                    .font(.system(size: PlatonType.footnote, weight: .semibold))
+                    .platonFont(PlatonType.footnote, weight: .semibold)
                     .monospacedDigit()
             }
         }
@@ -2764,13 +2773,13 @@ struct AdherenceCalendarView: View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
                 Text("Month view")
-                    .font(.system(size: PlatonType.body, weight: .bold))
+                    .platonFont(PlatonType.body, weight: .bold)
                 Spacer()
                 Button {
                     if monthOffset > minOffset { monthOffset -= 1 }
                 } label: {
                     Image(systemName: "chevron.left")
-                        .font(.system(size: PlatonType.body, weight: .semibold))
+                        .platonFont(PlatonType.body, weight: .semibold)
                         .foregroundStyle(monthOffset > minOffset ? PlatonColor.accent : PlatonColor.faint)
                         .frame(width: PlatonLayout.iconButtonSize, height: PlatonLayout.iconButtonSize)
                         .background(PlatonColor.surface3)
@@ -2782,13 +2791,13 @@ struct AdherenceCalendarView: View {
                 .disabled(monthOffset <= minOffset)
                 .accessibilityLabel("Previous month")
                 Text(monthTitle)
-                    .font(.system(size: PlatonType.body, weight: .semibold))
+                    .platonFont(PlatonType.body, weight: .semibold)
                     .frame(minWidth: 140)
                 Button {
                     if monthOffset < 0 { monthOffset += 1 }
                 } label: {
                     Image(systemName: "chevron.right")
-                        .font(.system(size: PlatonType.body, weight: .semibold))
+                        .platonFont(PlatonType.body, weight: .semibold)
                         .foregroundStyle(monthOffset < 0 ? PlatonColor.accent : PlatonColor.faint)
                         .frame(width: PlatonLayout.iconButtonSize, height: PlatonLayout.iconButtonSize)
                         .background(PlatonColor.surface3)
@@ -2805,7 +2814,7 @@ struct AdherenceCalendarView: View {
                 // symbols can repeat); caption microtype.
                 ForEach(headers.indices, id: \.self) { index in
                     Text(headers[index])
-                        .font(.system(size: PlatonType.caption, weight: .bold))
+                        .platonFont(PlatonType.caption, weight: .bold)
                         .foregroundStyle(PlatonColor.faint)
                         .frame(maxWidth: .infinity)
                 }
@@ -2826,7 +2835,7 @@ struct AdherenceCalendarView: View {
             .padding(.top, 2)
             if calorieBand == nil {
                 Text("We need at least 3 days of weigh-ins before we can score this.")
-                    .font(.system(size: PlatonType.footnote, weight: .medium))
+                    .platonFont(PlatonType.footnote, weight: .medium)
                     .foregroundStyle(PlatonColor.muted)
             }
             selectedDetail(sums: sums, calorieBand: calorieBand, proteinBand: proteinBand, carbsBand: carbsBand, fatBand: fatBand)
@@ -2841,11 +2850,11 @@ struct AdherenceCalendarView: View {
                 .overlay(Circle().stroke(PlatonColor.glassLine, lineWidth: 0.5))
             if star {
                 Image(systemName: "star.fill")
-                    .font(.system(size: PlatonType.micro, weight: .bold))
+                    .platonFont(PlatonType.micro, weight: .bold)
                     .foregroundStyle(PlatonColor.amber)
             }
             Text(label)
-                .font(.system(size: PlatonType.footnote, weight: .medium))
+                .platonFont(PlatonType.footnote, weight: .medium)
                 .foregroundStyle(textColor)
         }
     }
@@ -2868,7 +2877,7 @@ struct TopFoodsView: View {
                     let isHero = index == 0
                     HStack(spacing: PlatonLayout.gap) {
                         Text("\(index + 1)")
-                            .font(.system(size: isHero ? PlatonType.title2 : PlatonType.body, weight: .bold))
+                            .platonFont(isHero ? PlatonType.title2 : PlatonType.body, weight: .bold)
                             .monospacedDigit()
                             .foregroundStyle(isHero ? PlatonColor.accent : PlatonColor.muted)
                             .frame(width: PlatonLayout.iconButtonSize, height: PlatonLayout.iconButtonSize)
@@ -2876,11 +2885,11 @@ struct TopFoodsView: View {
                             .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusXS, style: .continuous))
                         VStack(alignment: .leading, spacing: 1) {
                             Text(food.name)
-                                .font(.system(size: isHero ? PlatonType.body : PlatonType.sub, weight: .semibold))
+                                .platonFont(isHero ? PlatonType.body : PlatonType.sub, weight: .semibold)
                                 .lineLimit(1)
                             if let brand = food.brand, !brand.isEmpty {
                                 Text(brand)
-                                    .font(.system(size: PlatonType.footnote, weight: .medium))
+                                    .platonFont(PlatonType.footnote, weight: .medium)
                                     .foregroundStyle(PlatonColor.muted)
                                     .lineLimit(1)
                             }
@@ -2888,10 +2897,10 @@ struct TopFoodsView: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                         VStack(alignment: .trailing, spacing: 1) {
                             Text("\(food.logCount) ×")
-                                .font(.system(size: PlatonType.body, weight: .bold))
+                                .platonFont(PlatonType.body, weight: .bold)
                                 .monospacedDigit()
                             Text("\(food.totalCalories.macroWholeNumber) Cal")
-                                .font(.system(size: PlatonType.footnote, weight: .medium))
+                                .platonFont(PlatonType.footnote, weight: .medium)
                                 .foregroundStyle(PlatonColor.muted)
                                 .monospacedDigit()
                         }
@@ -2951,12 +2960,12 @@ struct AnalysisMicroTile: View {
             VStack(alignment: .leading, spacing: 0) {
                 HStack {
                     Text("Micro consumption")
-                        .font(.system(size: PlatonType.body, weight: .bold))
+                        .platonFont(PlatonType.body, weight: .bold)
                         .tracking(PlatonType.trackingSection)
                     Spacer()
                     Button(action: onOpenMicroSettings) {
                         Image(systemName: "gearshape")
-                            .font(.system(size: PlatonType.body))
+                            .platonFont(PlatonType.body)
                             .foregroundStyle(PlatonColor.faint)
                             // Patch 158 (W4-10): 44pt hit target —
                             // the glyph is unchanged (was 36pt).
@@ -2975,7 +2984,7 @@ struct AnalysisMicroTile: View {
                     microRow(micro, averages: averages)
                 }
                 Text("Amounts only, all time. Values show only what was listed for logged foods, averaged over \(microLoggedDaysCount == 1 ? "1 day" : "\(microLoggedDaysCount) days") with logged foods.")
-                    .font(.system(size: PlatonType.footnote, weight: .medium))
+                    .platonFont(PlatonType.footnote, weight: .medium)
                     .foregroundStyle(PlatonColor.muted)
                     .padding(.top, 8)
             }
@@ -3004,16 +3013,16 @@ struct AnalysisMicroTile: View {
         let isFirst = micro == Array(selectedMicros).sorted().first
         return HStack(alignment: .firstTextBaseline, spacing: 11) {
             Text(micro)
-                .font(.system(size: PlatonType.body, weight: .semibold))
+                .platonFont(PlatonType.body, weight: .semibold)
             Spacer()
             if let value {
                 Text("\(value.cleanNumber) \(unit)/day avg")
-                    .font(.system(size: PlatonType.sub, weight: .semibold))
+                    .platonFont(PlatonType.sub, weight: .semibold)
                     .monospacedDigit()
                     .foregroundStyle(PlatonColor.muted)
             } else {
                 Text("not listed")
-                    .font(.system(size: PlatonType.sub, weight: .medium))
+                    .platonFont(PlatonType.sub, weight: .medium)
                     .foregroundStyle(PlatonColor.muted)
             }
         }
@@ -3116,10 +3125,10 @@ struct SessionStatTile: View {
         PlatonCard(density: .flat, flatFill: PlatonColor.surfaceSecondary, verticalPadding: 12, horizontalPadding: 14) {
             VStack(alignment: .leading, spacing: 4) {
                 Text(title)
-                    .font(.system(size: PlatonType.footnote, weight: .semibold))
+                    .platonFont(PlatonType.footnote, weight: .semibold)
                     .foregroundStyle(PlatonColor.muted)
                 Text(value)
-                    .font(.system(size: PlatonType.title2, weight: .bold))
+                    .platonFont(PlatonType.title2, weight: .bold)
                     .monospacedDigit()
                     .lineLimit(1)
                     .minimumScaleFactor(0.7)
@@ -3166,15 +3175,15 @@ struct LastCompletedCardView: View {
                 HStack(alignment: .firstTextBaseline, spacing: 10) {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(session.workoutName)
-                            .font(.system(size: PlatonType.title2, weight: .bold))
+                            .platonFont(PlatonType.title2, weight: .bold)
                         Text(session.date, style: .date)
-                            .font(.system(size: PlatonType.footnote, weight: .medium))
+                            .platonFont(PlatonType.footnote, weight: .medium)
                             .foregroundStyle(PlatonColor.muted)
                     }
                     Spacer()
                     if let changePillText {
                         Text(changePillText)
-                            .font(.system(size: PlatonType.footnote, weight: .bold))
+                            .platonFont(PlatonType.footnote, weight: .bold)
                             .monospacedDigit()
                             .padding(.horizontal, PlatonLayout.compactPadH)
                             .padding(.vertical, 4)
@@ -3184,7 +3193,7 @@ struct LastCompletedCardView: View {
                     }
                 }
                 Text("\(session.exercises.count) exercise\(session.exercises.count == 1 ? "" : "s")")
-                    .font(.system(size: PlatonType.sub, weight: .medium))
+                    .platonFont(PlatonType.sub, weight: .medium)
                     .foregroundStyle(PlatonColor.muted)
                 HStack(spacing: PlatonLayout.gap) {
                     SessionStatTile(
@@ -3220,17 +3229,17 @@ struct HighlightsLineView: View {
         let names = analysisPRsSet(in: session, allSessions: allSessions)
         if names.isEmpty {
             Text("No new PRs")
-                .font(.system(size: PlatonType.sub, weight: .medium))
+                .platonFont(PlatonType.sub, weight: .medium)
                 .foregroundStyle(PlatonColor.muted)
         } else {
             HStack(alignment: .firstTextBaseline, spacing: 6) {
                 Image(systemName: "trophy.fill")
-                    .font(.system(size: PlatonType.sub, weight: .semibold))
+                    .platonFont(PlatonType.sub, weight: .semibold)
                     .foregroundStyle(PlatonColor.amber)
                 // Patch 306: cap at two names + "+n more" —
                 // a big PR day used to wrap into a paragraph.
                 Text("Highlights: \(names.prefix(2).joined(separator: ", "))\(names.count > 2 ? " +\(names.count - 2) more" : "")")
-                    .font(.system(size: PlatonType.sub, weight: .medium))
+                    .platonFont(PlatonType.sub, weight: .medium)
                     .foregroundStyle(PlatonColor.muted)
                     .lineLimit(2)
             }
@@ -3268,9 +3277,9 @@ struct RecentWorkoutsListView: View {
                     HStack(spacing: 5) {
                         Text(showAll ? "Show less" : "See all")
                         Image(systemName: "arrow.right")
-                            .font(.system(size: PlatonType.body, weight: .semibold))
+                            .platonFont(PlatonType.body, weight: .semibold)
                     }
-                    .font(.system(size: PlatonType.sub, weight: .semibold))
+                    .platonFont(PlatonType.sub, weight: .semibold)
                 }
                 .foregroundStyle(PlatonColor.accent)
                 .padding(.vertical, 8)
@@ -3290,9 +3299,9 @@ struct RecentWorkoutRowView: View {
         HStack(spacing: PlatonLayout.gap) {
             VStack(alignment: .leading, spacing: 1) {
                 Text(session.workoutName)
-                    .font(.system(size: PlatonType.body, weight: .semibold))
+                    .platonFont(PlatonType.body, weight: .semibold)
                 Text(session.date, style: .date)
-                    .font(.system(size: PlatonType.footnote, weight: .medium))
+                    .platonFont(PlatonType.footnote, weight: .medium)
                     .monospacedDigit()
                     .foregroundStyle(PlatonColor.muted)
             }
@@ -3300,10 +3309,10 @@ struct RecentWorkoutRowView: View {
             if prCount > 0 {
                 HStack(spacing: 4) {
                     Image(systemName: "trophy.fill")
-                        .font(.system(size: PlatonType.sub, weight: .semibold))
+                        .platonFont(PlatonType.sub, weight: .semibold)
                         .foregroundStyle(PlatonColor.amber)
                     Text("\(prCount)")
-                        .font(.system(size: PlatonType.sub, weight: .bold))
+                        .platonFont(PlatonType.sub, weight: .bold)
                         .monospacedDigit()
                 }
             }
@@ -3560,20 +3569,23 @@ struct ExerciseProgressSectionView: View {
                     if let selected {
                         ExerciseThumbnailView(exerciseId: selected.exerciseId, size: 42)
                         Text(selected.name)
-                            .font(.system(size: PlatonType.body, weight: .semibold))
+                            .platonFont(PlatonType.body, weight: .semibold)
                             .frame(maxWidth: .infinity, alignment: .leading)
                     } else {
                         Text("No logged exercises yet")
-                            .font(.system(size: PlatonType.body, weight: .semibold))
+                            .platonFont(PlatonType.body, weight: .semibold)
                             .foregroundStyle(PlatonColor.muted)
                             .frame(maxWidth: .infinity, alignment: .leading)
                     }
                     Image(systemName: pickerExpanded ? "chevron.up" : "chevron.down")
-                        .font(.system(size: PlatonLayout.glyphChevron, weight: .semibold))
+                        .platonFont(PlatonLayout.glyphChevron, weight: .semibold, maxScale: 1.3)
                         .foregroundStyle(PlatonColor.muted)
                 }
                 .padding(.horizontal, PlatonLayout.margin)
-                .frame(height: 52)
+                // Patch 560: floor, not fixed — a wrapped
+                // exercise name at large text sizes grows
+                // the row instead of clipping.
+                .frame(minHeight: 52)
                 .background(PlatonColor.surface)
                 .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusMD, style: .continuous))
             }
@@ -3584,7 +3596,7 @@ struct ExerciseProgressSectionView: View {
                 PlatonSearchField(placeholder: "Search exercises", text: $pickerQuery)
                 if filtered.isEmpty {
                     Text("No exercises match.")
-                        .font(.system(size: PlatonType.sub, weight: .medium))
+                        .platonFont(PlatonType.sub, weight: .medium)
                         .foregroundStyle(PlatonColor.muted)
                 } else {
                     ForEach(filtered, id: \.exerciseId) { exercise in
@@ -3596,15 +3608,15 @@ struct ExerciseProgressSectionView: View {
                                 ExerciseThumbnailView(exerciseId: exercise.exerciseId, size: 42)
                                 VStack(alignment: .leading, spacing: 1) {
                                     Text(exercise.name)
-                                        .font(.system(size: PlatonType.body, weight: .semibold))
+                                        .platonFont(PlatonType.body, weight: .semibold)
                                         .frame(maxWidth: .infinity, alignment: .leading)
                                     Text(exercise.latestDate, style: .date)
-                                        .font(.system(size: PlatonType.footnote, weight: .medium))
+                                        .platonFont(PlatonType.footnote, weight: .medium)
                                         .foregroundStyle(PlatonColor.muted)
                                 }
                                 if exercise.exerciseId == selected?.exerciseId {
                                     Image(systemName: "checkmark")
-                                        .font(.system(size: PlatonType.sub, weight: .bold))
+                                        .platonFont(PlatonType.sub, weight: .bold)
                                         .foregroundStyle(PlatonColor.accent)
                                 }
                             }
@@ -3721,7 +3733,7 @@ struct ExerciseProgressSectionView: View {
                                 .foregroundStyle(PlatonColor.amber)
                                 .annotation(position: .top, alignment: .center) {
                                     Image(systemName: "trophy.fill")
-                                        .font(.system(size: PlatonType.sub, weight: .bold))
+                                        .platonFont(PlatonType.sub, weight: .bold)
                                         .foregroundStyle(PlatonColor.amber)
                                 }
                             }
@@ -3782,10 +3794,10 @@ struct ExerciseProgressSectionView: View {
                     if !markers.isEmpty {
                         HStack(spacing: 6) {
                             Image(systemName: "trophy.fill")
-                                .font(.system(size: PlatonType.caption, weight: .bold))
+                                .platonFont(PlatonType.caption, weight: .bold)
                                 .foregroundStyle(PlatonColor.amber)
                             Text("PR session")
-                                .font(.system(size: PlatonType.footnote, weight: .semibold))
+                                .platonFont(PlatonType.footnote, weight: .semibold)
                                 .foregroundStyle(PlatonColor.muted)
                         }
                     }
@@ -3795,7 +3807,7 @@ struct ExerciseProgressSectionView: View {
                                 .fill(PlatonColor.muted.opacity(0.25))
                                 .frame(width: 18, height: 10)
                             Text("Deload week")
-                                .font(.system(size: PlatonType.footnote, weight: .semibold))
+                                .platonFont(PlatonType.footnote, weight: .semibold)
                                 .foregroundStyle(PlatonColor.muted)
                         }
                     }
@@ -4050,16 +4062,16 @@ struct MuscleFigureBlockView: View {
                 // chevron glyphs are unchanged (was 30pt).
                 Button { weekOffset = min(1, weekOffset + 1) } label: {
                     Image(systemName: "chevron.left")
-                        .font(.system(size: PlatonType.body, weight: .semibold))
+                        .platonFont(PlatonType.body, weight: .semibold)
                         .foregroundStyle(PlatonColor.muted)
                         .frame(minWidth: 44, minHeight: 44)
                 }
                 .buttonStyle(PlatonPressOpacityStyle())
                 Text(weekOffset == 0 ? "This week" : "Last week")
-                    .font(.system(size: PlatonType.body, weight: .semibold))
+                    .platonFont(PlatonType.body, weight: .semibold)
                 Button { weekOffset = max(0, weekOffset - 1) } label: {
                     Image(systemName: "chevron.right")
-                        .font(.system(size: PlatonType.body, weight: .semibold))
+                        .platonFont(PlatonType.body, weight: .semibold)
                         .foregroundStyle(PlatonColor.muted)
                         .frame(minWidth: 44, minHeight: 44)
                 }
@@ -4068,10 +4080,13 @@ struct MuscleFigureBlockView: View {
             .frame(maxWidth: .infinity)
             .padding(.bottom, 4)
             HStack(spacing: PlatonLayout.gapRow) {
-                (Text("\(blockCoverage.pct)%")
-                    .font(.system(size: PlatonType.sub, weight: .bold))
-                    + Text(" complete")
-                        .font(.system(size: PlatonType.sub, weight: .semibold)))
+                // Patch 560: baseline HStack.
+                HStack(alignment: .firstTextBaseline, spacing: 0) {
+                    Text("\(blockCoverage.pct)%")
+                        .platonFont(PlatonType.sub, weight: .bold)
+                    Text(" complete")
+                        .platonFont(PlatonType.sub, weight: .semibold)
+                }
                     .padding(.horizontal, PlatonLayout.margin)
                     .padding(.vertical, 7)
                     .background(PlatonColor.linkSoft)
@@ -4083,7 +4098,7 @@ struct MuscleFigureBlockView: View {
             }
             .padding(.top, PlatonLayout.gap)
             Text("Weighted sets — primary muscle counts 1, secondary counts ½.")
-                .font(.system(size: PlatonType.footnote, weight: .medium))
+                .platonFont(PlatonType.footnote, weight: .medium)
                 .foregroundStyle(PlatonColor.muted)
                 .padding(.top, PlatonLayout.gapRow)
             // Patch 458 (mockup C, Michael's pick Dec 22,
@@ -4148,12 +4163,12 @@ struct MuscleFigureBlockView: View {
                     .frame(maxWidth: .infinity)
                     HStack(spacing: 6) {
                         Text(showBackFigure ? "BACK" : "FRONT")
-                            .font(.system(size: PlatonType.micro, weight: .bold))
+                            .platonFont(PlatonType.micro, weight: .bold)
                             .tracking(PlatonType.trackingEyebrow)
                             .foregroundStyle(PlatonColor.muted)
                         Button { showBackFigure.toggle() } label: {
                             Image(systemName: "arrow.left.arrow.right")
-                                .font(.system(size: PlatonType.footnote, weight: .semibold))
+                                .platonFont(PlatonType.footnote, weight: .semibold)
                                 .foregroundStyle(PlatonColor.accent)
                                 .frame(width: 26, height: 26)
                                 .background(PlatonColor.surfaceSecondary)
@@ -4224,6 +4239,9 @@ private struct CoverageHeatSpot {
 private struct MuscleCoverageRowView: View {
     var name: String
     var count: Double
+    /// Patch 560: wrap at accessibility sizes (see
+    /// `AnalysisSectionDisclosure`).
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     private var targetMet: Bool { count >= 10 }
 
@@ -4231,17 +4249,17 @@ private struct MuscleCoverageRowView: View {
         VStack(alignment: .leading, spacing: 5) {
             HStack(spacing: 6) {
                 Text(name)
-                    .font(.system(size: PlatonType.body, weight: .semibold))
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.85)
+                    .platonFont(PlatonType.body, weight: .semibold)
+                    .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
+                    .minimumScaleFactor(dynamicTypeSize.isAccessibilitySize ? 1 : 0.85)
                 Spacer(minLength: 0)
                 if targetMet {
                     Image(systemName: "checkmark.circle.fill")
-                        .font(.system(size: PlatonType.sub, weight: .semibold))
+                        .platonFont(PlatonType.sub, weight: .semibold)
                         .foregroundStyle(PlatonColor.volt)
                 }
                 Text(targetMet ? "\(count.cleanNumber) sets" : "\(count.cleanNumber) / 10")
-                    .font(.system(size: PlatonType.sub, weight: .bold))
+                    .platonFont(PlatonType.sub, weight: .bold)
                     .monospacedDigit()
                     .foregroundStyle(targetMet ? PlatonColor.volt : PlatonColor.muted)
                     .lineLimit(1)
@@ -4450,14 +4468,14 @@ struct ExerciseHistoryView: View {
                                 HStack(alignment: .firstTextBaseline, spacing: 10) {
                                     VStack(alignment: .leading, spacing: 2) {
                                         Text(session.workoutName)
-                                            .font(.system(size: PlatonType.body, weight: .semibold))
+                                            .platonFont(PlatonType.body, weight: .semibold)
                                         Text(session.date, style: .date)
-                                            .font(.system(size: PlatonType.footnote, weight: .medium))
+                                            .platonFont(PlatonType.footnote, weight: .medium)
                                             .foregroundStyle(PlatonColor.muted)
                                     }
                                     Spacer()
                                     Text(volumeText(volume))
-                                        .font(.system(size: PlatonType.sub, weight: .semibold))
+                                        .platonFont(PlatonType.sub, weight: .semibold)
                                         .monospacedDigit()
                                         .foregroundStyle(PlatonColor.muted)
                                 }
@@ -4466,17 +4484,17 @@ struct ExerciseHistoryView: View {
                                         // Patch 206 (F157): set weight in
                                         // the preference unit, labelled.
                                         Text("\((isMetric ? lbsToKg(set.weight) : set.weight).cleanNumber) \(isMetric ? "kg" : "lbs") × \(set.reps)")
-                                            .font(.system(size: PlatonType.sub, weight: .semibold))
+                                            .platonFont(PlatonType.sub, weight: .semibold)
                                             .monospacedDigit()
                                         if set.type != .working {
                                             Text(set.type.rawValue)
-                                                .font(.system(size: PlatonType.footnote, weight: .medium))
+                                                .platonFont(PlatonType.footnote, weight: .medium)
                                                 .foregroundStyle(PlatonColor.muted)
                                         }
                                         Spacer()
                                         if !set.isComplete {
                                             Text("not completed")
-                                                .font(.system(size: PlatonType.footnote, weight: .medium))
+                                                .platonFont(PlatonType.footnote, weight: .medium)
                                                 .foregroundStyle(PlatonColor.muted)
                                         }
                                     }

@@ -828,7 +828,7 @@ struct WorkoutPreviewView: View {
                 PlatonPopDialog(title: "Exercise not in library", onClose: { showMissingEntry = false }) {
                     VStack(alignment: .leading, spacing: 0) {
                         Text("This exercise is no longer in your library, so its form guide can't open. The recorded workout is untouched.")
-                            .font(.system(size: PlatonType.body))
+                            .platonFont(PlatonType.body)
                             .lineSpacing(16 * 0.55)
                             .padding(.top, 8)
                         Button("OK") { showMissingEntry = false }
@@ -847,7 +847,7 @@ struct WorkoutPreviewView: View {
                 PlatonPopDialog(title: "Remove this exercise?", onClose: { removePlanIndex = nil }) {
                     VStack(alignment: .leading, spacing: 0) {
                         Text("The exercise and all its sets will be removed from your plan for this workout going forward. A finished workout you already recorded stays in your history.")
-                            .font(.system(size: PlatonType.body))
+                            .platonFont(PlatonType.body)
                             .lineSpacing(16 * 0.55)
                             .padding(.top, 8)
                         Button("Remove") {
@@ -857,7 +857,7 @@ struct WorkoutPreviewView: View {
                         .platonDanger()
                         .padding(.top, 11)
                         Button("Cancel") { removePlanIndex = nil }
-                            .font(.system(size: PlatonType.sub, weight: .semibold))
+                            .platonFont(PlatonType.sub, weight: .semibold)
                             .foregroundStyle(PlatonColor.text)
                             .padding(PlatonLayout.dialogButtonPad)
                             .frame(maxWidth: .infinity, minHeight: 44)
@@ -869,7 +869,7 @@ struct WorkoutPreviewView: View {
                 PlatonPopDialog(title: "Remove this exercise?", onClose: { removeSessionIndex = nil }) {
                     VStack(alignment: .leading, spacing: 0) {
                         Text("The recorded exercise and all its sets will be removed from this finished workout.")
-                            .font(.system(size: PlatonType.body))
+                            .platonFont(PlatonType.body)
                             .lineSpacing(16 * 0.55)
                             .padding(.top, 8)
                         Button("Remove") {
@@ -882,7 +882,7 @@ struct WorkoutPreviewView: View {
                         .platonDanger()
                         .padding(.top, 11)
                         Button("Cancel") { removeSessionIndex = nil }
-                            .font(.system(size: PlatonType.sub, weight: .semibold))
+                            .platonFont(PlatonType.sub, weight: .semibold)
                             .foregroundStyle(PlatonColor.text)
                             .padding(PlatonLayout.dialogButtonPad)
                             .frame(maxWidth: .infinity, minHeight: 44)
@@ -925,7 +925,7 @@ struct WorkoutPreviewView: View {
         HStack(alignment: .top, spacing: 10) {
             Button(action: { dismiss() }) {
                 Image(systemName: "arrow.left")
-                    .font(.system(size: PlatonLayout.glyphIconButton, weight: .semibold))
+                    .platonFont(PlatonLayout.glyphIconButton, weight: .semibold, maxScale: 1.3)
                     .foregroundStyle(PlatonColor.muted)
                     .frame(width: PlatonLayout.iconButtonSize, height: PlatonLayout.iconButtonSize)
                     .background(PlatonColor.surfaceSecondary)
@@ -936,11 +936,11 @@ struct WorkoutPreviewView: View {
             .accessibilityLabel("Back to schedule")
             VStack(alignment: .leading, spacing: 2) {
                 Text(eyebrowText)
-                    .font(.system(size: PlatonType.sub, weight: .medium))
+                    .platonFont(PlatonType.sub, weight: .medium)
                     .foregroundStyle(PlatonColor.muted)
                 HStack(alignment: .center, spacing: 6) {
                     Text(displayName)
-                        .font(.system(size: PlatonType.title, weight: .bold))
+                        .platonFont(PlatonType.title, weight: .bold)
                         .tracking(PlatonType.trackingPageTitle)
                         .foregroundStyle(PlatonColor.text)
                     // Edit pencil: screenshot-only chrome (no
@@ -948,7 +948,7 @@ struct WorkoutPreviewView: View {
                     // destination as the day editor.
                     Button(action: onEdit) {
                         Image(systemName: "pencil")
-                            .font(.system(size: PlatonLayout.glyphChevron, weight: .medium))
+                            .platonFont(PlatonLayout.glyphChevron, weight: .medium, maxScale: 1.3)
                             .foregroundStyle(PlatonColor.faint)
                             .frame(width: PlatonLayout.hitTarget, height: PlatonLayout.hitTarget)
                             .contentShape(Rectangle())
@@ -961,7 +961,7 @@ struct WorkoutPreviewView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             Button(action: onOpenLibrary) {
                 Image(systemName: "bolt.fill")
-                    .font(.system(size: PlatonLayout.tileStandardGlyph))
+                    .platonFont(PlatonLayout.tileStandardGlyph, maxScale: 1.3)
                     .foregroundStyle(PlatonColor.accent)
                     .frame(width: PlatonLayout.tileStandard, height: PlatonLayout.tileStandard)
                     .background(PlatonColor.linkSoft)
@@ -989,13 +989,13 @@ struct WorkoutPreviewView: View {
     private var countRow: some View {
         HStack(spacing: 10) {
             Text(countText)
-                .font(.system(size: PlatonType.title3, weight: .bold))
+                .platonFont(PlatonType.title3, weight: .bold)
                 .tracking(PlatonType.trackingCardTitle)
                 .foregroundStyle(PlatonColor.text)
             Spacer()
             Button { showDayPicker = true } label: {
                 Image(systemName: "plus")
-                    .font(.system(size: PlatonLayout.glyphIconButton, weight: .semibold))
+                    .platonFont(PlatonLayout.glyphIconButton, weight: .semibold, maxScale: 1.3)
                     .foregroundStyle(PlatonColor.text)
                     .frame(width: 34, height: 34)
                     .frame(width: PlatonLayout.hitTarget, height: PlatonLayout.hitTarget)
@@ -1088,16 +1088,16 @@ struct WorkoutPreviewView: View {
                         if isSupersetFirst {
                             HStack(spacing: 3) {
                                 Text("\(groupSets) \(groupSets == 1 ? "SET" : "SETS") • SUPERSET")
-                                    .font(.system(size: PlatonType.sub, weight: .semibold))
+                                    .platonFont(PlatonType.sub, weight: .semibold)
                                     .tracking(PlatonType.trackingCaption)
                                     .foregroundStyle(PlatonColor.accent)
                                 Image(systemName: "bolt.fill")
-                                    .font(.system(size: PlatonType.caption, weight: .semibold))
+                                    .platonFont(PlatonType.caption, weight: .semibold)
                                     .foregroundStyle(PlatonColor.accent)
                             }
                         }
                         Text(row.name)
-                            .font(.system(size: PlatonType.body, weight: .semibold))
+                            .platonFont(PlatonType.body, weight: .semibold)
                             .tracking(PlatonType.trackingRow)
                             .foregroundStyle(PlatonColor.text)
                             // Patch 295: long names wrap to
@@ -1111,7 +1111,7 @@ struct WorkoutPreviewView: View {
                         // indistinguishable from recorded.
                         if hasRecordedExercises {
                             Text(row.sessionIndex == nil ? "Plan only — not recorded" : "Recorded")
-                                .font(.system(size: PlatonType.caption, weight: .semibold))
+                                .platonFont(PlatonType.caption, weight: .semibold)
                                 .foregroundStyle(PlatonColor.muted)
                         }
                     }
@@ -1250,7 +1250,7 @@ struct WorkoutPreviewView: View {
         PlatonMenuCard {
             // Patch 280 (W2): scope disclosed in the menu.
             Text(hasRecordedExercises ? "Edits your plan for next time" : "Edits this workout's plan")
-                .font(.system(size: PlatonType.caption, weight: .semibold))
+                .platonFont(PlatonType.caption, weight: .semibold)
                 .foregroundStyle(PlatonColor.muted)
                 .padding(.horizontal, PlatonLayout.cardPadH)
                 .padding(.vertical, PlatonLayout.gapRow)
@@ -1292,7 +1292,7 @@ struct WorkoutPreviewView: View {
     private func previewSessionMenuCard(sessionIndex: Int) -> some View {
         PlatonMenuCard {
             Text("Edits this recorded workout")
-                .font(.system(size: PlatonType.caption, weight: .semibold))
+                .platonFont(PlatonType.caption, weight: .semibold)
                 .foregroundStyle(PlatonColor.muted)
                 .padding(.horizontal, PlatonLayout.cardPadH)
                 .padding(.vertical, PlatonLayout.gapRow)
@@ -1323,30 +1323,34 @@ struct WorkoutPreviewView: View {
 
     }
 
-    /// `.exs` subline, the editor's `Text`-concatenation form:
-    /// the sets run semibold in the text color, the rep range
-    /// medium muted. A single rep value prints without a
-    /// range dash.
-    private func sublineText(for row: PreviewRow, hideSets: Bool) -> Text {
+    /// `.exs` subline: the sets run semibold in the text
+    /// color, the rep range medium muted. A single rep
+    /// value prints without a range dash. Patch 560: a
+    /// baseline HStack, not `Text` concatenation, so each
+    /// run carries its own scaled font.
+    @ViewBuilder
+    private func sublineText(for row: PreviewRow, hideSets: Bool) -> some View {
         let repsPart: String? = {
             guard let lower = row.repLower, let upper = row.repUpper else { return nil }
             if lower == upper { return "\(lower) \(lower == 1 ? "rep" : "reps")" }
             return "\(lower)–\(upper) reps"
         }()
         if hideSets {
-            return Text(repsPart ?? "")
-                .font(.system(size: PlatonType.sub, weight: .medium))
+            Text(repsPart ?? "")
+                .platonFont(PlatonType.sub, weight: .medium)
                 .foregroundStyle(PlatonColor.muted)
+        } else {
+            HStack(alignment: .firstTextBaseline, spacing: 0) {
+                Text("\(row.sets) \(row.sets == 1 ? "set" : "sets")")
+                    .platonFont(PlatonType.sub, weight: .semibold)
+                    .foregroundStyle(PlatonColor.text)
+                if let repsPart {
+                    Text(" · \(repsPart)")
+                        .platonFont(PlatonType.sub, weight: .medium)
+                        .foregroundStyle(PlatonColor.muted)
+                }
+            }
         }
-        var text = Text("\(row.sets) \(row.sets == 1 ? "set" : "sets")")
-            .font(.system(size: PlatonType.sub, weight: .semibold))
-            .foregroundStyle(PlatonColor.text)
-        if let repsPart {
-            text = text + Text(" · \(repsPart)")
-                .font(.system(size: PlatonType.sub, weight: .medium))
-                .foregroundStyle(PlatonColor.muted)
-        }
-        return text
     }
 
     /// Patch 206 (F224): the shared kebab glyph (was drawn
@@ -1411,12 +1415,12 @@ struct WorkoutPreviewView: View {
         PlatonSheetScaffold(title: "Warmup", onDismiss: { showWarmup = false }, cancelLabel: nil) {
             VStack(alignment: .leading, spacing: 0) {
                 Text("Before \(displayName)")
-                    .font(.system(size: PlatonType.title2, weight: .bold))
+                    .platonFont(PlatonType.title2, weight: .bold)
                     .tracking(PlatonType.trackingValue)
                     .foregroundStyle(PlatonColor.text)
                     .padding(.top, 15)
                 Text(warmupPlan.subtitle)
-                    .font(.system(size: PlatonType.body, weight: .medium))
+                    .platonFont(PlatonType.body, weight: .medium)
                     .foregroundStyle(PlatonColor.muted)
                     .padding(.top, 4)
                 VStack(spacing: 0) {
@@ -1426,11 +1430,11 @@ struct WorkoutPreviewView: View {
                         }
                         HStack(spacing: 11) {
                             Text(row.0)
-                                .font(.system(size: PlatonType.body, weight: .medium))
+                                .platonFont(PlatonType.body, weight: .medium)
                                 .foregroundStyle(PlatonColor.muted)
                             Spacer()
                             Text(row.1)
-                                .font(.system(size: PlatonType.body, weight: .semibold))
+                                .platonFont(PlatonType.body, weight: .semibold)
                                 .foregroundStyle(PlatonColor.text)
                                 .monospacedDigit()
                                 .lineLimit(1)
@@ -1550,19 +1554,19 @@ private struct EditPlanSetsSheet: View {
                         .frame(width: 55, height: 55)
                         VStack(alignment: .leading, spacing: 2) {
                             Text(exerciseName)
-                                .font(.system(size: PlatonType.body, weight: .semibold))
+                                .platonFont(PlatonType.body, weight: .semibold)
                                 .tracking(PlatonType.trackingRow)
                                 .foregroundStyle(PlatonColor.text)
                             if !meta.isEmpty {
                                 Text(meta)
-                                    .font(.system(size: PlatonType.sub, weight: .medium))
+                                    .platonFont(PlatonType.sub, weight: .medium)
                                     .foregroundStyle(PlatonColor.muted)
                             }
                         }
                         Spacer()
                     }
                     Stepper("Sets: \(sets)", value: $sets, in: 1...8)
-                        .font(.system(size: PlatonType.body, weight: .semibold))
+                        .platonFont(PlatonType.body, weight: .semibold)
                     VStack(spacing: 4) {
                         Stepper("From: \(repLower)", value: Binding(
                             get: { repLower },
@@ -1575,7 +1579,7 @@ private struct EditPlanSetsSheet: View {
                         ), in: 1...30)
                         .frame(maxWidth: .infinity, alignment: .leading)
                     }
-                    .font(.system(size: PlatonType.body, weight: .semibold))
+                    .platonFont(PlatonType.body, weight: .semibold)
                 }
                 }
                 Spacer()
@@ -1672,23 +1676,23 @@ private struct EditSessionSetsSheet: View {
                         .frame(width: 55, height: 55)
                         VStack(alignment: .leading, spacing: 2) {
                             Text(exerciseName)
-                                .font(.system(size: PlatonType.body, weight: .semibold))
+                                .platonFont(PlatonType.body, weight: .semibold)
                                 .tracking(PlatonType.trackingRow)
                                 .foregroundStyle(PlatonColor.text)
                             if !meta.isEmpty {
                                 Text(meta)
-                                    .font(.system(size: PlatonType.sub, weight: .medium))
+                                    .platonFont(PlatonType.sub, weight: .medium)
                                     .foregroundStyle(PlatonColor.muted)
                             }
                         }
                         Spacer()
                     }
                     Stepper("Sets: \(sets)", value: $sets, in: 1...8)
-                        .font(.system(size: PlatonType.body, weight: .semibold))
+                        .platonFont(PlatonType.body, weight: .semibold)
                     Stepper("Reps: \(reps)", value: $reps, in: 1...30)
-                        .font(.system(size: PlatonType.body, weight: .semibold))
+                        .platonFont(PlatonType.body, weight: .semibold)
                     Text("This edits the recorded workout itself, not your plan for next time.")
-                        .font(.system(size: PlatonType.body, weight: .semibold))
+                        .platonFont(PlatonType.body, weight: .semibold)
                         .foregroundStyle(PlatonColor.muted)
                         .lineSpacing(3)
                 }
@@ -1703,7 +1707,7 @@ private struct EditSessionSetsSheet: View {
                 PlatonPopDialog(title: "Change recorded history?", onClose: { showHistoryConfirm = false }) {
                     VStack(alignment: .leading, spacing: 0) {
                         Text(historyConfirmText)
-                            .font(.system(size: PlatonType.body))
+                            .platonFont(PlatonType.body)
                             .lineSpacing(16 * 0.55)
                             .padding(.top, 8)
                         Button("Change history") {
@@ -1713,7 +1717,7 @@ private struct EditSessionSetsSheet: View {
                         .platonDanger()
                         .padding(.top, 11)
                         Button("Cancel") { showHistoryConfirm = false }
-                            .font(.system(size: PlatonType.sub, weight: .semibold))
+                            .platonFont(PlatonType.sub, weight: .semibold)
                             .foregroundStyle(PlatonColor.text)
                             .padding(PlatonLayout.dialogButtonPad)
                             .frame(maxWidth: .infinity, minHeight: 44)
@@ -1784,7 +1788,7 @@ private struct PlanSupersetPickerSheet: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: PlatonLayout.gap) {
                     Text("Group \(sourceName) with another exercise in this workout. They will share one card and one rest timer.")
-                        .font(.system(size: PlatonType.sub, weight: .medium))
+                        .platonFont(PlatonType.sub, weight: .medium)
                         .foregroundStyle(PlatonColor.muted)
                         .lineSpacing(3)
                     if otherIndices.isEmpty {
@@ -1826,10 +1830,10 @@ private struct PlanSupersetPickerSheet: View {
             ExerciseThumbnailView(exerciseId: exercise.exerciseId, size: 55)
             VStack(alignment: .leading, spacing: 0) {
                 Text(entry?.name ?? exercise.exerciseId)
-                    .font(.system(size: PlatonType.body, weight: .semibold))
+                    .platonFont(PlatonType.body, weight: .semibold)
                     .tracking(PlatonType.trackingRow)
                 Text(subline)
-                    .font(.system(size: PlatonType.sub, weight: .medium))
+                    .platonFont(PlatonType.sub, weight: .medium)
                     .monospacedDigit()
                     .foregroundStyle(PlatonColor.muted)
                     .padding(.top, 2)
@@ -1887,7 +1891,7 @@ private struct SessionSupersetPickerSheet: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: PlatonLayout.gap) {
                     Text("Group \(exercises[sourceIndex].exerciseName) with a neighboring exercise in this finished workout. They will share one card. Recorded order never moves.")
-                        .font(.system(size: PlatonType.sub, weight: .medium))
+                        .platonFont(PlatonType.sub, weight: .medium)
                         .foregroundStyle(PlatonColor.muted)
                         .lineSpacing(3)
                     if eligibleIndices.isEmpty {
@@ -1926,10 +1930,10 @@ private struct SessionSupersetPickerSheet: View {
             ExerciseThumbnailView(exerciseId: logged.exerciseId, size: 55)
             VStack(alignment: .leading, spacing: 0) {
                 Text(logged.exerciseName)
-                    .font(.system(size: PlatonType.body, weight: .semibold))
+                    .platonFont(PlatonType.body, weight: .semibold)
                     .tracking(PlatonType.trackingRow)
                 Text(subline)
-                    .font(.system(size: PlatonType.sub, weight: .medium))
+                    .platonFont(PlatonType.sub, weight: .medium)
                     .monospacedDigit()
                     .foregroundStyle(PlatonColor.muted)
                     .padding(.top, 2)

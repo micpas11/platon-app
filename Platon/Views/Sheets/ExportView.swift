@@ -155,7 +155,7 @@ struct ExportView: View {
             HStack(spacing: PlatonLayout.gapRow) {
                 ProgressView()
                 Text(isImporting ? "Importing…" : "Opening Files…")
-                    .font(.system(size: PlatonType.sub, weight: .medium))
+                    .platonFont(PlatonType.sub, weight: .medium)
                     .foregroundStyle(PlatonColor.muted)
             }
             .frame(maxWidth: .infinity)
@@ -167,7 +167,7 @@ struct ExportView: View {
             // bottom of the screen.
             if !isImporting {
                 Button("Cancel") { closeImportHostIfNeeded() }
-                    .font(.system(size: PlatonType.body, weight: .semibold))
+                    .platonFont(PlatonType.body, weight: .semibold)
                     .foregroundStyle(PlatonColor.accent)
                     .frame(maxWidth: .infinity, minHeight: 44)
             }
@@ -196,7 +196,7 @@ struct ExportView: View {
                 // the device, so the session wording would be
                 // wrong here.
                 Text("Export All writes one CSV file with every section, in order — each section keeps its own header row, and sections with no entries export headers only. Custom exercises are included. Progress photo files are not in the CSV — only their filenames and measurements are, so keep the app (or its photo files) if you need the photos themselves. Your data stays on your device; sharing sends the file only where you choose. Tap a row to select it, then share just the selected sections as individual CSV files below — or export everything at once.")
-                    .font(.system(size: PlatonType.sub, weight: .medium))
+                    .platonFont(PlatonType.sub, weight: .medium)
                     .foregroundStyle(PlatonColor.muted)
                     .lineSpacing(3)
 
@@ -207,10 +207,10 @@ struct ExportView: View {
                 if let quarantineNotice {
                     HStack(alignment: .top, spacing: PlatonLayout.gap) {
                         Image(systemName: "exclamationmark.triangle.fill")
-                            .font(.system(size: PlatonType.body, weight: .semibold))
+                            .platonFont(PlatonType.body, weight: .semibold)
                             .foregroundStyle(PlatonColor.amber)
                         Text(quarantineNotice)
-                            .font(.system(size: PlatonType.sub, weight: .medium))
+                            .platonFont(PlatonType.sub, weight: .medium)
                             .foregroundStyle(PlatonColor.text)
                             .multilineTextAlignment(.leading)
                     }
@@ -225,10 +225,10 @@ struct ExportView: View {
                 if photoSets.contains(where: { !$0.photoFilenames.isEmpty }) {
                     HStack(alignment: .top, spacing: PlatonLayout.gap) {
                         Image(systemName: "photo.on.rectangle.angled")
-                            .font(.system(size: PlatonType.body, weight: .semibold))
+                            .platonFont(PlatonType.body, weight: .semibold)
                             .foregroundStyle(PlatonColor.amber)
                         Text("Your progress photos themselves are not included in any CSV export — only their filenames, dates, and tape measurements. Restoring this file on a new phone will not bring the photo files back.")
-                            .font(.system(size: PlatonType.sub, weight: .medium))
+                            .platonFont(PlatonType.sub, weight: .medium)
                             .foregroundStyle(PlatonColor.text)
                             .multilineTextAlignment(.leading)
                     }
@@ -254,7 +254,7 @@ struct ExportView: View {
                     HStack(spacing: PlatonLayout.gapRow) {
                         ProgressView()
                         Text(isExporting ? "Preparing export…" : "Importing…")
-                            .font(.system(size: PlatonType.sub, weight: .medium))
+                            .platonFont(PlatonType.sub, weight: .medium)
                             .foregroundStyle(PlatonColor.muted)
                     }
                     .frame(maxWidth: .infinity)
@@ -289,16 +289,16 @@ struct ExportView: View {
                                             .stroke(selectedFilenames.contains(section.filename) ? PlatonColor.volt : PlatonColor.surface3, lineWidth: 2)
                                     )
                                 Image(systemName: "checkmark")
-                                    .font(.system(size: PlatonType.sub, weight: .semibold))
+                                    .platonFont(PlatonType.sub, weight: .semibold)
                                     .foregroundStyle(selectedFilenames.contains(section.filename) ? PlatonColor.voltInk : .clear)
                             }
                             VStack(alignment: .leading, spacing: 1) {
                                 Text(section.name)
-                                    .font(.system(size: PlatonType.body, weight: .semibold))
+                                    .platonFont(PlatonType.body, weight: .semibold)
                                     .tracking(PlatonType.trackingRow)
                                     .foregroundStyle(PlatonColor.text)
                                 Text(sectionDetail(for: section))
-                                    .font(.system(size: PlatonType.sub, weight: .medium))
+                                    .platonFont(PlatonType.sub, weight: .medium)
                                     .foregroundStyle(PlatonColor.muted)
                             }
                             .frame(maxWidth: .infinity, alignment: .leading)
@@ -322,12 +322,12 @@ struct ExportView: View {
                 } label: {
                     HStack(spacing: PlatonLayout.gap) {
                         Text("Share selected (\(selectedFilenames.count))")
-                            .font(.system(size: PlatonType.body, weight: .bold))
+                            .platonFont(PlatonType.body, weight: .bold)
                             .tracking(PlatonType.trackingRow)
                             .foregroundStyle(PlatonColor.text)
                         Spacer()
                         Image(systemName: "square.and.arrow.up")
-                            .font(.system(size: PlatonLayout.glyphChevron))
+                            .platonFont(PlatonLayout.glyphChevron, maxScale: 1.3)
                             .foregroundStyle(PlatonColor.faint)
                     }
                     .padding(.vertical, PlatonLayout.cardPadV)
@@ -350,7 +350,7 @@ struct ExportView: View {
                 // CSV files exported by Platón are read.
                 PlatonSectionHeader(title: "Import from CSV")
                 Text("Import merges into your existing data: entries for a day you already have update that day, everything else is added, and nothing is deleted. Choose CSV files exported by Platón — individual files are matched by name, and the single merged export file is recognized by its contents, so it imports even if renamed. Unknown files are skipped. Files import as soon as you choose them.")
-                    .font(.system(size: PlatonType.sub, weight: .medium))
+                    .platonFont(PlatonType.sub, weight: .medium)
                     .foregroundStyle(PlatonColor.muted)
                     .lineSpacing(3)
                 Button {
@@ -368,12 +368,12 @@ struct ExportView: View {
                 } label: {
                     HStack(spacing: PlatonLayout.gap) {
                         Text("Choose CSV files")
-                            .font(.system(size: PlatonType.body, weight: .bold))
+                            .platonFont(PlatonType.body, weight: .bold)
                             .tracking(PlatonType.trackingRow)
                             .foregroundStyle(PlatonColor.text)
                         Spacer()
                         Image(systemName: "folder")
-                            .font(.system(size: PlatonLayout.glyphChevron))
+                            .platonFont(PlatonLayout.glyphChevron, maxScale: 1.3)
                             .foregroundStyle(PlatonColor.faint)
                     }
                     .padding(.vertical, PlatonLayout.cardPadV)
@@ -447,7 +447,7 @@ struct ExportView: View {
             PlatonPopDialog(title: "Export failed", onClose: { showExportError = false }) {
                 VStack(alignment: .leading, spacing: 0) {
                     Text("No files could be written. Nothing was shared — try again.")
-                        .font(.system(size: PlatonType.body))
+                        .platonFont(PlatonType.body)
                         .lineSpacing(PlatonType.body * 0.55)
                         .padding(.top, 8)
                     Button("OK") { showExportError = false }
@@ -460,7 +460,7 @@ struct ExportView: View {
                 VStack(alignment: .leading, spacing: 0) {
                     ScrollView {
                         Text(importSummaryText)
-                            .font(.system(size: PlatonType.body))
+                            .platonFont(PlatonType.body)
                             .lineSpacing(PlatonType.body * 0.55)
                             .frame(maxWidth: .infinity, alignment: .leading)
                     }
@@ -476,7 +476,7 @@ struct ExportView: View {
                 VStack(alignment: .leading, spacing: 0) {
                     ScrollView {
                         Text(importErrorText)
-                            .font(.system(size: PlatonType.body))
+                            .platonFont(PlatonType.body)
                             .lineSpacing(PlatonType.body * 0.55)
                             .frame(maxWidth: .infinity, alignment: .leading)
                     }

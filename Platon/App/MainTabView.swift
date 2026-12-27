@@ -833,19 +833,19 @@ private struct ReturnToWorkoutBar: View {
             Button(action: onReturn) {
                 HStack(spacing: 8) {
                     Image(systemName: "play.fill")
-                        .font(.system(size: PlatonType.sub, weight: .semibold))
+                        .platonFont(PlatonType.sub, weight: .semibold)
                     Text("Return to workout")
-                        .font(.system(size: PlatonType.sub, weight: .bold))
+                        .platonFont(PlatonType.sub, weight: .bold)
                         .lineLimit(1)
                     TimelineView(.periodic(from: Date(), by: 1.0)) { context in
                         Text(elapsedText(now: context.date))
                             .monospacedDigit()
                     }
-                    .font(.system(size: PlatonType.caption, weight: .semibold))
+                    .platonFont(PlatonType.caption, weight: .semibold)
                     .opacity(0.85)
                     if info.totalExercises > 0 {
                         Text("\(info.doneExercises)/\(info.totalExercises)")
-                            .font(.system(size: PlatonType.caption, weight: .semibold))
+                            .platonFont(PlatonType.caption, weight: .semibold)
                             .opacity(0.85)
                     }
                 }
@@ -856,7 +856,7 @@ private struct ReturnToWorkoutBar: View {
             .accessibilityLabel("Return to \(info.workoutName), \(info.doneExercises) of \(info.totalExercises) exercise\(info.totalExercises == 1 ? "" : "s") done")
             Button(action: onDiscard) {
                 Image(systemName: "trash")
-                    .font(.system(size: PlatonType.sub, weight: .semibold))
+                    .platonFont(PlatonType.sub, weight: .semibold)
                     .frame(width: PlatonLayout.hitTarget, height: PlatonLayout.hitTarget)
                     .contentShape(Rectangle())
             }
@@ -1022,7 +1022,10 @@ private struct PlatonFloatingTabBar: View {
                     // `trackingCaption` — was micro (10), the
                     // smallest text in the app, below the chip
                     // size.
-                    .font(.system(size: PlatonType.caption, weight: .semibold))
+                    // Patch 560: tighter cap than body text —
+                    // the floating bar must not grow over
+                    // the content clearance below it.
+                    .platonFont(PlatonType.caption, weight: .semibold, maxScale: 1.4)
                     .tracking(PlatonType.trackingCaption)
                     .lineLimit(1)
                     // Large-text safety net only: at the default

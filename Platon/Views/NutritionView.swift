@@ -548,7 +548,7 @@ struct NutritionView: View {
             PlatonPopDialog(title: "Couldn't save", onClose: { showSaveFailedAlert = false }) {
                 VStack(alignment: .leading, spacing: 0) {
                     Text("That didn't save, so nothing changed. Tap again to retry.")
-                        .font(.system(size: PlatonType.body))
+                        .platonFont(PlatonType.body)
                         .lineSpacing(16 * 0.55)
                         .padding(.top, 8)
                     Button("OK") { showSaveFailedAlert = false }
@@ -565,18 +565,18 @@ struct NutritionView: View {
                     Text(bulkAction == .move
                         ? "Move \(selectedEntryIDs.count) selected \(selectedEntryIDs.count == 1 ? "food" : "foods") to another meal."
                         : "Add copies of \(selectedEntryIDs.count) selected \(selectedEntryIDs.count == 1 ? "food" : "foods") — same portions — to another meal.")
-                        .font(.system(size: PlatonType.sub, weight: .medium))
+                        .platonFont(PlatonType.sub, weight: .medium)
                         .foregroundStyle(PlatonColor.muted)
                     VStack(spacing: PlatonLayout.gapRow) {
                         ForEach(bulkTargetMeals, id: \.self) { meal in
                             Button { performBulkMealAction(bulkAction, to: meal) } label: {
                                 HStack {
                                     Text(meal.label)
-                                        .font(.system(size: PlatonType.body, weight: .semibold))
+                                        .platonFont(PlatonType.body, weight: .semibold)
                                         .foregroundStyle(PlatonColor.text)
                                     Spacer()
                                     Image(systemName: "chevron.right")
-                                        .font(.system(size: PlatonLayout.glyphChevron, weight: .semibold))
+                                        .platonFont(PlatonLayout.glyphChevron, weight: .semibold, maxScale: 1.3)
                                         .foregroundStyle(PlatonColor.muted)
                                 }
                                 .padding(.horizontal, PlatonLayout.cardPadH)
@@ -596,27 +596,27 @@ struct NutritionView: View {
                 VStack(alignment: .leading, spacing: PlatonLayout.gap) {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(entry.foodName)
-                            .font(.system(size: PlatonType.body, weight: .semibold))
+                            .platonFont(PlatonType.body, weight: .semibold)
                             .foregroundStyle(PlatonColor.text)
                         if let brand = entry.brand, !brand.isEmpty {
                             Text(brand)
-                                .font(.system(size: PlatonType.sub, weight: .medium))
+                                .platonFont(PlatonType.sub, weight: .medium)
                                 .foregroundStyle(PlatonColor.muted)
                         }
                     }
                     Text("Add a copy of this food — same portion — to another meal.")
-                        .font(.system(size: PlatonType.sub, weight: .medium))
+                        .platonFont(PlatonType.sub, weight: .medium)
                         .foregroundStyle(PlatonColor.muted)
                     VStack(spacing: PlatonLayout.gapRow) {
                         ForEach(copyTargetMeals, id: \.self) { meal in
                             Button { copyEntryToMeal(meal) } label: {
                                 HStack {
                                     Text(meal.label)
-                                        .font(.system(size: PlatonType.body, weight: .semibold))
+                                        .platonFont(PlatonType.body, weight: .semibold)
                                         .foregroundStyle(PlatonColor.text)
                                     Spacer()
                                     Image(systemName: "chevron.right")
-                                        .font(.system(size: PlatonLayout.glyphChevron, weight: .semibold))
+                                        .platonFont(PlatonLayout.glyphChevron, weight: .semibold, maxScale: 1.3)
                                         .foregroundStyle(PlatonColor.muted)
                                 }
                                 .padding(.horizontal, PlatonLayout.cardPadH)
@@ -873,7 +873,7 @@ struct NutritionView: View {
                 HStack(alignment: .lastTextBaseline, spacing: 4) {
                     if showConsumed {
                         Text(snap.calories.macroWholeNumber)
-                            .font(.system(size: PlatonType.hero, weight: .bold))
+                            .platonFont(PlatonType.hero, weight: .bold)
                             .tracking(PlatonType.trackingHero)
                             .monospacedDigit()
                             // Patch 100 Delta 3 (beauty #2):
@@ -891,14 +891,14 @@ struct NutritionView: View {
                            let high = snap.heroCalorieTop,
                            low > 0, low.isFinite {
                             Text("/ \(low.macroWholeNumber)–\(high.macroWholeNumber) Cal")
-                                .font(.system(size: PlatonType.sub, weight: .semibold))
+                                .platonFont(PlatonType.sub, weight: .semibold)
                                 .foregroundStyle(PlatonColor.muted)
                                 .lineLimit(1)
                                 .minimumScaleFactor(0.8)
                                 .accessibilityLabel("Target range \(low.macroWholeNumber) to \(high.macroWholeNumber) kilocalories")
                         } else {
                             Text("Cal")
-                                .font(.system(size: PlatonType.sub, weight: .semibold))
+                                .platonFont(PlatonType.sub, weight: .semibold)
                                 .foregroundStyle(PlatonColor.muted)
                         }
                     } else if let top = snap.heroCalorieTop {
@@ -911,7 +911,7 @@ struct NutritionView: View {
                         // badge; this headline is the one place
                         // the over/remaining amount reads.
                         Text((snap.isOverRange ? snap.calories - top : top - snap.calories).macroWholeNumber)
-                            .font(.system(size: PlatonType.hero, weight: .bold))
+                            .platonFont(PlatonType.hero, weight: .bold)
                             .tracking(PlatonType.trackingHero)
                             .monospacedDigit()
                             .foregroundStyle(snap.isOverRange ? PlatonColor.amber : PlatonColor.text)
@@ -930,7 +930,7 @@ struct NutritionView: View {
                         // range" in the same muted sub size,
                         // the number itself staying amber.
                         Text(snap.isOverRange ? "Cal over range" : "Cal left in range")
-                            .font(.system(size: PlatonType.sub, weight: .semibold))
+                            .platonFont(PlatonType.sub, weight: .semibold)
                             .foregroundStyle(PlatonColor.muted)
                             .lineLimit(1)
                             .minimumScaleFactor(0.8)
@@ -939,7 +939,7 @@ struct NutritionView: View {
                         // honest about it instead of showing
                         // remaining/over text against it.
                         Text("Calorie target unavailable — check your targets.")
-                            .font(.system(size: PlatonType.sub, weight: .medium))
+                            .platonFont(PlatonType.sub, weight: .medium)
                             .foregroundStyle(PlatonColor.muted)
                     } else if profile == nil {
                         // No profile, Remaining mode: the reference
@@ -949,7 +949,7 @@ struct NutritionView: View {
                         // below the macro columns instead (see below),
                         // so it is never shown twice.
                         Text("Set up your profile (Settings → Profile) to get calorie and macro targets for the day.")
-                            .font(.system(size: PlatonType.sub, weight: .medium))
+                            .platonFont(PlatonType.sub, weight: .medium)
                             .foregroundStyle(PlatonColor.muted)
                     } else {
                         // Patch 374: complete profile + too few
@@ -957,7 +957,7 @@ struct NutritionView: View {
                         Text(profile?.sex != nil && profile?.heightInches != nil
                             ? "Log weigh-ins on at least 3 days — your target is calculated from your 7-day weight trend."
                             : "Set up your profile to see a calorie target.")
-                            .font(.system(size: PlatonType.sub, weight: .medium))
+                            .platonFont(PlatonType.sub, weight: .medium)
                             .foregroundStyle(PlatonColor.muted)
                     }
                 }
@@ -1011,7 +1011,7 @@ struct NutritionView: View {
                     // in Remaining mode it is the headline above).
                     // Shown only when no profile exists.
                     Text("Set up your profile (Settings → Profile) to get calorie and macro targets for the day.")
-                        .font(.system(size: PlatonType.sub, weight: .medium))
+                        .platonFont(PlatonType.sub, weight: .medium)
                         .foregroundStyle(PlatonColor.muted)
                 }
             }
@@ -1029,9 +1029,9 @@ struct NutritionView: View {
             // Patch 206 (F166): chevron on the glyph token.
             HStack(spacing: 6) {
                 Text("Full Breakdown")
-                    .font(.system(size: PlatonType.sub, weight: .semibold))
+                    .platonFont(PlatonType.sub, weight: .semibold)
                 Image(systemName: "chevron.down")
-                    .font(.system(size: PlatonLayout.glyphChevron, weight: .semibold))
+                    .platonFont(PlatonLayout.glyphChevron, weight: .semibold, maxScale: 1.3)
             }
             .lineLimit(1)
             .minimumScaleFactor(0.9)
@@ -1068,7 +1068,7 @@ struct NutritionView: View {
                 // (user Dec 20).
                 HStack(spacing: PlatonLayout.gapRow - 9) {
                     Text("Meals")
-                        .font(.system(size: PlatonType.body, weight: .bold))
+                        .platonFont(PlatonType.body, weight: .bold)
                         .tracking(PlatonType.trackingSection)
                     Spacer()
                     // Patch 540: Select enters Mail-style
@@ -1084,7 +1084,7 @@ struct NutritionView: View {
                                 beginSelection(snap: snap)
                             }
                         }
-                        .font(.system(size: PlatonType.body, weight: .semibold))
+                        .platonFont(PlatonType.body, weight: .semibold)
                         .foregroundStyle(PlatonColor.accent)
                         .frame(minHeight: PlatonLayout.hitTarget)
                         .contentShape(Rectangle())
@@ -1332,7 +1332,7 @@ struct NutritionView: View {
                 // nowrap.
                 HStack(spacing: 10) {
                     Text(meal.label)
-                        .font(.system(size: PlatonType.body, weight: .semibold))
+                        .platonFont(PlatonType.body, weight: .semibold)
                         .tracking(PlatonType.trackingRow)
                         .lineLimit(1)
                         // Patch 106 (F29): the meal name never
@@ -1354,7 +1354,7 @@ struct NutritionView: View {
                     }
                     Image(systemName: "chevron.down")
                         .rotationEffect(.degrees(isExpanded ? 180 : 0))
-                        .font(.system(size: PlatonLayout.glyphChevron, weight: .semibold))
+                        .platonFont(PlatonLayout.glyphChevron, weight: .semibold, maxScale: 1.3)
                         .foregroundStyle(PlatonColor.faint)
                         // Patch 91.10: breathing room between the
                         // chevron and the + circle. The reference
@@ -1542,16 +1542,16 @@ struct NutritionView: View {
         } label: {
             HStack(spacing: PlatonLayout.gapRow) {
                 Image(systemName: "arrow.counterclockwise")
-                    .font(.system(size: PlatonType.sub, weight: .semibold))
+                    .platonFont(PlatonType.sub, weight: .semibold)
                     .foregroundStyle(PlatonColor.volt)
                 Text("Repeat \(dayLabel) \(meal.label)")
-                    .font(.system(size: PlatonType.body, weight: .semibold))
+                    .platonFont(PlatonType.body, weight: .semibold)
                     .tracking(PlatonType.trackingRow)
                     .lineLimit(1)
                     .layoutPriority(1)
                 Spacer()
                 Text("\(previousEntries.count) \(itemWord) · \(calories.macroWholeNumber) Cal")
-                    .font(.system(size: PlatonType.sub))
+                    .platonFont(PlatonType.sub)
                     .foregroundStyle(PlatonColor.muted)
                     .lineLimit(1)
             }
@@ -2355,7 +2355,7 @@ private struct CopyMealsPage: View {
                     .stroke(PlatonColor.accent, style: StrokeStyle(lineWidth: 2.2, lineCap: .round, lineJoin: .round))
                     .frame(width: 17, height: 17)
                 Text("Copying to \(dayLabel(destinationDate))")
-                    .font(.system(size: PlatonType.body, weight: .semibold))
+                    .platonFont(PlatonType.body, weight: .semibold)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, PlatonLayout.cardPadH)
@@ -2375,7 +2375,7 @@ private struct CopyMealsPage: View {
                     viewedMonth = calendar.date(byAdding: .month, value: -1, to: viewedMonth) ?? viewedMonth
                 } label: {
                     Image(systemName: "chevron.left")
-                        .font(.system(size: PlatonLayout.glyphChevron, weight: .semibold))
+                        .platonFont(PlatonLayout.glyphChevron, weight: .semibold, maxScale: 1.3)
                 }
                 .frame(width: PlatonLayout.iconButtonSize, height: PlatonLayout.iconButtonSize)
                 .background(PlatonColor.surfaceSecondary)
@@ -2388,14 +2388,14 @@ private struct CopyMealsPage: View {
                 .accessibilityLabel("Previous month")
                 Spacer()
                 Text(viewedMonth.formatted(.dateTime.month(.wide).year()))
-                    .font(.system(size: PlatonType.title3, weight: .bold))
+                    .platonFont(PlatonType.title3, weight: .bold)
                     .tracking(PlatonType.trackingCardTitle)
                 Spacer()
                 Button {
                     viewedMonth = calendar.date(byAdding: .month, value: 1, to: viewedMonth) ?? viewedMonth
                 } label: {
                     Image(systemName: "chevron.right")
-                        .font(.system(size: PlatonLayout.glyphChevron, weight: .semibold))
+                        .platonFont(PlatonLayout.glyphChevron, weight: .semibold, maxScale: 1.3)
                 }
                 .frame(width: PlatonLayout.iconButtonSize, height: PlatonLayout.iconButtonSize)
                 .background(PlatonColor.surfaceSecondary)
@@ -2418,7 +2418,7 @@ private struct CopyMealsPage: View {
                     // repeat, so id: \.self collided.
                     ForEach(Array(["S", "M", "T", "W", "T", "F", "S"].enumerated()), id: \.offset) { _, dow in
                         Text(dow)
-                            .font(.system(size: PlatonType.footnote, weight: .semibold))
+                            .platonFont(PlatonType.footnote, weight: .semibold)
                             .foregroundStyle(PlatonColor.muted)
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 4)
@@ -2440,7 +2440,7 @@ private struct CopyMealsPage: View {
                 HStack(spacing: 7) {
                     Circle().fill(PlatonColor.volt).frame(width: 7, height: 7)
                     Text("Has logged meals")
-                        .font(.system(size: PlatonType.sub, weight: .medium))
+                        .platonFont(PlatonType.sub, weight: .medium)
                         .foregroundStyle(PlatonColor.muted)
                 }
                 HStack(spacing: 7) {
@@ -2448,7 +2448,7 @@ private struct CopyMealsPage: View {
                         .stroke(PlatonColor.accent, style: StrokeStyle(lineWidth: 1.5, dash: [4, 3]))
                         .frame(width: 15, height: 15)
                     Text("Destination (\(monthDay(destinationDate)))")
-                        .font(.system(size: PlatonType.sub, weight: .medium))
+                        .platonFont(PlatonType.sub, weight: .medium)
                         .foregroundStyle(PlatonColor.muted)
                 }
             }
@@ -2456,7 +2456,7 @@ private struct CopyMealsPage: View {
             // the root stack's uniform `gap` separates it above
             // and below. Title date via `dayShortFor` (L33884).
             Text("Select Meals from \(dayShortLabel(sourceDate))")
-                .font(.system(size: PlatonType.body, weight: .bold))
+                .platonFont(PlatonType.body, weight: .bold)
                 .tracking(PlatonType.trackingSection)
                 .foregroundStyle(PlatonColor.text)
             // Meal rows render ONLY when applicable: on same-day
@@ -2503,7 +2503,7 @@ private struct CopyMealsPage: View {
     /// the 4pt choice is the closest whole-point step).
     private func cmNote(_ text: String) -> some View {
         Text(text)
-            .font(.system(size: PlatonType.body, weight: .medium))
+            .platonFont(PlatonType.body, weight: .medium)
             .foregroundStyle(PlatonColor.muted)
             .lineSpacing(4)
             .multilineTextAlignment(.center)
@@ -2535,7 +2535,7 @@ private struct CopyMealsPage: View {
                 // when the day has no logged meals.
                 VStack(spacing: 3) {
                     Text("\(calendar.component(.day, from: day))")
-                        .font(.system(size: PlatonType.body, weight: (isSel || isDest) ? .bold : .medium))
+                        .platonFont(PlatonType.body, weight: (isSel || isDest) ? .bold : .medium)
                         .monospacedDigit()
                     Circle()
                         .fill(hasEntries ? (isSel ? PlatonColor.buttonInk : PlatonColor.volt) : Color.clear)
@@ -2585,7 +2585,7 @@ private struct CopyMealsPage: View {
                 } label: {
                     Image(systemName: "chevron.down")
                         .rotationEffect(.degrees(isExpanded ? 180 : 0))
-                        .font(.system(size: PlatonLayout.glyphChevron, weight: .semibold))
+                        .platonFont(PlatonLayout.glyphChevron, weight: .semibold, maxScale: 1.3)
                         .foregroundStyle(PlatonColor.faint)
                         .frame(width: 32, height: 32)
                         .frame(width: PlatonLayout.hitTarget, height: PlatonLayout.hitTarget)
@@ -2601,10 +2601,10 @@ private struct CopyMealsPage: View {
                 } label: {
                     HStack(spacing: PlatonLayout.gapRow) {
                         Text(meal.label)
-                            .font(.system(size: PlatonType.body, weight: .semibold))
+                            .platonFont(PlatonType.body, weight: .semibold)
                             .foregroundStyle(PlatonColor.text)
                         Text(verbatim: PlatonItemCount.label(items.count))
-                            .font(.system(size: PlatonType.sub, weight: .medium))
+                            .platonFont(PlatonType.sub, weight: .medium)
                             .foregroundStyle(PlatonColor.muted)
                             .monospacedDigit()
                         Spacer()
@@ -2680,12 +2680,12 @@ private struct CopyMealsPage: View {
     private func cmItemRow(name: String, meta: String?) -> some View {
         HStack(spacing: PlatonLayout.gap) {
             Text(name)
-                .font(.system(size: PlatonType.sub, weight: .medium))
+                .platonFont(PlatonType.sub, weight: .medium)
                 .foregroundStyle(PlatonColor.text)
             Spacer()
             if let meta {
                 Text(meta)
-                    .font(.system(size: PlatonType.sub, weight: .medium))
+                    .platonFont(PlatonType.sub, weight: .medium)
                     .foregroundStyle(PlatonColor.muted)
                     .monospacedDigit()
                     .lineLimit(1)
@@ -2752,7 +2752,7 @@ private struct SaveMealPage: View {
         // margin-top 10 (L846), `.sv-note` margin-top 14 (L2801).
         VStack(alignment: .leading, spacing: 0) {
             Text("Select the meal you'd like to save to use again in the future.")
-                .font(.system(size: PlatonType.sub, weight: .medium))
+                .platonFont(PlatonType.sub, weight: .medium)
                 .foregroundStyle(PlatonColor.muted)
                 .multilineTextAlignment(.center)
                 .frame(maxWidth: .infinity)
@@ -2763,7 +2763,7 @@ private struct SaveMealPage: View {
             }
             if showEmptyNote {
                 Text("This meal is empty")
-                    .font(.system(size: PlatonType.sub, weight: .semibold))
+                    .platonFont(PlatonType.sub, weight: .semibold)
                     .foregroundStyle(PlatonColor.amber)
                     .multilineTextAlignment(.center)
                     .frame(maxWidth: .infinity)
@@ -2789,17 +2789,17 @@ private struct SaveMealPage: View {
                         .fill(PlatonColor.surfaceSecondary)
                         .frame(width: PlatonLayout.tileStandard, height: PlatonLayout.tileStandard)
                     Image(systemName: mealIcon[rowMeal] ?? "fork.knife")
-                        .font(.system(size: PlatonLayout.tileStandardGlyph))
+                        .platonFont(PlatonLayout.tileStandardGlyph, maxScale: 1.3)
                         .foregroundStyle(PlatonColor.accent)
                 }
                 VStack(alignment: .leading, spacing: 1) {
                     Text(rowMeal.label)
-                        .font(.system(size: PlatonType.body, weight: .semibold))
+                        .platonFont(PlatonType.body, weight: .semibold)
                         .foregroundStyle(PlatonColor.text)
                     // `.ls` singular/plural (L34160 JS): "1 item" /
                     // "N items" — never "item(s)".
                     Text(verbatim: PlatonItemCount.label(count(for: rowMeal)))
-                        .font(.system(size: PlatonType.footnote, weight: .medium))
+                        .platonFont(PlatonType.footnote, weight: .medium)
                         .foregroundStyle(PlatonColor.muted)
                 }
                 Spacer()
@@ -2807,11 +2807,11 @@ private struct SaveMealPage: View {
                 // calories + protein for the meal, right-aligned.
                 VStack(alignment: .trailing, spacing: 1) {
                     Text("\(calories(for: rowMeal).macroWholeNumber) Cal")
-                        .font(.system(size: PlatonType.sub, weight: .semibold))
+                        .platonFont(PlatonType.sub, weight: .semibold)
                         .foregroundStyle(PlatonColor.text)
                         .monospacedDigit()
                     Text("\(protein(for: rowMeal).macroWholeNumber)g protein")
-                        .font(.system(size: PlatonType.footnote, weight: .medium))
+                        .platonFont(PlatonType.footnote, weight: .medium)
                         .foregroundStyle(PlatonColor.muted)
                         .monospacedDigit()
                 }
@@ -2859,19 +2859,27 @@ struct NutritionTotalsRow: View {
     private func totalsColumn(label: String, value: Double?, color: Color, showsGrams: Bool) -> some View {
         VStack(spacing: 2) {
             if let value {
-                (Text("\(cappedInt(value))")
-                    .font(.system(size: PlatonType.title3, weight: .bold))
-                    .monospacedDigit()
-                    + (showsGrams ? Text("g").font(.system(size: PlatonType.body, weight: .bold)) : Text("")))
-                    .foregroundStyle(color)
+                // Patch 560: baseline HStack, not Text
+                // concatenation — each run carries its own
+                // scaled font (platonFont is a View modifier).
+                HStack(alignment: .firstTextBaseline, spacing: 0) {
+                    Text("\(cappedInt(value))")
+                        .platonFont(PlatonType.title3, weight: .bold)
+                        .monospacedDigit()
+                    if showsGrams {
+                        Text("g")
+                            .platonFont(PlatonType.body, weight: .bold)
+                    }
+                }
+                .foregroundStyle(color)
                     .lineLimit(1)
             } else {
                 Text("—")
-                    .font(.system(size: PlatonType.title3, weight: .bold))
+                    .platonFont(PlatonType.title3, weight: .bold)
                     .foregroundStyle(PlatonColor.muted)
             }
             Text(label)
-                .font(.system(size: PlatonType.footnote, weight: .medium))
+                .platonFont(PlatonType.footnote, weight: .medium)
                 .foregroundStyle(PlatonColor.muted)
         }
         .frame(maxWidth: .infinity)
@@ -2998,7 +3006,7 @@ struct MealItemTile: View {
                 .fill(PlatonColor.bg)
                 .frame(width: PlatonLayout.tileLarge, height: PlatonLayout.tileLarge)
             Text(foodIconEmoji(forName: name))
-                .font(.system(size: PlatonType.title))
+                .platonFont(PlatonType.title)
         }
         .accessibilityHidden(true)
     }
@@ -3140,7 +3148,7 @@ struct PortionEditorRow: View {
         // with the unit box's right inset, as Add Food.
         HStack(spacing: PlatonLayout.cardPadH) {
             Text("Portion")
-                .font(.system(size: PlatonType.body, weight: .semibold))
+                .platonFont(PlatonType.body, weight: .semibold)
                 .foregroundStyle(PlatonColor.text)
             Spacer()
             PlatonPInput(text: $amountText)
@@ -3526,7 +3534,7 @@ struct SavedMealEditorView: View {
             VStack(alignment: .leading, spacing: PlatonLayout.gap) {
                 VStack(alignment: .leading, spacing: 6) {
                     Text("Meal name")
-                        .font(.system(size: PlatonType.sub, weight: .semibold))
+                        .platonFont(PlatonType.sub, weight: .semibold)
                         .foregroundStyle(PlatonColor.muted)
                     PlatonTextInput(placeholder: "Meal name", text: $name)
                 }
@@ -3547,9 +3555,9 @@ struct SavedMealEditorView: View {
                 } label: {
                     HStack(spacing: 7) {
                         Image(systemName: "plus")
-                            .font(.system(size: PlatonType.body, weight: .semibold))
+                            .platonFont(PlatonType.body, weight: .semibold)
                         Text("Add foods")
-                            .font(.system(size: PlatonType.body, weight: .semibold))
+                            .platonFont(PlatonType.body, weight: .semibold)
                     }
                     .foregroundStyle(PlatonColor.accent)
                     .frame(maxWidth: .infinity)
@@ -3558,7 +3566,7 @@ struct SavedMealEditorView: View {
                 .accessibilityLabel("Add foods to this meal")
                 if items.isEmpty {
                     Text("This meal has no items.")
-                        .font(.system(size: PlatonType.sub, weight: .medium))
+                        .platonFont(PlatonType.sub, weight: .medium)
                         .foregroundStyle(PlatonColor.muted)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
@@ -3567,12 +3575,12 @@ struct SavedMealEditorView: View {
                 }
                 if hasUnconvertible {
                     Text("One portion can't be converted for its food. Choose a different unit to save.")
-                        .font(.system(size: PlatonType.sub, weight: .medium))
+                        .platonFont(PlatonType.sub, weight: .medium)
                         .foregroundStyle(PlatonColor.muted)
                 }
                 if isDuplicateName {
                     Text("A saved meal with that name already exists. Choose a different name so saved meals stay distinguishable in the list.")
-                        .font(.system(size: PlatonType.sub, weight: .semibold))
+                        .platonFont(PlatonType.sub, weight: .semibold)
                         .foregroundStyle(PlatonColor.danger)
                 }
                 // Patch 93.1 (G3): the save pill lives INSIDE
@@ -3709,12 +3717,12 @@ struct SavedMealEditorView: View {
                     MealItemTile(name: item.name)
                     VStack(alignment: .leading, spacing: 1) {
                         Text(item.name)
-                            .font(.system(size: PlatonType.body, weight: .semibold))
+                            .platonFont(PlatonType.body, weight: .semibold)
                             .foregroundStyle(PlatonColor.text)
                             .lineLimit(2)
                         if let brand = item.brand, !brand.isEmpty {
                             Text(brand)
-                                .font(.system(size: PlatonType.footnote, weight: .medium))
+                                .platonFont(PlatonType.footnote, weight: .medium)
                                 .foregroundStyle(PlatonColor.muted)
                                 .lineLimit(1)
                         }
@@ -3723,17 +3731,17 @@ struct SavedMealEditorView: View {
                     VStack(alignment: .trailing, spacing: 1) {
                         if let displayed {
                             Text("\(cappedInt(displayed.calories)) Cal")
-                                .font(.system(size: PlatonType.sub, weight: .semibold))
+                                .platonFont(PlatonType.sub, weight: .semibold)
                                 .monospacedDigit()
                                 .foregroundStyle(PlatonColor.text)
                                 .lineLimit(1)
                             Text("\(displayed.servingAmount.cleanNumber) \(displayed.servingUnit)")
-                                .font(.system(size: PlatonType.footnote, weight: .medium))
+                                .platonFont(PlatonType.footnote, weight: .medium)
                                 .foregroundStyle(PlatonColor.muted)
                                 .lineLimit(1)
                         } else {
                             Text("—")
-                                .font(.system(size: PlatonType.sub, weight: .semibold))
+                                .platonFont(PlatonType.sub, weight: .semibold)
                                 .foregroundStyle(PlatonColor.muted)
                         }
                     }
@@ -3746,7 +3754,7 @@ struct SavedMealEditorView: View {
                     items.removeAll { $0.id == item.id }
                 } label: {
                     Image(systemName: "xmark")
-                        .font(.system(size: PlatonType.body, weight: .semibold))
+                        .platonFont(PlatonType.body, weight: .semibold)
                         .foregroundStyle(PlatonColor.text)
                         // Patch 295: 44pt hit target.
                         .frame(width: PlatonLayout.hitTarget, height: PlatonLayout.hitTarget)
@@ -3912,20 +3920,20 @@ private struct SavedMealRow: View {
             HStack(alignment: .top) {
                 VStack(alignment: .leading, spacing: 1) {
                     Text(meal.name)
-                        .font(.system(size: PlatonType.body, weight: .semibold))
+                        .platonFont(PlatonType.body, weight: .semibold)
                         .foregroundStyle(PlatonColor.text)
                     Text(verbatim: PlatonItemCount.label(meal.snapshotEntries.count))
-                        .font(.system(size: PlatonType.footnote, weight: .medium))
+                        .platonFont(PlatonType.footnote, weight: .medium)
                         .foregroundStyle(PlatonColor.muted)
                 }
                 Spacer()
                 VStack(alignment: .trailing, spacing: 1) {
                     Text("\(meal.snapshotEntries.reduce(0) { $0 + $1.calories }.macroWholeNumber) Cal")
-                        .font(.system(size: PlatonType.sub, weight: .semibold))
+                        .platonFont(PlatonType.sub, weight: .semibold)
                         .foregroundStyle(PlatonColor.text)
                         .monospacedDigit()
                     Text("\(meal.snapshotEntries.reduce(0) { $0 + $1.protein }.macroWholeNumber)g protein")
-                        .font(.system(size: PlatonType.footnote, weight: .medium))
+                        .platonFont(PlatonType.footnote, weight: .medium)
                         .foregroundStyle(PlatonColor.muted)
                         .monospacedDigit()
                 }
@@ -3933,11 +3941,11 @@ private struct SavedMealRow: View {
             HStack(spacing: PlatonLayout.gap) {
                 Spacer()
                 Button("Rename") { onRenameRequest() }
-                    .font(.system(size: PlatonType.sub, weight: .semibold))
+                    .platonFont(PlatonType.sub, weight: .semibold)
                     .frame(minHeight: PlatonLayout.hitTarget)
                     .contentShape(Rectangle())
                 Button("Delete", role: .destructive) { onDelete() }
-                    .font(.system(size: PlatonType.sub, weight: .semibold))
+                    .platonFont(PlatonType.sub, weight: .semibold)
                     .frame(minHeight: PlatonLayout.hitTarget)
                     .contentShape(Rectangle())
             }
@@ -3977,7 +3985,7 @@ private struct RenameSavedMealPage: View {
                 PlatonTextInput(placeholder: "Saved meal name", text: $renameText)
                 if renameText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                     Text("Enter a name.")
-                        .font(.system(size: PlatonType.sub, weight: .semibold))
+                        .platonFont(PlatonType.sub, weight: .semibold)
                         .foregroundStyle(PlatonColor.danger)
                 }
                 Button("Rename") {
@@ -3996,7 +4004,7 @@ private struct RenameSavedMealPage: View {
                 PlatonPopDialog(title: "A saved meal with that name already exists", onClose: { showDuplicateNameAlert = false }) {
                     VStack(alignment: .leading, spacing: 0) {
                         Text("Choose a different name so saved meals stay distinguishable in the list.")
-                            .font(.system(size: PlatonType.body))
+                            .platonFont(PlatonType.body)
                             .lineSpacing(16 * 0.55)
                             .padding(.top, 8)
                         Button("OK") { showDuplicateNameAlert = false }
@@ -4048,25 +4056,25 @@ struct RecipesPage: View {
             HStack {
                 VStack(alignment: .leading, spacing: 1) {
                     Text(recipe.name)
-                        .font(.system(size: PlatonType.body, weight: .semibold))
+                        .platonFont(PlatonType.body, weight: .semibold)
                         .foregroundStyle(PlatonColor.text)
                     Text(verbatim: "Makes \(servings) " + (servings == 1 ? "serving" : "servings") + " · \(items.count) " + (items.count == 1 ? "ingredient" : "ingredients"))
-                        .font(.system(size: PlatonType.footnote, weight: .medium))
+                        .platonFont(PlatonType.footnote, weight: .medium)
                         .foregroundStyle(PlatonColor.muted)
                 }
                 Spacer()
                 VStack(alignment: .trailing, spacing: 1) {
                     Text("\(perServingCalories.macroWholeNumber) Cal")
-                        .font(.system(size: PlatonType.sub, weight: .semibold))
+                        .platonFont(PlatonType.sub, weight: .semibold)
                         .foregroundStyle(PlatonColor.text)
                         .monospacedDigit()
                     Text("\(perServingProtein.macroWholeNumber)g protein")
-                        .font(.system(size: PlatonType.footnote, weight: .medium))
+                        .platonFont(PlatonType.footnote, weight: .medium)
                         .foregroundStyle(PlatonColor.muted)
                         .monospacedDigit()
                 }
                 Image(systemName: "chevron.right")
-                    .font(.system(size: PlatonLayout.glyphChevron, weight: .semibold))
+                    .platonFont(PlatonLayout.glyphChevron, weight: .semibold, maxScale: 1.3)
                     .foregroundStyle(PlatonColor.faint)
             }
             .padding(.horizontal, PlatonLayout.cardPadH)
@@ -4205,7 +4213,7 @@ struct LogRecipePage: View {
                 PlatonPopDialog(title: "Couldn't log this recipe", onClose: { showSaveFailed = false }) {
                     VStack(alignment: .leading, spacing: 0) {
                         Text("That didn't save, so nothing was added to your day. Tap again to retry.")
-                            .font(.system(size: PlatonType.body))
+                            .platonFont(PlatonType.body)
                             .lineSpacing(16 * 0.55)
                             .padding(.top, 8)
                         Button("OK") { showSaveFailed = false }
@@ -4234,7 +4242,7 @@ struct LogRecipePage: View {
             ) {
                 VStack(alignment: .leading, spacing: PlatonLayout.gapRow) {
                     TextEditor(text: $editingStepText)
-                        .font(.system(size: PlatonType.body))
+                        .platonFont(PlatonType.body)
                         .foregroundStyle(PlatonColor.text)
                         .scrollContentBackground(.hidden)
                         .padding(PlatonLayout.gapRow)
@@ -4260,7 +4268,7 @@ struct LogRecipePage: View {
             PlatonPopDialog(title: "Couldn't save that change", onClose: { showStepSaveFailed = false }) {
                 VStack(alignment: .leading, spacing: 0) {
                     Text("That didn't save, so the instructions are unchanged. Tap again to retry.")
-                        .font(.system(size: PlatonType.body))
+                        .platonFont(PlatonType.body)
                         .lineSpacing(16 * 0.55)
                         .padding(.top, 8)
                     Button("OK") { showStepSaveFailed = false }
@@ -4326,7 +4334,7 @@ struct LogRecipePage: View {
     private var header: some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(recipe.name)
-                .font(.system(size: PlatonType.title2, weight: .bold))
+                .platonFont(PlatonType.title2, weight: .bold)
                 .foregroundStyle(PlatonColor.text)
         }
     }
@@ -4369,9 +4377,9 @@ struct LogRecipePage: View {
         } label: {
             HStack(spacing: 7) {
                 Image(systemName: "plus")
-                    .font(.system(size: PlatonType.body, weight: .semibold))
+                    .platonFont(PlatonType.body, weight: .semibold)
                 Text("Add step")
-                    .font(.system(size: PlatonType.body, weight: .semibold))
+                    .platonFont(PlatonType.body, weight: .semibold)
             }
             .foregroundStyle(PlatonColor.accent)
             .frame(maxWidth: .infinity)
@@ -4427,11 +4435,11 @@ struct LogRecipePage: View {
                 }
                 HStack {
                     Text(row.name)
-                        .font(.system(size: PlatonType.body, weight: .medium))
+                        .platonFont(PlatonType.body, weight: .medium)
                         .foregroundStyle(PlatonColor.text)
                     Spacer()
                     Text(row.value)
-                        .font(.system(size: PlatonType.body, weight: .semibold))
+                        .platonFont(PlatonType.body, weight: .semibold)
                         .foregroundStyle(PlatonColor.text)
                         .monospacedDigit()
                 }
@@ -4447,14 +4455,14 @@ struct LogRecipePage: View {
         HStack(spacing: PlatonLayout.gap) {
             VStack(alignment: .leading, spacing: 1) {
                 Text("Servings to log")
-                    .font(.system(size: PlatonType.body, weight: .semibold))
+                    .platonFont(PlatonType.body, weight: .semibold)
                     .foregroundStyle(PlatonColor.text)
                 // Patch 347: the portion in grams when the
                 // finished weight is known; blank total weight
                 // shows nothing, never a made-up gram figure.
                 if let totalWeight = recipe.totalWeightGrams, totalWeight > 0 {
                     Text("\((totalWeight * scale).cleanNumber) g of \(totalWeight.cleanNumber) g total")
-                        .font(.system(size: PlatonType.footnote, weight: .medium))
+                        .platonFont(PlatonType.footnote, weight: .medium)
                         .foregroundStyle(PlatonColor.muted)
                         .monospacedDigit()
                 }
@@ -4466,7 +4474,7 @@ struct LogRecipePage: View {
                 step: 0.5
             ) {
                 Text(trim2String(servings))
-                    .font(.system(size: PlatonType.body, weight: .semibold))
+                    .platonFont(PlatonType.body, weight: .semibold)
                     .foregroundStyle(PlatonColor.text)
                     .monospacedDigit()
             }
@@ -4499,11 +4507,11 @@ struct LogRecipePage: View {
     private func totalCell(label: String, value: String) -> some View {
         VStack(alignment: .leading, spacing: 1) {
             Text(value)
-                .font(.system(size: PlatonType.body, weight: .semibold))
+                .platonFont(PlatonType.body, weight: .semibold)
                 .foregroundStyle(PlatonColor.text)
                 .monospacedDigit()
             Text(label)
-                .font(.system(size: PlatonType.footnote, weight: .medium))
+                .platonFont(PlatonType.footnote, weight: .medium)
                 .foregroundStyle(PlatonColor.muted)
         }
     }
@@ -4520,21 +4528,21 @@ struct LogRecipePage: View {
         HStack {
             VStack(alignment: .leading, spacing: 1) {
                 Text(item.name)
-                    .font(.system(size: PlatonType.body, weight: .semibold))
+                    .platonFont(PlatonType.body, weight: .semibold)
                     .foregroundStyle(PlatonColor.text)
                 Text("\(trim2String(item.servingAmount * scale)) \(item.servingUnit)")
-                    .font(.system(size: PlatonType.footnote, weight: .medium))
+                    .platonFont(PlatonType.footnote, weight: .medium)
                     .foregroundStyle(PlatonColor.muted)
                     .monospacedDigit()
             }
             Spacer()
             VStack(alignment: .trailing, spacing: 1) {
                 Text("\((item.calories * scale).macroWholeNumber) Cal")
-                    .font(.system(size: PlatonType.sub, weight: .semibold))
+                    .platonFont(PlatonType.sub, weight: .semibold)
                     .foregroundStyle(PlatonColor.text)
                     .monospacedDigit()
                 Text("\((item.protein * scale).macroWholeNumber)g protein")
-                    .font(.system(size: PlatonType.footnote, weight: .medium))
+                    .platonFont(PlatonType.footnote, weight: .medium)
                     .foregroundStyle(PlatonColor.muted)
                     .monospacedDigit()
             }
@@ -4587,12 +4595,12 @@ private struct RecipeInstructionRow: View {
         ) {
             HStack(alignment: .top, spacing: PlatonLayout.gapRow) {
                 Text("\(number)")
-                    .font(.system(size: PlatonType.sub, weight: .bold))
+                    .platonFont(PlatonType.sub, weight: .bold)
                     .foregroundStyle(PlatonColor.accent)
                     .monospacedDigit()
                     .frame(minWidth: 18, alignment: .trailing)
                 Text(step)
-                    .font(.system(size: PlatonType.sub, weight: .medium))
+                    .platonFont(PlatonType.sub, weight: .medium)
                     .foregroundStyle(PlatonColor.text)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
@@ -4643,7 +4651,7 @@ private struct RecipeInstructionRow: View {
 private struct NutHeadButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .font(.system(size: PlatonLayout.glyphIconButton, weight: .semibold))
+            .platonFont(PlatonLayout.glyphIconButton, weight: .semibold, maxScale: 1.3)
             .frame(width: PlatonLayout.iconButtonSize, height: PlatonLayout.iconButtonSize)
             // Patch 120 (N-26): pressed state is the linkSoft2
             // fill, mirroring `NutMealAddButtonStyle` — the old
@@ -4670,7 +4678,7 @@ private struct NutHeadButtonStyle: ButtonStyle {
 private struct NutMealAddButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .font(.system(size: PlatonLayout.glyphIconButton, weight: .semibold))
+            .platonFont(PlatonLayout.glyphIconButton, weight: .semibold, maxScale: 1.3)
             .frame(width: PlatonLayout.iconButtonSize, height: PlatonLayout.iconButtonSize)
             .background(configuration.isPressed ? PlatonColor.linkSoft2 : PlatonColor.surfaceSecondary)
             .foregroundStyle(PlatonColor.accent)
@@ -4793,7 +4801,7 @@ private struct MacroColumn: View {
                     .fill(color)
                     // Patch 120 (N-27): 9px dot.
                     .frame(width: 9, height: 9)
-                Text(title).font(.system(size: PlatonType.sub, weight: .semibold))
+                Text(title).platonFont(PlatonType.sub, weight: .semibold)
             }
             // Value + unit small: the unit is a 12/600 muted
             // `small`, not part of the 16/700 value. Single-line
@@ -4802,13 +4810,16 @@ private struct MacroColumn: View {
             // (N-01): the small reads "g remaining" / "g over"
             // in Remaining mode. Patch 526: a Remaining range
             // reading replaces the numeral/unit pair ("0–33g").
-            (Text(remainingRangeReading?.numeral ?? shownValue.macroWholeNumber)
-                .font(.system(size: PlatonType.body, weight: .bold))
-                .monospacedDigit()
-                .foregroundStyle(isOver ? PlatonColor.amber : PlatonColor.text)
-                + Text(remainingRangeReading?.unit ?? (showsRemaining && top != nil ? (isOver ? "g over" : "g remaining") : "g"))
-                .font(.system(size: PlatonType.footnote, weight: .semibold))
-                .foregroundStyle(PlatonColor.muted))
+            // Patch 560: baseline HStack (see statColumn).
+            HStack(alignment: .firstTextBaseline, spacing: 0) {
+                Text(remainingRangeReading?.numeral ?? shownValue.macroWholeNumber)
+                    .platonFont(PlatonType.body, weight: .bold)
+                    .monospacedDigit()
+                    .foregroundStyle(isOver ? PlatonColor.amber : PlatonColor.text)
+                Text(remainingRangeReading?.unit ?? (showsRemaining && top != nil ? (isOver ? "g over" : "g remaining") : "g"))
+                    .platonFont(PlatonType.footnote, weight: .semibold)
+                    .foregroundStyle(PlatonColor.muted)
+            }
                 .lineLimit(1)
                 // Patch 295: "123g remaining" scales instead
                 // of truncating in a third-width column.
@@ -4828,7 +4839,7 @@ private struct MacroColumn: View {
                 // user-picked tops too.
                 if let rangeCaption {
                     Text(rangeCaption)
-                        .font(.system(size: PlatonType.sub, weight: .medium))
+                        .platonFont(PlatonType.sub, weight: .medium)
                         .foregroundStyle(PlatonColor.muted)
                         .lineLimit(1)
                         .minimumScaleFactor(0.8)
@@ -4836,7 +4847,7 @@ private struct MacroColumn: View {
                 }
             } else if showsNoTargetCaption {
                 Text("No target yet")
-                    .font(.system(size: PlatonType.footnote, weight: .semibold))
+                    .platonFont(PlatonType.footnote, weight: .semibold)
                     .foregroundStyle(PlatonColor.muted)
                     .padding(.top, 6)
             }
@@ -5056,12 +5067,12 @@ private struct FoodRow: View {
                 // inside a taller host (the double gap in
                 // the Dec 22 screenshot). Same for the brand.
                 Text(entry.foodName)
-                    .font(.system(size: PlatonType.body, weight: .semibold))
+                    .platonFont(PlatonType.body, weight: .semibold)
                     .foregroundStyle(PlatonColor.text)
                     .fixedSize(horizontal: false, vertical: true)
                 if let brand = entry.brand, !brand.isEmpty {
                     Text(brand)
-                        .font(.system(size: PlatonType.footnote, weight: .medium))
+                        .platonFont(PlatonType.footnote, weight: .medium)
                         .foregroundStyle(PlatonColor.muted)
                         .fixedSize(horizontal: false, vertical: true)
                 }
@@ -5069,11 +5080,11 @@ private struct FoodRow: View {
             Spacer()
             VStack(alignment: .trailing, spacing: 1) {
                 Text("\(entry.calories.macroWholeNumber) Cal")
-                    .font(.system(size: PlatonType.sub, weight: .semibold))
+                    .platonFont(PlatonType.sub, weight: .semibold)
                     .monospacedDigit()
                     .foregroundStyle(PlatonColor.text)
                 Text("\(entry.servingAmount.cleanNumber) \(entry.servingUnit)")
-                    .font(.system(size: PlatonType.footnote, weight: .medium))
+                    .platonFont(PlatonType.footnote, weight: .medium)
                     .foregroundStyle(PlatonColor.muted)
             }
         }
@@ -5106,12 +5117,12 @@ private struct DisplaySettingsPage: View {
             // V-15 / Patch 67: `.dname` (L900) — 20/700,
             // tracking −0.02em = −0.4pt at 20pt.
             Text("Nutrition display settings")
-                .font(.system(size: PlatonType.title2, weight: .bold))
+                .platonFont(PlatonType.title2, weight: .bold)
                 .tracking(PlatonType.trackingValue)
                 .foregroundStyle(PlatonColor.text)
             // `.disp-sub` margin-top 10 (L2725).
             Text("Choose which nutrition values to display beside your meal logs")
-                .font(.system(size: PlatonType.sub, weight: .medium))
+                .platonFont(PlatonType.sub, weight: .medium)
                 .foregroundStyle(PlatonColor.muted)
                 .padding(.top, 10)
             // Rows container margin-top 14 (static HTML L4211).
@@ -5132,10 +5143,10 @@ private struct DisplaySettingsPage: View {
             HStack(spacing: PlatonLayout.gap) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Smart suggestions")
-                        .font(.system(size: PlatonType.body, weight: .semibold))
+                        .platonFont(PlatonType.body, weight: .semibold)
                         .foregroundStyle(PlatonColor.text)
                     Text("See personal food suggestions based on your logging history")
-                        .font(.system(size: PlatonType.sub, weight: .medium))
+                        .platonFont(PlatonType.sub, weight: .medium)
                         .foregroundStyle(PlatonColor.muted)
                 }
                 Spacer()
@@ -5162,7 +5173,7 @@ private struct DisplaySettingsPage: View {
         HStack(spacing: PlatonLayout.gap) {
             preview
             Text(label)
-                .font(.system(size: PlatonType.body, weight: .semibold))
+                .platonFont(PlatonType.body, weight: .semibold)
                 .foregroundStyle(PlatonColor.text)
             Spacer()
             // Patch 106 (F30): label-less toggle — the custom
@@ -5193,7 +5204,7 @@ private struct DisplayChipPreview: View {
 
     var body: some View {
         Text(text)
-            .font(.system(size: PlatonType.caption, weight: .bold))
+            .platonFont(PlatonType.caption, weight: .bold)
             .monospacedDigit()
             .lineLimit(1)
             .padding(.horizontal, PlatonLayout.compactPadH)
@@ -5286,7 +5297,7 @@ private struct FullBreakdownPage: View {
             // 20pt top padding stands in for the sheet-top row
             // above it in the reference).
             Text(dateLine)
-                .font(.system(size: PlatonType.body, weight: .semibold))
+                .platonFont(PlatonType.body, weight: .semibold)
                 .foregroundStyle(PlatonColor.muted)
                 .multilineTextAlignment(.center)
                 .frame(maxWidth: .infinity, alignment: .center)
@@ -5364,7 +5375,7 @@ private struct FullBreakdownPage: View {
     private func breakdownSection<Content: View>(title: String, @ViewBuilder content: () -> Content) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             Text(title)
-                .font(.system(size: PlatonType.body, weight: .bold))
+                .platonFont(PlatonType.body, weight: .bold)
                 .tracking(PlatonType.trackingSection)
                 .foregroundStyle(PlatonColor.text)
                 .padding(.bottom, 10)
@@ -5385,7 +5396,7 @@ private struct FullBreakdownPage: View {
         ZStack {
             Circle().fill(PlatonColor.effortMax).frame(width: 17, height: 17)
             Image(systemName: "exclamationmark")
-                .font(.system(size: PlatonType.micro, weight: .bold))
+                .platonFont(PlatonType.micro, weight: .bold)
                 .foregroundStyle(PlatonColor.onMax)
         }
         .accessibilityLabel("Over target")
@@ -5400,7 +5411,7 @@ private struct FullBreakdownPage: View {
         ZStack {
             Circle().fill(PlatonColor.volt).frame(width: 17, height: 17)
             Image(systemName: "checkmark")
-                .font(.system(size: PlatonType.micro, weight: .bold))
+                .platonFont(PlatonType.micro, weight: .bold)
                 .foregroundStyle(PlatonColor.voltInk)
         }
         .accessibilityLabel("In range")
@@ -5421,18 +5432,21 @@ private struct FullBreakdownPage: View {
         VStack(alignment: .leading, spacing: PlatonLayout.gapRow) {
             HStack(spacing: 6) {
                 Text(name)
-                    .font(.system(size: PlatonType.body, weight: .semibold))
+                    .platonFont(PlatonType.body, weight: .semibold)
                     .foregroundStyle(PlatonColor.text)
                 Spacer()
                 if showWarn { breakdownWarnIcon }
-                (Text(consumed.macroWholeNumber)
-                    .font(.system(size: PlatonType.sub, weight: .bold))
-                    .monospacedDigit()
-                    .foregroundStyle(PlatonColor.text)
-                    + Text(metricValueSuffix(top: top, rangeLow: rangeLow, unit: unit))
-                    .font(.system(size: PlatonType.sub, weight: .semibold))
-                    .monospacedDigit()
-                    .foregroundStyle(PlatonColor.muted))
+                // Patch 560: baseline HStack (see statColumn).
+                HStack(alignment: .firstTextBaseline, spacing: 0) {
+                    Text(consumed.macroWholeNumber)
+                        .platonFont(PlatonType.sub, weight: .bold)
+                        .monospacedDigit()
+                        .foregroundStyle(PlatonColor.text)
+                    Text(metricValueSuffix(top: top, rangeLow: rangeLow, unit: unit))
+                        .platonFont(PlatonType.sub, weight: .semibold)
+                        .monospacedDigit()
+                        .foregroundStyle(PlatonColor.muted)
+                }
                     .lineLimit(1)
                     // Patch 295: value scales instead of
                     // squeezing the row name.
@@ -5464,19 +5478,22 @@ private struct FullBreakdownPage: View {
         VStack(alignment: .leading, spacing: PlatonLayout.gapRow) {
             HStack(spacing: 6) {
                 Text(name)
-                    .font(.system(size: PlatonType.body, weight: .semibold))
+                    .platonFont(PlatonType.body, weight: .semibold)
                     .foregroundStyle(PlatonColor.text)
                 Spacer()
                 if showWarn { breakdownWarnIcon }
                 if showOK { breakdownOKIcon }
-                (Text(consumed.macroWholeNumber)
-                    .font(.system(size: PlatonType.sub, weight: .bold))
-                    .monospacedDigit()
-                    .foregroundStyle(PlatonColor.text)
-                    + Text(" / \(range.lowerBound)–\(range.upperBound)\(unit)\(plusSuffix ? "+" : "")")
-                    .font(.system(size: PlatonType.sub, weight: .semibold))
-                    .monospacedDigit()
-                    .foregroundStyle(PlatonColor.muted))
+                // Patch 560: baseline HStack (see statColumn).
+                HStack(alignment: .firstTextBaseline, spacing: 0) {
+                    Text(consumed.macroWholeNumber)
+                        .platonFont(PlatonType.sub, weight: .bold)
+                        .monospacedDigit()
+                        .foregroundStyle(PlatonColor.text)
+                    Text(" / \(range.lowerBound)–\(range.upperBound)\(unit)\(plusSuffix ? "+" : "")")
+                        .platonFont(PlatonType.sub, weight: .semibold)
+                        .monospacedDigit()
+                        .foregroundStyle(PlatonColor.muted)
+                }
                     .lineLimit(1)
                     // Patch 295: value scales instead of
                     // squeezing the row name.
@@ -5530,33 +5547,39 @@ private struct FullBreakdownPage: View {
         VStack(alignment: .leading, spacing: PlatonLayout.gapRow) {
             HStack(spacing: 6) {
                 Text(target.name)
-                    .font(.system(size: PlatonType.body, weight: .semibold))
+                    .platonFont(PlatonType.body, weight: .semibold)
                     .foregroundStyle(PlatonColor.text)
                 Spacer()
                 if showWarn { breakdownWarnIcon }
                 if let c = displayConsumed, !target.displayTarget.isEmpty {
-                    (Text(microDisplayNumber(c))
-                        .font(.system(size: PlatonType.sub, weight: .bold))
-                        .monospacedDigit()
-                        .foregroundStyle(PlatonColor.text)
-                        + Text(" / \(target.displayTarget)")
-                        .font(.system(size: PlatonType.sub, weight: .semibold))
-                        .monospacedDigit()
-                        .foregroundStyle(PlatonColor.muted))
+                    // Patch 560: baseline HStack (see statColumn).
+                    HStack(alignment: .firstTextBaseline, spacing: 0) {
+                        Text(microDisplayNumber(c))
+                            .platonFont(PlatonType.sub, weight: .bold)
+                            .monospacedDigit()
+                            .foregroundStyle(PlatonColor.text)
+                        Text(" / \(target.displayTarget)")
+                            .platonFont(PlatonType.sub, weight: .semibold)
+                            .monospacedDigit()
+                            .foregroundStyle(PlatonColor.muted)
+                    }
                     .lineLimit(1)
                 } else if let c = displayConsumed {
-                    (Text(microDisplayNumber(c))
-                        .font(.system(size: PlatonType.sub, weight: .bold))
-                        .monospacedDigit()
-                        .foregroundStyle(PlatonColor.text)
-                        + Text(" \(target.unit)")
-                        .font(.system(size: PlatonType.sub, weight: .semibold))
-                        .monospacedDigit()
-                        .foregroundStyle(PlatonColor.muted))
+                    // Patch 560: baseline HStack (see statColumn).
+                    HStack(alignment: .firstTextBaseline, spacing: 0) {
+                        Text(microDisplayNumber(c))
+                            .platonFont(PlatonType.sub, weight: .bold)
+                            .monospacedDigit()
+                            .foregroundStyle(PlatonColor.text)
+                        Text(" \(target.unit)")
+                            .platonFont(PlatonType.sub, weight: .semibold)
+                            .monospacedDigit()
+                            .foregroundStyle(PlatonColor.muted)
+                    }
                     .lineLimit(1)
                 } else if !target.displayTarget.isEmpty {
                     Text(target.displayTarget)
-                        .font(.system(size: PlatonType.sub, weight: .semibold))
+                        .platonFont(PlatonType.sub, weight: .semibold)
                         .monospacedDigit()
                         .foregroundStyle(PlatonColor.muted)
                         .lineLimit(1)
@@ -5564,7 +5587,7 @@ private struct FullBreakdownPage: View {
             }
             if consumed == nil {
                 Text("Not tracked yet")
-                    .font(.system(size: PlatonType.footnote, weight: .medium))
+                    .platonFont(PlatonType.footnote, weight: .medium)
                     .foregroundStyle(PlatonColor.muted)
             }
             if displayTop != nil {

@@ -154,15 +154,15 @@ struct WrapUpView: View {
                 PlatonCompletionCheck(isComplete: true, animateOnAppear: true, diameter: 64, checkSize: 28, lineWidth: 4)
                     .padding(.top, PlatonLayout.gap)
                 Text("Workout complete.")
-                    .font(.system(size: PlatonType.title2, weight: .bold))
+                    .platonFont(PlatonType.title2, weight: .bold)
                     .tracking(PlatonType.trackingValue)
                     .padding(.top, 12)
                 Text(workoutName)
-                    .font(.system(size: PlatonType.body, weight: .semibold))
+                    .platonFont(PlatonType.body, weight: .semibold)
                     .padding(.top, 4)
                 if let dateLabel {
                     Text(dateLabel)
-                        .font(.system(size: PlatonType.body, weight: .medium))
+                        .platonFont(PlatonType.body, weight: .medium)
                         .foregroundStyle(PlatonColor.muted)
                         .padding(.top, 2)
                 }
@@ -170,12 +170,12 @@ struct WrapUpView: View {
                 // Hero volume: the real total, formatted as
                 // the old stat tile did ("—" at zero volume).
                 Text(workingVolume > 0 ? wrapVolumeText(workingVolume) : "—")
-                    .font(.system(size: PlatonType.hero, weight: .bold))
+                    .platonFont(PlatonType.hero, weight: .bold)
                     .tracking(PlatonType.trackingHero)
                     .monospacedDigit()
                     .padding(.top, PlatonLayout.gap)
                 Text(heroSubline)
-                    .font(.system(size: PlatonType.sub, weight: .medium))
+                    .platonFont(PlatonType.sub, weight: .medium)
                     .foregroundStyle(PlatonColor.muted)
                     .padding(.top, 4)
 
@@ -185,10 +185,10 @@ struct WrapUpView: View {
                 if let callout = bestMomentCallout {
                     HStack(spacing: PlatonLayout.gapRow) {
                         Image(systemName: "trophy.fill")
-                            .font(.system(size: PlatonLayout.glyphIconButton))
+                            .platonFont(PlatonLayout.glyphIconButton, maxScale: 1.3)
                             .foregroundStyle(PlatonColor.amber)
                         Text(callout)
-                            .font(.system(size: PlatonType.sub, weight: .bold))
+                            .platonFont(PlatonType.sub, weight: .bold)
                             .foregroundStyle(PlatonColor.text)
                     }
                     .padding(PlatonLayout.gap)
@@ -214,7 +214,7 @@ struct WrapUpView: View {
                             .padding(.top, PlatonLayout.gap)
                     }
                     Text("\(rowModels.count) exercise\(rowModels.count == 1 ? "" : "s")")
-                        .font(.system(size: PlatonType.title3, weight: .bold))
+                        .platonFont(PlatonType.title3, weight: .bold)
                         .tracking(PlatonType.trackingCardTitle)
                         .padding(.top, PlatonLayout.gap)
                         .padding(.bottom, PlatonLayout.gap)
@@ -260,12 +260,12 @@ struct WrapUpView: View {
                                         VStack(alignment: .leading, spacing: 4) {
                                             if row.isNew && hasPreviousCompletion {
                                                 Text("+ ADDED")
-                                                    .font(.system(size: PlatonType.caption, weight: .bold))
+                                                    .platonFont(PlatonType.caption, weight: .bold)
                                                     .tracking(PlatonType.trackingCaption)
                                                     .foregroundStyle(PlatonColor.linkLight)
                                             }
                                             Text(row.name)
-                                                .font(.system(size: PlatonType.body, weight: .semibold))
+                                                .platonFont(PlatonType.body, weight: .semibold)
                                                 .frame(maxWidth: .infinity, alignment: .leading)
                                             if let volume = row.volume, volume > 0 {
                                                 volumeChangeSlot(vol: volume, prevVol: row.previousVolume, isNew: row.isNew)
@@ -274,7 +274,7 @@ struct WrapUpView: View {
                                                 // have no load volume — show the
                                                 // work done, never "0 lbs".
                                                 Text(bodyweightWorkText(sets: row.sets))
-                                                    .font(.system(size: PlatonType.sub, weight: .medium))
+                                                    .platonFont(PlatonType.sub, weight: .medium)
                                                     .foregroundStyle(PlatonColor.muted)
                                             }
                                         }
@@ -283,7 +283,7 @@ struct WrapUpView: View {
                                         }
                                         if !row.sets.isEmpty {
                                             Image(systemName: isExpanded ? "chevron.up" : "chevron.down")
-                                                .font(.system(size: PlatonLayout.glyphChevron, weight: .semibold))
+                                                .platonFont(PlatonLayout.glyphChevron, weight: .semibold, maxScale: 1.3)
                                                 .foregroundStyle(PlatonColor.muted)
                                                 .frame(minWidth: 28, minHeight: 28)
                                         }
@@ -346,7 +346,7 @@ struct WrapUpView: View {
                 presentShare()
             } label: {
                 Image(systemName: "square.and.arrow.up")
-                    .font(.system(size: PlatonLayout.glyphIconButton, weight: .semibold))
+                    .platonFont(PlatonLayout.glyphIconButton, weight: .semibold, maxScale: 1.3)
                     .foregroundStyle(PlatonColor.accent)
                     .frame(minWidth: PlatonLayout.hitTarget, minHeight: PlatonLayout.hitTarget)
             }
@@ -385,7 +385,7 @@ struct WrapUpView: View {
                         feedbackByExercise[exerciseId] = previous
                     }
                 }
-                .font(.system(size: PlatonType.sub, weight: .semibold))
+                .platonFont(PlatonType.sub, weight: .semibold)
                 .foregroundStyle(selected ? PlatonColor.buttonInk : PlatonColor.muted)
                 .padding(.vertical, 6)
                 .padding(.horizontal, PlatonLayout.margin)
@@ -406,7 +406,7 @@ struct WrapUpView: View {
     /// line-height at 14pt is `lineSpacing(3)`.
     private func setNote(_ text: String) -> some View {
         Text(text)
-            .font(.system(size: PlatonType.sub, weight: .medium))
+            .platonFont(PlatonType.sub, weight: .medium)
             .lineSpacing(3)
             .foregroundStyle(PlatonColor.muted)
     }
@@ -504,15 +504,15 @@ struct WrapUpView: View {
     private func wrapUpSetCard(detail: WrapUpSetDetail, number: Int) -> some View {
         HStack(alignment: .top, spacing: 10) {
             Text("Set \(number)")
-                .font(.system(size: PlatonType.body, weight: .medium))
+                .platonFont(PlatonType.body, weight: .medium)
                 .foregroundStyle(PlatonColor.text)
             Spacer()
             VStack(alignment: .trailing, spacing: 2) {
                 Text(setValueText(detail))
-                    .font(.system(size: PlatonType.body, weight: .bold))
+                    .platonFont(PlatonType.body, weight: .bold)
                     .monospacedDigit()
                 Text("Last: \(setPreviousText(detail))")
-                    .font(.system(size: PlatonType.sub, weight: .medium))
+                    .platonFont(PlatonType.sub, weight: .medium)
                     .monospacedDigit()
                     .foregroundStyle(PlatonColor.muted)
             }
@@ -704,7 +704,7 @@ struct WrapUpView: View {
     private func volumeChangeSlot(vol: Double, prevVol: Double?, isNew: Bool) -> some View {
         if !hasPreviousCompletion {
             Text(wrapVolumeText(vol))
-                .font(.system(size: PlatonType.sub, weight: .medium))
+                .platonFont(PlatonType.sub, weight: .medium)
                 .monospacedDigit()
                 .foregroundStyle(PlatonColor.muted)
                 .lineLimit(1)
@@ -716,20 +716,20 @@ struct WrapUpView: View {
             HStack(spacing: 6) {
                 if pct == 0 {
                     Text("No change")
-                        .font(.system(size: PlatonType.sub, weight: .semibold))
+                        .platonFont(PlatonType.sub, weight: .semibold)
                         .padding(.vertical, 3)
                         .padding(.horizontal, PlatonLayout.compactPadH)
                         .background(PlatonColor.surface3)
                         .foregroundStyle(PlatonColor.muted)
                         .clipShape(Capsule())
                     Text("vs. last session")
-                        .font(.system(size: PlatonType.sub, weight: .medium))
+                        .platonFont(PlatonType.sub, weight: .medium)
                         .monospacedDigit()
                         .foregroundStyle(PlatonColor.muted)
                         .lineLimit(1)
                 } else {
                     Text((pct > 0 ? "+" : "−") + "\(abs(pct))%")
-                        .font(.system(size: PlatonType.sub, weight: .bold))
+                        .platonFont(PlatonType.sub, weight: .bold)
                         .monospacedDigit()
                         .padding(.vertical, 3)
                         .padding(.horizontal, PlatonLayout.compactPadH)
@@ -737,7 +737,7 @@ struct WrapUpView: View {
                         .foregroundStyle(pct > 0 ? PlatonColor.volt : PlatonColor.amber)
                         .clipShape(Capsule())
                     Text("volume vs. last time")
-                        .font(.system(size: PlatonType.sub, weight: .medium))
+                        .platonFont(PlatonType.sub, weight: .medium)
                         .monospacedDigit()
                         .foregroundStyle(PlatonColor.muted)
                         .lineLimit(1)
@@ -745,7 +745,7 @@ struct WrapUpView: View {
             }
         } else {
             Text(wrapVolumeText(vol))
-                .font(.system(size: PlatonType.sub, weight: .medium))
+                .platonFont(PlatonType.sub, weight: .medium)
                 .monospacedDigit()
                 .foregroundStyle(PlatonColor.muted)
                 .lineLimit(1)
@@ -759,7 +759,7 @@ struct WrapUpView: View {
     /// "Personal records" section in the reference.
     private var wrapPRBadge: some View {
         Text("PR")
-            .font(.system(size: PlatonType.caption, weight: .bold))
+            .platonFont(PlatonType.caption, weight: .bold)
             .tracking(PlatonType.trackingCaption)
             .foregroundStyle(PlatonColor.amber)
             .padding(.vertical, 3)

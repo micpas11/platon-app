@@ -816,7 +816,7 @@ struct CheckInFlowView: View {
                 PlatonPopDialog(title: "Not enough weigh-ins yet", onClose: { showMissingTrendWeight = false }) {
                     VStack(alignment: .leading, spacing: 0) {
                         Text("Your new target can't be priced without a weight trend — log weigh-ins on at least 3 days in the last week, then check in again. Nothing was changed and this check-in stays due.")
-                            .font(.system(size: PlatonType.body))
+                            .platonFont(PlatonType.body)
                             .lineSpacing(PlatonType.body * 0.55)
                             .padding(.top, 8)
                         Button("OK") { showMissingTrendWeight = false }
@@ -828,7 +828,7 @@ struct CheckInFlowView: View {
                 PlatonPopDialog(title: "Could not save", onClose: { showSaveFailed = false }) {
                     VStack(alignment: .leading, spacing: 0) {
                         Text("Your check-in could not be saved, so nothing was recorded. Try again.")
-                            .font(.system(size: PlatonType.body))
+                            .platonFont(PlatonType.body)
                             .lineSpacing(PlatonType.body * 0.55)
                             .padding(.top, 8)
                         Button("OK") { showSaveFailed = false }
@@ -840,7 +840,7 @@ struct CheckInFlowView: View {
                 PlatonPopDialog(title: "About this recommendation", onClose: { showConfidenceInfo = false }) {
                     VStack(alignment: .leading, spacing: 0) {
                         Text(confidenceInfoText)
-                            .font(.system(size: PlatonType.body))
+                            .platonFont(PlatonType.body)
                             .lineSpacing(PlatonType.body * 0.55)
                             .padding(.top, 8)
                         Button("OK") { showConfidenceInfo = false }
@@ -858,11 +858,11 @@ struct CheckInFlowView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: PlatonLayout.gap) {
                 Text("Your weekly weight & nutrition summary")
-                    .font(.system(size: PlatonType.title, weight: .bold))
+                    .platonFont(PlatonType.title, weight: .bold)
                     .tracking(PlatonType.trackingPageTitle)
                     .lineSpacing(-2)
                 Text("Step 1 of 2 · \(summaryWeekLabel). Here's what we're using to inform your nutrition recommendation.")
-                    .font(.system(size: PlatonType.body, weight: .medium))
+                    .platonFont(PlatonType.body, weight: .medium)
                     .lineSpacing(PlatonType.body * 0.35)
                     .foregroundStyle(PlatonColor.muted)
 
@@ -940,12 +940,12 @@ struct CheckInFlowView: View {
                         Image(systemName: "camera")
                             .foregroundStyle(PlatonColor.accent)
                         Text("Visual check-in")
-                            .font(.system(size: PlatonType.body, weight: .bold))
+                            .platonFont(PlatonType.body, weight: .bold)
                             .foregroundStyle(PlatonColor.text)
                         Spacer()
                         Button { visualPromptDismissed = true } label: {
                             Image(systemName: "xmark")
-                                .font(.system(size: PlatonType.sub, weight: .semibold))
+                                .platonFont(PlatonType.sub, weight: .semibold)
                                 .foregroundStyle(PlatonColor.muted)
                                 .frame(width: 44, height: 44)
                         }
@@ -955,7 +955,7 @@ struct CheckInFlowView: View {
                     Text(photoSets.isEmpty
                         ? "No progress photos yet. Add Front, Side, and Back photos to compare week to week."
                         : "No photo set this check-in week. Add Front, Side, and Back photos to compare with last week.")
-                        .font(.system(size: PlatonType.sub, weight: .medium))
+                        .platonFont(PlatonType.sub, weight: .medium)
                         .foregroundStyle(PlatonColor.muted)
                     Button("Add photos") {
                         dismiss()
@@ -995,11 +995,11 @@ struct CheckInFlowView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: PlatonLayout.gap) {
                 Text("Recommendation for you")
-                    .font(.system(size: PlatonType.title, weight: .bold))
+                    .platonFont(PlatonType.title, weight: .bold)
                     .tracking(PlatonType.trackingPageTitle)
                     .lineSpacing(-2)
                 Text("Step 2 of 2 · Based on your overall nutrition and weight data trends.")
-                    .font(.system(size: PlatonType.body, weight: .medium))
+                    .platonFont(PlatonType.body, weight: .medium)
                     .lineSpacing(PlatonType.body * 0.35)
                     .foregroundStyle(PlatonColor.muted)
 
@@ -1037,7 +1037,7 @@ struct CheckInFlowView: View {
                         .platonPrimary()
                 }
                 Button("Adjust target manually") { adjustManually() }
-                    .font(.system(size: PlatonType.body, weight: .semibold))
+                    .platonFont(PlatonType.body, weight: .semibold)
                     .foregroundStyle(PlatonColor.accent)
                     .frame(maxWidth: .infinity, minHeight: 44)
                     .disabled(profile == nil)
@@ -1055,15 +1055,15 @@ struct CheckInFlowView: View {
                 case .adjustment, .keep:
                     HStack(spacing: PlatonLayout.gapRow) {
                         Image(systemName: "target")
-                            .font(.system(size: PlatonType.title2))
+                            .platonFont(PlatonType.title2)
                             .foregroundStyle(PlatonColor.accent)
                         Text(recommendationState == .adjustment ? "New calorie target" : "Your calorie target")
-                            .font(.system(size: PlatonType.sub, weight: .semibold))
+                            .platonFont(PlatonType.sub, weight: .semibold)
                             .foregroundStyle(PlatonColor.muted)
                     }
                     if let low = rangeLow, let high = rangeHigh {
                         Text("\(low) - \(high)")
-                            .font(.system(size: PlatonType.title, weight: .bold))
+                            .platonFont(PlatonType.title, weight: .bold)
                             .tracking(PlatonType.trackingPageTitle)
                             .monospacedDigit()
                     }
@@ -1074,17 +1074,17 @@ struct CheckInFlowView: View {
                     // confirms, never redistribute silently.
                     if recommendationState == .adjustment, let target = newCentre, let macros = recommendedMacros(centre: target) {
                         Text("New macros: \(macros.protein) g protein · \(macros.carbs)g carbs · \(macros.fat)g fat — one set that adds up to the new target.")
-                            .font(.system(size: PlatonType.sub, weight: .semibold))
+                            .platonFont(PlatonType.sub, weight: .semibold)
                             .lineSpacing(14 * 0.5)
                             .foregroundStyle(PlatonColor.text)
                     }
                     Text(recommendationExplainer)
-                        .font(.system(size: PlatonType.sub, weight: .medium))
+                        .platonFont(PlatonType.sub, weight: .medium)
                         .lineSpacing(14 * 0.5)
                         .foregroundStyle(PlatonColor.muted)
                     if let evidenceText {
                         Text(evidenceText)
-                            .font(.system(size: PlatonType.sub, weight: .medium))
+                            .platonFont(PlatonType.sub, weight: .medium)
                             .lineSpacing(14 * 0.5)
                             .foregroundStyle(PlatonColor.text)
                     }
@@ -1094,7 +1094,7 @@ struct CheckInFlowView: View {
                             showConfidenceInfo = true
                         } label: {
                             Image(systemName: "info.circle")
-                                .font(.system(size: PlatonType.sub, weight: .semibold))
+                                .platonFont(PlatonType.sub, weight: .semibold)
                                 .foregroundStyle(PlatonColor.muted)
                                 .frame(width: PlatonLayout.hitTarget, height: PlatonLayout.hitTarget)
                                 .contentShape(Rectangle())
@@ -1104,7 +1104,7 @@ struct CheckInFlowView: View {
                         Spacer()
                     }
                     Text(confidenceBoxText)
-                        .font(.system(size: PlatonType.sub, weight: .medium))
+                        .platonFont(PlatonType.sub, weight: .medium)
                         .lineSpacing(14 * 0.5)
                         .foregroundStyle(PlatonColor.text)
                         .padding(PlatonLayout.margin)
@@ -1113,37 +1113,37 @@ struct CheckInFlowView: View {
                         .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusM, style: .continuous))
                 case .noVerdict:
                     Text("No recommendation yet")
-                        .font(.system(size: PlatonType.sub, weight: .semibold))
+                        .platonFont(PlatonType.sub, weight: .semibold)
                         .foregroundStyle(PlatonColor.muted)
                     if let missingInputBadge {
                         PlatonChip(text: missingInputBadge, color: PlatonColor.amber)
                     }
                     Text(guardReason ?? "Two weeks of weigh-ins are needed for a check-in verdict.")
-                        .font(.system(size: PlatonType.body, weight: .medium))
+                        .platonFont(PlatonType.body, weight: .medium)
                         .lineSpacing(PlatonType.body * 0.35)
                     Text("\(summaryWeekLabel): \(weighInDayCount) of 7 weigh-in days · \(loggedFoodDayCount) of 7 food-log days\(averageIntake.map { " · average intake \(cappedInt($0)) Cal/day" } ?? "").")
-                        .font(.system(size: PlatonType.sub, weight: .medium))
+                        .platonFont(PlatonType.sub, weight: .medium)
                         .lineSpacing(14 * 0.5)
                         .foregroundStyle(PlatonColor.text)
                     Text(returnWhenText)
-                        .font(.system(size: PlatonType.sub, weight: .medium))
+                        .platonFont(PlatonType.sub, weight: .medium)
                         .lineSpacing(14 * 0.5)
                         .foregroundStyle(PlatonColor.muted)
                     // Patch 295: manual save here changes
                     // targets only; it must not record.
                     Text("You can still adjust your target manually below — that changes your target only and does not record this check-in.")
-                        .font(.system(size: PlatonType.sub, weight: .medium))
+                        .platonFont(PlatonType.sub, weight: .medium)
                         .lineSpacing(14 * 0.5)
                         .foregroundStyle(PlatonColor.muted)
                 case .noTarget:
                     Text("No target to adjust yet")
-                        .font(.system(size: PlatonType.sub, weight: .semibold))
+                        .platonFont(PlatonType.sub, weight: .semibold)
                         .foregroundStyle(PlatonColor.muted)
                     Text("Your calorie target can't be calculated yet — complete your profile and log your weight, then check in again.")
-                        .font(.system(size: PlatonType.body, weight: .medium))
+                        .platonFont(PlatonType.body, weight: .medium)
                         .lineSpacing(PlatonType.body * 0.35)
                     Text("Nothing is recorded yet — advisory only, nothing changes automatically. Complete your profile, then come back; this check-in stays due.")
-                        .font(.system(size: PlatonType.sub, weight: .medium))
+                        .platonFont(PlatonType.sub, weight: .medium)
                         .lineSpacing(14 * 0.5)
                         .foregroundStyle(PlatonColor.muted)
                 }
@@ -1180,26 +1180,26 @@ struct CheckInFlowView: View {
             if delta < 0 {
                 HStack(spacing: 6) {
                     Image(systemName: "arrowtriangle.down.fill")
-                        .font(.system(size: PlatonType.caption))
+                        .platonFont(PlatonType.caption)
                     Text("\(-delta) Cal less than current")
-                        .font(.system(size: PlatonType.sub, weight: .semibold))
+                        .platonFont(PlatonType.sub, weight: .semibold)
                 }
                 .foregroundStyle(PlatonColor.danger)
             } else if delta > 0 {
                 HStack(spacing: 6) {
                     Image(systemName: "arrowtriangle.up.fill")
-                        .font(.system(size: PlatonType.caption))
+                        .platonFont(PlatonType.caption)
                     Text("\(delta) Cal more than current")
-                        .font(.system(size: PlatonType.sub, weight: .semibold))
+                        .platonFont(PlatonType.sub, weight: .semibold)
                 }
                 .foregroundStyle(PlatonColor.volt)
             }
         case .keep:
             HStack(spacing: 6) {
                 Image(systemName: "checkmark.circle.fill")
-                    .font(.system(size: PlatonType.sub, weight: .semibold))
+                    .platonFont(PlatonType.sub, weight: .semibold)
                 Text(transitionStep != nil ? "Holding here — no step this week." : guidance == .adherenceHold ? "Keep your target — focus on hitting it this week." : "On pace — no change suggested.")
-                    .font(.system(size: PlatonType.sub, weight: .semibold))
+                    .platonFont(PlatonType.sub, weight: .semibold)
             }
             .foregroundStyle(PlatonColor.volt)
         case .noVerdict, .noTarget:
@@ -1543,21 +1543,21 @@ private struct CheckInSummaryCard: View {
                                         .stroke(PlatonColor.glassLine, lineWidth: 1)
                                 )
                             Image(systemName: systemImage)
-                                .font(.system(size: PlatonLayout.tileStandardGlyph))
+                                .platonFont(PlatonLayout.tileStandardGlyph, maxScale: 1.3)
                                 .foregroundStyle(PlatonColor.accent)
                         }
                         VStack(alignment: .leading, spacing: 2) {
                             Text(label)
-                                .font(.system(size: PlatonType.footnote, weight: .semibold))
+                                .platonFont(PlatonType.footnote, weight: .semibold)
                                 .foregroundStyle(PlatonColor.muted)
                             Text(value)
-                                .font(.system(size: PlatonType.value, weight: .bold))
+                                .platonFont(PlatonType.value, weight: .bold)
                                 .monospacedDigit()
                         }
                         Spacer()
                         if let countBadge {
                             Text(countBadge)
-                                .font(.system(size: PlatonType.footnote, weight: .bold))
+                                .platonFont(PlatonType.footnote, weight: .bold)
                                 .monospacedDigit()
                                 .foregroundStyle(PlatonColor.accent)
                                 .padding(.horizontal, 7)
@@ -1568,7 +1568,7 @@ private struct CheckInSummaryCard: View {
                         }
                         PlatonChip(text: pill.text, color: pill.color, kind: pill.kind)
                         Image(systemName: "chevron.down")
-                            .font(.system(size: PlatonLayout.glyphChevron, weight: .medium))
+                            .platonFont(PlatonLayout.glyphChevron, weight: .medium, maxScale: 1.3)
                             .foregroundStyle(PlatonColor.faint)
                             .rotationEffect(.degrees(isExpanded ? 180 : 0))
                             .animation(PlatonMotion.spring, value: isExpanded)
@@ -1587,7 +1587,7 @@ private struct CheckInSummaryCard: View {
                         .platonEyebrow()
                         .padding(.top, PlatonLayout.gap)
                     Text(explainerText)
-                        .font(.system(size: PlatonType.sub, weight: .medium))
+                        .platonFont(PlatonType.sub, weight: .medium)
                         .lineSpacing(14 * 0.5)
                         .foregroundStyle(PlatonColor.muted)
                         .padding(.top, 4)
@@ -1636,7 +1636,7 @@ private struct CheckInManualTargetsSheet: View {
                     PlatonPopDialog(title: "Discard unsaved changes?", onClose: { showDiscardAlert = false }) {
                         VStack(alignment: .leading, spacing: 0) {
                             Text("Your nutrition override edits have not been saved.")
-                                .font(.system(size: PlatonType.body))
+                                .platonFont(PlatonType.body)
                                 .lineSpacing(PlatonType.body * 0.55)
                                 .padding(.top, 8)
                             Button("Discard changes") {
@@ -1647,7 +1647,7 @@ private struct CheckInManualTargetsSheet: View {
                             .platonDanger()
                             .padding(.top, 11)
                             Button("Keep editing") { showDiscardAlert = false }
-                                .font(.system(size: PlatonType.sub, weight: .semibold))
+                                .platonFont(PlatonType.sub, weight: .semibold)
                                 .foregroundStyle(PlatonColor.text)
                                 .padding(PlatonLayout.dialogButtonPad)
                                 .frame(maxWidth: .infinity, minHeight: 44)

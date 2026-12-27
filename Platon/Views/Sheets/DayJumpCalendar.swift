@@ -93,13 +93,13 @@ struct DayJumpCalendarPopover: View {
         VStack(alignment: .leading, spacing: PlatonLayout.gap) {
             HStack {
                 Text(monthTitle)
-                    .font(.system(size: PlatonType.body, weight: .bold))
+                    .platonFont(PlatonType.body, weight: .bold)
                     .tracking(PlatonType.trackingRow)
                     .foregroundStyle(PlatonColor.text)
                 Spacer()
                 Button { stepMonth(-1) } label: {
                     Image(systemName: "chevron.left")
-                        .font(.system(size: PlatonLayout.glyphChevron, weight: .semibold))
+                        .platonFont(PlatonLayout.glyphChevron, weight: .semibold, maxScale: 1.3)
                         .foregroundStyle(PlatonColor.text)
                         .frame(width: PlatonLayout.hitTarget, height: PlatonLayout.hitTarget)
                         .contentShape(Rectangle())
@@ -108,7 +108,7 @@ struct DayJumpCalendarPopover: View {
                 .accessibilityLabel("Previous month")
                 Button { stepMonth(1) } label: {
                     Image(systemName: "chevron.right")
-                        .font(.system(size: PlatonLayout.glyphChevron, weight: .semibold))
+                        .platonFont(PlatonLayout.glyphChevron, weight: .semibold, maxScale: 1.3)
                         .foregroundStyle(canGoForward ? PlatonColor.text : PlatonColor.muted)
                         .frame(width: PlatonLayout.hitTarget, height: PlatonLayout.hitTarget)
                         .contentShape(Rectangle())
@@ -122,7 +122,7 @@ struct DayJumpCalendarPopover: View {
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 2), count: 7), spacing: 4) {
                 ForEach(0..<7, id: \.self) { offset in
                     Text(calendar.veryShortWeekdaySymbols[(calendar.firstWeekday - 1 + offset) % 7])
-                        .font(.system(size: PlatonType.caption, weight: .semibold))
+                        .platonFont(PlatonType.caption, weight: .semibold)
                         .foregroundStyle(PlatonColor.muted)
                         .frame(maxWidth: .infinity)
                         .accessibilityHidden(true)
@@ -138,7 +138,7 @@ struct DayJumpCalendarPopover: View {
                 }
             }
             Text("Tap a day to jump to it.")
-                .font(.system(size: PlatonType.footnote, weight: .medium))
+                .platonFont(PlatonType.footnote, weight: .medium)
                 .foregroundStyle(PlatonColor.muted)
         }
         // Patch 538: popover corner clearance — the month
@@ -174,7 +174,7 @@ struct DayJumpCalendarPopover: View {
             onSelect(day)
         } label: {
             Text("\(calendar.component(.day, from: day))")
-                .font(.system(size: PlatonType.sub, weight: isSelected || isToday ? .bold : .medium))
+                .platonFont(PlatonType.sub, weight: isSelected || isToday ? .bold : .medium)
                 .monospacedDigit()
                 .foregroundStyle(isSelected ? PlatonColor.buttonInk : (isDisabled ? PlatonColor.faint : PlatonColor.text))
                 .frame(width: 28, height: 28)

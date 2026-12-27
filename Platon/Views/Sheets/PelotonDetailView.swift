@@ -117,7 +117,7 @@ struct PelotonDetailView: View {
                 Toggle(isOn: pelotonEnabledBinding) {
                     HStack {
                         Text("Peloton sync")
-                            .font(.system(size: PlatonType.body, weight: .semibold))
+                            .platonFont(PlatonType.body, weight: .semibold)
                         Spacer()
                     }
                 }
@@ -133,11 +133,11 @@ struct PelotonDetailView: View {
                 PlatonCard {
                     VStack(alignment: .leading, spacing: PlatonLayout.gap) {
                         Text("Peloton is off")
-                            .font(.system(size: PlatonType.body, weight: .bold))
+                            .platonFont(PlatonType.body, weight: .bold)
                             .tracking(PlatonType.trackingSection)
                             .foregroundStyle(PlatonColor.text)
                         Text("Peloton sync is turned off. Turn it on above to sign in or sync. Your Peloton sign-in and imported workouts are kept while it is off.")
-                            .font(.system(size: PlatonType.sub, weight: .medium))
+                            .platonFont(PlatonType.sub, weight: .medium)
                             .foregroundStyle(PlatonColor.muted)
                     }
                 }
@@ -149,14 +149,14 @@ struct PelotonDetailView: View {
                 PlatonCard {
                     VStack(alignment: .leading, spacing: PlatonLayout.gap) {
                         Text("Status")
-                            .font(.system(size: PlatonType.body, weight: .bold))
+                            .platonFont(PlatonType.body, weight: .bold)
                             .tracking(PlatonType.trackingSection)
                             .foregroundStyle(PlatonColor.text)
                         Text(connectionText)
-                            .font(.system(size: PlatonType.sub, weight: .medium))
+                            .platonFont(PlatonType.sub, weight: .medium)
                             .foregroundStyle(PlatonColor.text)
                         Text(lastSyncText)
-                            .font(.system(size: PlatonType.sub, weight: .medium))
+                            .platonFont(PlatonType.sub, weight: .medium)
                             .foregroundStyle(PlatonColor.muted)
                         // Patch 155 (W4-11): no error text
                         // here. A failure renders once: the
@@ -176,11 +176,11 @@ struct PelotonDetailView: View {
                 PlatonCard {
                     VStack(alignment: .leading, spacing: PlatonLayout.gap) {
                         Text("Sync")
-                            .font(.system(size: PlatonType.body, weight: .bold))
+                            .platonFont(PlatonType.body, weight: .bold)
                             .tracking(PlatonType.trackingSection)
                             .foregroundStyle(PlatonColor.text)
                         Text("Import new Peloton workouts as activities. Only completed workouts are imported. Workouts already imported are skipped, and your other activities are never changed.")
-                            .font(.system(size: PlatonType.sub, weight: .medium))
+                            .platonFont(PlatonType.sub, weight: .medium)
                             .foregroundStyle(PlatonColor.muted)
                         Button("Sync now") {
                             startWork { await syncNow() }
@@ -189,7 +189,7 @@ struct PelotonDetailView: View {
                         .disabled(isBusy)
                         if let syncMessage {
                             Text(syncMessage)
-                                .font(.system(size: PlatonType.sub, weight: .medium))
+                                .platonFont(PlatonType.sub, weight: .medium)
                                 .foregroundStyle(syncFailed ? PlatonColor.danger : PlatonColor.muted)
                         }
                     }
@@ -209,11 +209,11 @@ struct PelotonDetailView: View {
                 PlatonCard {
                     VStack(alignment: .leading, spacing: PlatonLayout.gap) {
                         Text("Sign out")
-                            .font(.system(size: PlatonType.body, weight: .bold))
+                            .platonFont(PlatonType.body, weight: .bold)
                             .tracking(PlatonType.trackingSection)
                             .foregroundStyle(PlatonColor.text)
                         Text("Signing out removes your Peloton sign-in from this device. Rides already imported stay in the app.")
-                            .font(.system(size: PlatonType.sub, weight: .medium))
+                            .platonFont(PlatonType.sub, weight: .medium)
                             .foregroundStyle(PlatonColor.muted)
                         Button("Sign out") { signOut() }
                             .platonSecondary()
@@ -225,7 +225,7 @@ struct PelotonDetailView: View {
             Text(pelotonEnabled
                 ? "Peloton sync runs only when you tap Connect or Sync now — nothing syncs automatically."
                 : "Peloton is off, so nothing syncs. Turn it on above to sign in or sync.")
-                .font(.system(size: PlatonType.sub, weight: .medium))
+                .platonFont(PlatonType.sub, weight: .medium)
                 .foregroundStyle(PlatonColor.muted)
         }
         .onAppear {
@@ -244,11 +244,11 @@ struct PelotonDetailView: View {
         PlatonCard {
             VStack(alignment: .leading, spacing: PlatonLayout.gap) {
                 Text(title)
-                    .font(.system(size: PlatonType.body, weight: .bold))
+                    .platonFont(PlatonType.body, weight: .bold)
                     .tracking(PlatonType.trackingSection)
                     .foregroundStyle(PlatonColor.text)
                 Text("Sign in with your Peloton account to import your workouts. Your password is never stored. Your email is saved on this device so Settings can show which account is connected.")
-                    .font(.system(size: PlatonType.sub, weight: .medium))
+                    .platonFont(PlatonType.sub, weight: .medium)
                     .foregroundStyle(PlatonColor.muted)
                 PlatonTextInput(placeholder: "Email", text: $emailText, keyboardType: .emailAddress, submitLabel: .continue)
                     .textInputAutocapitalization(.never)
@@ -260,7 +260,7 @@ struct PelotonDetailView: View {
                     .textContentType(.password)
                 if let errorMessage {
                     Text(errorMessage)
-                        .font(.system(size: PlatonType.sub, weight: .medium))
+                        .platonFont(PlatonType.sub, weight: .medium)
                         .foregroundStyle(PlatonColor.danger)
                 }
                 Button("Connect") {

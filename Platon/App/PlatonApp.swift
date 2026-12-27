@@ -214,15 +214,15 @@ struct PlatonApp: App {
                 if isInMemoryOnly {
                     HStack(alignment: .top, spacing: PlatonLayout.gap) {
                         Image(systemName: "exclamationmark.triangle.fill")
-                            .font(.system(size: PlatonType.body, weight: .semibold))
+                            .platonFont(PlatonType.body, weight: .semibold)
                             .foregroundStyle(PlatonColor.amber)
                         VStack(alignment: .leading, spacing: PlatonLayout.gap) {
                             Text("Storage warning: Platón could not open its saved data, so anything you enter now is kept in memory only and will be lost when the app closes or when opening succeeds. Your previously saved data was left untouched — nothing was deleted or reset. Please do not rely on Export in this state: it would export only this empty session. If you see this message, please report it with the detail below.")
-                                .font(.system(size: PlatonType.sub, weight: .medium))
+                                .platonFont(PlatonType.sub, weight: .medium)
                                 .multilineTextAlignment(.leading)
                             if let storeError = modelStore.storeError {
                                 Text(storeError)
-                                    .font(.system(size: PlatonType.sub, weight: .medium))
+                                    .platonFont(PlatonType.sub, weight: .medium)
                                     .foregroundStyle(PlatonColor.muted)
                                     .multilineTextAlignment(.leading)
                                     .textSelection(.enabled)
@@ -230,7 +230,7 @@ struct PlatonApp: App {
                             Button("Try opening saved data again") {
                                 retryOpeningStore()
                             }
-                            .font(.system(size: PlatonType.sub, weight: .semibold))
+                            .platonFont(PlatonType.sub, weight: .semibold)
                         }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -379,7 +379,7 @@ struct LaunchScreenView: View {
                                 .fill(PlatonColor.accent.opacity(0.18))
                                 .frame(width: 140, height: 140)
                             Text("P")
-                                .font(.system(size: PlatonType.launchMark, weight: .semibold))
+                                .platonFont(PlatonType.launchMark, weight: .semibold)
                                 .foregroundStyle(PlatonColor.accent)
                         }
                     }
@@ -387,7 +387,7 @@ struct LaunchScreenView: View {
                         .frame(width: 204, height: 204)
                 }
                 Text("Platón")
-                    .font(.system(size: PlatonType.hero, weight: .semibold))
+                    .platonFont(PlatonType.hero, weight: .semibold)
             }
             .opacity(opacity)
         }

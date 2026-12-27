@@ -78,7 +78,7 @@ struct PhilosopherStubView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: PlatonLayout.gap) {
                 Text("Ask about anything in the app — food, weight, workouts, water, DEXA, streaks, targets. Answers are read from your logged data on this phone. There is no AI service and no network connection here.")
-                    .font(.system(size: PlatonType.sub, weight: .medium))
+                    .platonFont(PlatonType.sub, weight: .medium)
                     .foregroundStyle(PlatonColor.muted)
 
                 ScrollView(.horizontal, showsIndicators: false) {
@@ -102,7 +102,7 @@ struct PhilosopherStubView: View {
                 if let answer {
                     PlatonCard {
                         Text(answer)
-                            .font(.system(size: PlatonType.body, weight: .medium))
+                            .platonFont(PlatonType.body, weight: .medium)
                             .foregroundStyle(PlatonColor.text)
                             .frame(maxWidth: .infinity, alignment: .leading)
                     }
