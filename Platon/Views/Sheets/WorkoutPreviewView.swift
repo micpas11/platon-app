@@ -1901,7 +1901,7 @@ private struct PlanSupersetPickerSheet: View {
         let exercise = exercises[index]
         let entry = ExerciseLibrary.entry(forId: exercise.exerciseId)
         let muscle = entry?.primaryMuscles.first ?? entry?.group
-        let subline = muscle.map { "\($0.prefix(1).uppercased() + $0.dropFirst()) · \(exercise.sets) \(exercise.sets == 1 ? "set" : "sets")" } ?? "\(exercise.sets) \(exercise.sets == 1 ? "set" : "sets")"
+        let subline = muscle.map { "\(muscleDisplayName($0)) · \(exercise.sets) \(exercise.sets == 1 ? "set" : "sets")" } ?? "\(exercise.sets) \(exercise.sets == 1 ? "set" : "sets")"
         return PlatonCard(density: .row, minHeight: PlatonLayout.rowCardHeight) {
         HStack(spacing: PlatonLayout.gap) {
             ExerciseThumbnailView(exerciseId: exercise.exerciseId, size: 55)
@@ -2001,7 +2001,7 @@ private struct SessionSupersetPickerSheet: View {
         let logged = exercises[index]
         let entry = ExerciseLibrary.entry(forId: logged.exerciseId)
         let muscle = entry?.primaryMuscles.first ?? entry?.group
-        let subline = muscle.map { "\($0.prefix(1).uppercased() + $0.dropFirst()) · \(logged.sets.count) \(logged.sets.count == 1 ? "set" : "sets")" } ?? "\(logged.sets.count) \(logged.sets.count == 1 ? "set" : "sets")"
+        let subline = muscle.map { "\(muscleDisplayName($0)) · \(logged.sets.count) \(logged.sets.count == 1 ? "set" : "sets")" } ?? "\(logged.sets.count) \(logged.sets.count == 1 ? "set" : "sets")"
         return PlatonCard(density: .row, minHeight: PlatonLayout.rowCardHeight) {
         HStack(spacing: PlatonLayout.gap) {
             ExerciseThumbnailView(exerciseId: logged.exerciseId, size: 55)

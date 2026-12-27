@@ -2826,6 +2826,24 @@ final class Patch542DeloadIntervalTests: XCTestCase {
 
     // Patch 547: same-day twin labels — first plain,
     // later ordinal, display only.
+    // Patch 552: one plain display name per muscle;
+    // canonical/internal names untouched.
+    func testMuscleDisplayName() {
+        XCTAssertEqual(muscleDisplayName("anterior deltoid"), "Front delts")
+        XCTAssertEqual(muscleDisplayName("lateral deltoid"), "Side delts")
+        XCTAssertEqual(muscleDisplayName("posterior deltoid"), "Rear delts")
+        XCTAssertEqual(muscleDisplayName("pec major"), "Chest")
+        XCTAssertEqual(muscleDisplayName("rectus abdominis"), "Abs")
+        XCTAssertEqual(muscleDisplayName("transverse abdominis"), "Deep core")
+        XCTAssertEqual(muscleDisplayName("gluteus medius"), "Side glutes")
+        XCTAssertEqual(muscleDisplayName("spinal erectors"), "Lower back")
+        XCTAssertEqual(muscleDisplayName("biceps"), "Biceps")
+        XCTAssertEqual(muscleDisplayName("glutes"), "Glutes")
+        XCTAssertEqual(muscleDisplayName("quadriceps"), "Quadriceps")
+        XCTAssertEqual(muscleDisplayName("rhomboids"), "Rhomboids")
+        XCTAssertEqual(muscleDisplayName("— (recovery/mobility, not a strength exercise)"), "Recovery")
+    }
+
     func testSameDayWorkoutLabel() {
         XCTAssertEqual(SameDayWorkoutLabel.label(name: "Push", occurrence: 1), "Push")
         XCTAssertEqual(SameDayWorkoutLabel.label(name: "Push", occurrence: 2), "Push · 2nd workout")

@@ -1392,12 +1392,12 @@ extension PhilosopherEngine {
             }
             var form = primaries.isEmpty
                 ? "\(exercise.name) is a recovery/mobility exercise"
-                : "\(exercise.name) targets \(primaries.joined(separator: ", "))"
+                : "\(exercise.name) targets \(primaries.map { muscleDisplayName($0).lowercased() }.joined(separator: ", "))"
             let secondaries = exercise.secondaryMuscles.filter {
                 !$0.contains("recovery/mobility")
             }
             if !secondaries.isEmpty {
-                form += ", with \(secondaries.joined(separator: ", ")) assisting"
+                form += ", with \(secondaries.map { muscleDisplayName($0).lowercased() }.joined(separator: ", ")) assisting"
             }
             form += ". Equipment: \(exercise.equipment)."
             lines.append(form)

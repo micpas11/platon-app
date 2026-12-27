@@ -12606,8 +12606,8 @@ private struct ExercisePickerRowView: View {
 /// `.swap-row`s with the "muscle · N sets" subline. Tapping
 /// a row merges the two groups (see `groupSuperset`); the
 /// sheet closes. The muscle string is the granular
-/// `primaryMuscles.first` — the display-name gap is the W-46
-/// flag, shared with every other row in this file.
+/// `primaryMuscles.first`, shown through the shared plain
+/// display name (Patch 552, closing the W-46 gap).
 /// Patch 248: Identifiable source for item-based picker
 /// presentation (ghost-transition fix). Patch 248.1:
 /// Hashable (synthesized from `index`) — required by
@@ -12675,7 +12675,7 @@ private struct SupersetPickerSheet: View {
         let entry = LiveExerciseLookup.entry(forId: exercise.exerciseId)
         let muscle = entry?.primaryMuscles.first ?? entry?.group
         let setCount = exercise.sets.count
-        let subline = muscle.map { "\($0.prefix(1).uppercased() + $0.dropFirst()) · \(setCount) \(setCount == 1 ? "set" : "sets")" } ?? "\(setCount) \(setCount == 1 ? "set" : "sets")"
+        let subline = muscle.map { "\(muscleDisplayName($0)) · \(setCount) \(setCount == 1 ? "set" : "sets")" } ?? "\(setCount) \(setCount == 1 ? "set" : "sets")"
         return HStack(spacing: 11) {
             ExerciseThumbnailView(exerciseId: exercise.exerciseId, size: 55)
             VStack(alignment: .leading, spacing: 0) {
@@ -12929,9 +12929,10 @@ private struct CreateCustomExerciseView: View {
     }
 
     /// Canonical muscle names are stored lowercase; the form
-    /// shows them sentence-cased, the stored value untouched.
+    /// shows the shared plain display name (Patch 552), the
+    /// stored value untouched.
     private static func displayMuscle(_ muscle: String) -> String {
-        muscle.prefix(1).uppercased() + muscle.dropFirst()
+        muscleDisplayName(muscle)
     }
 
     /// One picker row: current value (or placeholder) +
@@ -14120,6 +14121,53 @@ func canonicalMuscleNames(for muscle: String) -> [String] {
     return canonical
 }
 
+/// Patch 552: one plain display name per muscle, everywhere a
+/// muscle name is shown. The library vocabulary mixes plain
+/// names (biceps, glutes, quadriceps) with anatomical ones
+/// (anterior deltoid, pec major, rectus abdominis), so card
+/// sublines read in two registers on the same screen
+/// (Michael, Dec 26 screenshot). Display only: the canonical
+/// internal name is untouched, so bucket matching, coverage
+/// maths, search, and muscle-tile artwork lookups keep keying
+/// on it exactly as before. Unknown/custom names pass through
+/// sentence-cased; the recovery marker reads "Recovery".
+func muscleDisplayName(_ muscle: String) -> String {
+    switch muscle.lowercased() {
+    case "anterior deltoid", "anterior deltoids", "anterior delt", "anterior delts":
+        return "Front delts"
+    case "lateral deltoid", "lateral deltoids", "lateral delt", "lateral delts":
+        return "Side delts"
+    case "posterior deltoid", "posterior deltoids", "posterior delt", "posterior delts", "rear deltoids", "rear delts":
+        return "Rear delts"
+    case "pec major", "pectoralis major", "pecs", "chest":
+        return "Chest"
+    case "rectus abdominis":
+        return "Abs"
+    case "transverse abdominis":
+        return "Deep core"
+    case "gluteus medius", "gluteus minimus":
+        return "Side glutes"
+    case "gluteus maximus", "upper gluteus maximus":
+        return "Glutes"
+    case "spinal erectors", "erector spinae", "erectors":
+        return "Lower back"
+    case "biceps brachii":
+        return "Biceps"
+    case "triceps brachii", "triceps long head":
+        return "Triceps"
+    case "quads":
+        return "Quadriceps"
+    case "trapezius", "upper trapezius", "middle trapezius", "lower trapezius":
+        return "Traps"
+    case "serratus anterior":
+        return "Serratus"
+    case "— (recovery/mobility, not a strength exercise)":
+        return "Recovery"
+    default:
+        return muscle.prefix(1).uppercased() + muscle.dropFirst()
+    }
+}
+
 /// Day-level target-muscle shares (N-09, delegated counting
 /// rule): each exercise contributes 1.0 per primary muscle
 /// and 0.5 per secondary; share = muscle weight ÷ total day
@@ -14347,11 +14395,11 @@ struct DayTargetMuscleChip: View {
     /// never cut off at the screen edge.
     var compact: Bool = false
 
-    /// Sentence case for the compact card ("lats" → "Lats",
-    /// "posterior deltoid" → "Posterior deltoid"); the
-    /// scrolling chip keeps the raw name (W-27, below).
+    /// Patch 552: the shared plain display name ("lats" →
+    /// "Lats", "posterior deltoid" → "Rear delts") on both
+    /// card forms; the tile still keys on the canonical name.
     private var compactName: String {
-        name.prefix(1).uppercased() + name.dropFirst()
+        muscleDisplayName(name)
     }
 
     var body: some View {
@@ -14383,8 +14431,8 @@ struct DayTargetMuscleChip: View {
         HStack(spacing: 9) {
             MuscleArtTile(muscleName: name)
             VStack(alignment: .leading, spacing: 0) {
-                // W-27 (coordinator): chip names render raw —
-                // no `.capitalized` (reference `wkEsc(t[0])`).
+                // Patch 552: chip names render the shared plain
+                // display name, superseding W-27 raw rendering.
                 // Patch 100.10.4: name at body size + bare percent,
                 // like the reference tile (no "of the work").
                 // Patch 132 (F64): reference-measured type sizes
@@ -14399,7 +14447,7 @@ struct DayTargetMuscleChip: View {
                 // now takes its full width and the card grows
                 // to fit it (the row scrolls sideways) — no
                 // truncation, no shrink-to-fit.
-                Text(name)
+                Text(compactName)
                     .font(.system(size: PlatonType.sub, weight: .semibold))
                     .foregroundStyle(PlatonColor.text)
                     .lineLimit(1)
@@ -14522,7 +14570,7 @@ struct TargetMusclesView: View {
                     // minWidth — the misalignment comes back.
                     PlatonChip(text: row.isPrimary ? "PRIMARY" : "SECONDARY", color: row.isPrimary ? PlatonColor.accent : PlatonColor.muted)
                         .frame(width: 96, alignment: .leading)
-                    Text(row.name.prefix(1).uppercased() + row.name.dropFirst())
+                    Text(muscleDisplayName(row.name))
                         .font(.system(size: PlatonType.sub, weight: .medium))
                     Spacer()
                     Text("\(row.percent)% of the work")
@@ -15211,11 +15259,18 @@ struct ExerciseBrowserView: View {
                     // Patch 312 (Dec 18 video): the pill sat
                     // flush against the list, so scrolling
                     // rows clipped hard against its bottom
-                    // edge. Moved up a little and given a
-                    // permanent gap below — there is always
-                    // space between the pill and the list.
+                    // edge; a permanent gap below fixed that.
+                    // Patch 552 (Dec 26 screenshot): the gap
+                    // itself became the fault — a sliced card
+                    // floated as a detached sliver under the
+                    // pills. The spacing now lives inside the
+                    // scroll content (create row top padding),
+                    // so at rest the gap is identical, and
+                    // scrolling cards clip flush at the pill
+                    // row's bottom edge instead of stranding a
+                    // sliver in the space below it.
                     .padding(.top, 6)
-                    .padding(.bottom, 10)
+                    .padding(.bottom, 0)
             }
             ScrollViewReader { scrollProxy in
             ZStack(alignment: .trailing) {
@@ -15226,10 +15281,12 @@ struct ExerciseBrowserView: View {
                     // pick, and swap, searching or not.
                     CreateCustomExerciseRow { showCreateCustom = true }
                         .padding(.horizontal, horizontalPadding)
-                        // Patch 312: the pill's bottom gap
-                        // carries the spacing now; 2 here
-                        // keeps the at-rest gap as it was.
-                        .padding(.top, drillBucket == nil ? 2 : 12)
+                        // Patch 552: 12 here carries the
+                        // at-rest gap under the pills (was
+                        // 10 below the pill + 2 here); the
+                        // scroll clip edge sits flush under
+                        // the pill row. Drill-down keeps 12.
+                        .padding(.top, 12)
                     contentView
                 }
                 .padding(.bottom, bottomPadding)
@@ -15821,7 +15878,7 @@ private struct ExerciseLongPressPreview: View {
         let label = muscle.contains("recovery/mobility")
             ? "Recovery"
             : (muscle.isEmpty ? entry.group.capitalized
-               : muscle.prefix(1).uppercased() + muscle.dropFirst())
+               : muscleDisplayName(muscle))
         let equipment = entry.equipment.split(separator: ",")
             .map { $0.trimmingCharacters(in: .whitespaces) }
             .first ?? entry.equipment
@@ -17551,7 +17608,7 @@ private struct ExRowView: View {
         let label = muscle.contains("recovery/mobility")
             ? "Recovery"
             : (muscle.isEmpty ? entry.group.capitalized
-               : muscle.prefix(1).uppercased() + muscle.dropFirst())
+               : muscleDisplayName(muscle))
         let tags = entry.equipment.split(separator: ",")
             .map { $0.trimmingCharacters(in: .whitespaces) }
         let equipment = (entry.name.lowercased().contains("band")
