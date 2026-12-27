@@ -1908,7 +1908,8 @@ private struct HydrationRow: View {
                 .overlay(alignment: .trailing) {
                     // The one Delete block (Patch 91.7): the
                     // shared `PlatonSwipeDeleteButton` — trash
-                    // icon over the label, white ink, `deleteFill`
+                    // icon over the label, navy `deleteInk`
+                    // (Patch 561), `deleteFill`
                     // fill (reference `.swipe-act`, v.126
                     // L983–989). Fixed-width slide-in (Patch 91.4):
                     // the button keeps its full slot width and slides in from
@@ -4099,8 +4100,9 @@ private struct DrinkRowView: View {
                 // H-06). The block is the SAME Delete block as the
                 // main tab's swipe Delete (user-directed, Dec 1,
                 // 2026, correcting the 91.2 reading): trash icon
-                // over the label, salmon `deleteFill` fill, white
-                // ink, full row height, clipped to the row shape.
+                // over the label, salmon `deleteFill` fill, navy
+                // `deleteInk` (Patch 561), full row height,
+                // clipped to the row shape.
                 // Tapping deletes IMMEDIATELY (H-24) — the
                 // two-step arm from Patches 59/91.1 is gone; the
                 // picker/log arm inconsistency is unified. The

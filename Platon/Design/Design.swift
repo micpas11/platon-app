@@ -576,25 +576,56 @@ enum PlatonGlass {
 // UIColors so every existing call site adapts automatically.
 
 enum PlatonColor {
+    // Patch 561 (Apple-feel #6, light contrast): every
+    // text-bearing token below is solved, hue preserved, to
+    // WCAG 4.5:1 or better for normal text — Light against
+    // `bg` (the darkest flat Light surface text sits on;
+    // cards/sheets are lighter, so they read higher), Dark
+    // against `surface3` (the lightest Dark surface). The
+    // HC variants answer iOS Increase Contrast
+    // (Settings > Accessibility > Display & Text Size >
+    // Increase Contrast) at 7:1 or better on the same
+    // denominators; `dynamic` reads the trait, so every
+    // call site adapts with no per-view plumbing. Dark
+    // values that already passed are unchanged. Graphic-
+    // only tokens (chart line, set-type solid, anatomy
+    // fill) are held to the 3:1 UI/large-text bar instead.
     private static func dynamic(light: UIColor, dark: UIColor) -> Color {
-        Color(UIColor { $0.userInterfaceStyle == .dark ? dark : light })
+        dynamic(light: light, dark: dark, lightHC: light, darkHC: dark)
+    }
+
+    private static func dynamic(light: UIColor, dark: UIColor,
+                                lightHC: UIColor, darkHC: UIColor) -> Color {
+        Color(UIColor { traits in
+            let increased = traits.accessibilityContrast == .high
+            if traits.userInterfaceStyle == .dark {
+                return increased ? darkHC : dark
+            }
+            return increased ? lightHC : light
+        })
     }
 
     /// Main interactive accent / link blue.
     static let accent = dynamic(
-        light: UIColor(red: 0.059, green: 0.435, blue: 0.839, alpha: 1),
-        dark: UIColor(red: 0.427, green: 0.702, blue: 0.949, alpha: 1)
+        light: UIColor(red: 0.048, green: 0.352, blue: 0.679, alpha: 1),
+        dark: UIColor(red: 0.432, green: 0.705, blue: 0.949, alpha: 1),
+        lightHC: UIColor(red: 0.036, green: 0.264, blue: 0.510, alpha: 1),
+        darkHC: UIColor(red: 0.681, green: 0.834, blue: 0.972, alpha: 1)
     )
     /// Amber: warnings, over-range, PR emphasis ONLY. Never a field
     /// or card fill.
     static let amber = dynamic(
-        light: UIColor(red: 0.851, green: 0.486, blue: 0.024, alpha: 1),
-        dark: UIColor(red: 1.0, green: 0.702, blue: 0.251, alpha: 1)
+        light: UIColor(red: 0.526, green: 0.301, blue: 0.015, alpha: 1),
+        dark: UIColor(red: 1.000, green: 0.702, blue: 0.251, alpha: 1),
+        lightHC: UIColor(red: 0.395, green: 0.225, blue: 0.011, alpha: 1),
+        darkHC: UIColor(red: 1.000, green: 0.778, blue: 0.442, alpha: 1)
     )
     /// Success / done / active green.
     static let volt = dynamic(
-        light: UIColor(red: 0.122, green: 0.616, blue: 0.333, alpha: 1),
-        dark: UIColor(red: 0.204, green: 0.780, blue: 0.349, alpha: 1)
+        light: UIColor(red: 0.081, green: 0.408, blue: 0.220, alpha: 1),
+        dark: UIColor(red: 0.204, green: 0.782, blue: 0.350, alpha: 1),
+        lightHC: UIColor(red: 0.061, green: 0.306, blue: 0.165, alpha: 1),
+        darkHC: UIColor(red: 0.566, green: 0.886, blue: 0.647, alpha: 1)
     )
     /// Muted green for the Weight trend line, its callout dot and
     /// legend swatch, and the Weight mini-card sparklines (Patch
@@ -604,36 +635,50 @@ enum PlatonColor {
     /// app-wide success/done green stays `volt`.
     static let voltMuted = dynamic(
         light: UIColor(red: 0.267, green: 0.522, blue: 0.349, alpha: 1),
-        dark: UIColor(red: 0.416, green: 0.647, blue: 0.475, alpha: 1)
+        dark: UIColor(red: 0.416, green: 0.647, blue: 0.475, alpha: 1),
+        lightHC: UIColor(red: 0.151, green: 0.295, blue: 0.197, alpha: 1),
+        darkHC: UIColor(red: 0.739, green: 0.842, blue: 0.765, alpha: 1)
     )
     /// Hydration blue.
     static let aqua = dynamic(
-        light: UIColor(red: 0.055, green: 0.624, blue: 0.847, alpha: 1),
-        dark: UIColor(red: 0.310, green: 0.765, blue: 0.969, alpha: 1)
+        light: UIColor(red: 0.034, green: 0.383, blue: 0.520, alpha: 1),
+        dark: UIColor(red: 0.310, green: 0.765, blue: 0.969, alpha: 1),
+        lightHC: UIColor(red: 0.025, green: 0.285, blue: 0.387, alpha: 1),
+        darkHC: UIColor(red: 0.571, green: 0.854, blue: 0.981, alpha: 1)
     )
     /// Danger red.
     static let danger = dynamic(
-        light: UIColor(red: 0.776, green: 0.184, blue: 0.208, alpha: 1),
-        dark: UIColor(red: 1.0, green: 0.541, blue: 0.451, alpha: 1)
+        light: UIColor(red: 0.671, green: 0.159, blue: 0.180, alpha: 1),
+        dark: UIColor(red: 1.000, green: 0.562, blue: 0.476, alpha: 1),
+        lightHC: UIColor(red: 0.505, green: 0.120, blue: 0.135, alpha: 1),
+        darkHC: UIColor(red: 1.000, green: 0.759, blue: 0.712, alpha: 1)
     )
     /// Macro colors: distinct in both light and dark schemes
     /// (saturated in Light, pastel in Dark, per the spec).
     static let protein = dynamic(
-        light: UIColor(red: 0.486, green: 0.361, blue: 0.839, alpha: 1),
-        dark: UIColor(red: 0.741, green: 0.659, blue: 0.910, alpha: 1)
+        light: UIColor(red: 0.386, green: 0.237, blue: 0.808, alpha: 1),
+        dark: UIColor(red: 0.741, green: 0.659, blue: 0.910, alpha: 1),
+        lightHC: UIColor(red: 0.287, green: 0.162, blue: 0.642, alpha: 1),
+        darkHC: UIColor(red: 0.843, green: 0.794, blue: 0.946, alpha: 1)
     )
     static let carbs = dynamic(
-        light: UIColor(red: 0.078, green: 0.490, blue: 0.455, alpha: 1),
-        dark: UIColor(red: 0.498, green: 0.788, blue: 0.733, alpha: 1)
+        light: UIColor(red: 0.064, green: 0.400, blue: 0.371, alpha: 1),
+        dark: UIColor(red: 0.498, green: 0.788, blue: 0.733, alpha: 1),
+        lightHC: UIColor(red: 0.047, green: 0.297, blue: 0.276, alpha: 1),
+        darkHC: UIColor(red: 0.657, green: 0.855, blue: 0.817, alpha: 1)
     )
     static let fat = dynamic(
-        light: UIColor(red: 0.737, green: 0.278, blue: 0.388, alpha: 1),
-        dark: UIColor(red: 0.929, green: 0.627, blue: 0.659, alpha: 1)
+        light: UIColor(red: 0.607, green: 0.221, blue: 0.313, alpha: 1),
+        dark: UIColor(red: 0.929, green: 0.627, blue: 0.659, alpha: 1),
+        lightHC: UIColor(red: 0.454, green: 0.165, blue: 0.235, alpha: 1),
+        darkHC: UIColor(red: 0.956, green: 0.771, blue: 0.791, alpha: 1)
     )
     /// Calorie bar blue (only the calorie bar turns amber out of range).
     static let calories = dynamic(
-        light: UIColor(red: 0.290, green: 0.490, blue: 0.710, alpha: 1),
-        dark: UIColor(red: 0.576, green: 0.706, blue: 0.871, alpha: 1)
+        light: UIColor(red: 0.216, green: 0.365, blue: 0.528, alpha: 1),
+        dark: UIColor(red: 0.576, green: 0.706, blue: 0.871, alpha: 1),
+        lightHC: UIColor(red: 0.161, green: 0.272, blue: 0.394, alpha: 1),
+        darkHC: UIColor(red: 0.746, green: 0.824, blue: 0.923, alpha: 1)
     )
     /// Bar track / remainder segment.
     static let remainder = dynamic(
@@ -642,28 +687,38 @@ enum PlatonColor {
     )
     /// Effort colors (live workout).
     static let effortEasy = dynamic(
-        light: UIColor(red: 0.059, green: 0.478, blue: 0.427, alpha: 1),
-        dark: UIColor(red: 0.169, green: 0.702, blue: 0.639, alpha: 1)
+        light: UIColor(red: 0.049, green: 0.400, blue: 0.357, alpha: 1),
+        dark: UIColor(red: 0.183, green: 0.762, blue: 0.693, alpha: 1),
+        lightHC: UIColor(red: 0.037, green: 0.300, blue: 0.268, alpha: 1),
+        darkHC: UIColor(red: 0.505, green: 0.881, blue: 0.836, alpha: 1)
     )
     static let effortIdeal = dynamic(
-        light: UIColor(red: 0.659, green: 0.455, blue: 0.031, alpha: 1),
-        dark: UIColor(red: 0.914, green: 0.725, blue: 0.286, alpha: 1)
+        light: UIColor(red: 0.476, green: 0.329, blue: 0.022, alpha: 1),
+        dark: UIColor(red: 0.914, green: 0.725, blue: 0.286, alpha: 1),
+        lightHC: UIColor(red: 0.356, green: 0.245, blue: 0.017, alpha: 1),
+        darkHC: UIColor(red: 0.938, green: 0.800, blue: 0.481, alpha: 1)
     )
     static let effortMax = dynamic(
-        light: UIColor(red: 0.812, green: 0.271, blue: 0.149, alpha: 1),
-        dark: UIColor(red: 0.941, green: 0.463, blue: 0.361, alpha: 1)
+        light: UIColor(red: 0.634, green: 0.212, blue: 0.116, alpha: 1),
+        dark: UIColor(red: 0.955, green: 0.587, blue: 0.508, alpha: 1),
+        lightHC: UIColor(red: 0.477, green: 0.159, blue: 0.088, alpha: 1),
+        darkHC: UIColor(red: 0.975, green: 0.770, blue: 0.726, alpha: 1)
     )
-    /// Cycle pink: period markers and cycle UI. Light is `--cycle`
-    /// `#c2435f` (RGB 0.761, 0.263, 0.373); Dark `#ef8296`.
+    /// Cycle pink: period markers and cycle UI
+    /// (Patch 561: deepened/lightened to the 4.5:1 bar).
     static let cycle = dynamic(
-        light: UIColor(red: 0.761, green: 0.263, blue: 0.373, alpha: 1),
-        dark: UIColor(red: 0.937, green: 0.510, blue: 0.588, alpha: 1)
+        light: UIColor(red: 0.627, green: 0.203, blue: 0.297, alpha: 1),
+        dark: UIColor(red: 0.946, green: 0.576, blue: 0.644, alpha: 1),
+        lightHC: UIColor(red: 0.469, green: 0.152, blue: 0.222, alpha: 1),
+        darkHC: UIColor(red: 0.969, green: 0.763, blue: 0.801, alpha: 1)
     )
     /// Opaque sheet background (full-screen sheets are solid, never
     /// translucent).
     static let sheetBg = dynamic(
         light: UIColor(red: 0.843, green: 0.914, blue: 0.980, alpha: 1),
-        dark: UIColor(red: 0.051, green: 0.122, blue: 0.212, alpha: 1)
+        dark: UIColor(red: 0.051, green: 0.122, blue: 0.212, alpha: 1),
+        lightHC: UIColor(red: 0.886, green: 0.938, blue: 0.986, alpha: 1),
+        darkHC: UIColor(red: 0.039, green: 0.102, blue: 0.184, alpha: 1)
     )
     /// Secondary button fill. Patch 443: opaque composite,
     /// same values as `surface2` — this token kept the old
@@ -680,8 +735,12 @@ enum PlatonColor {
         light: UIColor(white: 1.0, alpha: 1),
         dark: UIColor(red: 0.031, green: 0.102, blue: 0.180, alpha: 1)
     )
-    /// Primary-button gradient stops (Patch 93.1, G4). Light
-    /// stops are the long-standing gradient values, unchanged.
+    /// Primary-button gradient stops (Patch 93.1, G4).
+    /// Patch 561: Light stops deepened, hue preserved,
+    /// so white button text clears 4.5:1 at BOTH stops
+    /// (was 2.73:1 at the top stop, 4.27:1 at the
+    /// bottom; now 4.55:1 / 6.00:1, 7.07:1 / 8.63:1
+    /// under Increase Contrast).
     /// Dark stops are the token blue itself: the old gradient
     /// was FIXED `Color(red:)` literals, so in Dark Mode it
     /// stayed dark blue while the ink flipped to dark ink —
@@ -691,12 +750,16 @@ enum PlatonColor {
     /// light top: the same blue family, one step deeper
     /// (flagged judgment call — no darker token exists).
     static let primaryButtonTop = dynamic(
-        light: UIColor(red: 0.290, green: 0.639, blue: 0.910, alpha: 1),
-        dark: UIColor(red: 0.427, green: 0.702, blue: 0.949, alpha: 1)
+        light: UIColor(red: 0.098, green: 0.477, blue: 0.772, alpha: 1),
+        dark: UIColor(red: 0.427, green: 0.702, blue: 0.949, alpha: 1),
+        lightHC: UIColor(red: 0.074, green: 0.359, blue: 0.580, alpha: 1),
+        darkHC: UIColor(red: 0.427, green: 0.702, blue: 0.949, alpha: 1)
     )
     static let primaryButtonBottom = dynamic(
-        light: UIColor(red: 0.169, green: 0.486, blue: 0.827, alpha: 1),
-        dark: UIColor(red: 0.290, green: 0.639, blue: 0.910, alpha: 1)
+        light: UIColor(red: 0.137, green: 0.394, blue: 0.670, alpha: 1),
+        dark: UIColor(red: 0.290, green: 0.639, blue: 0.910, alpha: 1),
+        lightHC: UIColor(red: 0.105, green: 0.302, blue: 0.513, alpha: 1),
+        darkHC: UIColor(red: 0.397, green: 0.694, blue: 0.924, alpha: 1)
     )
 
     // MARK: Patch 59 — missing `--*` tokens (D-46), exact §1.3
@@ -714,20 +777,30 @@ enum PlatonColor {
         light: UIColor(red: 0.055, green: 0.165, blue: 0.278, alpha: 1),
         dark: UIColor(red: 0.933, green: 0.965, blue: 1.0, alpha: 1)
     )
-    /// Secondary text (`--muted`): Light #47617e, Dark #a9c2dc.
+    /// Secondary text (`--muted`). Patch 561: Light
+    /// deepened a step so the faint/muted/text hierarchy
+    /// keeps its spacing with faint at the 4.5:1 bar;
+    /// Dark unchanged (already passed).
     static let muted = dynamic(
-        light: UIColor(red: 0.278, green: 0.380, blue: 0.494, alpha: 1),
-        dark: UIColor(red: 0.663, green: 0.761, blue: 0.863, alpha: 1)
+        light: UIColor(red: 0.223, green: 0.304, blue: 0.396, alpha: 1),
+        dark: UIColor(red: 0.663, green: 0.761, blue: 0.863, alpha: 1),
+        lightHC: UIColor(red: 0.185, green: 0.252, blue: 0.328, alpha: 1),
+        darkHC: UIColor(red: 0.792, green: 0.853, blue: 0.915, alpha: 1)
     )
-    /// Tertiary text (`--faint`): Light #6a87a5, Dark #7d97b5.
+    /// Tertiary text (`--faint`). Patch 561: was
+    /// 2.69:1 on Light `bg`, 3.61:1 on Dark `surface3`.
     static let faint = dynamic(
-        light: UIColor(red: 0.416, green: 0.529, blue: 0.647, alpha: 1),
-        dark: UIColor(red: 0.490, green: 0.592, blue: 0.710, alpha: 1)
+        light: UIColor(red: 0.276, green: 0.365, blue: 0.457, alpha: 1),
+        dark: UIColor(red: 0.614, green: 0.691, blue: 0.781, alpha: 1),
+        lightHC: UIColor(red: 0.205, green: 0.271, blue: 0.340, alpha: 1),
+        darkHC: UIColor(red: 0.776, green: 0.821, blue: 0.872, alpha: 1)
     )
     /// Base background (`--bg`): Light #c3def7, Dark #0a1a2f.
     static let bg = dynamic(
         light: UIColor(red: 0.765, green: 0.871, blue: 0.969, alpha: 1),
-        dark: UIColor(red: 0.039, green: 0.102, blue: 0.184, alpha: 1)
+        dark: UIColor(red: 0.039, green: 0.102, blue: 0.184, alpha: 1),
+        lightHC: UIColor(red: 0.843, green: 0.914, blue: 0.980, alpha: 1),
+        darkHC: UIColor(red: 0.027, green: 0.078, blue: 0.149, alpha: 1)
     )
     /// Surface (`--surface`): Patch 364 (ghost sweep) —
     /// OPAQUE precomputed composite of the old translucent
@@ -758,13 +831,17 @@ enum PlatonColor {
     /// Dark rgba(147,197,253,0.16).
     static let line = dynamic(
         light: UIColor(red: 0.122, green: 0.306, blue: 0.549, alpha: 0.14),
-        dark: UIColor(red: 0.576, green: 0.773, blue: 0.992, alpha: 0.16)
+        dark: UIColor(red: 0.576, green: 0.773, blue: 0.992, alpha: 0.16),
+        lightHC: UIColor(red: 0.122, green: 0.306, blue: 0.549, alpha: 0.38),
+        darkHC: UIColor(red: 0.576, green: 0.773, blue: 0.992, alpha: 0.40)
     )
     /// Reusable glass hairline (`--glass-line`): white 0.65 Light,
     /// 0.16 Dark. Previously only a `PlatonCard` border literal.
     static let glassLine = dynamic(
         light: UIColor(white: 1.0, alpha: 0.65),
-        dark: UIColor(white: 1.0, alpha: 0.16)
+        dark: UIColor(white: 1.0, alpha: 0.16),
+        lightHC: UIColor(white: 1.0, alpha: 0.85),
+        darkHC: UIColor(white: 1.0, alpha: 0.38)
     )
     /// Floating tab bar fill (`--tabbar-bg`, Patch 73, SH-01):
     /// white 0.55 Light, `rgba(13,30,52,0.55)` Dark (L196/L267).
@@ -781,22 +858,32 @@ enum PlatonColor {
         light: UIColor(white: 1.0, alpha: 1),
         dark: UIColor(red: 0.024, green: 0.137, blue: 0.059, alpha: 1)
     )
-    /// Soft link tint (`--link-soft`): Light rgba(15,111,214,0.12),
-    /// Dark rgba(109,179,242,0.16).
+    /// Soft link tint (`--link-soft`): `accent` at
+    /// 0.12 Light / 0.16 Dark (Patch 561 RGB).
     static let linkSoft = dynamic(
-        light: UIColor(red: 0.059, green: 0.435, blue: 0.839, alpha: 0.12),
-        dark: UIColor(red: 0.427, green: 0.702, blue: 0.949, alpha: 0.16)
+        light: UIColor(red: 0.048, green: 0.352, blue: 0.679, alpha: 0.12),
+        dark: UIColor(red: 0.432, green: 0.705, blue: 0.949, alpha: 0.16),
+        lightHC: UIColor(red: 0.036, green: 0.264, blue: 0.510, alpha: 0.12),
+        darkHC: UIColor(red: 0.681, green: 0.834, blue: 0.972, alpha: 0.16)
     )
-    /// Stronger soft link tint (`--link-soft-2`): Light
-    /// rgba(15,111,214,0.20), Dark rgba(109,179,242,0.26).
+    /// Stronger soft link tint (`--link-soft-2`).
+    /// Patch 561: alpha 0.14 in both themes (was
+    /// 0.20/0.26) so `accent` text on the selected
+    /// fill clears 4.5:1; the darker accent text
+    /// carries the selected read instead.
     static let linkSoft2 = dynamic(
-        light: UIColor(red: 0.059, green: 0.435, blue: 0.839, alpha: 0.20),
-        dark: UIColor(red: 0.427, green: 0.702, blue: 0.949, alpha: 0.26)
+        light: UIColor(red: 0.048, green: 0.352, blue: 0.679, alpha: 0.14),
+        dark: UIColor(red: 0.432, green: 0.705, blue: 0.949, alpha: 0.14),
+        lightHC: UIColor(red: 0.036, green: 0.264, blue: 0.510, alpha: 0.14),
+        darkHC: UIColor(red: 0.681, green: 0.834, blue: 0.972, alpha: 0.14)
     )
-    /// Light link text (`--link-light`): Light #3b8fe0, Dark #9cccf7.
+    /// Light link text (`--link-light`). Patch 561:
+    /// was 2.44:1 on Light `bg`; Dark unchanged.
     static let linkLight = dynamic(
-        light: UIColor(red: 0.231, green: 0.561, blue: 0.878, alpha: 1),
-        dark: UIColor(red: 0.612, green: 0.800, blue: 0.969, alpha: 1)
+        light: UIColor(red: 0.098, green: 0.363, blue: 0.618, alpha: 1),
+        dark: UIColor(red: 0.612, green: 0.800, blue: 0.969, alpha: 1),
+        lightHC: UIColor(red: 0.073, green: 0.271, blue: 0.460, alpha: 1),
+        darkHC: UIColor(red: 0.679, green: 0.834, blue: 0.974, alpha: 1)
     )
     /// Delete-action fill (Patch 91, user-directed softening):
     /// the reference Dark `--danger` salmon #ff8a73 in BOTH
@@ -811,6 +898,29 @@ enum PlatonColor {
     static let deleteFill = dynamic(
         light: UIColor(red: 1.0, green: 0.541, blue: 0.451, alpha: 1),
         dark: UIColor(red: 1.0, green: 0.541, blue: 0.451, alpha: 1)
+    )
+    /// Ink on the salmon `deleteFill` (Patch 561): the
+    /// salmon itself is the user's settled softening
+    /// (Patch 91) and does not change; white on it was
+    /// 2.30:1, so the ink goes navy — the Light `text`
+    /// navy in BOTH themes (the fill is the same salmon
+    /// in both), 6.33:1, deeper still under Increase
+    /// Contrast. Swipe Delete and the missed-day numeral
+    /// share this pairing.
+    static let deleteInk = dynamic(
+        light: UIColor(red: 0.055, green: 0.165, blue: 0.278, alpha: 1),
+        dark: UIColor(red: 0.055, green: 0.165, blue: 0.278, alpha: 1),
+        lightHC: UIColor(red: 0.020, green: 0.070, blue: 0.130, alpha: 1),
+        darkHC: UIColor(red: 0.020, green: 0.070, blue: 0.130, alpha: 1)
+    )
+    /// Ink on the effort fills (Patch 561): white in
+    /// Light, dark ink in Dark — the same flip
+    /// `buttonInk`/`voltInk`/`onMax` already make. The
+    /// done-set check was white in both themes: 1.83:1
+    /// on the Dark ideal-effort yellow.
+    static let effortInk = dynamic(
+        light: UIColor(white: 1.0, alpha: 1),
+        dark: UIColor(red: 0.031, green: 0.102, blue: 0.180, alpha: 1)
     )
     /// Opaque surface (`--surface-solid`): Light #e8f2fc,
     /// Dark #26374d.
@@ -828,49 +938,67 @@ enum PlatonColor {
     /// Dark black 0.30.
     static let well = dynamic(
         light: UIColor(red: 0.122, green: 0.306, blue: 0.549, alpha: 0.10),
-        dark: UIColor(white: 0.0, alpha: 0.30)
+        dark: UIColor(white: 0.0, alpha: 0.30),
+        lightHC: UIColor(red: 0.122, green: 0.306, blue: 0.549, alpha: 0.18),
+        darkHC: UIColor(white: 0.0, alpha: 0.45)
     )
-    /// Soft cycle tint (`--cycle-soft`): Light rgba(194,67,95,0.13),
-    /// Dark rgba(239,130,150,0.16).
+    /// Soft cycle tint (`--cycle-soft`): `cycle` at
+    /// 0.13 Light / 0.16 Dark (Patch 561 RGB).
     static let cycleSoft = dynamic(
-        light: UIColor(red: 0.761, green: 0.263, blue: 0.373, alpha: 0.13),
-        dark: UIColor(red: 0.937, green: 0.510, blue: 0.588, alpha: 0.16)
+        light: UIColor(red: 0.627, green: 0.203, blue: 0.297, alpha: 0.13),
+        dark: UIColor(red: 0.946, green: 0.576, blue: 0.644, alpha: 0.16),
+        lightHC: UIColor(red: 0.469, green: 0.152, blue: 0.222, alpha: 0.13),
+        darkHC: UIColor(red: 0.969, green: 0.763, blue: 0.801, alpha: 0.16)
     )
-    /// Anatomy-figure fill (`--fig-fill`): Light #7d93ad,
-    /// Dark #8d99a6.
+    /// Anatomy-figure fill (`--fig-fill`). Graphic-only
+    /// (no call sites today): Patch 561 holds it to the
+    /// 3:1 UI bar in Light, 4.5:1 under Increase
+    /// Contrast, so a future figure inherits a passing
+    /// fill.
     static let figFill = dynamic(
-        light: UIColor(red: 0.490, green: 0.576, blue: 0.678, alpha: 1),
-        dark: UIColor(red: 0.553, green: 0.600, blue: 0.651, alpha: 1)
+        light: UIColor(red: 0.380, green: 0.482, blue: 0.603, alpha: 1),
+        dark: UIColor(red: 0.553, green: 0.600, blue: 0.651, alpha: 1),
+        lightHC: UIColor(red: 0.302, green: 0.382, blue: 0.478, alpha: 1),
+        darkHC: UIColor(red: 0.622, green: 0.662, blue: 0.705, alpha: 1)
     )
-    /// Work set-type color (`--st-work`): Light #0f6fd6 (= `accent`),
-    /// Dark #6db3f2.
+    /// Work set-type color (`--st-work`): = `accent`
+    /// in both themes, HC included (Patch 561).
     static let stWork = dynamic(
-        light: UIColor(red: 0.059, green: 0.435, blue: 0.839, alpha: 1),
-        dark: UIColor(red: 0.427, green: 0.702, blue: 0.949, alpha: 1)
+        light: UIColor(red: 0.048, green: 0.352, blue: 0.679, alpha: 1),
+        dark: UIColor(red: 0.432, green: 0.705, blue: 0.949, alpha: 1),
+        lightHC: UIColor(red: 0.036, green: 0.264, blue: 0.510, alpha: 1),
+        darkHC: UIColor(red: 0.681, green: 0.834, blue: 0.972, alpha: 1)
     )
-    /// Solid work set-type color (`--st-work-solid`): #2f7df6
-    /// in both themes.
+    /// Solid work set-type color (`--st-work-solid`).
+    /// Patch 561: both themes nudged so the tile clears
+    /// the 3:1 UI bar on `bg`/`surface3` and the white
+    /// dot on it clears 3:1 too.
     static let stWorkSolid = dynamic(
-        light: UIColor(red: 0.184, green: 0.490, blue: 0.965, alpha: 1),
-        dark: UIColor(red: 0.184, green: 0.490, blue: 0.965, alpha: 1)
+        light: UIColor(red: 0.116, green: 0.447, blue: 0.962, alpha: 1),
+        dark: UIColor(red: 0.253, green: 0.533, blue: 0.968, alpha: 1),
+        lightHC: UIColor(red: 0.035, green: 0.343, blue: 0.821, alpha: 1),
+        darkHC: UIColor(red: 0.458, green: 0.662, blue: 0.977, alpha: 1)
     )
-    /// Warm-up set-type color (`--st-warm`): Light #c2620d,
-    /// Dark #ffa94d.
+    /// Warm-up set-type color (`--st-warm`).
     static let stWarm = dynamic(
-        light: UIColor(red: 0.761, green: 0.384, blue: 0.051, alpha: 1),
-        dark: UIColor(red: 1.0, green: 0.663, blue: 0.302, alpha: 1)
+        light: UIColor(red: 0.557, green: 0.281, blue: 0.037, alpha: 1),
+        dark: UIColor(red: 1.000, green: 0.663, blue: 0.302, alpha: 1),
+        lightHC: UIColor(red: 0.416, green: 0.210, blue: 0.028, alpha: 1),
+        darkHC: UIColor(red: 1.000, green: 0.773, blue: 0.530, alpha: 1)
     )
-    /// Drop set-type color (`--st-drop`): Light #c2255c,
-    /// Dark #f783ac.
+    /// Drop set-type color (`--st-drop`).
     static let stDrop = dynamic(
-        light: UIColor(red: 0.761, green: 0.145, blue: 0.361, alpha: 1),
-        dark: UIColor(red: 0.969, green: 0.514, blue: 0.675, alpha: 1)
+        light: UIColor(red: 0.674, green: 0.128, blue: 0.320, alpha: 1),
+        dark: UIColor(red: 0.972, green: 0.554, blue: 0.701, alpha: 1),
+        lightHC: UIColor(red: 0.506, green: 0.096, blue: 0.240, alpha: 1),
+        darkHC: UIColor(red: 0.984, green: 0.753, blue: 0.835, alpha: 1)
     )
-    /// Light set-type color (`--st-light`): Light #6d4fc2,
-    /// Dark #b197fc.
+    /// Light set-type color (`--st-light`).
     static let stLight = dynamic(
-        light: UIColor(red: 0.427, green: 0.310, blue: 0.761, alpha: 1),
-        dark: UIColor(red: 0.694, green: 0.592, blue: 0.988, alpha: 1)
+        light: UIColor(red: 0.389, green: 0.264, blue: 0.745, alpha: 1),
+        dark: UIColor(red: 0.720, green: 0.627, blue: 0.989, alpha: 1),
+        lightHC: UIColor(red: 0.290, green: 0.195, blue: 0.562, alpha: 1),
+        darkHC: UIColor(red: 0.841, green: 0.788, blue: 0.994, alpha: 1)
     )
     /// Ink on max-effort fills (`--on-max`): white Light,
     /// #2a0f08 Dark (the `:root` value; Dark does not override it).
@@ -878,23 +1006,29 @@ enum PlatonColor {
         light: UIColor(white: 1.0, alpha: 1),
         dark: UIColor(red: 0.165, green: 0.059, blue: 0.031, alpha: 1)
     )
-    /// Soft protein tint (`--macro-p-soft`): Light
-    /// rgba(124,92,214,0.15), Dark rgba(189,168,232,0.15).
+    /// Soft protein tint (`--macro-p-soft`): `protein`
+    /// at 0.15 (Patch 561 RGB).
     static let macroProteinSoft = dynamic(
-        light: UIColor(red: 0.486, green: 0.361, blue: 0.839, alpha: 0.15),
-        dark: UIColor(red: 0.741, green: 0.659, blue: 0.910, alpha: 0.15)
+        light: UIColor(red: 0.386, green: 0.237, blue: 0.808, alpha: 0.15),
+        dark: UIColor(red: 0.741, green: 0.659, blue: 0.910, alpha: 0.15),
+        lightHC: UIColor(red: 0.287, green: 0.162, blue: 0.642, alpha: 0.15),
+        darkHC: UIColor(red: 0.843, green: 0.794, blue: 0.946, alpha: 0.15)
     )
-    /// Soft carbs tint (`--macro-c-soft`): Light
-    /// rgba(20,125,116,0.14), Dark rgba(127,201,187,0.14).
+    /// Soft carbs tint (`--macro-c-soft`): `carbs` at
+    /// 0.14 (Patch 561 RGB).
     static let macroCarbsSoft = dynamic(
-        light: UIColor(red: 0.078, green: 0.490, blue: 0.455, alpha: 0.14),
-        dark: UIColor(red: 0.498, green: 0.788, blue: 0.733, alpha: 0.14)
+        light: UIColor(red: 0.064, green: 0.400, blue: 0.371, alpha: 0.14),
+        dark: UIColor(red: 0.498, green: 0.788, blue: 0.733, alpha: 0.14),
+        lightHC: UIColor(red: 0.047, green: 0.297, blue: 0.276, alpha: 0.14),
+        darkHC: UIColor(red: 0.657, green: 0.855, blue: 0.817, alpha: 0.14)
     )
-    /// Soft fat tint (`--macro-f-soft`): Light
-    /// rgba(188,71,99,0.14), Dark rgba(237,160,168,0.15).
+    /// Soft fat tint (`--macro-f-soft`): `fat` at
+    /// 0.14 Light / 0.15 Dark (Patch 561 RGB).
     static let macroFatSoft = dynamic(
-        light: UIColor(red: 0.737, green: 0.278, blue: 0.388, alpha: 0.14),
-        dark: UIColor(red: 0.929, green: 0.627, blue: 0.659, alpha: 0.15)
+        light: UIColor(red: 0.607, green: 0.221, blue: 0.313, alpha: 0.14),
+        dark: UIColor(red: 0.929, green: 0.627, blue: 0.659, alpha: 0.15),
+        lightHC: UIColor(red: 0.454, green: 0.165, blue: 0.235, alpha: 0.14),
+        darkHC: UIColor(red: 0.956, green: 0.771, blue: 0.791, alpha: 0.15)
     )
     /// Patch 206 (W7-39): soft fills, built exactly like the
     /// `macro*Soft` tokens above (the base token's RGB at a
@@ -904,20 +1038,28 @@ enum PlatonColor {
     /// 0.32 (done-day fill), `amberSoft` 0.15, `dangerSoft`
     /// 0.15.
     static let voltSoft = dynamic(
-        light: UIColor(red: 0.122, green: 0.616, blue: 0.333, alpha: 0.15),
-        dark: UIColor(red: 0.204, green: 0.780, blue: 0.349, alpha: 0.15)
+        light: UIColor(red: 0.081, green: 0.408, blue: 0.220, alpha: 0.15),
+        dark: UIColor(red: 0.204, green: 0.782, blue: 0.350, alpha: 0.15),
+        lightHC: UIColor(red: 0.061, green: 0.306, blue: 0.165, alpha: 0.15),
+        darkHC: UIColor(red: 0.566, green: 0.886, blue: 0.647, alpha: 0.15)
     )
     static let voltSoftStrong = dynamic(
-        light: UIColor(red: 0.122, green: 0.616, blue: 0.333, alpha: 0.32),
-        dark: UIColor(red: 0.204, green: 0.780, blue: 0.349, alpha: 0.32)
+        light: UIColor(red: 0.081, green: 0.408, blue: 0.220, alpha: 0.32),
+        dark: UIColor(red: 0.204, green: 0.782, blue: 0.350, alpha: 0.32),
+        lightHC: UIColor(red: 0.061, green: 0.306, blue: 0.165, alpha: 0.32),
+        darkHC: UIColor(red: 0.566, green: 0.886, blue: 0.647, alpha: 0.32)
     )
     static let amberSoft = dynamic(
-        light: UIColor(red: 0.851, green: 0.486, blue: 0.024, alpha: 0.15),
-        dark: UIColor(red: 1.0, green: 0.702, blue: 0.251, alpha: 0.15)
+        light: UIColor(red: 0.526, green: 0.301, blue: 0.015, alpha: 0.15),
+        dark: UIColor(red: 1.000, green: 0.702, blue: 0.251, alpha: 0.15),
+        lightHC: UIColor(red: 0.395, green: 0.225, blue: 0.011, alpha: 0.15),
+        darkHC: UIColor(red: 1.000, green: 0.778, blue: 0.442, alpha: 0.15)
     )
     static let dangerSoft = dynamic(
-        light: UIColor(red: 0.776, green: 0.184, blue: 0.208, alpha: 0.15),
-        dark: UIColor(red: 1.0, green: 0.541, blue: 0.451, alpha: 0.15)
+        light: UIColor(red: 0.671, green: 0.159, blue: 0.180, alpha: 0.15),
+        dark: UIColor(red: 1.000, green: 0.562, blue: 0.476, alpha: 0.15),
+        lightHC: UIColor(red: 0.505, green: 0.120, blue: 0.135, alpha: 0.15),
+        darkHC: UIColor(red: 1.000, green: 0.759, blue: 0.712, alpha: 0.15)
     )
     /// Patch 206 (W7-32): the card shadow color — the navy
     /// literal previously scheme-branched at five call sites.
@@ -1439,6 +1581,7 @@ final class PlatonSolarLocationProvider: NSObject, ObservableObject, CLLocationM
 /// branched, and no surface reuses them as a fill color.
 struct PlatonField: View {
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.colorSchemeContrast) private var colorSchemeContrast
     /// Patch 414: the status-bar strip in MainTabView paints
     /// a clipped top slice of a full-height field and needs
     /// exact sizing, so it opts out of the safe-area
@@ -1519,11 +1662,31 @@ struct PlatonField: View {
     }
 
     private var fieldStops: [Gradient.Stop] {
+        // Patch 561: under Increase Contrast the field
+        // flattens away from the text — Light stops rise
+        // one step (the top stop was the one surface
+        // normal-mode text could not clear 4.5:1 on),
+        // Dark stops sink one step.
+        let increased = colorSchemeContrast == .increased
         if colorScheme == .dark {
+            if increased {
+                return [
+                    .init(color: Color(red: 0.039, green: 0.102, blue: 0.184), location: 0),
+                    .init(color: Color(red: 0.027, green: 0.078, blue: 0.149), location: 0.45),
+                    .init(color: Color(red: 0.016, green: 0.051, blue: 0.102), location: 1),
+                ]
+            }
             return [
                 .init(color: Color(red: 0.071, green: 0.188, blue: 0.345), location: 0),
                 .init(color: Color(red: 0.039, green: 0.102, blue: 0.184), location: 0.45),
                 .init(color: Color(red: 0.027, green: 0.078, blue: 0.149), location: 1),
+            ]
+        }
+        if increased {
+            return [
+                .init(color: Color(red: 0.765, green: 0.871, blue: 0.969), location: 0),
+                .init(color: Color(red: 0.843, green: 0.914, blue: 0.980), location: 0.45),
+                .init(color: Color(red: 0.886, green: 0.938, blue: 0.986), location: 1),
             ]
         }
         return [
@@ -1534,15 +1697,19 @@ struct PlatonField: View {
     }
 
     private var glowTop: Color {
-        colorScheme == .dark
-            ? Color(red: 0.376, green: 0.647, blue: 0.980).opacity(0.22)
+        // Patch 561: glows that lighten Dark / darken
+        // Light pull back under Increase Contrast.
+        let increased = colorSchemeContrast == .increased
+        return colorScheme == .dark
+            ? Color(red: 0.376, green: 0.647, blue: 0.980).opacity(increased ? 0.10 : 0.22)
             : Color.white.opacity(0.5)
     }
 
     private var glowLeft: Color {
-        colorScheme == .dark
-            ? Color(red: 0.290, green: 0.639, blue: 0.910).opacity(0.16)
-            : Color(red: 0.376, green: 0.647, blue: 0.980).opacity(0.28)
+        let increased = colorSchemeContrast == .increased
+        return colorScheme == .dark
+            ? Color(red: 0.290, green: 0.639, blue: 0.910).opacity(increased ? 0.07 : 0.16)
+            : Color(red: 0.376, green: 0.647, blue: 0.980).opacity(increased ? 0.12 : 0.28)
     }
 }
 
@@ -3679,18 +3846,20 @@ func swipeableRevealedWidth(isOpen: Bool, dragTranslation: CGFloat, actionsWidth
 }
 
 /// The one swipe Delete block (Patch 91.7): trash icon over the
-/// "Delete" label, white ink in BOTH themes, `deleteFill` fill —
+/// "Delete" label, navy `deleteInk` in BOTH themes (Patch 561:
+/// white on the salmon was 2.30:1; the salmon fill is the
+/// user's settled softening and stays), `deleteFill` fill —
 /// the reference `.swipe-act.del` form (v.126 L983–989: column
 /// flex, 3px gap, footnote/600, white; L32627:
 /// `TRASH_SVG + "<span>Delete</span>"`). Used by the Hydration
 /// log row, the Hydration picker row, and the Nutrition Delete,
 /// so the three can never drift apart again. Width is
-/// caller-supplied (all three pass the shared 76pt
+    /// caller-supplied (all three pass the shared 76pt
 /// `swipeActionWidth`); the disabled gate stays at the call
 /// site, because each surface gates it differently. NOTE:
-/// white ink deliberately, NOT `buttonInk` — `buttonInk` is
-/// dark ink in Dark mode (Design.swift:141), while the reference
-/// Delete is white in both themes.
+/// `deleteInk` deliberately, NOT `buttonInk` — `buttonInk`
+/// flips with the theme, while the salmon fill does not,
+/// so its ink must not either.
 struct PlatonSwipeDeleteButton: View {
     var width: CGFloat
     var action: () -> Void
@@ -3711,7 +3880,7 @@ struct PlatonSwipeDeleteButton: View {
         .frame(width: width)
         .frame(maxHeight: .infinity)
         .background(PlatonColor.deleteFill)
-        .foregroundStyle(Color.white)
+        .foregroundStyle(PlatonColor.deleteInk)
     }
 }
 
@@ -6377,8 +6546,9 @@ struct ChartScrubTip: Tip {
 /// Patch 540: Mail-style multi-select (Apple round-2 idea 4),
 /// shared by logged foods and logged drinks — one check
 /// circle, one action bar, both tabs (gold rule). The circle
-/// is a 24pt ring (accent-filled with a white check when
-/// selected, muted ring when not); the row around it owns the
+/// is a 24pt ring (accent-filled with a `buttonInk` check
+/// when selected — Patch 561: white in Dark was ~2.4:1 on
+/// the Dark accent; muted ring when not); the row owns the
 /// 44pt tap target, so the circle itself is display only.
 struct PlatonSelectionCircle: View {
     var isSelected: Bool
@@ -6394,7 +6564,7 @@ struct PlatonSelectionCircle: View {
             if isSelected {
                 Image(systemName: "checkmark")
                     .platonFont(PlatonType.caption, weight: .bold)
-                    .foregroundStyle(Color.white)
+                    .foregroundStyle(PlatonColor.buttonInk)
             }
         }
         .accessibilityHidden(true)

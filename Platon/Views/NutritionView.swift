@@ -5031,7 +5031,8 @@ private struct FoodRow: View {
             // translates away to reveal it. The host sets
             // this view's frame at the trailing edge. The one
             // Delete block (Patch 91.7): trash icon over the
-            // label, white ink in both themes, `deleteFill`
+            // label, navy `deleteInk` in both themes
+            // (Patch 561), `deleteFill`
             // fill. Disabled while closed: the content covers
             // it at every other moment.
             PlatonSwipeDeleteButton(width: actionsWidth) {

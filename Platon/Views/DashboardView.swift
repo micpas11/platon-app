@@ -2704,14 +2704,16 @@ private struct DayCircle: View {
     private var ballTextColor: Color {
         // Patch 106 (F33): rest status never changes the
         // numeral — only done/missed/today do.
-        // Item 5: a missed day's numeral is WHITE — the same
-        // white-on-`deleteFill` pairing as the swipe Delete
-        // button (deliberately NOT `buttonInk`: dark ink in
-        // Dark mode). Checked before rest: a missed rest day
-        // needs white, not faint. Missed can never coincide
+        // Item 5: a missed day's numeral takes `deleteInk`
+        // — the same pairing as the swipe Delete button
+        // (Patch 561: navy on the salmon, 6.33:1; white
+        // was 2.30:1. Deliberately NOT `buttonInk`: it
+        // flips with the theme, the salmon does not).
+        // Checked before rest: a missed rest day needs
+        // the delete ink, not faint. Missed can never coincide
         // with today or done, so the order against those two
         // is unreachable either way.
-        if isMissed { return Color.white }
+        if isMissed { return PlatonColor.deleteInk }
         if isToday { return PlatonColor.accent }
         if isDone { return PlatonColor.volt }
         return PlatonColor.text

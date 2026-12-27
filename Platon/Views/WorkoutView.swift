@@ -3016,8 +3016,10 @@ struct WorkoutView: View {
         let exerciseCount = session?.exercises.count ?? 0
         // Patch 369: a scheduled workout whose day has passed
         // without completing reads "Missed" where "Complete"
-        // goes, in the salmon `deleteFill` the Dashboard week
-        // strip uses for a missed day, with a tiny circled x
+        // goes, in `danger` (Patch 561: the salmon
+        // `deleteFill` as TEXT was 1.97:1 on the card; the
+        // salmon stays as the week strip's missed FILL,
+        // with `deleteInk` on it), with a tiny circled x
         // where the circled check goes. Rest days are never
         // missed (nothing was scheduled); today is never
         // missed (the day is not over); future days neither.
@@ -3371,7 +3373,7 @@ struct WorkoutView: View {
                                     }
                                     .platonFont(PlatonType.footnote, weight: .bold)
                                     .tracking(PlatonType.trackingEyebrow)
-                                    .foregroundStyle(isMissed ? PlatonColor.deleteFill : (statusMuted ? PlatonColor.muted : PlatonColor.volt))
+                                    .foregroundStyle(isMissed ? PlatonColor.danger : (statusMuted ? PlatonColor.muted : PlatonColor.volt))
                                     Text(expandedName)
                                         .platonFont(PlatonType.title2, weight: .bold)
                                         .tracking(PlatonType.trackingValue)
@@ -3462,7 +3464,7 @@ struct WorkoutView: View {
                                             Text(isToday ? (isCompleted ? "Today · Complete" : "Today") : (isCompleted ? (daySessionCount > 1 ? "Complete · \(daySessionCount) workouts" : "Complete") : "Missed"))
                                                 .platonFont(PlatonType.sub, weight: .semibold)
                                                 .lineLimit(1)
-                                                .foregroundStyle(isMissed ? PlatonColor.deleteFill : PlatonColor.volt)
+                                                .foregroundStyle(isMissed ? PlatonColor.danger : PlatonColor.volt)
                                             if isCompleted {
                                                 Image(systemName: "checkmark.circle")
                                                     .platonFont(PlatonType.sub, weight: .medium)
@@ -3484,7 +3486,7 @@ struct WorkoutView: View {
                                             } else if isMissed {
                                                 Image(systemName: "xmark.circle")
                                                     .platonFont(PlatonType.sub, weight: .medium)
-                                                    .foregroundStyle(PlatonColor.deleteFill)
+                                                    .foregroundStyle(PlatonColor.danger)
                                             }
                                         }
                                     }
@@ -10988,8 +10990,10 @@ struct LiveWorkoutView: View {
 
     /// `.leffort` (W-36): the 38px circle, 2px surface-3
     /// border, no fill; when the set is done it takes the
-    /// effort colour fill/border with a white check (the
-    /// effort class, defaulting to Max when done without a
+    /// effort colour fill/border with an `effortInk` check
+    /// (Patch 561: white in Dark was 1.83:1 on the ideal
+    /// yellow; the effort class defaults to Max when done
+    /// without a
     /// rating). Tapping opens the effort popup — it is the
     /// only completion control, matching the reference.
     private func effortCircleButton(exerciseIndex: Int, setIndex: Int, previousSet: LoggedSet? = nil, ghostReps: Int? = nil, ghostWeight: Double? = nil) -> some View {
@@ -11016,7 +11020,7 @@ struct LiveWorkoutView: View {
                 if isDone {
                     Image(systemName: "checkmark")
                         .platonFont(PlatonType.body, weight: .bold)
-                        .foregroundStyle(.white)
+                        .foregroundStyle(PlatonColor.effortInk)
                         .transition(.scale(scale: 0.5).combined(with: .opacity))
                 }
             }
