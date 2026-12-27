@@ -518,8 +518,6 @@ struct WorkoutView: View {
 
                     scheduleSetupCard
                     scheduleWeekList
-
-                    scheduleLibraryButton
                 }
                 .padding(PlatonLayout.margin)
                 // Patch 209 (user video, Dec 13, 2026): the
@@ -528,7 +526,7 @@ struct WorkoutView: View {
                 // the theory that the tab bar's safe-area inset
                 // already reserves its height — on this tab it
                 // does not reach the scroll content, so the
-                // Exercise Library card could never scroll
+                // last schedule card could never scroll
                 // clear of the floating tab bar. Restored to
                 // the pre-206 value; the other tab roots keep
                 // the margin (their content fits / clears).
@@ -1310,55 +1308,6 @@ struct WorkoutView: View {
                     dayRow(plan, data: dayData, prCounts: weekPRCounts)
                 }
             }
-        }
-    }
-
-    @ViewBuilder
-    private var scheduleLibraryButton: some View {
-        Group {
-        // Reference bottom card (Patch 41): the SAME
-        // exercise-library destination as the old plain
-        // button, with the count computed from the
-        // bundle — never hard-coded.
-        Button {
-            showLibrary = true
-        } label: {
-            // Patch 206 (F165/F235): the shared
-            // row-density card, standard icon
-            // tile, faint chevron glyph.
-            PlatonCard(density: .row, minHeight: PlatonLayout.rowCardHeight) {
-                HStack(spacing: PlatonLayout.gap) {
-                    ZStack {
-                        RoundedRectangle(cornerRadius: PlatonLayout.radiusM, style: .continuous)
-                            .fill(PlatonColor.linkSoft)
-                            .frame(width: PlatonLayout.tileStandard, height: PlatonLayout.tileStandard)
-                            .overlay(
-                                RoundedRectangle(cornerRadius: PlatonLayout.radiusM, style: .continuous)
-                                    .stroke(PlatonColor.glassLine, lineWidth: 1)
-                            )
-                        Image(systemName: "book.fill")
-                            .font(.system(size: PlatonLayout.tileStandardGlyph))
-                            .foregroundStyle(PlatonColor.accent)
-                    }
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text("Exercise Library")
-                            .font(.system(size: PlatonType.body, weight: .bold))
-                            .tracking(PlatonType.trackingRow)
-                            .foregroundStyle(PlatonColor.text)
-                        Text("\(ExerciseLibrary.count) exercises · form guides & history")
-                            .font(.system(size: PlatonType.sub, weight: .medium))
-                            .foregroundStyle(PlatonColor.muted)
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    Image(systemName: "chevron.right")
-                        .font(.system(size: PlatonLayout.glyphChevron))
-                        .foregroundStyle(PlatonColor.faint)
-                }
-            }
-        }
-        // Patch 549: buttonStyle belongs on the Button
-        // itself, not after its enclosing block.
-        .buttonStyle(PlatonPressOpacityStyle())
         }
     }
 
@@ -3889,6 +3838,18 @@ struct WorkoutView: View {
 
     private func headerMenuCard() -> some View {
         PlatonMenuCard {
+            // Patch 555 (user, Dec 27, 2026): Exercise
+            // Library lives in this options menu, not as a
+            // card under the schedule. Same destination
+            // (`showLibrary`), same count line.
+            PlatonMenuRow(
+                title: "Exercise Library",
+                description: "\(ExerciseLibrary.count) exercises · form guides & history",
+                systemImage: "book"
+            ) {
+                showHeaderMenu = false
+                showLibrary = true
+            }
             PlatonMenuRow(
                 title: "Progress reviews",
                 description: "See when each workout's next progress review is due.",
