@@ -6585,6 +6585,23 @@ where Item.ID: Hashable {
     @State private var isSettling = false
     @State private var heights: [Item.ID: CGFloat] = [:]
     @State private var lastTargetIndex: Int?
+    /// Patch 553.1: GestureState resets itself when the
+    /// touch ends OR the system cancels it (scroll view
+    /// taking the pan, tab switch, interruption) — the
+    /// one signal that always arrives. onEnded alone
+    /// does not: Michael's video showed the page scroll
+    /// frozen forever after a hold, because neither
+    /// onEnded nor the settle animation's completion
+    /// fired, so `onDraggingChanged(false)` never ran.
+    @GestureState private var holdGestureActive = false
+    /// Monotonic drag session, so a late watchdog or
+    /// animation completion from an earlier drag can
+    /// never commit or clear a later one.
+    @State private var dragSession = 0
+    /// Session whose commit already ran, so the
+    /// endDrag watchdog cannot re-commit while a
+    /// refused row is still sliding home.
+    @State private var finishedSession = -1
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var measuredHeights: [CGFloat] {
@@ -6608,6 +6625,19 @@ where Item.ID: Hashable {
             ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
                 rowView(item: item, index: index)
             }
+        }
+        // Patch 553.1: if the touch is cancelled under
+        // us, GestureState still resets — finish the
+        // drag from here so the scroll freeze always
+        // releases. Normal release also lands here;
+        // endDrag's isSettling guard runs it once.
+        .onChange(of: holdGestureActive) { _, active in
+            if !active, draggingID != nil, !isSettling {
+                endDrag()
+            }
+        }
+        .onDisappear {
+            if draggingID != nil { clearDrag() }
         }
     }
 
@@ -6685,10 +6715,14 @@ where Item.ID: Hashable {
     private func holdDragGesture(item: Item) -> some Gesture {
         LongPressGesture(minimumDuration: 0.35)
             .sequenced(before: DragGesture(minimumDistance: 0))
+            .updating($holdGestureActive) { _, state, _ in
+                state = true
+            }
             .onChanged { value in
                 switch value {
                 case .first(true):
                     guard draggingID == nil, isEnabled, items.count > 1, isDraggable(item) else { return }
+                    dragSession += 1
                     draggingID = item.id
                     translationY = 0
                     isSettling = false
@@ -6716,6 +6750,10 @@ where Item.ID: Hashable {
     }
 
     private func endDrag() {
+        // Runs once per drag: onEnded and the
+        // GestureState reset both arrive on a normal
+        // release, and only one may finish the drag.
+        guard !isSettling else { return }
         guard let originIndex, let targetIndex else {
             clearDrag()
             return
@@ -6725,33 +6763,70 @@ where Item.ID: Hashable {
             heights: measuredHeights, spacing: spacing,
             shiftsNeighbours: shiftsNeighbours)
         isSettling = true
+        let session = dragSession
+        // Patch 553.1: released where it lifted (or
+        // exactly on its slot) there is no animation
+        // to complete, and a completion handler for
+        // an animation that never runs may never
+        // fire — that stranded the scroll freeze in
+        // Michael's video. Finish synchronously.
+        if abs(settle - translationY) < 0.5 {
+            finishDrag(session: session, origin: originIndex, target: targetIndex)
+            return
+        }
         let animation = PlatonMotion.spring(reduceMotion: reduceMotion)
         withAnimation(animation, completionCriteria: .logicallyComplete) {
             translationY = settle
         } completion: {
-            if targetIndex == originIndex {
-                clearDrag()
-                return
+            finishDrag(session: session, origin: originIndex, target: targetIndex)
+        }
+        // Patch 553.1 watchdog: whatever happens to
+        // the animation, the freeze releases. The
+        // session token stops this firing into a
+        // later drag; finishDrag is once-only.
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(800))
+            if dragSession == session, isSettling {
+                finishDrag(session: session, origin: originIndex, target: targetIndex)
             }
-            var reordered = items
-            let moved = reordered.remove(at: originIndex)
-            reordered.insert(moved, at: targetIndex)
-            if onCommit(originIndex, targetIndex, reordered) {
-                // The caller's order now matches the
-                // settled offset, so clearing it in the
-                // same render cannot jump or double-draw.
-                clearDrag()
-            } else {
-                withAnimation(animation, completionCriteria: .logicallyComplete) {
-                    translationY = 0
-                } completion: {
-                    clearDrag()
-                }
+        }
+    }
+
+    /// Commits (or slides home on a refused commit)
+    /// exactly once for `session`, then clears the
+    /// drag and releases the caller's scroll freeze.
+    private func finishDrag(session: Int, origin: Int, target: Int) {
+        guard dragSession == session, isSettling,
+              finishedSession != session else { return }
+        finishedSession = session
+        if target == origin {
+            clearDrag()
+            return
+        }
+        var reordered = items
+        let moved = reordered.remove(at: origin)
+        reordered.insert(moved, at: target)
+        if onCommit(origin, target, reordered) {
+            // The caller's order now matches the
+            // settled offset, so clearing it in the
+            // same render cannot jump or double-draw.
+            clearDrag()
+        } else {
+            let animation = PlatonMotion.spring(reduceMotion: reduceMotion)
+            withAnimation(animation, completionCriteria: .logicallyComplete) {
+                translationY = 0
+            } completion: {
+                if dragSession == session { clearDrag() }
+            }
+            Task { @MainActor in
+                try? await Task.sleep(for: .milliseconds(800))
+                if dragSession == session, isSettling { clearDrag() }
             }
         }
     }
 
     private func clearDrag() {
+        dragSession += 1
         draggingID = nil
         translationY = 0
         isSettling = false
