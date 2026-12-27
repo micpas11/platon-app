@@ -6066,8 +6066,8 @@ func ensureProfile(in context: ModelContext, existing: [Profile]) -> Profile {
 /// Patch 530: teaches Patch 529's drag reorder on first
 /// Schedule visit. Anchored to the first workout day card
 /// in `WorkoutView`; invalidated there when the user
-/// long-presses a day or opens Reorder workouts from a
-/// menu, and by TipKit itself when dismissed (close button
+/// hold-drags a day (Patch 553), and by TipKit itself
+/// when dismissed (close button
 /// or "Got it").
 struct ScheduleReorderTip: Tip {
     var title: Text {
@@ -6077,7 +6077,7 @@ struct ScheduleReorderTip: Tip {
     }
 
     var message: Text? {
-        Text("Long-press any day and drag it, or use \u{22EF} \u{2192} Reorder workouts.")
+        Text("Hold any day, then drag it to its new spot. Let go and it stays.")
             .font(.system(size: PlatonType.sub, weight: .medium))
             .foregroundStyle(PlatonColor.muted)
     }
@@ -6374,338 +6374,370 @@ func platonToggledSelection<ID: Hashable>(_ selection: Set<ID>, toggling id: ID)
     return next
 }
 
-// MARK: - Exercise reorder drag list (Patch 543)
+// MARK: - Simple hold-and-drag reorder (Patch 553)
 //
-// Michael, Dec 26, 2026: moving exercises was "a bit hard"
-// — the only way was holding the exercise name and hoping
-// the system drag picked up. Exercises now reorder the
-// same way workouts do (Patch 529): a ⋮ menu drag page
-// (mockup A, teaches it exists) plus a long-press shortcut
-// in place (mockup B), everywhere exercises reorder — live
-// workout, Preview, and Edit day. One shared list here
-// (gold rule) so the three surfaces can never drift: rows
-// carry a position number that stays with its slot, the
-// three-line ≡ handle Michael picked for workouts, and
-// drag starts on the handle only, so scrolling from
-// anywhere else still scrolls. Exercises INSERT and shift
-// (unlike workout days trading places): the rows between
-// slide to make room while the dragged row follows the
-// finger, and letting go settles it into the slot. The
-// permutation maths is the existing `ExerciseReorder`
-// rule — a superset group moves as one unit, a member
-// dropped inside its own group reorders inside it, links
-// re-derive, no new group is ever created. Nothing here
-// persists: the list edits a DRAFT order + links, Done
-// commits through the caller's existing save path, and
-// Back / leaving the in-place mode without Done discards.
+// Michael, Dec 27, 2026, on Patch 545's reorder mode:
+// "This is horrible. It feels awful" — ghosting double
+// text on entry, messy overlap, the floating Done pill
+// covering the last row, rows changing shape — and then:
+// "I don't like the whole idea though. It should be a
+// simple hold and drag", app-wide.
+//
+// So there is no reorder mode anywhere any more. No
+// numbered/handle rows replacing the real rows, no Done
+// pill, no drag page, no menu entry. The row you hold is
+// the row that lifts — same card, same height, same
+// content — the rows between slide to make room, and
+// letting go commits immediately through the caller's
+// existing save path. One shared list (gold rule) for
+// Schedule days, exercises (live / Preview / Edit day),
+// foods and drinks, so every surface feels identical.
+//
+// The gesture is a long-press sequenced into a drag,
+// attached simultaneously so a quick tap, a horizontal
+// swipe and a scroll flick all keep working exactly as
+// before: only a held press lifts the row. While lifted
+// the row's own hit testing is off (so releasing cannot
+// also fire its tap-to-edit) and the caller disables
+// scrolling via `onDraggingChanged`.
 
-/// Patch 543: one badge on a reorder row (DONE / PR /
-/// SUPERSET), in the live card's chip colours.
-struct ExerciseReorderBadge {
-    enum Kind {
-        case done
-        case pr
-        case superset
+/// Patch 553: pure slot maths for hold-and-drag, split
+/// out so the target-slot rule is unit-testable without
+/// a view. Heights are the measured row heights in
+/// display order; rows may all differ (a wrapped food
+/// name, an expanded exercise card, a superset unit).
+enum HoldDragReorderMath {
+    /// Top edge of each row in the resting layout.
+    static func tops(heights: [CGFloat], spacing: CGFloat) -> [CGFloat] {
+        var result: [CGFloat] = []
+        var y: CGFloat = 0
+        for height in heights {
+            result.append(y)
+            y += height + spacing
+        }
+        return result
     }
 
-    var text: String
-    var kind: Kind
+    /// Finger travel clamped so the lifted row never
+    /// leaves the list's own bounds.
+    static func clampedTranslation(
+        origin: Int, translation: CGFloat,
+        heights: [CGFloat], spacing: CGFloat
+    ) -> CGFloat {
+        guard heights.indices.contains(origin) else { return 0 }
+        let tops = tops(heights: heights, spacing: spacing)
+        let total = (tops.last ?? 0) + (heights.last ?? 0)
+        let minTranslation = -tops[origin]
+        let maxTranslation = total - (tops[origin] + heights[origin])
+        return min(max(translation, minTranslation), maxTranslation)
+    }
+
+    /// The slot the lifted row would land in: its centre
+    /// crossing a neighbour's centre moves the slot past
+    /// that neighbour (Apple's list rule).
+    static func targetIndex(
+        origin: Int, translation: CGFloat,
+        heights: [CGFloat], spacing: CGFloat
+    ) -> Int {
+        guard heights.indices.contains(origin) else { return origin }
+        let tops = tops(heights: heights, spacing: spacing)
+        let centre = tops[origin] + heights[origin] / 2 + translation
+        var target = origin
+        if translation > 0 {
+            while target + 1 < heights.count,
+                  centre > tops[target + 1] + heights[target + 1] / 2 {
+                target += 1
+            }
+        } else if translation < 0 {
+            while target - 1 >= 0,
+                  centre < tops[target - 1] + heights[target - 1] / 2 {
+                target -= 1
+            }
+        }
+        return target
+    }
+
+    /// Offset a non-dragged row slides by while the
+    /// lifted row hovers over its slot: rows between the
+    /// origin and the target make room by exactly the
+    /// lifted row's height plus one gap.
+    static func shift(
+        index: Int, origin: Int, target: Int,
+        draggedHeight: CGFloat, spacing: CGFloat
+    ) -> CGFloat {
+        if origin < target, index > origin, index <= target {
+            return -(draggedHeight + spacing)
+        }
+        if target < origin, index >= target, index < origin {
+            return draggedHeight + spacing
+        }
+        return 0
+    }
+
+    /// Where the lifted row settles on release: the top
+    /// of its slot in the final order, as an offset from
+    /// its resting top. Committing only after this
+    /// settle lands is what stops the row double-drawing
+    /// at its old and new positions.
+    static func settleOffset(
+        origin: Int, target: Int,
+        heights: [CGFloat], spacing: CGFloat,
+        shiftsNeighbours: Bool = true
+    ) -> CGFloat {
+        guard heights.indices.contains(origin),
+              heights.indices.contains(target) else { return 0 }
+        if !shiftsNeighbours {
+            // Trade mode (Schedule days): the lifted card
+            // settles onto the target day's slot and the
+            // two assignments trade; neighbours stay put.
+            let restingTops = tops(heights: heights, spacing: spacing)
+            return restingTops[target] - restingTops[origin]
+        }
+        var reordered = heights
+        let moved = reordered.remove(at: origin)
+        reordered.insert(moved, at: target)
+        let finalTops = tops(heights: reordered, spacing: spacing)
+        let restingTops = tops(heights: heights, spacing: spacing)
+        return finalTops[target] - restingTops[origin]
+    }
 }
 
-/// Patch 543: one exercise as the reorder list shows it.
-/// `id` is the row's own identity (live exercise id, plan
-/// row id, recorded row id) so badges and thumbnails travel
-/// with their exercise; the draft order addresses rows by
-/// their index in the caller's original list.
-struct ExerciseReorderDraftRow: Identifiable {
-    var id: UUID
-    /// Patch 545: nil for food/drink rows (no thumbnail);
-    /// exercise rows keep their character picture.
-    var exerciseId: String? = nil
-    var title: String
-    var subtitle: String? = nil
-    var badges: [ExerciseReorderBadge] = []
-    /// Patch 545: trailing amount on food/drink rows
-    /// ("12 oz", "173 Cal"), before the handle.
-    var trailingText: String? = nil
+/// Patch 553: drag handle a row attaches to just its
+/// header (live/Edit-day exercises, accessory rows), so
+/// holding a set field, stepper or text input never
+/// starts a drag. Whole-row surfaces ignore it.
+struct HoldDragHandle: ViewModifier {
+    var gesture: AnyGesture<Void>?
+    func body(content: Content) -> some View {
+        if let gesture {
+            content.simultaneousGesture(gesture)
+        } else {
+            content
+        }
+    }
 }
 
-/// Patch 543: the shared drag list. `order` lists ORIGINAL
-/// row indices in draft order; `linked` is the superset
-/// forward-link flag parallel to the draft order. Both are
-/// draft state owned by the caller — this view only edits
-/// them, it never saves.
-struct ExerciseReorderDragList: View {
-    @Binding var order: [Int]
-    @Binding var linked: [Bool]
-    var rows: [ExerciseReorderDraftRow]
-    @State private var draggingPosition: Int?
-    @State private var dragOffsetY: CGFloat = 0
-    @State private var lastTargetPosition: Int?
+/// Patch 553: the one hold-and-drag reorder list.
+/// `items` is the caller's display order; `onCommit`
+/// receives the full new order on release and returns
+/// whether it saved — a refused commit slides the row
+/// back home instead of leaving it stranded. Rows are
+/// the caller's real rows, rendered once, never swapped
+/// for a second drag-row rendering.
+struct HoldDragReorderList<Item: Identifiable, Row: View>: View
+where Item.ID: Hashable {
+    var items: [Item]
+    var spacing: CGFloat = PlatonLayout.gapRow
+    /// Whole-list gate (multi-select on, single item…).
+    var isEnabled: Bool = true
+    /// Insert-and-shift (foods, drinks, exercises) vs
+    /// trade-places (Schedule days trade assignments;
+    /// neighbours do not slide, the target slot outlines).
+    var shiftsNeighbours: Bool = true
+    /// Per-row gate (an expanded Schedule day stays put).
+    var isDraggable: (Item) -> Bool = { _ in true }
+    var accessibilityName: (Item) -> String
+    /// Lets the caller disable its ScrollView mid-drag
+    /// and suppress the release tap.
+    var onDraggingChanged: (Bool) -> Void = { _ in }
+    /// (from, to, full new order) — Schedule and the
+    /// superset rule need the two slots, not just order.
+    var onCommit: (Int, Int, [Item]) -> Bool
+    /// True: hold anywhere on the row. False: the row
+    /// attaches the passed handle to its header only.
+    var gestureOnWholeRow: Bool = true
+    @ViewBuilder var row: (Item, Int, HoldDragHandle) -> Row
+
+    @State private var draggingID: Item.ID?
+    @State private var translationY: CGFloat = 0
+    @State private var isSettling = false
+    @State private var heights: [Item.ID: CGFloat] = [:]
+    @State private var lastTargetIndex: Int?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    private let rowHeight: CGFloat = 72
-    private var rowStride: CGFloat { rowHeight + PlatonLayout.gapRow }
-
-    /// The slot the dragged row would land in, by finger
-    /// travel in whole row strides (Patch 529's rule).
-    private var targetPosition: Int? {
-        guard let draggingPosition, !order.isEmpty else { return nil }
-        let steps = Int((dragOffsetY / rowStride).rounded())
-        return min(max(draggingPosition + steps, 0), order.count - 1)
+    private var measuredHeights: [CGFloat] {
+        items.map { heights[$0.id] ?? 64 }
     }
 
-    /// The insert-and-shift preview while dragging: the
-    /// `ExerciseReorder` permutation of draft positions for
-    /// dropping the dragged row into the target slot
-    /// (before it when moving up, after it when moving
-    /// down, so the row lands exactly in that slot).
-    private var preview: (order: [Int], linked: [Bool])? {
-        guard let draggingPosition, let targetPosition,
-              draggingPosition != targetPosition,
-              linked.count == order.count else { return nil }
-        return ExerciseReorder.moved(
-            linkedWithNext: linked,
-            from: draggingPosition, to: targetPosition,
-            after: targetPosition > draggingPosition)
+    private var originIndex: Int? {
+        guard let draggingID else { return nil }
+        return items.firstIndex { $0.id == draggingID }
+    }
+
+    private var targetIndex: Int? {
+        guard let originIndex else { return nil }
+        return HoldDragReorderMath.targetIndex(
+            origin: originIndex, translation: translationY,
+            heights: measuredHeights, spacing: spacing)
     }
 
     var body: some View {
-        VStack(spacing: PlatonLayout.gapRow) {
-            ForEach(order.indices, id: \.self) { position in
-                dragRow(position: position)
+        VStack(alignment: .leading, spacing: spacing) {
+            ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
+                rowView(item: item, index: index)
             }
         }
     }
 
     @ViewBuilder
-    private func dragRow(position: Int) -> some View {
-        if order.indices.contains(position),
-           rows.indices.contains(order[position]) {
-            let row = rows[order[position]]
-            let isDragging = draggingPosition == position
-            // Where this row sits in the preview order —
-            // non-dragged rows slide there while the
-            // dragged row follows the finger.
-            let previewPosition = preview?.order.firstIndex(of: position) ?? position
-            HStack(spacing: PlatonLayout.gap) {
-                // Position numbers stay with their slots,
-                // like the weekday labels in Patch 529.
-                Text("\(position + 1)")
-                    .lineLimit(1)
-                    .font(.system(size: PlatonType.footnote, weight: .bold))
-                    .tracking(PlatonType.trackingEyebrow)
-                    .foregroundStyle(isDragging ? PlatonColor.accent : PlatonColor.muted)
-                    .frame(width: 28)
-                    .monospacedDigit()
-                PlatonCard(density: .row, minHeight: rowHeight - PlatonLayout.rowPadV * 2) {
-                    HStack(spacing: 11) {
-                        if let exerciseId = row.exerciseId {
-                            ExerciseThumbnailView(exerciseId: exerciseId, size: 40)
+    private func rowView(item: Item, index: Int) -> some View {
+        let isDragging = draggingID == item.id
+        let shift: CGFloat = {
+            guard shiftsNeighbours,
+                  let originIndex, let targetIndex, !isDragging else { return 0 }
+            return HoldDragReorderMath.shift(
+                index: index, origin: originIndex, target: targetIndex,
+                draggedHeight: measuredHeights[originIndex], spacing: spacing)
+        }()
+        row(item, index, HoldDragHandle(
+            gesture: gestureOnWholeRow
+                ? nil
+                : AnyGesture(holdDragGesture(item: item).map { _ in () })))
+            // While a row is lifted its own tap/swipe must
+            // not fire on release. Whole-row surfaces: the
+            // drag gesture lives on this wrapper, outside
+            // the disabled area, so disabling is safe.
+            // Header-handle surfaces: the gesture lives
+            // INSIDE the row, so hit testing must stay on
+            // or lift would cancel the drag itself.
+            .allowsHitTesting(gestureOnWholeRow ? draggingID == nil : true)
+            .background {
+                GeometryReader { proxy in
+                    Color.clear
+                        .onAppear { recordHeight(proxy.size.height, for: item.id) }
+                        .onChange(of: proxy.size.height) { _, newHeight in
+                            recordHeight(newHeight, for: item.id)
                         }
-                        VStack(alignment: .leading, spacing: 3) {
-                            Text(row.title)
-                                .font(.system(size: PlatonType.body, weight: .semibold))
-                                .tracking(PlatonType.trackingRow)
-                                .foregroundStyle(PlatonColor.text)
-                                .lineLimit(2)
-                                .fixedSize(horizontal: false, vertical: true)
-                            if !row.badges.isEmpty {
-                                HStack(spacing: 7) {
-                                    ForEach(row.badges.indices, id: \.self) { badgeIndex in
-                                        badgeChip(row.badges[badgeIndex])
-                                    }
-                                }
-                            } else if let subtitle = row.subtitle, !subtitle.isEmpty {
-                                Text(subtitle)
-                                    .font(.system(size: PlatonType.sub, weight: .medium))
-                                    .foregroundStyle(PlatonColor.muted)
-                                    .lineLimit(1)
-                            }
-                        }
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        if let trailingText = row.trailingText {
-                            Text(trailingText)
-                                .font(.system(size: PlatonType.sub, weight: .semibold))
-                                .monospacedDigit()
-                                .foregroundStyle(PlatonColor.text)
-                                .lineLimit(1)
-                        }
-                        // The ≡ handle (Michael's pick for
-                        // workouts, Patch 529): three lines,
-                        // 44pt thumb target, drag starts
-                        // here only.
-                        Image(systemName: "line.3.horizontal")
-                            .font(.system(size: PlatonType.title3, weight: .semibold))
-                            .foregroundStyle(PlatonColor.muted)
-                            .frame(width: PlatonLayout.hitTarget, height: PlatonLayout.hitTarget)
-                            .contentShape(Rectangle())
-                            .highPriorityGesture(dragGesture(position: position))
-                            .accessibilityLabel("Drag \(row.title) to reorder")
-                    }
                 }
-                .overlay {
-                    if isDragging {
-                        RoundedRectangle(cornerRadius: PlatonLayout.radiusRow, style: .continuous)
-                            .stroke(PlatonColor.accent, lineWidth: 2)
-                    }
-                }
-                .offset(y: isDragging
-                    ? dragOffsetY
-                    : CGFloat(previewPosition - position) * rowStride)
-                .scaleEffect(isDragging && !reduceMotion ? 1.02 : 1)
-                .animation(
-                    isDragging ? nil : PlatonMotion.spring(reduceMotion: reduceMotion),
-                    value: previewPosition)
             }
-            .frame(height: rowHeight)
+            .offset(y: isDragging ? translationY : shift)
+            .scaleEffect(isDragging && !reduceMotion ? 1.02 : 1)
+            .shadow(
+                color: .black.opacity(isDragging ? 0.18 : 0),
+                radius: isDragging ? 12 : 0,
+                y: isDragging ? 6 : 0)
+            .overlay {
+                if !shiftsNeighbours, draggingID != nil, !isDragging,
+                   targetIndex == index, originIndex != index {
+                    RoundedRectangle(cornerRadius: PlatonLayout.radiusRow, style: .continuous)
+                        .stroke(PlatonColor.accent, lineWidth: 2)
+                }
+            }
             .zIndex(isDragging ? 1 : 0)
+            .animation(
+                isDragging && !isSettling
+                    ? nil
+                    : PlatonMotion.spring(reduceMotion: reduceMotion),
+                value: isDragging ? translationY : shift)
+            .modifier(HoldDragHandle(
+                gesture: gestureOnWholeRow
+                    ? AnyGesture(holdDragGesture(item: item).map { _ in () })
+                    : nil))
             .accessibilityActions {
-                Button("Move \(row.title) up") { step(position: position, direction: -1) }
-                Button("Move \(row.title) down") { step(position: position, direction: 1) }
-            }
-        }
-    }
-
-    private func badgeChip(_ badge: ExerciseReorderBadge) -> some View {
-        let color: Color = switch badge.kind {
-        case .done: PlatonColor.volt
-        case .pr: PlatonColor.amber
-        case .superset: PlatonColor.accent
-        }
-        let symbol: String = switch badge.kind {
-        case .done: "checkmark"
-        case .pr: "trophy.fill"
-        case .superset: "link"
-        }
-        return PlatonChip(
-            text: badge.text, color: color, uppercase: true,
-            systemImage: symbol, kind: .soft)
-    }
-
-    private func dragGesture(position: Int) -> some Gesture {
-        DragGesture(minimumDistance: 4)
-            .onChanged { value in
-                if draggingPosition == nil {
-                    draggingPosition = position
-                    lastTargetPosition = position
-                    UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+                if isEnabled, items.count > 1, isDraggable(item) {
+                    Button("Move \(accessibilityName(item)) up") {
+                        step(item: item, direction: -1)
+                    }
+                    Button("Move \(accessibilityName(item)) down") {
+                        step(item: item, direction: 1)
+                    }
                 }
-                dragOffsetY = value.translation.height
-                if let targetPosition, targetPosition != lastTargetPosition {
-                    lastTargetPosition = targetPosition
-                    UISelectionFeedbackGenerator().selectionChanged()
+            }
+    }
+
+    private func recordHeight(_ height: CGFloat, for id: Item.ID) {
+        guard height > 0, abs((heights[id] ?? 0) - height) > 0.5 else { return }
+        heights[id] = height
+    }
+
+    private func holdDragGesture(item: Item) -> some Gesture {
+        LongPressGesture(minimumDuration: 0.35)
+            .sequenced(before: DragGesture(minimumDistance: 0))
+            .onChanged { value in
+                switch value {
+                case .first(true):
+                    guard draggingID == nil, isEnabled, items.count > 1, isDraggable(item) else { return }
+                    draggingID = item.id
+                    translationY = 0
+                    isSettling = false
+                    lastTargetIndex = originIndex
+                    onDraggingChanged(true)
+                    UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+                case .second(true, let drag):
+                    guard draggingID == item.id, let originIndex, let drag else { return }
+                    translationY = HoldDragReorderMath.clampedTranslation(
+                        origin: originIndex,
+                        translation: drag.translation.height,
+                        heights: measuredHeights, spacing: spacing)
+                    if let targetIndex, targetIndex != lastTargetIndex {
+                        lastTargetIndex = targetIndex
+                        UISelectionFeedbackGenerator().selectionChanged()
+                    }
+                default:
+                    break
                 }
             }
             .onEnded { _ in
-                let settled = preview
-                withAnimation(PlatonMotion.spring(reduceMotion: reduceMotion)) {
-                    if let settled {
-                        let currentOrder = order
-                        order = settled.order.map { currentOrder[$0] }
-                        linked = settled.linked
-                    }
-                    draggingPosition = nil
-                    dragOffsetY = 0
-                    lastTargetPosition = nil
-                }
+                guard draggingID == item.id else { return }
+                endDrag()
             }
     }
 
-    /// VoiceOver path: one `ExerciseReorder` step, the
-    /// same rule the drag and the old accessibility moves
-    /// use (member swaps inside its group; at the group
-    /// edge the whole group steps).
-    private func step(position: Int, direction: Int) {
-        guard linked.count == order.count,
-              let result = ExerciseReorder.stepped(
-                linkedWithNext: linked, index: position, direction: direction)
-        else { return }
+    private func endDrag() {
+        guard let originIndex, let targetIndex else {
+            clearDrag()
+            return
+        }
+        let settle = HoldDragReorderMath.settleOffset(
+            origin: originIndex, target: targetIndex,
+            heights: measuredHeights, spacing: spacing,
+            shiftsNeighbours: shiftsNeighbours)
+        isSettling = true
+        let animation = PlatonMotion.spring(reduceMotion: reduceMotion)
+        withAnimation(animation, completionCriteria: .logicallyComplete) {
+            translationY = settle
+        } completion: {
+            if targetIndex == originIndex {
+                clearDrag()
+                return
+            }
+            var reordered = items
+            let moved = reordered.remove(at: originIndex)
+            reordered.insert(moved, at: targetIndex)
+            if onCommit(originIndex, targetIndex, reordered) {
+                // The caller's order now matches the
+                // settled offset, so clearing it in the
+                // same render cannot jump or double-draw.
+                clearDrag()
+            } else {
+                withAnimation(animation, completionCriteria: .logicallyComplete) {
+                    translationY = 0
+                } completion: {
+                    clearDrag()
+                }
+            }
+        }
+    }
+
+    private func clearDrag() {
+        draggingID = nil
+        translationY = 0
+        isSettling = false
+        lastTargetIndex = nil
+        onDraggingChanged(false)
+    }
+
+    /// VoiceOver path: one slot at a time through the
+    /// same commit the drag uses.
+    private func step(item: Item, direction: Int) {
+        guard let index = items.firstIndex(where: { $0.id == item.id }) else { return }
+        let target = index + direction
+        guard items.indices.contains(target) else { return }
+        var reordered = items
+        let moved = reordered.remove(at: index)
+        reordered.insert(moved, at: target)
         withAnimation(PlatonMotion.spring(reduceMotion: reduceMotion)) {
-            let currentOrder = order
-            order = result.order.map { currentOrder[$0] }
-            linked = result.linked
-        }
-    }
-}
-
-/// Patch 543: the Done pill both reorder surfaces share —
-/// the drag page's chrome trailing slot (72pt, Patch 529's
-/// page) and the in-place mode's floating pill (120pt,
-/// Patch 529's Schedule shortcut).
-struct ExerciseReorderDonePill: View {
-    var minWidth: CGFloat = 72
-    var minHeight: CGFloat = 36
-    var action: () -> Void
-
-    var body: some View {
-        Button("Done", action: action)
-            .font(.system(size: PlatonType.body, weight: .semibold))
-            .foregroundStyle(.white)
-            .frame(minWidth: minWidth, minHeight: minHeight)
-            .background(PlatonColor.accent)
-            .clipShape(Capsule())
-            .buttonStyle(PlatonPressOpacityStyle())
-            .accessibilityLabel("Done reordering")
-    }
-}
-
-/// Patch 543 (mockup A): the Reorder exercises drag page,
-/// pushed from an exercise's ⋮ menu on every surface.
-/// Whole workout as drag rows; Done commits the draft
-/// through the caller's existing save path, Back discards
-/// it — exactly Patch 529's workout page. The caller owns
-/// what committing means (this workout only in the live
-/// view, the plan/recorded session in Preview, the
-/// repeating day in Edit day) and says so in `subtitle`.
-struct ExerciseReorderPage: View {
-    var subtitle: String
-    var rows: [ExerciseReorderDraftRow]
-    var initialLinked: [Bool]
-    /// Done: the draft order (original indices) + links.
-    /// Return false when the save failed and the page must
-    /// stay open (the caller's checked save has already
-    /// said so plainly); true dismisses.
-    var onCommit: ([Int], [Bool]) -> Bool
-    @Environment(\.dismiss) private var dismiss
-    @State private var draftOrder: [Int]
-    @State private var draftLinked: [Bool]
-
-    init(
-        subtitle: String,
-        rows: [ExerciseReorderDraftRow],
-        initialLinked: [Bool],
-        onCommit: @escaping ([Int], [Bool]) -> Bool
-    ) {
-        self.subtitle = subtitle
-        self.rows = rows
-        self.initialLinked = initialLinked
-        self.onCommit = onCommit
-        _draftOrder = State(initialValue: Array(rows.indices))
-        _draftLinked = State(initialValue: initialLinked)
-    }
-
-    var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: PlatonLayout.gapRow) {
-                Text(subtitle)
-                    .font(.system(size: PlatonType.sub, weight: .medium))
-                    .foregroundStyle(PlatonColor.muted)
-                    .lineSpacing(3)
-                    .padding(.top, 8)
-                    .padding(.bottom, 6)
-                ExerciseReorderDragList(
-                    order: $draftOrder, linked: $draftLinked, rows: rows)
-            }
-            .padding(PlatonLayout.margin)
-            .padding(.bottom, PlatonLayout.bottomClearance)
-        }
-        .platonSheetTopChrome(title: "Reorder exercises") {
-            ExerciseReorderDonePill {
-                if onCommit(draftOrder, draftLinked) {
-                    dismiss()
-                }
-            }
+            _ = onCommit(index, target, reordered)
         }
     }
 }
@@ -6713,8 +6745,8 @@ struct ExerciseReorderPage: View {
 /// Patch 543: teaches exercise reorder on first live
 /// workout (Michael's app-wide first-use tips pick, Patch
 /// 536). Anchored to the first exercise card; invalidated
-/// when the menu page or the long-press mode is used on
-/// any surface, and by "Got it"/close here.
+/// when a hold-drag starts on any exercise surface
+/// (Patch 553), and by "Got it"/close here.
 struct ExerciseReorderTip: Tip {
     var title: Text {
         Text("Drag exercises into order")
@@ -6723,7 +6755,7 @@ struct ExerciseReorderTip: Tip {
     }
 
     var message: Text? {
-        Text("Long-press any exercise to drag it, or use its \u{22EF} menu \u{2192} Reorder exercises.")
+        Text("Hold any exercise, then drag it to its new spot. Let go and it stays.")
             .font(.system(size: PlatonType.sub, weight: .medium))
             .foregroundStyle(PlatonColor.muted)
     }
@@ -6737,11 +6769,11 @@ struct ExerciseReorderTip: Tip {
     }
 }
 
-/// Patch 545: teaches drink/food long-press reorder
-/// (Michael: press and hold only, no menus; same style
-/// everywhere). Anchored to the first drink row or first
-/// food row, whichever surface he visits first;
-/// invalidated when either reorder mode is entered.
+/// Patch 545/553: teaches drink/food hold-and-drag
+/// reorder (Michael: simple hold and drag, no menus, no
+/// mode; same style everywhere). Anchored to the first
+/// drink row or first food row, whichever surface he
+/// visits first; invalidated when a hold-drag starts.
 struct EntryReorderTip: Tip {
     var title: Text {
         Text("Drag drinks and foods into order")
@@ -6750,7 +6782,7 @@ struct EntryReorderTip: Tip {
     }
 
     var message: Text? {
-        Text("Long-press any drink or food, then drag it by the handle. Times stay as logged.")
+        Text("Hold any drink or food, then drag it to its new spot. Times stay as logged.")
             .font(.system(size: PlatonType.sub, weight: .medium))
             .foregroundStyle(PlatonColor.muted)
     }

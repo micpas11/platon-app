@@ -2495,6 +2495,61 @@ private struct EditDayStepperPill: View {
 /// The exercise picker PUSHES in either mode (Patch 24
 /// architecture; the reference's inline picker is NOT rebuilt
 /// here — see the flag on the Add button).
+/// Patch 553: one draggable unit in the draft exercise
+/// lists (Edit day / +New builder) — a single exercise
+/// or a whole superset group, hold header and drag.
+private struct ProgramExerciseUnit: Identifiable {
+    var id: UUID
+    var indices: [Int]
+    var name: String
+}
+
+private func programExerciseUnits(
+    _ exercises: [ProgramExercise]
+) -> [ProgramExerciseUnit] {
+    var units: [ProgramExerciseUnit] = []
+    var current: [Int] = []
+    for index in exercises.indices {
+        current.append(index)
+        if !exercises[index].isSupersetWithNext {
+            units.append(ProgramExerciseUnit(
+                id: exercises[current[0]].id,
+                indices: current,
+                name: ExerciseLibrary.entry(
+                    forId: exercises[current[0]].exerciseId)?.name
+                    ?? exercises[current[0]].exerciseId))
+            current = []
+        }
+    }
+    if !current.isEmpty {
+        units.append(ProgramExerciseUnit(
+            id: exercises[current[0]].id,
+            indices: current,
+            name: ExerciseLibrary.entry(
+                forId: exercises[current[0]].exerciseId)?.name
+                ?? exercises[current[0]].exerciseId))
+    }
+    return units
+}
+
+/// Patch 553: unit move through the one ExerciseReorder
+/// rule, as a full permutation + links.
+private func programUnitMove(
+    exercises: [ProgramExercise], fromUnit: Int, toUnit: Int
+) -> (order: [Int], linked: [Bool])? {
+    let units = programExerciseUnits(exercises)
+    guard units.indices.contains(fromUnit),
+          units.indices.contains(toUnit), fromUnit != toUnit,
+          let from = units[fromUnit].indices.first,
+          let to = toUnit > fromUnit
+            ? units[toUnit].indices.last
+            : units[toUnit].indices.first
+    else { return nil }
+    return ExerciseReorder.moved(
+        linkedWithNext: exercises.map(\.isSupersetWithNext),
+        from: from, to: to, after: toUnit > fromUnit)
+}
+
 struct ProgramDayEditorView: View {
     var program: TrainingProgram
     var weekday: Int
@@ -2533,14 +2588,11 @@ struct ProgramDayEditorView: View {
     /// Patch 100.10: the exercise whose ⋯ anchored popover is
     /// open (Reorder/Swap/Delete), by index in `exercises`.
     @State private var menuExerciseIndex: Int?
-    /// Patch 543 (mockup B): long-press in-place reorder
-    /// draft — original indices in draft order plus the
-    /// superset links parallel to it. Nil = normal rows.
-    /// (Replaces Patch 100.10's up/down arrow mode; the
-    /// ⋮ menu's Reorder opens the drag page, mockup A.)
-    @State private var reorderDraftOrder: [Int]?
-    @State private var reorderDraftLinked: [Bool] = []
-    @State private var showReorderPage = false
+    /// Patch 553: simple hold-and-drag — hold a row
+    /// header, drag the same card (superset = one unit),
+    /// let go and it commits every week. No mode/Done/
+    /// page. True only while lifted (scroll freeze).
+    @State private var reorderDragging = false
     /// Patch 100.10: the exercise being swapped (picker in
     /// swap mode) + its sheet state.
     @State private var swapExerciseIndex: Int?
@@ -2638,14 +2690,7 @@ struct ProgramDayEditorView: View {
                         // `DayTargetMusclesRow` + placeholder
                         // card at 0 exercises, so the empty
                         // state needs no separate line).
-                        if reorderDraftOrder != nil {
-                            // Patch 543 (mockup B): in-place
-                            // reorder — target muscles step
-                            // aside until Done.
-                            Text("Drag an exercise by its handle. This day every week.")
-                                .font(.system(size: PlatonType.sub, weight: .medium))
-                                .foregroundStyle(PlatonColor.muted)
-                        } else if targets.isEmpty {
+                        if targets.isEmpty {
                             // Patch 504: eyebrow heading, same
                             // as the filled row (mockup A).
                             Text("TARGET MUSCLES")
@@ -2659,19 +2704,32 @@ struct ProgramDayEditorView: View {
                         } else {
                             DayTargetMusclesRow(targets: targets, fitsOnScreen: true)
                         }
-                        if reorderDraftOrder != nil {
-                            ExerciseReorderDragList(
-                                order: Binding(
-                                    get: { reorderDraftOrder ?? Array(exercises.indices) },
-                                    set: { reorderDraftOrder = $0 }
-                                ),
-                                linked: $reorderDraftLinked,
-                                rows: editorReorderRows
-                            )
-                        } else {
+                        // Patch 553: real cards, hold header
+                        // and drag in place.
+                        HoldDragReorderList(
+                            items: programExerciseUnits(exercises),
+                            spacing: PlatonLayout.gapRow,
+                            accessibilityName: { $0.name },
+                            onDraggingChanged: { dragging in
+                                reorderDragging = dragging
+                                if dragging {
+                                    ExerciseReorderTip().invalidate(reason: .actionPerformed)
+                                    menuExerciseIndex = nil
+                                }
+                            },
+                            onCommit: { from, to, _ in
+                                guard let result = programUnitMove(
+                                    exercises: exercises,
+                                    fromUnit: from, toUnit: to)
+                                else { return false }
+                                return commitEditorReorderDraft(
+                                    order: result.order, linked: result.linked)
+                            },
+                            gestureOnWholeRow: false
+                        ) { unit, _, handle in
                             VStack(spacing: PlatonLayout.gapRow) {
-                                ForEach(exercises.indices, id: \.self) { index in
-                                    exerciseRow(index: index)
+                                ForEach(unit.indices, id: \.self) { index in
+                                    exerciseRow(index: index, dragHandle: handle)
                                 }
                             }
                         }
@@ -2684,18 +2742,18 @@ struct ProgramDayEditorView: View {
                         // exercise" and the picker dismisses itself
                         // on tap (W-51 single-tap add). Flagged
                         // asymmetry: the accessory editor DOES use
-                        // the inline picker (W-54). Hidden in
-                        // reorder mode (Patch 100.10): the list
-                        // must not mutate while reordering.
-                        if reorderDraftOrder == nil {
-                            Button("Add exercise") { showPicker = true }
-                                .platonSecondary()
-                        }
+                        // the inline picker (W-54). Disabled while
+                        // a hold-drag is lifted (Patch 553): the
+                        // list must not mutate mid-drag.
+                        Button("Add exercise") { showPicker = true }
+                            .platonSecondary()
+                            .disabled(reorderDragging)
                     }
                 }
                 .padding(PlatonLayout.margin)
                 .padding(.bottom, PlatonLayout.margin)
             }
+            .scrollDisabled(reorderDragging)
             .onAppear {
                 guard !loaded else { return }
                 loaded = true
@@ -2718,39 +2776,6 @@ struct ProgramDayEditorView: View {
                     }) {
                         exerciseMenuCard(index: index)
                     }
-                }
-            }
-            // Patch 543 (mockup B): floating Done commits
-            // the in-place draft through the same checked
-            // persist as every editor edit.
-            .overlay(alignment: .bottom) {
-                if reorderDraftOrder != nil {
-                    VStack {
-                        Spacer()
-                        ExerciseReorderDonePill(minWidth: 120, minHeight: 48) {
-                            if let draft = reorderDraftOrder {
-                                _ = commitEditorReorderDraft(
-                                    order: draft, linked: reorderDraftLinked)
-                            }
-                            withAnimation(PlatonMotion.spring) {
-                                reorderDraftOrder = nil
-                                reorderDraftLinked = []
-                            }
-                        }
-                    }
-                    .padding(.bottom, PlatonLayout.margin + 12)
-                }
-            }
-            // Patch 543 (mockup A): Reorder exercises drag
-            // page from a row's ⋮ menu. Done commits, Back
-            // discards.
-            .navigationDestination(isPresented: $showReorderPage) {
-                ExerciseReorderPage(
-                    subtitle: "Drag an exercise by its handle. This day every week.",
-                    rows: editorReorderRows,
-                    initialLinked: exercises.map(\.isSupersetWithNext)
-                ) { order, linked in
-                    commitEditorReorderDraft(order: order, linked: linked)
                 }
             }
             // Patch 295: Delete exercise confirmation.
@@ -2903,13 +2928,6 @@ struct ProgramDayEditorView: View {
     /// "Rest Day" becomes "Workout"; native rest days store an
     /// empty name, so emptiness is the equivalent trigger).
     private func toggleRest() {
-        // Patch 543: leaving reorder mode with the rest
-        // toggle — the rows it reorders are hidden on a rest
-        // day, so the draft must not survive the flip. The
-        // uncommitted draft is discarded, like Back on the
-        // drag page.
-        reorderDraftOrder = nil
-        reorderDraftLinked = []
         let wasRest = isRest
         let previousName = workoutName
         isRest.toggle()
@@ -2941,7 +2959,7 @@ struct ProgramDayEditorView: View {
     /// stacked steppers had) and an empty note collapses to
     /// "+ Note". Every pill/delete change persists
     /// immediately (see `persist()`).
-    private func exerciseRow(index: Int) -> some View {
+    private func exerciseRow(index: Int, dragHandle: HoldDragHandle? = nil) -> some View {
         let exercise = exercises[index]
         // Patch 512: entry(forId:) resolves removed/merged
         // ids — never a raw slug in an existing row.
@@ -2976,10 +2994,10 @@ struct ProgramDayEditorView: View {
                     }
                 }
                 Spacer()
-                // Patch 100.10: the ⋯ kebab (Reorder / Swap /
-                // Delete) replaces the × delete circle; in
-                // reorder mode the kebab gives way to the
-                // up/down arrows.
+                // Patch 100.10: the ⋯ kebab (Swap / Delete /
+                // superset) replaces the × delete circle.
+                // Reorder is hold-and-drag on the header
+                // (Patch 553), never a menu row.
                 // Patch 504 (mockup A): an empty note collapses
                 // to a small "+ Note" under the kebab; tapping
                 // it opens the note field below the header.
@@ -3003,16 +3021,10 @@ struct ProgramDayEditorView: View {
                     exerciseKebabButton(index: index)
                 }
             }
-            // Patch 543 (mockup B): long-press the header
-            // to enter in-place reorder — the same shortcut
-            // as the live workout and the Schedule. The old
-            // hold-the-name system drag (Patch 269) is gone;
-            // the ⋮ menu's Reorder opens the drag page
-            // (mockup A). Header only, so the note field and
-            // steppers below never start it.
-            .onLongPressGesture(minimumDuration: 0.45) {
-                enterEditorReorderMode()
-            }
+            // Patch 553: hold the header and drag.
+            // Header only — note field/steppers below
+            // never start it.
+            .modifier(dragHandle ?? HoldDragHandle(gesture: nil))
             .accessibilityActions {
                 Button("Move exercise up") { _ = stepEditorExercise(at: index, direction: -1) }
                 Button("Move exercise down") { _ = stepEditorExercise(at: index, direction: 1) }
@@ -3075,24 +3087,13 @@ struct ProgramDayEditorView: View {
         .anchorPreference(key: PgmExerciseMenuAnchorKey.self, value: .bounds) { [index: $0] }
     }
 
-    /// Patch 100.10: the exercise-row ⋯ menu — Reorder (enters
-    /// reorder mode), Swap (picker in swap mode), Delete
+    /// Patch 100.10/553: the exercise-row ⋯ menu — Swap
+    /// (picker in swap mode), superset, Delete
     /// (removes the row, the old × behavior). Sets/rep-range
     /// editing stays inline on the row and is not duplicated
     /// here.
     private func exerciseMenuCard(index: Int) -> some View {
         PlatonMenuCard {
-            if exercises.count > 1 {
-                PlatonMenuRow(
-                    title: "Reorder exercises",
-                    description: "Change the order of the exercises on this day.",
-                    systemImage: "arrow.up.arrow.down"
-                ) {
-                    withAnimation(PlatonMotion.spring) { menuExerciseIndex = nil }
-                    ExerciseReorderTip().invalidate(reason: .actionPerformed)
-                    showReorderPage = true
-                }
-            }
             PlatonMenuRow(
                 title: "Swap",
                 description: "Replace this exercise with another from the library.",
@@ -3148,24 +3149,7 @@ struct ProgramDayEditorView: View {
         }
     }
 
-    // MARK: - Patch 543 exercise reorder (both ways in)
-
-    /// The day's exercises as reorder rows.
-    private var editorReorderRows: [ExerciseReorderDraftRow] {
-        exercises.enumerated().map { index, exercise in
-            let linked = (index + 1 < exercises.count && exercise.isSupersetWithNext)
-                || (index > 0 && exercises[index - 1].isSupersetWithNext)
-            return ExerciseReorderDraftRow(
-                id: exercise.id,
-                exerciseId: exercise.exerciseId,
-                title: ExerciseLibrary.entry(forId: exercise.exerciseId)?.name
-                    ?? exercise.exerciseId,
-                subtitle: "\(exercise.sets) \(exercise.sets == 1 ? "set" : "sets") \u{00B7} \(exercise.repRangeLower)\u{2013}\(exercise.repRangeUpper) reps",
-                badges: linked
-                    ? [ExerciseReorderBadge(text: "SUPERSET", kind: .superset)]
-                    : [])
-        }
-    }
+    // MARK: - Patch 553 exercise hold-and-drag
 
     /// Commit a reorder draft (either surface) through
     /// the editor's checked persist — Edit day is the
@@ -3183,20 +3167,7 @@ struct ProgramDayEditorView: View {
         // at whichever exercise lands in the old slot.
         swapExerciseIndex = nil
         pendingDeleteExerciseIndex = nil
-        return applyEditorReorder((order: order, linked: linked))
-    }
-
-    /// Patch 543 (mockup B): long-press a row header to
-    /// enter in-place reorder.
-    private func enterEditorReorderMode() {
-        guard exercises.count > 1, reorderDraftOrder == nil else { return }
-        ExerciseReorderTip().invalidate(reason: .actionPerformed)
-        menuExerciseIndex = nil
-        UIImpactFeedbackGenerator(style: .medium).impactOccurred()
-        withAnimation(PlatonMotion.spring) {
-            reorderDraftLinked = exercises.map(\.isSupersetWithNext)
-            reorderDraftOrder = Array(exercises.indices)
-        }
+        return applyEditorReorder((order: order, linked: linked), animated: false)
     }
 
     /// Patch 144 (F81): the shared superset-link repair,
@@ -3245,11 +3216,13 @@ struct ProgramDayEditorView: View {
     /// said so plainly), so the editor never shows an order
     /// that did not save. The index-addressed menu closes
     /// so it cannot point at the wrong row afterwards.
-    private func applyEditorReorder(_ result: (order: [Int], linked: [Bool])?) -> Bool {
+    private func applyEditorReorder(_ result: (order: [Int], linked: [Bool])?, animated: Bool = true) -> Bool {
         guard let result, result.order.count == exercises.count else { return false }
         menuExerciseIndex = nil
         let before = exercises
-        withAnimation(PlatonMotion.spring) {
+        // Patch 553: hold-drag release already settled the
+        // card; animating the commit too double-draws it.
+        withAnimation(animated ? PlatonMotion.spring : nil) {
             exercises = result.order.enumerated().map { position, oldIndex in
                 var row = before[oldIndex]
                 row.isSupersetWithNext = result.linked[position]
@@ -4190,6 +4163,8 @@ struct AddWorkoutBuilderView: View {
     /// confirmation is up (the date already has a day-only
     /// workout this draft would replace).
     @State private var pendingSaveAction: String?
+    /// Patch 553: hold-and-drag lifted (scroll freeze).
+    @State private var reorderDragging = false
 
     private var library: [ExerciseEntry] { ExerciseLibrary.loadAll() }
 
@@ -4331,9 +4306,36 @@ struct AddWorkoutBuilderView: View {
                         }
                     }
                     .padding(.top, 8)
-                    VStack(spacing: PlatonLayout.gapRow) {
-                        ForEach(exercises.indices, id: \.self) { index in
-                            builderExerciseRow(index: index)
+                    // Patch 553: hold a header and drag —
+                    // draft only, nothing saves on release.
+                    HoldDragReorderList(
+                        items: programExerciseUnits(exercises),
+                        spacing: PlatonLayout.gapRow,
+                        accessibilityName: { $0.name },
+                        onDraggingChanged: { dragging in
+                            reorderDragging = dragging
+                            if dragging { menuExerciseIndex = nil }
+                        },
+                        onCommit: { from, to, _ in
+                            guard let result = programUnitMove(
+                                exercises: exercises,
+                                fromUnit: from, toUnit: to)
+                            else { return false }
+                            exercises = result.order.map { index in
+                                var exercise = exercises[index]
+                                exercise.isSupersetWithNext =
+                                    result.linked[result.order.firstIndex(of: index) ?? 0]
+                                return exercise
+                            }
+                            menuExerciseIndex = nil
+                            return true
+                        },
+                        gestureOnWholeRow: false
+                    ) { unit, _, handle in
+                        VStack(spacing: PlatonLayout.gapRow) {
+                            ForEach(unit.indices, id: \.self) { index in
+                                builderExerciseRow(index: index, dragHandle: handle)
+                            }
                         }
                     }
                     .padding(.top, 8)
@@ -4429,6 +4431,7 @@ struct AddWorkoutBuilderView: View {
         // Edit day's mechanism. The index is re-checked on
         // every render, so a menu can never address a
         // removed row.
+        .scrollDisabled(reorderDragging)
         .overlayPreferenceValue(PgmExerciseMenuAnchorKey.self) { anchors in
             if let index = menuExerciseIndex,
                let anchor = anchors[index],
@@ -4488,7 +4491,7 @@ struct AddWorkoutBuilderView: View {
     /// Delete, mockup A) replacing the × delete circle.
     /// Draft-only: stepper/menu changes do NOT persist
     /// until Save/Start.
-    private func builderExerciseRow(index: Int) -> some View {
+    private func builderExerciseRow(index: Int, dragHandle: HoldDragHandle? = nil) -> some View {
         let exercise = exercises[index]
         // Patch 512: entry(forId:) resolves removed/merged
         // ids — never a raw slug in an existing row.
@@ -4538,6 +4541,12 @@ struct AddWorkoutBuilderView: View {
                     menuExerciseIndex = index
                 }
             }
+            // Patch 553: hold the header and drag.
+            .modifier(dragHandle ?? HoldDragHandle(gesture: nil))
+            .accessibilityActions {
+                Button("Move exercise up") { _ = stepBuilderExercise(at: index, direction: -1) }
+                Button("Move exercise down") { _ = stepBuilderExercise(at: index, direction: 1) }
+            }
             // Patch 504: same one-row pills as Edit day
             // (mockup A layout, mockup C colors) — the two
             // editing windows share one card look. Draft-only
@@ -4575,6 +4584,28 @@ struct AddWorkoutBuilderView: View {
         ) {
             SupersetCreationTip().invalidate(reason: .actionPerformed)
         }
+    }
+
+    /// Patch 553: VoiceOver step through the same unit
+    /// move as hold-and-drag. Draft only.
+    @discardableResult
+    private func stepBuilderExercise(at index: Int, direction: Int) -> Bool {
+        let units = programExerciseUnits(exercises)
+        guard let unit = units.firstIndex(where: { $0.indices.contains(index) })
+        else { return false }
+        let target = unit + direction
+        guard units.indices.contains(target),
+              let result = programUnitMove(
+                exercises: exercises, fromUnit: unit, toUnit: target)
+        else { return false }
+        let before = exercises
+        exercises = result.order.enumerated().map { position, source in
+            var exercise = before[source]
+            exercise.isSupersetWithNext = result.linked[position]
+            return exercise
+        }
+        menuExerciseIndex = nil
+        return true
     }
 
     /// Persists the draft day-only (Patch 100): replaces the
@@ -5647,6 +5678,36 @@ private struct AccessoryItemDraft: Identifiable, Equatable {
     }
 }
 
+/// Patch 553: one draggable accessory unit — single
+/// row or whole superset group.
+private struct AccessoryUnit: Identifiable {
+    var id: UUID
+    var itemIds: [UUID]
+    var name: String
+}
+
+private func accessoryUnits(_ items: [AccessoryItemDraft]) -> [AccessoryUnit] {
+    var units: [AccessoryUnit] = []
+    var current: [AccessoryItemDraft] = []
+    for item in items {
+        current.append(item)
+        if !item.isSupersetWithNext {
+            units.append(AccessoryUnit(
+                id: current[0].id, itemIds: current.map(\.id),
+                name: ExerciseLibrary.entry(forId: current[0].exerciseId)?.name
+                    ?? current[0].exerciseId))
+            current = []
+        }
+    }
+    if !current.isEmpty {
+        units.append(AccessoryUnit(
+            id: current[0].id, itemIds: current.map(\.id),
+            name: ExerciseLibrary.entry(forId: current[0].exerciseId)?.name
+                ?? current[0].exerciseId))
+    }
+    return units
+}
+
 /// Creates or edits one accessory routine on the host program.
 /// Always pushed (Patch 24 single-stack rule): the chrome top
 /// bar carries the reference `acc-title` ("New routine" /
@@ -5677,6 +5738,8 @@ struct AccessoryRoutineEditorView: View {
     /// Patch 546: the exercise row whose ⋮ superset
     /// menu is open (mockup A — Edit day's menu).
     @State private var menuExerciseIndex: Int?
+    /// Patch 553: hold-and-drag lifted (scroll freeze).
+    @State private var reorderDragging = false
 
     private var library: [ExerciseEntry] { ExerciseLibrary.loadAll() }
 
@@ -5695,8 +5758,35 @@ struct AccessoryRoutineEditorView: View {
                     PlatonTextInput(placeholder: "e.g. Arms & core finisher", text: $name)
                         .frame(maxWidth: .infinity)
                         .padding(.top, 4)
-                    ForEach($items) { $item in
-                        accessoryItemRow(item: $item)
+                    // Patch 553: hold the name area and
+                    // drag — draft only, Save routine
+                    // still decides. Same row views and
+                    // stable ids, permuted once on release.
+                    HoldDragReorderList(
+                        items: accessoryUnits(items),
+                        spacing: 0,
+                        accessibilityName: { $0.name },
+                        onDraggingChanged: { dragging in
+                            reorderDragging = dragging
+                            if dragging {
+                                menuExerciseIndex = nil
+                                UIApplication.shared.sendAction(
+                                    #selector(UIResponder.resignFirstResponder),
+                                    to: nil, from: nil, for: nil)
+                            }
+                        },
+                        onCommit: { from, to, _ in
+                            commitAccessoryUnitMove(fromUnit: from, toUnit: to)
+                        },
+                        gestureOnWholeRow: false
+                    ) { unit, _, handle in
+                        VStack(spacing: 0) {
+                            ForEach(unit.itemIds, id: \.self) { itemId in
+                                accessoryItemRow(
+                                    item: accessoryBinding(for: itemId),
+                                    dragHandle: handle)
+                            }
+                        }
                     }
                     if items.isEmpty {
                         // Patch 206 (F223): shared message-only
@@ -5799,6 +5889,7 @@ struct AccessoryRoutineEditorView: View {
             // popover, Edit day's mechanism. The index
             // is re-checked on every render, so a menu
             // can never address a removed row.
+            .scrollDisabled(reorderDragging)
             .overlayPreferenceValue(PgmExerciseMenuAnchorKey.self) { anchors in
                 if let index = menuExerciseIndex,
                    let anchor = anchors[index],
@@ -5811,6 +5902,61 @@ struct AccessoryRoutineEditorView: View {
                 }
             }
         }
+    }
+
+    /// Patch 553: stable-id binding so a row keeps its
+    /// identity (and its Sets/Reps text) across a drag.
+    private func accessoryBinding(for id: UUID) -> Binding<AccessoryItemDraft> {
+        Binding(
+            get: {
+                items.first(where: { $0.id == id })
+                    ?? AccessoryItemDraft(exerciseId: "", sets: 1, repLower: 1, repUpper: 1)
+            },
+            set: { newValue in
+                if let index = items.firstIndex(where: { $0.id == id }) {
+                    items[index] = newValue
+                }
+            })
+    }
+
+    /// Patch 553: release commit — permute the draft
+    /// once through the one ExerciseReorder rule.
+    /// Nothing saves until Save routine.
+    @discardableResult
+    private func commitAccessoryUnitMove(fromUnit: Int, toUnit: Int) -> Bool {
+        let units = accessoryUnits(items)
+        guard units.indices.contains(fromUnit),
+              units.indices.contains(toUnit), fromUnit != toUnit,
+              let fromId = units[fromUnit].itemIds.first,
+              let toId = toUnit > fromUnit
+                ? units[toUnit].itemIds.last
+                : units[toUnit].itemIds.first,
+              let from = items.firstIndex(where: { $0.id == fromId }),
+              let to = items.firstIndex(where: { $0.id == toId }),
+              let result = ExerciseReorder.moved(
+                linkedWithNext: items.map(\.isSupersetWithNext),
+                from: from, to: to, after: toUnit > fromUnit)
+        else { return false }
+        let before = items
+        items = result.order.enumerated().map { position, source in
+            var item = before[source]
+            item.isSupersetWithNext = result.linked[position]
+            return item
+        }
+        menuExerciseIndex = nil
+        return true
+    }
+
+    /// Patch 553: VoiceOver step through the same move.
+    @discardableResult
+    private func stepAccessoryItem(at index: Int, direction: Int) -> Bool {
+        guard items.indices.contains(index) else { return false }
+        let units = accessoryUnits(items)
+        guard let unit = units.firstIndex(where: {
+            $0.itemIds.contains(items[index].id)
+        }) else { return false }
+        return commitAccessoryUnitMove(
+            fromUnit: unit, toUnit: unit + direction)
     }
 
     /// Patch 546: the accessory row menu — Create/Remove
@@ -5864,7 +6010,7 @@ struct AccessoryRoutineEditorView: View {
     /// are NOT retained here: W-54 prefers pgmItemRow parity,
     /// and the UM-26 retention was for the day editor. The
     /// old note line is dropped (no reference counterpart).
-    private func accessoryItemRow(item: Binding<AccessoryItemDraft>) -> some View {
+    private func accessoryItemRow(item: Binding<AccessoryItemDraft>, dragHandle: HoldDragHandle? = nil) -> some View {
         let entry = ExerciseLibrary.entry(forId: item.wrappedValue.exerciseId)
         let meta = entry.map { "\($0.group.capitalized) · \($0.equipment)" } ?? ""
         // Patch 546: this row's index/link state for the
@@ -5892,6 +6038,17 @@ struct AccessoryRoutineEditorView: View {
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
+            // Patch 553: hold the name area and drag —
+            // Sets/Reps inputs and kebab never start it.
+            .modifier(dragHandle ?? HoldDragHandle(gesture: nil))
+            .accessibilityActions {
+                Button("Move exercise up") {
+                    if let rowIndex { _ = stepAccessoryItem(at: rowIndex, direction: -1) }
+                }
+                Button("Move exercise down") {
+                    if let rowIndex { _ = stepAccessoryItem(at: rowIndex, direction: 1) }
+                }
+            }
             VStack(alignment: .leading, spacing: 2) {
                 Text("Sets")
                     .font(.system(size: PlatonType.footnote, weight: .semibold))

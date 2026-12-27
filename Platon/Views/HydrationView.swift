@@ -490,13 +490,11 @@ struct HydrationView: View {
     /// and Delete; swipe is off while selecting.
     @State private var selectionMode = false
     @State private var selectedEntryIDs: Set<PersistentIdentifier> = []
-    /// Patch 545: long-press reorder mode over the viewed
-    /// day's drinks (press and hold only, no menu —
-    /// Michael). Draft order is original indices into the
-    /// day's entries as captured on entry; Done renumbers
-    /// sortOrder 1...n, dates untouched (times travel).
-    @State private var reorderDraft: [Int]? = nil
-    @State private var reorderBaseIDs: [PersistentIdentifier] = []
+    /// Patch 553: simple hold-and-drag reorder over the
+    /// viewed day's drinks — hold a drink, drag the same
+    /// row, let go and it commits. No mode, no Done.
+    /// True only while a row is lifted (scroll freeze).
+    @State private var reorderDragging = false
     @State private var entryReorderTip = EntryReorderTip()
     @State private var showSaveFailedAlert = false
     // Patch 106 (F26): the day-jump calendar popover, opened by
@@ -779,6 +777,9 @@ struct HydrationView: View {
                 .padding(.bottom, PlatonLayout.bottomClearance)
             }
             .background(PlatonField())
+            // Patch 553: scroll freezes only while a
+            // drink row is lifted for hold-and-drag.
+            .scrollDisabled(reorderDragging)
             // Patch 450: NO reset on foreground return —
             // leaving the app is not closing it, so the
             // viewed day survives the trip (Dec 22 video,
@@ -794,10 +795,7 @@ struct HydrationView: View {
                 followingToday = selectedDate.isSameDay(as: Date())
                 // Patch 540: selection belongs to one day.
                 endSelection()
-                // Patch 545: reorder draft belongs to one
-                // day too — leaving discards it.
-                reorderDraft = nil
-                reorderBaseIDs = []
+                reorderDragging = false
             }
             .onReceive(NotificationCenter.default.publisher(for: UIApplication.willEnterForegroundNotification)) { _ in
                 if followingToday, !selectedDate.isSameDay(as: Date()) {
@@ -867,18 +865,6 @@ struct HydrationView: View {
             }
         }
         .animation(PlatonMotion.spring, value: selectionMode)
-        // Patch 545: floating Done while reordering, same
-        // pill as exercise in-place mode (543).
-        .overlay(alignment: .bottom) {
-            if reorderDraft != nil {
-                ExerciseReorderDonePill(minWidth: 120, minHeight: 44) {
-                    commitReorder()
-                }
-                .padding(.bottom, PlatonLayout.bottomClearance + PlatonLayout.gap)
-                .transition(.move(edge: .bottom).combined(with: .opacity))
-            }
-        }
-        .animation(PlatonMotion.spring, value: reorderDraft == nil)
         .overlay {
             if showSaveFailedAlert {
                 PlatonPopDialog(title: "Couldn't save", onClose: { showSaveFailedAlert = false }) {
@@ -1282,7 +1268,6 @@ struct HydrationView: View {
                             .contentShape(Rectangle())
                             .buttonStyle(PlatonPressOpacityStyle())
                             .accessibilityLabel(selectionMode ? "Done selecting" : "Select drinks")
-                            .disabled(reorderDraft != nil)
                         }
                     Button { path.append(.beverages(date: selectedDate)) } label: {
                         ZStack {
@@ -1322,8 +1307,8 @@ struct HydrationView: View {
                     // Patch 540: adding mid-selection
                     // would change the list under
                     // the checks.
-                    .disabled(selectionMode || reorderDraft != nil)
-                    .opacity(selectionMode || reorderDraft != nil ? 0.35 : 1)
+                    .disabled(selectionMode)
+                    .opacity(selectionMode ? 0.35 : 1)
                     .accessibilityLabel("Add a drink")
                     }
                     // Patch 307: circle top aligns with the
@@ -1390,73 +1375,44 @@ struct HydrationView: View {
                 // plain VStack — lazy recycling
                 // overlapped rows while
                 // scrolling (Patch 344/363).
-                if reorderDraft != nil {
-                    // Patch 545: drag rows in
-                    // place, same shared list
-                    // as exercises (543).
-                    ExerciseReorderDragList(
-                        order: Binding(
-                            get: { reorderDraft ?? [] },
-                            set: { reorderDraft = $0 }),
-                        linked: .constant(
-                            [Bool](repeating: false, count: snap.entries.count)),
-                        rows: snap.entries.map { entry in
-                            ExerciseReorderDraftRow(
-                                id: UUID(),
-                                title: entry.drinkName,
-                                subtitle: entry.date.formatted(date: .omitted, time: .shortened),
-                                trailingText: "\(hydrationOzDisplayText(entry.amountOz)) oz")
-                        }
-                    )
-                    .padding(.top, PlatonLayout.cardPadV)
-                } else {
-                VStack(spacing: PlatonLayout.gapRow) {
-                    ForEach(snap.entries) { entry in
-                        HydrationRow(
-                            entry: entry,
-                            isSelecting: selectionMode,
-                            isSelected: selectedEntryIDs.contains(entry.persistentModelID),
-                            onToggleSelect: { toggleSelection(entry) },
-                            onTap: {
-                                path.append(.editEntry(entry.persistentModelID))
-                            },
-                            onRequestDelete: {
-                                deleteDrinkEntry(entry)
-                            }
-                        )
-                        // Patch 545: press and
-                        // hold only — no menu.
-                        // Simultaneous so tap
-                        // and swipe still work;
-                        // only a held press
-                        // enters reorder.
-                        .simultaneousGesture(
-                            LongPressGesture(minimumDuration: 0.45)
-                                .onEnded { _ in beginReorder() }
-                        )
-                        .platonTipAnchor(
-                            entryReorderTip,
-                            isActive: !selectionMode
-                                && snap.entries.count > 1
-                                && entry.persistentModelID == snap.entries.first?.persistentModelID,
-                            arrowEdge: .top
-                        ) {
+                // Patch 553: the real drink rows, hold
+                // and drag in place — no mode, no Done,
+                // no second drag-row rendering to ghost.
+                HoldDragReorderList(
+                    items: snap.entries,
+                    isEnabled: !selectionMode,
+                    accessibilityName: { $0.drinkName },
+                    onDraggingChanged: { dragging in
+                        reorderDragging = dragging
+                        if dragging {
                             entryReorderTip.invalidate(reason: .actionPerformed)
                         }
+                    },
+                    onCommit: { _, _, ordered in commitDrinkReorder(ordered) }
+                ) { entry, _, _ in
+                    HydrationRow(
+                        entry: entry,
+                        isSelecting: selectionMode,
+                        isSelected: selectedEntryIDs.contains(entry.persistentModelID),
+                        onToggleSelect: { toggleSelection(entry) },
+                        onTap: {
+                            path.append(.editEntry(entry.persistentModelID))
+                        },
+                        onRequestDelete: {
+                            deleteDrinkEntry(entry)
+                        }
+                    )
+                    .platonTipAnchor(
+                        entryReorderTip,
+                        isActive: !selectionMode
+                            && snap.entries.count > 1
+                            && entry.persistentModelID == snap.entries.first?.persistentModelID,
+                        arrowEdge: .top
+                    ) {
+                        entryReorderTip.invalidate(reason: .actionPerformed)
                     }
                 }
-                // Patch 307: matches cardPadV
-                // above the header, centring it.
-                // Patch 549: this padding sat after the
-                // if/else above, where Swift read it as a
-                // dangling `.padding` with no receiver
-                // ("cannot be resolved without a
-                // contextual type"). It belongs on the
-                // rows VStack in this branch; the reorder
-                // branch carries its own identical top
-                // padding, so each state gets exactly one.
                 .padding(.top, PlatonLayout.cardPadV)
-                }
             }
             // Reference count line (Patch 45): at
             // the BOTTOM of the expanded card, not
@@ -1481,55 +1437,23 @@ struct HydrationView: View {
         }
     }
 
-    /// Patch 545: enter reorder mode from a long-press.
-    /// Captures the day's current order as the draft base;
-    /// swipe/select step aside while it is up.
-    private func beginReorder() {
-        let entries = daySnapshot.entries
-        guard entries.count > 1, reorderDraft == nil, !selectionMode else { return }
-        entryReorderTip.invalidate(reason: .actionPerformed)
-        UIImpactFeedbackGenerator(style: .medium).impactOccurred()
-        reorderBaseIDs = entries.map(\.persistentModelID)
-        withAnimation(PlatonMotion.spring) {
-            reorderDraft = Array(entries.indices)
+    /// Patch 553: release commits the day's new order —
+    /// renumber sortOrder 1...n, dates untouched (times
+    /// travel). Failed save restores and returns false
+    /// so the row slides back home.
+    private func commitDrinkReorder(_ orderedEntries: [HydrationEntry]) -> Bool {
+        let oldOrders = orderedEntries.map(\.sortOrder)
+        for (offset, entry) in orderedEntries.enumerated() {
+            entry.sortOrder = Double(offset + 1)
         }
-    }
-
-    /// Patch 545: Done commits the draft — renumber the
-    /// day 1...n in draft order. Dates never change, so
-    /// each drink keeps its logged time wherever it sits.
-    /// Unchanged draft writes nothing. Checked save;
-    /// failure keeps the mode up and says so plainly.
-    private func commitReorder() {
-        guard let draft = reorderDraft else { return }
-        let byID = Dictionary(
-            allEntries.map { ($0.persistentModelID, $0) },
-            uniquingKeysWith: { first, _ in first })
-        let orderedEntries = draft.compactMap { index -> HydrationEntry? in
-            guard reorderBaseIDs.indices.contains(index) else { return nil }
-            return byID[reorderBaseIDs[index]]
-        }
-        guard orderedEntries.count == reorderBaseIDs.count else {
-            reorderDraft = nil
-            reorderBaseIDs = []
-            return
-        }
-        let unchanged = orderedEntries.enumerated().allSatisfy {
-            $0.element.sortOrder == Double($0.offset + 1)
-        }
-        if !unchanged {
-            for (offset, entry) in orderedEntries.enumerated() {
-                entry.sortOrder = Double(offset + 1)
+        guard modelContext.platonSaveChecked() else {
+            for (entry, oldOrder) in zip(orderedEntries, oldOrders) {
+                entry.sortOrder = oldOrder
             }
-            guard modelContext.platonSaveChecked() else {
-                showSaveFailedAlert = true
-                return
-            }
+            showSaveFailedAlert = true
+            return false
         }
-        withAnimation(PlatonMotion.spring) {
-            reorderDraft = nil
-            reorderBaseIDs = []
-        }
+        return true
     }
 
     /// Relative day label for the pager centre and the hero

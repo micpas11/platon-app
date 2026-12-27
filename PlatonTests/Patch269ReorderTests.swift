@@ -444,3 +444,101 @@ final class Patch543ExerciseReorderTests: XCTestCase {
             order: [0, 1, 2], linked: [false, false], count: 3))
     }
 }
+
+/// Patch 553: hold-and-drag slot maths with unequal row
+/// heights (wrapped food names, expanded cards, superset
+/// units). Heights [50, 100, 50], spacing 10: tops
+/// 0/60/170, centres 25/110/195.
+final class Patch553HoldDragMathTests: XCTestCase {
+
+    private let heights: [CGFloat] = [50, 100, 50]
+    private let spacing: CGFloat = 10
+
+    func testTargetIndexCrossesNeighbourCentres() {
+        // Dragging row 0 down: centre 105 stays, 115 passes
+        // row 1's centre (110), 205 passes row 2's (195).
+        XCTAssertEqual(HoldDragReorderMath.targetIndex(
+            origin: 0, translation: 80, heights: heights, spacing: spacing), 0)
+        XCTAssertEqual(HoldDragReorderMath.targetIndex(
+            origin: 0, translation: 90, heights: heights, spacing: spacing), 1)
+        XCTAssertEqual(HoldDragReorderMath.targetIndex(
+            origin: 0, translation: 180, heights: heights, spacing: spacing), 2)
+        // Dragging row 2 up mirrors it.
+        XCTAssertEqual(HoldDragReorderMath.targetIndex(
+            origin: 2, translation: -80, heights: heights, spacing: spacing), 2)
+        XCTAssertEqual(HoldDragReorderMath.targetIndex(
+            origin: 2, translation: -90, heights: heights, spacing: spacing), 1)
+        XCTAssertEqual(HoldDragReorderMath.targetIndex(
+            origin: 2, translation: -180, heights: heights, spacing: spacing), 0)
+        XCTAssertEqual(HoldDragReorderMath.targetIndex(
+            origin: 1, translation: 0, heights: heights, spacing: spacing), 1)
+    }
+
+    func testClampedTranslationStopsAtListBounds() {
+        XCTAssertEqual(HoldDragReorderMath.clampedTranslation(
+            origin: 0, translation: -20, heights: heights, spacing: spacing),
+            0, accuracy: 0.001)
+        XCTAssertEqual(HoldDragReorderMath.clampedTranslation(
+            origin: 0, translation: 999, heights: heights, spacing: spacing),
+            170, accuracy: 0.001)
+        XCTAssertEqual(HoldDragReorderMath.clampedTranslation(
+            origin: 2, translation: 50, heights: heights, spacing: spacing),
+            0, accuracy: 0.001)
+        XCTAssertEqual(HoldDragReorderMath.clampedTranslation(
+            origin: 2, translation: -999, heights: heights, spacing: spacing),
+            -170, accuracy: 0.001)
+    }
+
+    func testNeighbourShiftMakesRoom() {
+        // Row 0 hovering slot 2: rows 1 and 2 slide up by
+        // dragged height + gap; row 0 itself never shifts.
+        XCTAssertEqual(HoldDragReorderMath.shift(
+            index: 1, origin: 0, target: 2, draggedHeight: 50, spacing: spacing),
+            -60, accuracy: 0.001)
+        XCTAssertEqual(HoldDragReorderMath.shift(
+            index: 2, origin: 0, target: 2, draggedHeight: 50, spacing: spacing),
+            -60, accuracy: 0.001)
+        XCTAssertEqual(HoldDragReorderMath.shift(
+            index: 0, origin: 0, target: 2, draggedHeight: 50, spacing: spacing),
+            0, accuracy: 0.001)
+        // Row 2 hovering slot 0: rows 0 and 1 slide down.
+        XCTAssertEqual(HoldDragReorderMath.shift(
+            index: 0, origin: 2, target: 0, draggedHeight: 50, spacing: spacing),
+            60, accuracy: 0.001)
+        XCTAssertEqual(HoldDragReorderMath.shift(
+            index: 1, origin: 2, target: 0, draggedHeight: 50, spacing: spacing),
+            60, accuracy: 0.001)
+    }
+
+    func testSettleOffsetInsertMode() {
+        // 0 -> 2 final order heights [100, 50, 50]: slot 2
+        // top is 170.
+        XCTAssertEqual(HoldDragReorderMath.settleOffset(
+            origin: 0, target: 2, heights: heights, spacing: spacing),
+            170, accuracy: 0.001)
+        // 2 -> 0 settles at the very top: 0 - 170.
+        XCTAssertEqual(HoldDragReorderMath.settleOffset(
+            origin: 2, target: 0, heights: heights, spacing: spacing),
+            -170, accuracy: 0.001)
+        // 0 -> 1 lands under the tall row: top 110.
+        XCTAssertEqual(HoldDragReorderMath.settleOffset(
+            origin: 0, target: 1, heights: heights, spacing: spacing),
+            110, accuracy: 0.001)
+    }
+
+    func testSettleOffsetTradeMode() {
+        // Schedule trade: settle onto the target slot's
+        // resting top, neighbours unmoved. Heights
+        // [50, 100, 80] tops 0/60/170 — insert mode would
+        // give 200 here, trade gives 170.
+        let tradeHeights: [CGFloat] = [50, 100, 80]
+        XCTAssertEqual(HoldDragReorderMath.settleOffset(
+            origin: 0, target: 2, heights: tradeHeights,
+            spacing: spacing, shiftsNeighbours: false),
+            170, accuracy: 0.001)
+        XCTAssertEqual(HoldDragReorderMath.settleOffset(
+            origin: 2, target: 0, heights: tradeHeights,
+            spacing: spacing, shiftsNeighbours: false),
+            -170, accuracy: 0.001)
+    }
+}

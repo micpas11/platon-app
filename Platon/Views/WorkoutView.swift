@@ -254,7 +254,6 @@ struct WorkoutView: View {
     /// when the live workout it started is dismissed.
     @State private var previewDate: Date?
     @State private var showLibrary = false
-    @State private var showReorder = false
     @State private var swapDay: WeekDayPlan?
     /// Day whose per-day ⋯ anchored popover (Patch 100) is
     /// open. Nil = closed. Separate from `swapDay`: the
@@ -302,7 +301,7 @@ struct WorkoutView: View {
     /// cover the bar already.
     private var isPushed: Bool {
         showProgramWizard || editingProgram != nil || showAddActivity
-            || showLibrary || previewDate != nil || showReorder || swapDay != nil
+            || showLibrary || previewDate != nil || swapDay != nil
     }
     @State private var showReviews = false
     @State private var showEvolves = false
@@ -353,18 +352,15 @@ struct WorkoutView: View {
     @AppStorage(dailyCheckInHistoryStorageKey) private var dailyCheckInHistoryRaw = ""
     @AppStorage("platon.fatigue.readinessAppliedDay") private var readinessAppliedDay = ""
     @AppStorage("platon.fatigue.readinessDismissedDay") private var readinessDismissedDay = ""
-    /// Day whose assignments the tap-to-swap reorder panel (W-08)
-    /// swaps with. Set together with `showReorder` from the menu.
-    @State private var reorderDay: WeekDayPlan?
-    /// Patch 529 (mockup B): long-press drag reorder on the
-    /// Schedule itself. Non-nil = reorder mode, holding the
-    /// DRAFT assignments (dates fixed, workouts trade days);
-    /// nothing persists until the floating Done commits it
-    /// as this-week-only date overrides.
-    @State private var scheduleReorderDraft: [WeekDayPlan]?
-    /// Patch 529: draft held while the recorded-day
-    /// confirmation is up (mockup B path; the drag page
-    /// confirms inside itself).
+    /// Patch 553: simple hold-and-drag on the Schedule —
+    /// hold a collapsed day card, drag it onto another
+    /// day, let go and the two assignments trade (this
+    /// week only, Patch 529's scope). No reorder mode,
+    /// no Done pill, no menu page. True only while a
+    /// card is lifted (scroll freeze).
+    @State private var scheduleReorderDragging = false
+    /// Draft held while the recorded-day confirmation
+    /// is up; cancelling leaves the week untouched.
     @State private var pendingScheduleReorderDraft: [WeekDayPlan]?
     /// Patch 530: the one-time TipKit tip teaching drag
     /// reorder, anchored to the first workout day card
@@ -516,7 +512,7 @@ struct WorkoutView: View {
                         .accessibilityLabel("Schedule options")
                     }
 
-                    if scheduleReorderDraft == nil, profile?.mesocycleEnabled == true, let profile {
+                    if profile?.mesocycleEnabled == true, let profile {
                         mesocycleBlock(profile: profile)
                     }
 
@@ -544,6 +540,9 @@ struct WorkoutView: View {
                 .animation(nil, value: expandedDay)
             }
             .background(PlatonField())
+            // Patch 553: scroll freezes only while a day
+            // card is lifted for hold-and-drag.
+            .scrollDisabled(scheduleReorderDragging)
             // No toolbar menu: the overflow menu lives in the
             // "This Week's Schedule" title row (Patch 41).
             .onAppear {
@@ -944,30 +943,6 @@ struct WorkoutView: View {
     // change/receive handlers, menu and dialog overlays.
     private func scheduleChainStage4<Content: View>(_ content: Content) -> some View {
         content
-            .navigationDestination(isPresented: $showReorder) {
-                if let day = reorderDay {
-                    // Patch 529: the drag page drafts the
-                    // whole week; Done commits it here as
-                    // this-week-only overrides (recorded
-                    // sessions stay on their dates).
-                    let reorderData = scheduleDayData
-                    ReorderSheet(
-                        plans: weekPlans,
-                        sourceDay: day,
-                        recordedPlanIds: recordedReorderPlanIds,
-                        statusText: { plan in
-                            reorderStatusText(for: plan, data: reorderData[plan.date.dayStart])
-                        }
-                    ) { draft in
-                        commitReorderDraft(draft)
-                    }
-                }
-            }
-            .onChange(of: showReorder) { _, isShowing in
-                // Collapse the day on return (P-05). Done
-                // itself persists in `commitReorderDraft`.
-                if !isShowing { expandedDay = nil }
-            }
             .onChange(of: swapDay?.id) { _, newId in
                 // Collapsed by default on return from Swap (P-05).
                 if newId == nil { expandedDay = nil }
@@ -1045,9 +1020,8 @@ struct WorkoutView: View {
             // the 99.9 preview kebab).
             .overlayPreferenceValue(DayMenuAnchorKey.self) { anchors in dayMenuOverlay(anchors: anchors) }
             .overlayPreferenceValue(HeaderMenuAnchorKey.self) { anchors in headerMenuOverlay(anchors: anchors) }
-            // Patch 529 (mockup B): floating Done while
-            // long-press reorder mode is up, plus its
-            // recorded-day confirmation.
+            // Patch 529/553: recorded-day swap confirmation
+            // for a hold-drag trade (no mode, no Done).
             .overlay { scheduleReorderOverlay }
             // Patch 270: the resume bar moved to MainTabView
             // as the floating return-to-workout bar (every
@@ -1135,9 +1109,9 @@ struct WorkoutView: View {
                 // Patch 269: accessibility step reorder
                 // (plan rows move the plan, recorded
                 // rows move the recorded session).
-                // Patch 543: the drag page / long-press
-                // draft commits a whole permutation
-                // through the same checked saves.
+                // Patch 543/553: a hold-drag release
+                // commits a whole permutation through
+                // the same checked saves.
                 onStepPlanExercise: { index, direction in
                     stepPlanExercise(at: index, direction: direction, date: date)
                 },
@@ -1238,7 +1212,7 @@ struct WorkoutView: View {
     // state reads are identical; only the split is new.
     @ViewBuilder
     private var scheduleSetupCard: some View {
-        if scheduleReorderDraft == nil, activeProgram == nil {
+        if activeProgram == nil {
             // Patch 206 (F165): the shared `PlatonCard`
             // (was the bespoke `.pgm-setup` surface).
             // Title title3 bold; subtitle sub medium
@@ -1295,48 +1269,45 @@ struct WorkoutView: View {
             let weekPRCounts = weekPRCounts(
                 sessions: scheduleData.values.flatMap(\.sessions),
                 allSessions: sessions)
-            if scheduleReorderDraft != nil {
-                // Patch 529 (mockup B): the Schedule
-                // itself becomes the drag list —
-                // same rows as the drag page,
-                // floating Done below commits.
-                Text("Drag a workout onto the day you want it. This week only.")
-                    .font(.system(size: PlatonType.sub, weight: .medium))
-                    .foregroundStyle(PlatonColor.muted)
-                ReorderDragList(
-                    plans: Binding(
-                        get: { scheduleReorderDraft ?? weekPlans },
-                        set: { scheduleReorderDraft = $0 }
-                    ),
-                    statusText: { plan in
-                        reorderStatusText(for: plan, data: scheduleData[plan.date.dayStart])
+            // Patch 553: the real day cards, hold and
+            // drag in place. Dates are fixed slots;
+            // dropping on another day trades the two
+            // assignments, this week only. The tip
+            // anchors to the first workout day card.
+            let tipAnchorID = weekPlans.first(where: { !$0.isRest })?.id
+            HoldDragReorderList(
+                items: weekPlans,
+                spacing: PlatonLayout.gap,
+                shiftsNeighbours: false,
+                isDraggable: { plan in
+                    expandedDay == nil
+                        || !Calendar.current.isDate(plan.date, inSameDayAs: expandedDay ?? plan.date)
+                },
+                accessibilityName: { plan in
+                    plan.workoutName.isEmpty
+                        ? (plan.isRest ? "Rest day" : "Workout")
+                        : scheduleDisplayName(plan.workoutName)
+                },
+                onDraggingChanged: { dragging in
+                    scheduleReorderDragging = dragging
+                    if dragging {
+                        scheduleReorderTip.invalidate(reason: .actionPerformed)
+                        menuDayPlan = nil
+                        showHeaderMenu = false
                     }
-                )
-            } else {
-                // Patch 530: the one-time reorder
-                // tip anchors to the first workout
-                // day card (mockup: arrow up into
-                // the card, tip below it). All-rest
-                // weeks anchor nowhere, so the tip
-                // waits for a real schedule. The
-                // popover floats — no layout, scroll
-                // or long-press change; entering
-                // reorder swaps these rows for the
-                // drag list, which removes the
-                // anchor and hides the tip.
-                let tipAnchorID = weekPlans.first(where: { !$0.isRest })?.id
-                ForEach(weekPlans) { plan in
-                    let dayData = scheduleData[plan.date.dayStart]
-                    if plan.id == tipAnchorID {
-                        dayRow(plan, data: dayData, prCounts: weekPRCounts)
-                            .popoverTip(scheduleReorderTip, arrowEdge: .top) { _ in
-                                // "Got it" — learned;
-                                // never show again.
-                                scheduleReorderTip.invalidate(reason: .actionPerformed)
-                            }
-                    } else {
-                        dayRow(plan, data: dayData, prCounts: weekPRCounts)
-                    }
+                },
+                onCommit: { from, to, _ in
+                    commitScheduleHoldDrag(from: from, to: to)
+                }
+            ) { plan, _, _ in
+                let dayData = scheduleData[plan.date.dayStart]
+                if plan.id == tipAnchorID {
+                    dayRow(plan, data: dayData, prCounts: weekPRCounts)
+                        .popoverTip(scheduleReorderTip, arrowEdge: .top) { _ in
+                            scheduleReorderTip.invalidate(reason: .actionPerformed)
+                        }
+                } else {
+                    dayRow(plan, data: dayData, prCounts: weekPRCounts)
                 }
             }
         }
@@ -1344,7 +1315,7 @@ struct WorkoutView: View {
 
     @ViewBuilder
     private var scheduleLibraryButton: some View {
-        if scheduleReorderDraft == nil {
+        Group {
         // Reference bottom card (Patch 41): the SAME
         // exercise-library destination as the old plain
         // button, with the count computed from the
@@ -1385,12 +1356,8 @@ struct WorkoutView: View {
                 }
             }
         }
-        // Patch 549: this buttonStyle sat after the
-        // `if scheduleReorderDraft == nil` block, where
-        // Swift read it as a dangling `.buttonStyle` with
-        // no receiver ("cannot be resolved without a
-        // contextual type"). It belongs on the Button
-        // inside the if, as before Patch 548 extracted it.
+        // Patch 549: buttonStyle belongs on the Button
+        // itself, not after its enclosing block.
         .buttonStyle(PlatonPressOpacityStyle())
         }
     }
@@ -2291,29 +2258,6 @@ struct WorkoutView: View {
         }.map(\.id))
     }
 
-    /// Patch 529: the drag rows' status line (mockups A/B):
-    /// "Complete · 9 exercises", "Today · 6 exercises",
-    /// "Missed · 8 exercises", "6 exercises", "Rest day".
-    /// Status follows the DATE (recorded history stays put
-    /// while assignments trade days); the count follows the
-    /// draft assignment on that date.
-    private func reorderStatusText(
-        for plan: WeekDayPlan,
-        data: (session: WorkoutSession?, sessions: [WorkoutSession], activities: [ActivityLog])?
-    ) -> String {
-        if plan.isRest { return "Rest day" }
-        let count = plan.exercises.count
-        let countText = count == 1 ? "1 exercise" : "\(count) exercises"
-        let isCompleted = (data?.session.map { !$0.exercises.isEmpty } ?? false)
-            || (data?.activities.contains { $0.kind == .fullWorkout } ?? false)
-        if isCompleted { return "Complete · \(countText)" }
-        if Calendar.current.isDateInToday(plan.date) { return "Today · \(countText)" }
-        if Calendar.current.startOfDay(for: plan.date) < Calendar.current.startOfDay(for: Date()) {
-            return "Missed · \(countText)"
-        }
-        return countText
-    }
-
     /// Patch 529: whether two assignments are the same
     /// workout (name, rest, and exercise rows by content —
     /// row ids and day-only flags are storage, not identity).
@@ -2418,8 +2362,9 @@ struct WorkoutView: View {
         return true
     }
 
-    /// Patch 529 (mockup B): floating Done + recorded-day
-    /// confirmation for long-press reorder on the Schedule.
+    /// Patch 553: recorded-day confirmation for a
+    /// hold-and-drag trade. No floating Done — letting
+    /// go already committed, or asked this first.
     @ViewBuilder
     private var scheduleReorderOverlay: some View {
         if let draft = pendingScheduleReorderDraft {
@@ -2431,9 +2376,10 @@ struct WorkoutView: View {
                         .padding(.top, 8)
                     Button("Swap days") {
                         pendingScheduleReorderDraft = nil
-                        if commitReorderDraft(draft) {
-                            scheduleReorderDraft = nil
-                            expandedDay = nil
+                        withAnimation(PlatonMotion.spring) {
+                            if commitReorderDraft(draft) {
+                                expandedDay = nil
+                            }
                         }
                     }
                     .platonPopStart()
@@ -2447,36 +2393,33 @@ struct WorkoutView: View {
                         .padding(.top, 11)
                 }
             }
-        } else if scheduleReorderDraft != nil {
-            VStack {
-                Spacer()
-                Button("Done") { finishScheduleReorder() }
-                    .font(.system(size: PlatonType.body, weight: .semibold))
-                    .foregroundStyle(.white)
-                    .frame(minWidth: 120, minHeight: 48)
-                    .background(PlatonColor.accent)
-                    .clipShape(Capsule())
-                    .buttonStyle(PlatonPressOpacityStyle())
-                    .accessibilityLabel("Done reordering")
-            }
-            .padding(.bottom, PlatonLayout.bottomClearance)
         }
     }
 
-    /// Patch 529 (mockup B): Done commits the draft —
-    /// confirming first when a changed date carries a
-    /// recorded workout, exactly like the drag page.
-    private func finishScheduleReorder() {
-        guard let draft = scheduleReorderDraft else { return }
-        let changed = weekPlans.indices.filter {
-            draft.indices.contains($0) && !sameAssignment(weekPlans[$0], draft[$0])
-        }
-        if changed.contains(where: { recordedReorderPlanIds.contains(weekPlans[$0].id) }) {
+    /// Patch 553: release trades the two days'
+    /// assignments. A recorded day on either side asks
+    /// first and returns false, so the lifted card
+    /// slides home while the question is up; confirming
+    /// commits the held draft.
+    private func commitScheduleHoldDrag(from: Int, to: Int) -> Bool {
+        guard weekPlans.indices.contains(from),
+              weekPlans.indices.contains(to), from != to else { return false }
+        var draft = weekPlans
+        let assignment = (draft[from].workoutName, draft[from].isRest, draft[from].exercises)
+        draft[from].workoutName = draft[to].workoutName
+        draft[from].isRest = draft[to].isRest
+        draft[from].exercises = draft[to].exercises
+        draft[to].workoutName = assignment.0
+        draft[to].isRest = assignment.1
+        draft[to].exercises = assignment.2
+        if recordedReorderPlanIds.contains(weekPlans[from].id)
+            || recordedReorderPlanIds.contains(weekPlans[to].id) {
             pendingScheduleReorderDraft = draft
-        } else if commitReorderDraft(draft) {
-            scheduleReorderDraft = nil
-            expandedDay = nil
+            return false
         }
+        let committed = commitReorderDraft(draft)
+        if committed { expandedDay = nil }
+        return committed
     }
 
     /// Patch 295: the full cost of Delete Workout.
@@ -3313,24 +3256,6 @@ struct WorkoutView: View {
                 }
             }
         }
-        // Patch 529 (mockup B): long-press a collapsed day
-        // card to enter drag reorder on the Schedule itself.
-        // The menu page (mockup A) teaches it exists; this is
-        // the shortcut. Expanded cards keep their actions —
-        // collapse first. Nothing persists until Done.
-        .onLongPressGesture(minimumDuration: 0.45) {
-            guard !isExpanded, scheduleReorderDraft == nil else { return }
-            // Patch 530: the taught gesture was used — the
-            // one-time tip never shows again.
-            scheduleReorderTip.invalidate(reason: .actionPerformed)
-            UIImpactFeedbackGenerator(style: .medium).impactOccurred()
-            withAnimation(PlatonMotion.spring) {
-                menuDayPlan = nil
-                showHeaderMenu = false
-                expandedDay = nil
-                scheduleReorderDraft = weekPlans
-            }
-        }
         // PUSHED (Patch 28): SwapDaySheet is defined in this file
         // with no own NavigationStack anymore, so it pushes onto
         // the tab's single NavigationStack. UN-4(e): the
@@ -3909,18 +3834,6 @@ struct WorkoutView: View {
         let hasOutsideFull = activities.contains { $0.date.isSameDay(as: plan.date) && $0.kind == .fullWorkout }
         return PlatonMenuCard {
             PlatonMenuRow(
-                title: "Reorder workouts",
-                description: "Move workouts to different days.",
-                systemImage: "arrow.up.arrow.down"
-            ) {
-                menuDayPlan = nil
-                // Patch 530: reorder found via the menu —
-                // the one-time tip never shows again.
-                scheduleReorderTip.invalidate(reason: .actionPerformed)
-                reorderDay = plan
-                showReorder = true
-            }
-            PlatonMenuRow(
                 title: "Swap workout",
                 description: "Replace this workout with one from your programs or saved workouts.",
                 systemImage: "arrow.left.arrow.right"
@@ -3976,23 +3889,6 @@ struct WorkoutView: View {
 
     private func headerMenuCard() -> some View {
         PlatonMenuCard {
-            PlatonMenuRow(
-                title: "Reorder workouts",
-                description: "Move workouts to different days.",
-                systemImage: "arrow.up.arrow.down"
-            ) {
-                showHeaderMenu = false
-                // No day context from the header: reorder from
-                // today's day (else the first day), the same
-                // ReorderSheet flow the day menu uses.
-                if let source = weekPlans.first(where: { Calendar.current.isDateInToday($0.date) }) ?? weekPlans.first {
-                    // Patch 530: reorder found via the menu —
-                    // the one-time tip never shows again.
-                    scheduleReorderTip.invalidate(reason: .actionPerformed)
-                    reorderDay = source
-                    showReorder = true
-                }
-            }
             PlatonMenuRow(
                 title: "Progress reviews",
                 description: "See when each workout's next progress review is due.",
@@ -4654,283 +4550,7 @@ func wkDayLabelString(for date: Date) -> String {
     return "\(dow), \(monthDay)"
 }
 
-// MARK: - Reorder / Swap pages
-
-/// Reorder moves the workout ASSIGNMENTS between days; the dates
-/// stay fixed in calendar order. (Moving the whole day plan,
-/// date included, scrambled the week and broke the day-to-date
-/// mapping.) Sessions and completion stay with their dates.
-private struct ReorderSheet: View {
-    var plans: [WeekDayPlan]
-    /// The day the menu was opened from. The drag page shows
-    /// the whole week (mockup A), so this only seeds nothing
-    /// — kept so both menu entries land on the same page.
-    var sourceDay: WeekDayPlan
-    /// Patch 295: days carrying a recorded workout — Done
-    /// confirms first when a changed date has one (the plan
-    /// moves; the recorded workout stays on its date).
-    var recordedPlanIds: Set<UUID> = []
-    var statusText: (WeekDayPlan) -> String = { _ in "" }
-    /// Patch 529: Done commits the whole draft as
-    /// this-week-only overrides; Back discards it.
-    var onCommit: ([WeekDayPlan]) -> Void = { _ in }
-    @Environment(\.dismiss) private var dismiss
-    @State private var draft: [WeekDayPlan]
-    @State private var showRecordedConfirm = false
-
-    init(
-        plans: [WeekDayPlan],
-        sourceDay: WeekDayPlan,
-        recordedPlanIds: Set<UUID> = [],
-        statusText: @escaping (WeekDayPlan) -> String = { _ in "" },
-        onCommit: @escaping ([WeekDayPlan]) -> Void = { _ in }
-    ) {
-        self.plans = plans
-        self.sourceDay = sourceDay
-        self.recordedPlanIds = recordedPlanIds
-        self.statusText = statusText
-        self.onCommit = onCommit
-        _draft = State(initialValue: plans)
-    }
-
-    private var changedIndices: [Int] {
-        plans.indices.filter { index in
-            draft.indices.contains(index)
-                && (draft[index].workoutName != plans[index].workoutName
-                    || draft[index].isRest != plans[index].isRest
-                    || draft[index].exercises.map(\.exerciseId) != plans[index].exercises.map(\.exerciseId))
-        }
-    }
-
-    private func finish() {
-        if changedIndices.contains(where: { recordedPlanIds.contains(plans[$0].id) }) {
-            showRecordedConfirm = true
-        } else {
-            onCommit(draft)
-            dismiss()
-        }
-    }
-
-    // Pushed page: no own NavigationStack — the caller pushes
-    // this onto the tab's single NavigationStack, with the
-    // shared pushed-page chrome. Patch 529 (mockup A): the
-    // whole week with ≡ drag handles; drag a workout onto
-    // another day and they trade places, Done commits this
-    // week only, Back discards. Sessions stay with their
-    // dates.
-    var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: PlatonLayout.gapRow) {
-                Text("Drag a workout onto the day you want it. This week only.")
-                    .font(.system(size: PlatonType.sub, weight: .medium))
-                    .foregroundStyle(PlatonColor.muted)
-                    .lineSpacing(3)
-                    .padding(.top, 8)
-                    .padding(.bottom, 6)
-                ReorderDragList(plans: $draft, statusText: statusText)
-            }
-            .padding(PlatonLayout.margin)
-            .padding(.bottom, PlatonLayout.bottomClearance)
-        }
-        .platonSheetTopChrome(title: "Reorder workouts") {
-            Button("Done") { finish() }
-                .font(.system(size: PlatonType.body, weight: .semibold))
-                .foregroundStyle(.white)
-                .frame(minWidth: 72, minHeight: 36)
-                .background(PlatonColor.accent)
-                .clipShape(Capsule())
-                .buttonStyle(PlatonPressOpacityStyle())
-                .accessibilityLabel("Done reordering")
-        }
-        // Patch 295: recorded-day confirmation.
-        .overlay {
-            if showRecordedConfirm {
-                PlatonPopDialog(title: "Swap these days?", onClose: { showRecordedConfirm = false }) {
-                    VStack(alignment: .leading, spacing: 0) {
-                        Text("The scheduled workouts swap days, this week only. A workout already recorded stays on the day it was performed — so a completed day will show its recorded workout under the other day's plan. Nothing recorded is deleted.")
-                            .font(.system(size: PlatonType.body))
-                            .lineSpacing(16 * 0.55)
-                            .padding(.top, 8)
-                        Button("Swap days") {
-                            showRecordedConfirm = false
-                            onCommit(draft)
-                            dismiss()
-                        }
-                        .platonPopStart()
-                        .padding(.top, 11)
-                        Button("Cancel") { showRecordedConfirm = false }
-                            .font(.system(size: PlatonType.sub, weight: .semibold))
-                            .foregroundStyle(PlatonColor.text)
-                            .padding(PlatonLayout.dialogButtonPad)
-                            .frame(maxWidth: .infinity, minHeight: 44)
-                            .overlay(RoundedRectangle(cornerRadius: PlatonLayout.radiusM, style: .continuous).stroke(PlatonColor.line, lineWidth: 1))
-                            .padding(.top, 11)
-                    }
-                }
-            }
-        }
-    }
-}
-
-/// Patch 529: the shared drag list for both reorder
-/// surfaces — mockup A (drag page from the ⋯ menu) and
-/// mockup B (long-press on the Schedule). Dates are fixed
-/// slots; dragging a row by its ≡ handle onto another day
-/// trades the two assignments in the draft. Nothing here
-/// persists: Done on either surface commits, Back / the
-/// recorded-day Cancel leaves the week untouched.
-private struct ReorderDragList: View {
-    @Binding var plans: [WeekDayPlan]
-    var statusText: (WeekDayPlan) -> String
-    @State private var draggingID: UUID?
-    @State private var dragOffsetY: CGFloat = 0
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    private let rowHeight: CGFloat = 72
-    private var rowStride: CGFloat { rowHeight + PlatonLayout.gapRow }
-
-    private var draggingIndex: Int? {
-        guard let draggingID else { return nil }
-        return plans.firstIndex { $0.id == draggingID }
-    }
-
-    private var targetIndex: Int? {
-        guard let draggingIndex else { return nil }
-        let steps = Int((dragOffsetY / rowStride).rounded())
-        return min(max(draggingIndex + steps, 0), plans.count - 1)
-    }
-
-    var body: some View {
-        VStack(spacing: PlatonLayout.gapRow) {
-            ForEach(plans.indices, id: \.self) { index in
-                dragRow(index: index)
-            }
-        }
-    }
-
-    private func dragRow(index: Int) -> some View {
-        let plan = plans[index]
-        let isDragging = draggingID == plan.id
-        let isTarget = draggingID != nil && !isDragging && targetIndex == index
-        let isToday = Calendar.current.isDateInToday(plan.date)
-        let name = !plan.workoutName.isEmpty
-            ? scheduleDisplayName(plan.workoutName)
-            : (plan.isRest ? "Rest" : "Workout")
-        return HStack(spacing: PlatonLayout.gap) {
-            Text(plan.date.formatted(.dateTime.weekday(.abbreviated)).uppercased())
-                .lineLimit(1)
-                .font(.system(size: PlatonType.footnote, weight: .bold))
-                .tracking(PlatonType.trackingEyebrow)
-                .foregroundStyle(isToday ? PlatonColor.accent : PlatonColor.text)
-                .frame(width: 40)
-            PlatonCard(density: .row, minHeight: rowHeight - PlatonLayout.rowPadV * 2) {
-                HStack(spacing: 11) {
-                    ZStack {
-                        RoundedRectangle(cornerRadius: PlatonLayout.radiusM, style: .continuous)
-                            .fill(plan.isRest ? PlatonColor.surfaceSecondary : PlatonColor.linkSoft)
-                            .frame(width: 40, height: 40)
-                            .overlay(
-                                RoundedRectangle(cornerRadius: PlatonLayout.radiusM, style: .continuous)
-                                    .stroke(PlatonColor.glassLine, lineWidth: 1)
-                            )
-                        Image(systemName: plan.isRest ? "circle" : "line.3.horizontal")
-                            .font(.system(size: PlatonType.body, weight: .bold))
-                            .foregroundStyle(plan.isRest ? PlatonColor.faint : PlatonColor.accent)
-                    }
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text(name)
-                            .font(.system(size: PlatonType.body, weight: .semibold))
-                            .tracking(PlatonType.trackingRow)
-                            .foregroundStyle(plan.isRest ? PlatonColor.muted : PlatonColor.text)
-                            .lineLimit(1)
-                        Text(statusText(plan))
-                            .font(.system(size: PlatonType.sub, weight: .medium))
-                            .foregroundStyle(statusColor(plan))
-                            .lineLimit(1)
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    // The ≡ handle (Michael's pick, Dec 26,
-                    // 2026): three lines, 44pt thumb target,
-                    // drag starts here only so scrolling the
-                    // page from anywhere else still scrolls.
-                    Image(systemName: "line.3.horizontal")
-                        .font(.system(size: PlatonType.title3, weight: .semibold))
-                        .foregroundStyle(PlatonColor.muted)
-                        .frame(width: PlatonLayout.hitTarget, height: PlatonLayout.hitTarget)
-                        .contentShape(Rectangle())
-                        .highPriorityGesture(dragGesture(index: index))
-                        .accessibilityLabel("Drag \(name) to another day")
-                }
-            }
-            .overlay {
-                if isDragging || isTarget {
-                    RoundedRectangle(cornerRadius: PlatonLayout.radiusRow, style: .continuous)
-                        .stroke(PlatonColor.accent, lineWidth: 2)
-                }
-            }
-            // Only the card lifts and follows the finger;
-            // the weekday label stays with its date slot.
-            .offset(y: isDragging ? dragOffsetY : 0)
-            .scaleEffect(isDragging && !reduceMotion ? 1.02 : 1)
-        }
-        .frame(height: rowHeight)
-        .zIndex(isDragging ? 1 : 0)
-        .accessibilityActions {
-            Button("Move \(name) up a day") { step(index: index, direction: -1) }
-            Button("Move \(name) down a day") { step(index: index, direction: 1) }
-        }
-    }
-
-    private func statusColor(_ plan: WeekDayPlan) -> Color {
-        let status = statusText(plan)
-        if status.hasPrefix("Complete") { return PlatonColor.volt }
-        if status.hasPrefix("Missed") { return PlatonColor.deleteFill }
-        return PlatonColor.muted
-    }
-
-    private func dragGesture(index: Int) -> some Gesture {
-        DragGesture(minimumDistance: 4)
-            .onChanged { value in
-                if draggingID == nil {
-                    draggingID = plans[index].id
-                    UIImpactFeedbackGenerator(style: .medium).impactOccurred()
-                }
-                dragOffsetY = value.translation.height
-            }
-            .onEnded { _ in
-                let source = draggingIndex
-                let target = targetIndex
-                withAnimation(PlatonMotion.spring(reduceMotion: reduceMotion)) {
-                    if let source, let target, source != target {
-                        swapAssignments(source, target)
-                    }
-                    draggingID = nil
-                    dragOffsetY = 0
-                }
-            }
-    }
-
-    /// VoiceOver path: trade with the neighbouring day.
-    private func step(index: Int, direction: Int) {
-        let target = index + direction
-        guard plans.indices.contains(index), plans.indices.contains(target) else { return }
-        withAnimation(PlatonMotion.spring(reduceMotion: reduceMotion)) {
-            swapAssignments(index, target)
-        }
-    }
-
-    /// Assignments trade days; dates and row identity stay
-    /// with their slots.
-    private func swapAssignments(_ a: Int, _ b: Int) {
-        let assignment = (plans[a].workoutName, plans[a].isRest, plans[a].exercises)
-        plans[a].workoutName = plans[b].workoutName
-        plans[a].isRest = plans[b].isRest
-        plans[a].exercises = plans[b].exercises
-        plans[b].workoutName = assignment.0
-        plans[b].isRest = assignment.1
-        plans[b].exercises = assignment.2
-    }
-}
+// MARK: - Swap page
 
 private struct SwapDaySheet: View {
     var plan: WeekDayPlan
@@ -6842,21 +6462,16 @@ struct LiveWorkoutView: View {
     /// one-popover-at-a-time rule queues them.
     @State private var tapPreviousTip = TapPreviousTip()
     @State private var swipeSetDeleteTip = SwipeSetDeleteTip()
-    /// Patch 543: first-use tip for exercise reorder
-    /// (menu page + long-press), anchored to the first
-    /// exercise card; retired when either way in is used.
+    /// Patch 553: first-use tip for exercise reorder,
+    /// anchored to the first exercise card; retired on
+    /// the first hold-and-drag lift.
     @State private var exerciseReorderTip = ExerciseReorderTip()
-    /// Patch 543 (mockup A): the Reorder exercises drag
-    /// page, pushed from an exercise's ⋮ menu.
-    @State private var showExerciseReorderPage = false
-    /// Patch 543 (mockup B): long-press in-place reorder
-    /// draft — original indices in draft order plus the
-    /// superset links parallel to it. Nil = normal cards.
-    /// Nothing persists until the floating Done commits
-    /// (or Finish/Back commits it on the way out, so a
-    /// dragged order is never silently dropped).
-    @State private var liveReorderDraftOrder: [Int]?
-    @State private var liveReorderDraftLinked: [Bool] = []
+    /// Patch 553: simple hold-and-drag — hold an exercise
+    /// header, drag the same card (a superset card moves
+    /// as one unit), let go and it commits this workout's
+    /// order. No mode, no Done, no menu page. True only
+    /// while a card is lifted (scroll freeze).
+    @State private var liveReorderDragging = false
     @Query(sort: \WorkoutSession.date, order: .reverse) private var sessions: [WorkoutSession]
     // Patch 265: active programs only — the live view reads
     // nothing else from the program store (see
@@ -7529,6 +7144,7 @@ struct LiveWorkoutView: View {
             ScrollView {
                 liveWorkoutContent
             }
+            .scrollDisabled(liveReorderDragging)
             .onChange(of: focusedSetField) { _, key in
                 guard let key else { return }
                 // Row id is the set id; focus key is "<uuid>-w/r".
@@ -7759,19 +7375,6 @@ struct LiveWorkoutView: View {
             .navigationDestination(isPresented: $showPhilosopher) {
                 philosopherDestination
             }
-            // Patch 543 (mockup A): Reorder exercises drag
-            // page from the exercise ⋮ menu. Done commits
-            // this workout's order only; the Finish ask
-            // decides future sessions. Back discards.
-            .navigationDestination(isPresented: $showExerciseReorderPage) {
-                ExerciseReorderPage(
-                    subtitle: "Drag an exercise by its handle. This workout only \u{2014} Finish asks about future sessions.",
-                    rows: liveReorderRows(fingerprint: historyFingerprint),
-                    initialLinked: exercises.map(\.isSupersetWithNext)
-                ) { order, linked in
-                    commitLiveReorderDraft(order: order, linked: linked)
-                }
-            }
             // W-32/W-35/W-36/W-38 overlays. The last overlay
             // paints topmost, so the pickers sit above the menu.
             // Each builder renders nothing when its target is
@@ -7864,11 +7467,9 @@ struct LiveWorkoutView: View {
             .overlay { effortPopOverlay }
             .overlay { restPickerOverlay }
             .overlay(alignment: .bottom) { restBarOverlay }
-            // Patch 543 (mockup B): floating Done for
-            // in-place reorder, above the rest bar while a
-            // rest runs (the countdown keeps running and
-            // stays audible under reorder mode).
-            .overlay(alignment: .bottom) { liveReorderDoneOverlay }
+            // Patch 553: no reorder Done — hold a header,
+            // drag, let go. The rest countdown keeps
+            // running under a drag.
             // Patch 126 (P10): the three live-workout confirms as
             // custom centered dialogs, above the rest/effort
             // pops. One grouped overlay: the three conditions are
@@ -8164,10 +7765,7 @@ struct LiveWorkoutView: View {
             // Patch 276: header counts EXERCISES again (user
             // veto of Patch 274's set count); the return bar
             // matches, so both read e.g. 0/8 exercises.
-            // Patch 543 (mockup B): in reorder mode the
-            // timer/progress and mesocycle card step aside
-            // until Done, mirroring Schedule reorder.
-            if liveReorderDraftOrder == nil {
+            Group {
                 LiveProgressHeader(
                     completedExercises: completedExercises,
                     totalExercises: totalExercises,
@@ -8198,65 +7796,50 @@ struct LiveWorkoutView: View {
                     )
                     .padding(.vertical, 2)
                 }
-            } else if liveReorderDraftOrder != nil {
-                // Patch 543 (mockup B): the cards collapse
-                // to the shared drag rows in place; the
-                // floating Done commits, DONE/PR badges
-                // travel with their exercise, logged sets
-                // are untouched.
-                Text("Drag an exercise by its handle. This workout only \u{2014} Finish asks about future sessions.")
-                    .font(.system(size: PlatonType.sub, weight: .medium))
-                    .foregroundStyle(PlatonColor.muted)
-                ExerciseReorderDragList(
-                    order: Binding(
-                        get: { liveReorderDraftOrder ?? Array(exercises.indices) },
-                        set: { liveReorderDraftOrder = $0 }
-                    ),
-                    linked: $liveReorderDraftLinked,
-                    rows: liveReorderRows(fingerprint: fingerprint)
-                )
             } else {
-                // Consecutive superset-linked exercises share one
-                // group card (`.live-sup` grouping); every other
-                // exercise is its own card. Singles carry their
-                // own foot (Rest + "+ Add Set"); a group card
-                // carries ONE shared foot (Patch 181). The "+ Add
-                // Exercise" row follows all cards.
-                ForEach(exerciseGroups, id: \.first) { group in
-                    // Patch 265: AnyView erasure at the card
-                    // boundary (the Patch 100.8 view-depth
-                    // lesson) — each card's deep generic type
-                    // stops at the group, so the scroll
-                    // content's type (and the runtime metadata
-                    // decode behind it) stays bounded no
-                    // matter how many cards/rows a workout
-                    // has. Identity is still the ForEach id
-                    // (the group's first index), as before.
-                    if group.count == 1 {
-                        AnyView(exerciseCard(index: group[0], fingerprint: fingerprint))
+                // Patch 553: the real exercise cards, hold
+                // a header and drag in place. A superset
+                // group card is one unit; singles are
+                // theirs. Release commits this workout's
+                // order only — Finish still asks about
+                // future sessions.
+                HoldDragReorderList(
+                    items: liveExerciseGroupUnits,
+                    spacing: PlatonLayout.gap,
+                    accessibilityName: { $0.name },
+                    onDraggingChanged: { dragging in
+                        liveReorderDragging = dragging
+                        if dragging {
+                            exerciseReorderTip.invalidate(reason: .actionPerformed)
+                            closeLiveOverlays()
+                            focusedSetField = nil
+                        }
+                    },
+                    onCommit: { from, to, _ in
+                        commitLiveHoldDrag(fromUnit: from, toUnit: to)
+                    },
+                    gestureOnWholeRow: false
+                ) { unit, _, handle in
+                    if unit.indices.count == 1 {
+                        AnyView(exerciseCard(index: unit.indices[0], fingerprint: fingerprint, dragHandle: handle))
                             .platonTipAnchor(
                                 exerciseReorderTip,
-                                isActive: group[0] == 0 && exercises.count > 1,
+                                isActive: unit.indices[0] == 0 && exercises.count > 1,
                                 arrowEdge: .top
                             ) {
                                 exerciseReorderTip.invalidate(reason: .actionPerformed)
                             }
                     } else {
-                        AnyView(supersetGroupCard(indices: group, fingerprint: fingerprint))
+                        AnyView(supersetGroupCard(indices: unit.indices, fingerprint: fingerprint, dragHandle: handle))
                             .platonTipAnchor(
                                 exerciseReorderTip,
-                                isActive: group[0] == 0 && exercises.count > 1,
+                                isActive: unit.indices[0] == 0 && exercises.count > 1,
                                 arrowEdge: .top
                             ) {
                                 exerciseReorderTip.invalidate(reason: .actionPerformed)
                             }
                     }
                 }
-                // W-38/W-39: the rest controls live in the per-card
-                // feet (Rest button + wheel popup + bar + banner).
-                // No rest controls in Review mode — the feet and
-                // the overlays guard `existingSession == nil`, and
-                // startRestCountdown guards the same way.
                 liveAddExerciseRow
             }
         }
@@ -8372,7 +7955,7 @@ struct LiveWorkoutView: View {
     /// close first so no menu can point at the wrong
     /// exercise afterwards, and a collapsed group's key
     /// (its first member's id) follows a member reorder.
-    private func applyLiveReorder(_ result: (order: [Int], linked: [Bool])?) -> Bool {
+    private func applyLiveReorder(_ result: (order: [Int], linked: [Bool])?, animated: Bool = true) -> Bool {
         guard let result,
               ExerciseReorder.isValid(order: result.order, linked: result.linked,
                                       count: exercises.count) else { return false }
@@ -8407,7 +7990,9 @@ struct LiveWorkoutView: View {
             return collapsedGroupIDs.contains(firstID) ? firstID : nil
         }
         let current = exercises
-        withAnimation(PlatonMotion.spring) {
+        // Patch 553: hold-drag release already settled the
+        // card; animating the commit too double-draws it.
+        withAnimation(animated ? PlatonMotion.spring : nil) {
             exercises = result.order.enumerated().map { position, oldIndex in
                 var row = current[oldIndex]
                 row.isSupersetWithNext = result.linked[position]
@@ -8442,106 +8027,44 @@ struct LiveWorkoutView: View {
             index: index, direction: direction))
     }
 
-    // MARK: - Patch 543 exercise reorder (both ways in)
+    // MARK: - Patch 553 exercise hold-and-drag
 
-    /// The exercises as reorder rows: DONE/PR badges and
-    /// the ramp/target subline travel with their exercise,
-    /// exactly as the cards show them.
-    private func liveReorderRows(fingerprint: Int) -> [ExerciseReorderDraftRow] {
-        exercises.enumerated().map { index, exercise in
-            let entry = LiveExerciseLookup.entry(forId: exercise.exerciseId)
-            let history = historyEntry(for: exercise, fingerprint: fingerprint)
-            let target = repRangeSubline(
-                for: exercise, entry: entry, previous: history.previous,
-                scaledBaselineBestReps: history.scaledBaselineBestReps,
-                previousDate: history.previousDate,
-                prescribedRange: prescribedRepRange(exerciseIndex: index))
-            var badges: [ExerciseReorderBadge] = []
-            if isExerciseDone(exercise) {
-                badges.append(ExerciseReorderBadge(text: "DONE", kind: .done))
-                if liveBadgeSpecs(index: index, fingerprint: fingerprint)
-                    .contains(where: { $0.style == .pr }) {
-                    badges.append(ExerciseReorderBadge(text: "PR", kind: .pr))
-                }
-            } else if isInSupersetGroup(index) {
-                badges.append(ExerciseReorderBadge(text: "SUPERSET", kind: .superset))
-            }
-            return ExerciseReorderDraftRow(
-                id: exercise.id,
-                exerciseId: exercise.exerciseId,
-                title: exercise.exerciseName,
-                subtitle: target ?? (exercise.sets.count == 1
-                    ? "1 set" : "\(exercise.sets.count) sets"),
-                badges: badges)
+    /// One draggable unit: a single exercise or a whole
+    /// superset group card.
+    private struct LiveExerciseGroupUnit: Identifiable {
+        var id: UUID
+        var indices: [Int]
+        var name: String
+    }
+
+    private var liveExerciseGroupUnits: [LiveExerciseGroupUnit] {
+        exerciseGroups.compactMap { group in
+            guard let first = group.first, exercises.indices.contains(first) else { return nil }
+            return LiveExerciseGroupUnit(
+                id: exercises[first].id,
+                indices: group,
+                name: exercises[first].exerciseName)
         }
     }
 
-    /// Commit a reorder draft (either surface) as THIS
-    /// workout's order. The program template is not
-    /// touched here: the structure signature now differs
-    /// from the baseline, so Finish (and Back) asks
-    /// "Future sessions too / This workout only" exactly
-    /// as Michael described. An unchanged draft commits
-    /// nothing, so opening reorder and tapping Done never
-    /// creates an in-progress marker or a scope ask.
-    @discardableResult
-    private func commitLiveReorderDraft(order: [Int], linked: [Bool]) -> Bool {
-        guard order.count == exercises.count, linked.count == exercises.count,
-              Set(order) == Set(exercises.indices) else { return false }
-        let unchanged = order == Array(exercises.indices)
-            && linked == exercises.map(\.isSupersetWithNext)
-        if unchanged { return true }
-        return applyLiveReorder((order: order, linked: linked))
-    }
-
-    /// Patch 543 (mockup B): long-press an exercise header
-    /// to enter in-place reorder. Set fields never start
-    /// it (the gesture lives on the header only), typing
-    /// ends, overlays close so no index-addressed menu can
-    /// point at the wrong exercise afterwards.
-    private func enterLiveReorderMode() {
-        guard exercises.count > 1, liveReorderDraftOrder == nil else { return }
-        exerciseReorderTip.invalidate(reason: .actionPerformed)
-        closeLiveOverlays()
-        focusedSetField = nil
-        UIImpactFeedbackGenerator(style: .medium).impactOccurred()
-        withAnimation(PlatonMotion.spring) {
-            liveReorderDraftLinked = exercises.map(\.isSupersetWithNext)
-            liveReorderDraftOrder = Array(exercises.indices)
-        }
-    }
-
-    /// Floating Done for in-place reorder: commits the
-    /// draft and returns to the cards. Sits above the rest
-    /// bar while a rest runs.
-    @ViewBuilder
-    private var liveReorderDoneOverlay: some View {
-        if liveReorderDraftOrder != nil {
-            VStack {
-                Spacer()
-                ExerciseReorderDonePill(minWidth: 120, minHeight: 48) {
-                    if let draft = liveReorderDraftOrder {
-                        commitLiveReorderDraft(
-                            order: draft, linked: liveReorderDraftLinked)
-                    }
-                    withAnimation(PlatonMotion.spring) {
-                        liveReorderDraftOrder = nil
-                        liveReorderDraftLinked = []
-                    }
-                }
-            }
-            .padding(.bottom, restRemaining != nil ? 104 : PlatonLayout.margin + 12)
-        }
-    }
-
-    /// Finish/Back while an in-place draft is open commit
-    /// it first, so a dragged order is never silently
-    /// dropped; the scope ask then covers it.
-    private func commitLiveReorderDraftIfOpen() {
-        guard let draft = liveReorderDraftOrder else { return }
-        commitLiveReorderDraft(order: draft, linked: liveReorderDraftLinked)
-        liveReorderDraftOrder = nil
-        liveReorderDraftLinked = []
+    /// Release commits THIS workout's order through the
+    /// one `ExerciseReorder` rule. The program template
+    /// is not touched: the structure signature now
+    /// differs from the baseline, so Finish (and Back)
+    /// asks "Future sessions too / This workout only".
+    private func commitLiveHoldDrag(fromUnit: Int, toUnit: Int) -> Bool {
+        let units = liveExerciseGroupUnits
+        guard units.indices.contains(fromUnit),
+              units.indices.contains(toUnit), fromUnit != toUnit,
+              let from = units[fromUnit].indices.first,
+              let to = toUnit > fromUnit
+                ? units[toUnit].indices.last
+                : units[toUnit].indices.first
+        else { return false }
+        return applyLiveReorder(ExerciseReorder.moved(
+            linkedWithNext: exercises.map(\.isSupersetWithNext),
+            from: from, to: to, after: toUnit > fromUnit),
+            animated: false)
     }
 
     /// `.live-addrow` (W-41/W-43): the "+ Add exercise" row
@@ -8813,9 +8336,6 @@ struct LiveWorkoutView: View {
         // Glyph 22pt is a screenshot estimate (veto-flagged).
         HStack(alignment: .center, spacing: 4) {
             Button {
-                // Patch 543: commit an open reorder draft
-                // first, so Back asks its scope too.
-                commitLiveReorderDraftIfOpen()
                 // Patch 438: edited structure asks its scope
                 // before leaving.
                 if needsSaveScopeAsk {
@@ -9672,7 +9192,7 @@ struct LiveWorkoutView: View {
     /// in a `PlatonCard`. A fully-completed exercise carries
     /// the 1px volt-45% border (W-30) at the card's 28pt
     /// radius.
-    private func exerciseCard(index: Int, fingerprint: Int) -> some View {
+    private func exerciseCard(index: Int, fingerprint: Int, dragHandle: HoldDragHandle? = nil) -> some View {
         let exercise = exercises[index]
         let isDone = isExerciseDone(exercise)
         // Patch 206 (F165): done border via the shared
@@ -9683,7 +9203,7 @@ struct LiveWorkoutView: View {
         // gone. Mesocycle card untouched (Michael's call).
         let isCollapsed = collapsedExerciseIDs.contains(exercise.id)
         return PlatonCard(highlighted: isDone, verticalPadding: isCollapsed ? 6 : 8) {
-            exerciseItem(index: index, groupLetter: nil, fingerprint: fingerprint)
+            exerciseItem(index: index, groupLetter: nil, fingerprint: fingerprint, dragHandle: dragHandle)
         }
     }
 
@@ -9697,7 +9217,7 @@ struct LiveWorkoutView: View {
     /// foot. `groupLetter` is nil for a single exercise; it
     /// drives the header letter badge and the set-chip
     /// suffixes in groups.
-    private func exerciseItem(index: Int, groupLetter: String?, fingerprint: Int) -> some View {
+    private func exerciseItem(index: Int, groupLetter: String?, fingerprint: Int, dragHandle: HoldDragHandle? = nil) -> some View {
         let exercise = exercises[index]
         // Patch 180: group members have no individual collapse
         // — the group chevron controls the group (reference
@@ -9711,7 +9231,7 @@ struct LiveWorkoutView: View {
         // (expanded only, Patch 180's rule kept), so the
         // separate notes row no longer costs a full line.
         return VStack(alignment: .leading, spacing: 4) {
-            exerciseCardHeader(index: index, groupLetter: groupLetter, showNotes: !isCollapsed, fingerprint: fingerprint)
+            exerciseCardHeader(index: index, groupLetter: groupLetter, showNotes: !isCollapsed, fingerprint: fingerprint, dragHandle: dragHandle)
             if !isCollapsed {
                 exerciseBody(index: index, groupLetter: groupLetter, fingerprint: fingerprint)
                 exerciseFoot(index: index)
@@ -10068,7 +9588,7 @@ struct LiveWorkoutView: View {
     /// group header is the only superset marker. A group with
     /// every exercise complete carries the volt border, like
     /// a completed single card.
-    private func supersetGroupCard(indices: [Int], fingerprint: Int) -> some View {
+    private func supersetGroupCard(indices: [Int], fingerprint: Int, dragHandle: HoldDragHandle? = nil) -> some View {
         let groupKey = exercises[indices[0]].id
         let isCollapsed = collapsedGroupIDs.contains(groupKey)
         let isDone = indices.allSatisfy { isExerciseDone(exercises[$0]) }
@@ -10135,7 +9655,7 @@ struct LiveWorkoutView: View {
                         let letter = supersetLetter(at: indices.firstIndex(of: itemIndex) ?? 0)
                         // Patch 537: NOTES inline in the
                         // member header, as on singles.
-                        exerciseCardHeader(index: itemIndex, groupLetter: letter, showNotes: true, fingerprint: fingerprint)
+                        exerciseCardHeader(index: itemIndex, groupLetter: letter, showNotes: true, fingerprint: fingerprint, dragHandle: dragHandle)
                     }
                     groupSetsTable(indices: indices, fingerprint: fingerprint)
                     groupSharedFoot(indices: indices)
@@ -10153,7 +9673,7 @@ struct LiveWorkoutView: View {
                     // gaps (T3) are untouched.
                     VStack(alignment: .leading, spacing: 8) {
                         ForEach(indices, id: \.self) { itemIndex in
-                            exerciseCardHeader(index: itemIndex, groupLetter: nil, headerOnly: true, fingerprint: fingerprint)
+                            exerciseCardHeader(index: itemIndex, groupLetter: nil, headerOnly: true, fingerprint: fingerprint, dragHandle: dragHandle)
                         }
                     }
                 }
@@ -10482,7 +10002,7 @@ struct LiveWorkoutView: View {
     /// member variant: thumbnail, name, DONE pill, kebab —
     /// no letter badge, badge row, notes row, or per-item
     /// chevron (reference collapsed-group crop).
-    private func exerciseCardHeader(index: Int, groupLetter: String?, headerOnly: Bool = false, showNotes: Bool = false, fingerprint: Int) -> some View {
+    private func exerciseCardHeader(index: Int, groupLetter: String?, headerOnly: Bool = false, showNotes: Bool = false, fingerprint: Int, dragHandle: HoldDragHandle? = nil) -> some View {
         let exercise = exercises[index]
         let entry = LiveExerciseLookup.entry(forId: exercise.exerciseId)
         let history = historyEntry(for: exercise, fingerprint: fingerprint)
@@ -10631,18 +10151,10 @@ struct LiveWorkoutView: View {
                 .accessibilityLabel(collapsedExerciseIDs.contains(exercise.id) ? "Expand exercise" : "Collapse exercise")
             }
         }
-        // Patch 543 (mockup B): long-press the header to
-        // enter in-place reorder — the same shortcut as
-        // long-pressing a Schedule day (Patch 529). The
-        // old hold-the-name system drag (Patch 269) is
-        // gone: it fought expand/scroll and nothing on
-        // screen said it moved. The ⋮ menu's Reorder
-        // exercises page (mockup A) teaches it exists.
-        // Header only, so set fields below never start it;
-        // taps (name, kebab, chevron) are untouched.
-        .onLongPressGesture(minimumDuration: 0.45) {
-            enterLiveReorderMode()
-        }
+        // Patch 553: hold the header and drag the card.
+        // Header only, so set fields below never start
+        // it; taps (name, kebab, chevron) are untouched.
+        .modifier(dragHandle ?? HoldDragHandle(gesture: nil))
         .accessibilityActions {
             Button("Move exercise up") { _ = stepLiveExercise(at: index, direction: -1) }
             Button("Move exercise down") { _ = stepLiveExercise(at: index, direction: 1) }
@@ -11606,16 +11118,6 @@ struct LiveWorkoutView: View {
                 liveMenuIndex = nil
                 exercises[index].sets.append(LoggedSet())
             }
-            // Patch 543 (mockup A): the findable way in —
-            // the drag page. Long-pressing a header is the
-            // shortcut (mockup B).
-            if exercises.count > 1 {
-                PlatonMenuRow(title: "Reorder exercises") {
-                    liveMenuIndex = nil
-                    exerciseReorderTip.invalidate(reason: .actionPerformed)
-                    showExerciseReorderPage = true
-                }
-            }
             PlatonMenuRow(title: "Swap exercise") {
                 liveMenuIndex = nil
                 swapExerciseIndex = index
@@ -12229,9 +11731,6 @@ struct LiveWorkoutView: View {
         // Finishing twice must not insert the session twice: the
         // wrap-up push sits on top of this still-open view.
         guard !didFinish else { return }
-        // Patch 543: an open in-place reorder draft commits
-        // first, so Finish asks its scope like any edit.
-        commitLiveReorderDraftIfOpen()
         // Patch 438: edited structure asks its scope first;
         // answering re-enters finish() with the ask resolved.
         if needsSaveScopeAsk {

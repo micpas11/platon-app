@@ -123,20 +123,15 @@ struct NutritionView: View {
     /// instead of the row silently staying/vanishing unsaved.
     @State private var showSaveFailedAlert = false
     @State private var saveMealMeal: Meal = .breakfast
-    /// Patch 267: long-press drag targets — the meal section
-    /// currently hovered (highlighted, collapsed included) and
-    /// the row hovered for an insertion point.
-    /// Patch 545: long-press reorder mode inside one meal
-    /// (press and hold only, no menu — Michael; same style
-    /// as drinks/exercises). Replaces the Patch 267
-    /// hold-the-name system drag. Draft = original indices
-    /// into the meal as captured on entry; Done renumbers
-    /// sortOrder 1...n, dates untouched (times travel).
-    /// Cross-meal moves stay on multi-select Move (540)
-    /// and the VoiceOver actions below.
-    @State private var reorderMeal: Meal?
-    @State private var reorderDraft: [Int]? = nil
-    @State private var reorderBaseIDs: [PersistentIdentifier] = []
+    /// Patch 553: simple hold-and-drag reorder inside
+    /// one meal — hold a food, drag the same row, let go
+    /// and it commits. No reorder mode, no Done pill
+    /// (Patch 545's mode ghosted and reshaped rows;
+    /// Michael: "It should be a simple hold and drag").
+    /// True only while a row is lifted, to freeze the
+    /// page scroll under the drag. Cross-meal moves stay
+    /// on multi-select Move (540) and VoiceOver below.
+    @State private var reorderDragging = false
     @State private var entryReorderTip = EntryReorderTip()
     /// Patch 415: last one-tap repeat per meal/day, so a fast
     /// double tap cannot log yesterday's meal twice before
@@ -348,55 +343,23 @@ struct NutritionView: View {
         return true
     }
 
-    /// Patch 545: enter reorder mode for one meal from a
-    /// long-press on any of its foods.
-    private func beginReorder(meal: Meal) {
-        let mealEntries = entries(for: meal)
-        guard mealEntries.count > 1, reorderDraft == nil, !selectionMode else { return }
-        entryReorderTip.invalidate(reason: .actionPerformed)
-        UIImpactFeedbackGenerator(style: .medium).impactOccurred()
-        reorderMeal = meal
-        reorderBaseIDs = mealEntries.map(\.persistentModelID)
-        withAnimation(PlatonMotion.spring) {
-            reorderDraft = Array(mealEntries.indices)
+    /// Patch 553: release commits the meal's new order —
+    /// renumber sortOrder 1...n, dates untouched (times
+    /// travel). A failed save restores the old numbers
+    /// and returns false so the row slides back home.
+    private func commitFoodReorder(_ orderedEntries: [FoodEntry]) -> Bool {
+        let oldOrders = orderedEntries.map(\.sortOrder)
+        for (offset, entry) in orderedEntries.enumerated() {
+            entry.sortOrder = Double(offset + 1)
         }
-    }
-
-    /// Patch 545: Done commits the meal draft — renumber
-    /// 1...n in draft order, dates untouched. Unchanged
-    /// draft writes nothing; failed save keeps mode up.
-    private func commitReorder() {
-        guard let draft = reorderDraft else { return }
-        let byID = Dictionary(
-            allEntries.map { ($0.persistentModelID, $0) },
-            uniquingKeysWith: { first, _ in first })
-        let orderedEntries = draft.compactMap { index -> FoodEntry? in
-            guard reorderBaseIDs.indices.contains(index) else { return nil }
-            return byID[reorderBaseIDs[index]]
-        }
-        guard orderedEntries.count == reorderBaseIDs.count else {
-            reorderMeal = nil
-            reorderDraft = nil
-            reorderBaseIDs = []
-            return
-        }
-        let unchanged = orderedEntries.enumerated().allSatisfy {
-            $0.element.sortOrder == Double($0.offset + 1)
-        }
-        if !unchanged {
-            for (offset, entry) in orderedEntries.enumerated() {
-                entry.sortOrder = Double(offset + 1)
+        guard modelContext.platonSaveChecked() else {
+            for (entry, oldOrder) in zip(orderedEntries, oldOrders) {
+                entry.sortOrder = oldOrder
             }
-            guard modelContext.platonSaveChecked() else {
-                showSaveFailedAlert = true
-                return
-            }
+            showSaveFailedAlert = true
+            return false
         }
-        withAnimation(PlatonMotion.spring) {
-            reorderMeal = nil
-            reorderDraft = nil
-            reorderBaseIDs = []
-        }
+        return true
     }
 
     var body: some View {
@@ -432,6 +395,9 @@ struct NutritionView: View {
                 .padding(.bottom, PlatonLayout.bottomClearance)
             }
             .background(PlatonField())
+            // Patch 553: page scroll freezes only while
+            // a food row is lifted for hold-and-drag.
+            .scrollDisabled(reorderDragging)
             .coordinateSpace(name: "NutritionRoot")
             .overlay {
                 // Patch 91.9: the `.nut-pop` menu is a FIXED glass
@@ -457,11 +423,7 @@ struct NutritionView: View {
                 // browsing away ends it rather than carrying
                 // checks onto another day's rows.
                 endSelection()
-                // Patch 545: reorder draft belongs to one
-                // day/meal — leaving discards it.
-                reorderMeal = nil
-                reorderDraft = nil
-                reorderBaseIDs = []
+                reorderDragging = false
             }
             // Patch 256: no onAppear reset. It fired on every
             // reappear — including popping back from Edit food —
@@ -565,18 +527,6 @@ struct NutritionView: View {
                 }
             }
             .animation(PlatonMotion.spring, value: selectionMode)
-            // Patch 545: floating Done while reordering a
-            // meal, same pill as drinks/exercises.
-            .overlay(alignment: .bottom) {
-                if reorderDraft != nil {
-                    ExerciseReorderDonePill(minWidth: 120, minHeight: 44) {
-                        commitReorder()
-                    }
-                    .padding(.bottom, PlatonLayout.bottomClearance + PlatonLayout.gap)
-                    .transition(.move(edge: .bottom).combined(with: .opacity))
-                }
-            }
-            .animation(PlatonMotion.spring, value: reorderDraft == nil)
             // Patch 93.3: hide the floating tab bar on any
             // pushed page — the path signal, reported to
             // MainTabView. Also onAppear, so returning to this
@@ -1137,7 +1087,6 @@ struct NutritionView: View {
                         .contentShape(Rectangle())
                         .buttonStyle(PlatonPressOpacityStyle())
                         .accessibilityLabel(selectionMode ? "Done selecting" : "Select foods")
-                                        .disabled(reorderDraft != nil)
                     }
                     Button {
                         // Reference gear tap closes the menu
@@ -1450,8 +1399,8 @@ struct NutritionView: View {
                 .buttonStyle(NutMealAddButtonStyle())
                 // Patch 540: adding mid-selection would
                 // change the list under the checks.
-                .disabled(selectionMode || reorderDraft != nil)
-                .opacity(selectionMode || reorderDraft != nil ? 0.35 : 1)
+                .disabled(selectionMode)
+                .opacity(selectionMode ? 0.35 : 1)
                 .accessibilityLabel("Add food to \(meal.label)")
             }
             // Patch 415: one-tap repeat — an empty meal whose
@@ -1492,51 +1441,37 @@ struct NutritionView: View {
                 // empty meal drops its "Nothing logged yet."
                 // line too; the empty section is obvious and
                 // stays a drop target (Patch 267).
-                if reorderMeal == meal, reorderDraft != nil {
-                    // Patch 545: drag rows in place inside
-                    // the meal, same shared list as
-                    // drinks/exercises. Never across meals.
-                    ExerciseReorderDragList(
-                        order: Binding(
-                            get: { reorderDraft ?? [] },
-                            set: { reorderDraft = $0 }),
-                        linked: .constant(
-                            [Bool](repeating: false, count: mealEntries.count)),
-                        rows: mealEntries.map { entry in
-                            ExerciseReorderDraftRow(
-                                id: UUID(),
-                                title: entry.foodName,
-                                subtitle: entry.date.formatted(date: .omitted, time: .shortened),
-                                trailingText: "\(entry.calories.macroWholeNumber) Cal")
+                // Patch 553: the real food rows, hold
+                // and drag in place inside the meal —
+                // never across meals, no mode, no Done.
+                HoldDragReorderList(
+                    items: mealEntries,
+                    isEnabled: !selectionMode,
+                    accessibilityName: { $0.foodName },
+                    onDraggingChanged: { dragging in
+                        reorderDragging = dragging
+                        if dragging {
+                            entryReorderTip.invalidate(reason: .actionPerformed)
                         }
-                    )
-                } else if !mealEntries.isEmpty {
-                    ForEach(mealEntries) { entry in
-                        if selectionMode {
-                            // Patch 540: selecting — check
-                            // circle row, tap toggles, no
-                            // swipe host and no drag/drop
-                            // modifiers attach at all.
-                            FoodRow(
-                                entry: entry,
-                                isSelecting: true,
-                                isSelected: selectedEntryIDs.contains(entry.persistentModelID),
-                                onToggleSelect: { toggleSelection(entry) }
-                            ) {} onCopy: {} onDelete: {}
-                        } else {
+                    },
+                    onCommit: { _, _, ordered in commitFoodReorder(ordered) }
+                ) { entry, _, _ in
+                    if selectionMode {
+                        FoodRow(
+                            entry: entry,
+                            isSelecting: true,
+                            isSelected: selectedEntryIDs.contains(entry.persistentModelID),
+                            onToggleSelect: { toggleSelection(entry) }
+                        ) {} onCopy: {} onDelete: {}
+                    } else {
                         FoodRow(entry: entry) {
                             path.append(.editEntry(entry.persistentModelID))
                         } onCopy: {
-                            // Patch 536: swipe used.
                             foodSwipeTip.invalidate(reason: .actionPerformed)
                             entryToCopy = entry
                         } onDelete: {
                             deleteFoodEntry(entry)
                         }
-                        // Patch 536: food-swipe tip on
-                        // the first row of the anchor
-                        // meal only; other rows are
-                        // untouched.
                         .platonTipAnchor(
                             foodSwipeTip,
                             isActive: isTipAnchorMeal
@@ -1545,15 +1480,6 @@ struct NutritionView: View {
                         ) {
                             foodSwipeTip.invalidate(reason: .actionPerformed)
                         }
-                        // Patch 545: press and hold only —
-                        // no menu, no system drag. Held
-                        // press enters the meal's reorder
-                        // mode; tap/swipe/scroll untouched
-                        // (simultaneous gesture).
-                        .simultaneousGesture(
-                            LongPressGesture(minimumDuration: 0.45)
-                                .onEnded { _ in beginReorder(meal: meal) }
-                        )
                         .platonTipAnchor(
                             entryReorderTip,
                             isActive: isTipAnchorMeal
@@ -1571,7 +1497,6 @@ struct NutritionView: View {
                                         to: other, beforeKey: nil, after: false)
                                 }
                             }
-                        }
                         }
                     }
                 }
