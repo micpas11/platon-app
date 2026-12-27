@@ -1824,17 +1824,12 @@ struct FoodSearchView: View {
                     }
                 }
                 if showSaveFailedAlert {
-                    PlatonPopDialog(title: "Couldn't save", onClose: { showSaveFailedAlert = false }) {
-                        VStack(alignment: .leading, spacing: 0) {
-                            Text("That didn't save, so nothing was logged. Your items are still here — tap again to retry.")
-                                .platonFont(PlatonType.body)
-                                .lineSpacing(16 * 0.55)
-                                .padding(.top, 8)
-                            Button("OK") { showSaveFailedAlert = false }
-                                .platonPopStart()
-                                .padding(.top, 11)
-                        }
-                    }
+                    // Patch 565: non-modal banner, items stay live.
+                    PlatonFeedbackBanner(
+                        message: "Couldn't save — nothing was logged. Your items are still here; tap again to retry."
+                    ) { showSaveFailedAlert = false }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                    .padding(.top, PlatonLayout.gap)
                 }
             }
         }

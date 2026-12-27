@@ -1132,7 +1132,6 @@ struct DashboardView: View {
                         }
                         .buttonStyle(PlatonPressOpacityStyle())
                         .disabled(weekOffset == 0)
-                        .opacity(weekOffset == 0 ? PlatonOpacity.disabled : 1)
                         .accessibilityLabel("Next week")
                     }
                 }
@@ -2308,9 +2307,7 @@ private struct DailyWeighInSheet: View {
             }
             stepperField
             if typedWeightInvalid {
-                Text("That weight can't be read — type it like 142.5, with a dot for decimals.")
-                    .platonFont(PlatonType.sub, weight: .semibold)
-                    .foregroundStyle(PlatonColor.danger)
+                PlatonInlineError(message: "That weight can't be read — type it like 142.5, with a dot for decimals.")
             }
             remindersRow
             // Patch 100 (M38): the denied note appears under
@@ -2392,10 +2389,15 @@ private struct DailyWeighInSheet: View {
         // (Patch 558: weigh-in removal is immediate + Undo;
         // the period log stays in this sheet, where the undo
         // pill would be hidden, so it keeps its red confirm).
-        .alert("Couldn't save", isPresented: $showSaveFailed) {
-            Button("OK", role: .cancel) {}
-        } message: {
-            Text("Your change could not be saved and was undone. Please try again.")
+        // Patch 565: non-modal banner inside the sheet,
+        // not a modal alert — retry without dismissing.
+        .overlay(alignment: .top) {
+            if showSaveFailed {
+                PlatonFeedbackBanner(
+                    message: "Couldn't save — your change was undone. Please try again."
+                ) { showSaveFailed = false }
+                .padding(.top, PlatonLayout.gap)
+            }
         }
         .confirmationDialog("Remove period log?", isPresented: $showRemovePeriodConfirm, titleVisibility: .visible) {
             Button("Remove period log", role: .destructive) { removePeriodStart() }

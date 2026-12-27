@@ -446,8 +446,9 @@ struct OmniScannerPage: View {
                     .frame(minHeight: PlatonLayout.hitTarget)
                     .background(PlatonColor.surface)
                     .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusXS, style: .continuous))
-                    .opacity(barcodeText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || phase == .checking ? PlatonOpacity.disabled : 1)
+                    .buttonStyle(PlatonPressOpacityStyle())
                     .disabled(barcodeText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || phase == .checking)
+                    .accessibilityHint(barcodeText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "Type a barcode to look it up." : "")
             }
         }
     }
@@ -524,7 +525,7 @@ struct OmniScannerPage: View {
                 }
                 .platonPrimary()
                 .disabled(mealKept.isEmpty)
-                .opacity(mealKept.isEmpty ? PlatonOpacity.disabled : 1)
+                .accessibilityHint(mealKept.isEmpty ? "Keep at least one food to review the meal." : "")
                 Button("Scan again") { resetStaging() }
                     .platonSecondary()
             } else if phase == .staging {

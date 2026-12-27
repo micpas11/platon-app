@@ -449,7 +449,7 @@ struct MainTabView: View {
                         // bar slides down and fades as a page
                         // pushes, and slides back on pop, the
                         // way the system tab bar leaves.
-                        .transition(.move(edge: .bottom).combined(with: .opacity))
+                        .platonBottomTransition() // Patch 565: fade only under Reduce Motion
                 }
             }
             // Patch 556: value-scoped, and inside the Patch
@@ -533,33 +533,21 @@ struct MainTabView: View {
     /// Dec 16 video. Setting selection inside a nil-animation
     /// transaction cuts the content; the bar's pill still
     /// slides via its value-scoped animation (Patch 556).
-    /// Patch 295: the checked-save failure alert, presented
-    /// from the TOPMOST view controller so it is visible over
-    /// sheets and full-screen covers (where the drafts it
-    /// protects actually are). Callers keep their drafts —
+    /// Patch 295: the checked-save failure message, visible
+    /// over sheets and full-screen covers (where the drafts
+    /// it protects actually are). Callers keep their drafts —
     /// platonSaveChecked rolled the change back and they do
-    /// not dismiss — this only makes the failure seen. A
-    /// short delay lets any presentation/dismissal settle;
-    /// an already-showing alert is never stacked on.
+    /// not dismiss — this only makes the failure seen.
+    /// Patch 565: a non-modal window banner, not an alert.
     private static func presentSaveFailureAlert() {
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
-            let scenes = UIApplication.shared.connectedScenes
-                .compactMap { $0 as? UIWindowScene }
-                .filter { $0.activationState == .foregroundActive }
-            guard var top = scenes.first?.windows.first(where: { $0.isKeyWindow })?.rootViewController
-                    ?? scenes.first?.windows.first?.rootViewController
-            else { return }
-            while let presented = top.presentedViewController {
-                top = presented
-            }
-            guard !(top is UIAlertController), !top.isBeingDismissed else { return }
-            let alert = UIAlertController(
-                title: "Couldn't save",
-                message: "Your last change could not be saved and was undone. What you entered is still here — please try again.",
-                preferredStyle: .alert)
-            alert.addAction(UIAlertAction(title: "OK", style: .cancel))
-            top.present(alert, animated: true)
-        }
+        // Patch 565 (Apple-feel #10): no modal alert. The
+        // failure is a non-modal banner in the key window
+        // (above sheets/covers, same reach as the old
+        // topmost-controller alert), auto-dismissing, with
+        // the page behind it live so retry is one tap.
+        PlatonFeedback.showSaveFailureBanner(
+            message: "Couldn't save — your last change was undone. What you entered is still here; please try again."
+        )
     }
 
     private func selectTab(_ tag: Int) {

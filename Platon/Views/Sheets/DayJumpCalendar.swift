@@ -112,8 +112,8 @@ struct DayJumpCalendarPopover: View {
                         .foregroundStyle(canGoForward ? PlatonColor.text : PlatonColor.muted)
                         .frame(width: PlatonLayout.hitTarget, height: PlatonLayout.hitTarget)
                         .contentShape(Rectangle())
-                        .opacity(canGoForward ? 1 : PlatonOpacity.disabled)
                 }
+                // Patch 565: press style owns the disabled dim.
                 .buttonStyle(PlatonPressOpacityStyle())
                 .disabled(!canGoForward)
                 .accessibilityLabel("Next month")

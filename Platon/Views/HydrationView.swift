@@ -895,23 +895,17 @@ struct HydrationView: View {
                     ) { deleteSelectedEntries() }
                 }
                 .padding(.bottom, PlatonLayout.bottomClearance + PlatonLayout.gap)
-                .transition(.move(edge: .bottom).combined(with: .opacity))
+                .platonBottomTransition() // Patch 565: fade only under Reduce Motion
             }
         }
         .animation(PlatonMotion.spring, value: selectionMode)
-        .overlay {
+        // Patch 565: non-modal banner, page stays live.
+        .overlay(alignment: .top) {
             if showSaveFailedAlert {
-                PlatonPopDialog(title: "Couldn't save", onClose: { showSaveFailedAlert = false }) {
-                    VStack(alignment: .leading, spacing: 0) {
-                        Text("That didn't save, so nothing changed. Tap again to retry.")
-                            .platonFont(PlatonType.body)
-                            .lineSpacing(16 * 0.55)
-                            .padding(.top, 8)
-                        Button("OK") { showSaveFailedAlert = false }
-                            .platonPopStart()
-                            .padding(.top, 11)
-                    }
-                }
+                PlatonFeedbackBanner(
+                    message: "Couldn't save — nothing changed. Tap again to retry."
+                ) { showSaveFailedAlert = false }
+                .padding(.top, PlatonLayout.gap)
             }
         }
         .onDisappear {
@@ -4150,9 +4144,7 @@ private struct DrinkRowView: View {
                 // "cannot be logged" — false. Tapping the row
                 // opens the detail page, where typing an amount
                 // logs it. Only the default is unusable.
-                Text("This drink has no usable default amount. Tap it and type an amount to log it, or delete it and create it again with an amount greater than 0.")
-                    .platonFont(PlatonType.sub, weight: .medium)
-                    .foregroundStyle(PlatonColor.danger)
+                PlatonInlineError(message: "This drink has no usable default amount. Tap it and type an amount to log it, or delete it and create it again with an amount greater than 0.")
             }
         }
     }
@@ -4287,9 +4279,7 @@ private struct HydrationGoalDialog: View {
                     // changes. Same sub size + danger ink as
                     // the file's other inline message.
                     if showsGoalRangeError {
-                        Text("Enter a goal between 1 and 1000 oz")
-                            .platonFont(PlatonType.sub, weight: .medium)
-                            .foregroundStyle(PlatonColor.danger)
+                        PlatonInlineError(message: "Enter a goal between 1 and 1000 oz")
                             .frame(maxWidth: .infinity)
                             .multilineTextAlignment(.center)
                             .padding(.top, PlatonLayout.gap)

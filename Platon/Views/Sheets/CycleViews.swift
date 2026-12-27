@@ -931,9 +931,7 @@ private struct CycleLogSheet: View {
                     DatePicker("Period start", selection: $startDate, in: ...Date(), displayedComponents: .date)
                         .datePickerStyle(.graphical)
                     if let futureError {
-                        Text(futureError)
-                            .platonFont(PlatonType.sub, weight: .medium)
-                            .foregroundStyle(PlatonColor.danger)
+                        PlatonInlineError(message: futureError)
                     }
                     Button("Save") {
                         guard startDate.dayStart <= Date().dayStart else {

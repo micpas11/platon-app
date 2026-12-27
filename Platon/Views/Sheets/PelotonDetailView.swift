@@ -189,7 +189,9 @@ struct PelotonDetailView: View {
                         .disabled(isBusy)
                         if let syncMessage {
                             Text(syncMessage)
-                                .platonFont(PlatonType.sub, weight: .medium)
+                                // Patch 565: failure reads at the
+                                // one error weight; success stays quiet.
+                                .platonFont(PlatonType.sub, weight: syncFailed ? .semibold : .medium)
                                 .foregroundStyle(syncFailed ? PlatonColor.danger : PlatonColor.muted)
                         }
                     }
@@ -259,15 +261,15 @@ struct PelotonDetailView: View {
                     .platonField()
                     .textContentType(.password)
                 if let errorMessage {
-                    Text(errorMessage)
-                        .platonFont(PlatonType.sub, weight: .medium)
-                        .foregroundStyle(PlatonColor.danger)
+                    PlatonInlineError(message: errorMessage)
                 }
                 Button("Connect") {
                     startWork { await connect() }
                 }
                 .platonPrimary()
                 .disabled(isBusy || emailText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || passwordText.isEmpty)
+                // Patch 565: VoiceOver hears why Connect is dim.
+                .accessibilityHint(emailText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || passwordText.isEmpty ? "Enter your email and password to connect." : "")
             }
         }
     }

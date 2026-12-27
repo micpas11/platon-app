@@ -511,7 +511,7 @@ struct NutritionView: View {
                         ) { deleteSelectedEntries() }
                     }
                     .padding(.bottom, PlatonLayout.bottomClearance + PlatonLayout.gap)
-                    .transition(.move(edge: .bottom).combined(with: .opacity))
+                    .platonBottomTransition() // Patch 565: fade only under Reduce Motion
                 }
             }
             .animation(PlatonMotion.spring, value: selectionMode)
@@ -531,19 +531,14 @@ struct NutritionView: View {
     @ViewBuilder
     private var nutritionPopDialog: some View {
         if showSaveFailedAlert {
-            // Patch 264: takes precedence over the copy
-            // dialog; closing it returns there to retry.
-            PlatonPopDialog(title: "Couldn't save", onClose: { showSaveFailedAlert = false }) {
-                VStack(alignment: .leading, spacing: 0) {
-                    Text("That didn't save, so nothing changed. Tap again to retry.")
-                        .platonFont(PlatonType.body)
-                        .lineSpacing(16 * 0.55)
-                        .padding(.top, 8)
-                    Button("OK") { showSaveFailedAlert = false }
-                        .platonPopStart()
-                        .padding(.top, 11)
-                }
-            }
+            // Patch 565 (Apple-feel #10): non-modal banner,
+            // not a modal OK dialog — the page (and any copy
+            // dialog under it) stays live for the retry.
+            PlatonFeedbackBanner(
+                message: "Couldn't save — nothing changed. Tap again to retry."
+            ) { showSaveFailedAlert = false }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+            .padding(.top, PlatonLayout.gap)
         } else if let bulkAction = bulkMealAction {
             // Patch 540: bulk Move/Copy meal picker —
             // the single-copy dialog's shape, naming
@@ -2166,9 +2161,13 @@ private struct CmBannerIconShape: Shape {
 /// gradient covers it and on unselected days it reads as the
 /// press feedback.
 private struct CmDayButtonStyle: ButtonStyle {
+    // Patch 565: disabled dims, no press fill.
+    @Environment(\.isEnabled) private var isEnabled
+
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .background(configuration.isPressed ? PlatonColor.surfaceSecondary : Color.clear)
+            .background(configuration.isPressed && isEnabled ? PlatonColor.surfaceSecondary : Color.clear)
+            .opacity(isEnabled ? 1 : PlatonOpacity.disabled)
             .animation(PlatonMotion.press, value: configuration.isPressed)
     }
 }
@@ -2567,8 +2566,8 @@ private struct CopyMealsPage: View {
                 }
                 .buttonStyle(PlatonPressOpacityStyle())
                 .accessibilityLabel(isSelected ? "Deselect \(meal.label)" : "Select \(meal.label)")
+                // Patch 565: press style owns the disabled dim.
                 .disabled(items.isEmpty)
-                .opacity(items.isEmpty ? PlatonOpacity.disabled : 1)
             }
             .frame(minHeight: 44)
             if isExpanded {
@@ -4138,19 +4137,13 @@ struct LogRecipePage: View {
         }
         .platonPushedPage()
         .overlay { stepEditorOverlay }
-        .overlay {
+        // Patch 565: non-modal banner, page stays live.
+        .overlay(alignment: .top) {
             if showSaveFailed {
-                PlatonPopDialog(title: "Couldn't log this recipe", onClose: { showSaveFailed = false }) {
-                    VStack(alignment: .leading, spacing: 0) {
-                        Text("That didn't save, so nothing was added to your day. Tap again to retry.")
-                            .platonFont(PlatonType.body)
-                            .lineSpacing(16 * 0.55)
-                            .padding(.top, 8)
-                        Button("OK") { showSaveFailed = false }
-                            .platonPopStart()
-                            .padding(.top, 11)
-                    }
-                }
+                PlatonFeedbackBanner(
+                    message: "Couldn't log this recipe — nothing was added to your day. Tap again to retry."
+                ) { showSaveFailed = false }
+                .padding(.top, PlatonLayout.gap)
             }
         }
     }
@@ -4195,17 +4188,12 @@ struct LogRecipePage: View {
                 .padding(.top, 8)
             }
         } else if showStepSaveFailed {
-            PlatonPopDialog(title: "Couldn't save that change", onClose: { showStepSaveFailed = false }) {
-                VStack(alignment: .leading, spacing: 0) {
-                    Text("That didn't save, so the instructions are unchanged. Tap again to retry.")
-                        .platonFont(PlatonType.body)
-                        .lineSpacing(16 * 0.55)
-                        .padding(.top, 8)
-                    Button("OK") { showStepSaveFailed = false }
-                        .platonPopStart()
-                        .padding(.top, 11)
-                }
-            }
+            // Patch 565: non-modal banner, page stays live.
+            PlatonFeedbackBanner(
+                message: "Couldn't save that change — the instructions are unchanged. Tap again to retry."
+            ) { showStepSaveFailed = false }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+            .padding(.top, PlatonLayout.gap)
         }
     }
 
@@ -4579,6 +4567,9 @@ private struct RecipeInstructionRow: View {
 /// made these circles read smaller than the 19pt plus glyph
 /// in the same 36pt circle.
 private struct NutHeadButtonStyle: ButtonStyle {
+    // Patch 565: disabled dims, no press fill.
+    @Environment(\.isEnabled) private var isEnabled
+
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .platonFont(PlatonLayout.glyphIconButton, weight: .semibold, maxScale: 1.3)
@@ -4587,13 +4578,14 @@ private struct NutHeadButtonStyle: ButtonStyle {
             // fill, mirroring `NutMealAddButtonStyle` — the old
             // opacity dim is gone. Glyph size (19pt) was already
             // correct (Patch 67).
-            .background(configuration.isPressed ? PlatonColor.linkSoft2 : PlatonColor.surfaceSecondary)
+            .background(configuration.isPressed && isEnabled ? PlatonColor.linkSoft2 : PlatonColor.surfaceSecondary)
             .foregroundStyle(PlatonColor.accent)
             .clipShape(Circle())
             .overlay(Circle().stroke(PlatonColor.glassLine, lineWidth: 1))
             // Patch 295: 44pt hit target, same 30pt visual.
             .frame(width: PlatonLayout.hitTarget, height: PlatonLayout.hitTarget)
             .contentShape(Rectangle())
+            .opacity(isEnabled ? 1 : PlatonOpacity.disabled)
             .animation(PlatonMotion.press, value: configuration.isPressed)
     }
 }
@@ -4606,17 +4598,21 @@ private struct NutHeadButtonStyle: ButtonStyle {
 /// with the SF plus symbol — device-only check). Frame is the
 /// shared `PlatonLayout.iconButtonSize` (Patch 91.9).
 private struct NutMealAddButtonStyle: ButtonStyle {
+    // Patch 565: disabled dims, no press fill.
+    @Environment(\.isEnabled) private var isEnabled
+
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .platonFont(PlatonLayout.glyphIconButton, weight: .semibold, maxScale: 1.3)
             .frame(width: PlatonLayout.iconButtonSize, height: PlatonLayout.iconButtonSize)
-            .background(configuration.isPressed ? PlatonColor.linkSoft2 : PlatonColor.surfaceSecondary)
+            .background(configuration.isPressed && isEnabled ? PlatonColor.linkSoft2 : PlatonColor.surfaceSecondary)
             .foregroundStyle(PlatonColor.accent)
             .clipShape(Circle())
             .overlay(Circle().stroke(PlatonColor.glassLine, lineWidth: 1))
             // Patch 295: 44pt hit target, same 30pt visual.
             .frame(width: PlatonLayout.hitTarget, height: PlatonLayout.hitTarget)
             .contentShape(Rectangle())
+            .opacity(isEnabled ? 1 : PlatonOpacity.disabled)
             .animation(PlatonMotion.press, value: configuration.isPressed)
     }
 }

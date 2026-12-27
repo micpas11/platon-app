@@ -1497,9 +1497,7 @@ private struct DexaDetailContent: View {
                     }
                 }
                 if let dexaDate = profile.dexaDate, daysUntil(from: Date(), to: dexaDate) < 0 {
-                    Text("This DEXA date has passed. Set a new date — the Dashboard shows 'DEXA date passed' until you do.")
-                        .platonFont(PlatonType.sub, weight: .medium)
-                        .foregroundStyle(PlatonColor.danger)
+                    PlatonInlineError(message: "This DEXA date has passed. Set a new date — the Dashboard shows 'DEXA date passed' until you do.")
                 } else if profile.dexaDate == nil {
                     setNoteText("Pick the date of your next DEXA and the countdown appears on the Dashboard.")
                 }
@@ -1576,19 +1574,12 @@ private struct DexaDetailContent: View {
             DexaResultEntryView(prefill: prefill)
         }
         .platonInstantTransition(value: pdfPrefill?.id) // Patch 332: item identity
-        .overlay {
+        // Patch 565: non-modal banner — nothing was stored,
+        // retry the upload without dismissing a dialog.
+        .overlay(alignment: .top) {
             if let pdfErrorText {
-                PlatonPopDialog(title: "Couldn't read that PDF", onClose: { self.pdfErrorText = nil }) {
-                    VStack(alignment: .leading, spacing: 0) {
-                        Text(pdfErrorText)
-                            .platonFont(PlatonType.body)
-                            .lineSpacing(PlatonType.body * 0.55)
-                            .padding(.top, 8)
-                        Button("OK") { self.pdfErrorText = nil }
-                            .platonPopStart()
-                            .padding(.top, 11)
-                    }
-                }
+                PlatonFeedbackBanner(message: pdfErrorText) { self.pdfErrorText = nil }
+                    .padding(.top, PlatonLayout.gap)
             }
         }
         .confirmationDialog(
@@ -2401,9 +2392,7 @@ private struct DexaResultEntryView: View {
                 }
                 entryFieldRow(label: "Weight (\(entryMassUnit))", placeholder: "Required", text: $weightText)
                 if !weightText.trimmingCharacters(in: .whitespaces).isEmpty, parsedWeight == nil {
-                    Text("Enter a weight between \(entryIsMetric ? lbsToKg(50).cleanNumber : "50") and \(entryIsMetric ? lbsToKg(600).cleanNumber : "600") \(entryMassUnit).")
-                        .platonFont(PlatonType.sub, weight: .medium)
-                        .foregroundStyle(PlatonColor.danger)
+                    PlatonInlineError(message: "Enter a weight between \(entryIsMetric ? lbsToKg(50).cleanNumber : "50") and \(entryIsMetric ? lbsToKg(600).cleanNumber : "600") \(entryMassUnit).")
                 }
                 entrySection(title: "Core", fields: coreFields)
                 entrySection(title: "Arms", fields: armsFields)
@@ -3749,6 +3738,12 @@ struct NutritionTargetsDetailView: View {
     @State private var fatText = ""
     @State private var isHolding = false
     @State private var savedMessage: String?
+    /// Patch 565: errors read danger, success volt — the
+    /// inline message used to paint both volt.
+    @State private var savedMessageIsError = false
+    /// Patch 565: the shared Saved pill, shown on every
+    /// successful save/clear (hold and tap-confirm alike).
+    @State private var showSavedPill = false
     @State private var loaded = false
     // Patch 118 (F52): the hold threshold is driven by an explicit
     // timer (see beginHold/completeHold below), not by the
@@ -3804,9 +3799,12 @@ struct NutritionTargetsDetailView: View {
     /// confirmation.
     private enum TargetsSaveAlert {
         case confirmOverride
-        case holdSaved
         /// Patch 206 (F201): clearing the override asks first.
         case confirmClear
+        // Patch 565: no holdSaved case — a completed hold
+        // ends in the shared Saved pill, not a modal
+        // "Confirmed" that needed an OK tap. The hold is
+        // still the confirmation; the pill is the receipt.
     }
 
     /// Patch 118 (F52): the dialog title follows the pending popup
@@ -3814,7 +3812,6 @@ struct NutritionTargetsDetailView: View {
     private var targetsAlertTitle: String {
         switch targetsAlert {
         case .confirmOverride: return "Save this override?"
-        case .holdSaved: return "Confirmed"
         case .confirmClear: return "Use the recommendation instead?"
         case nil: return ""
         }
@@ -3970,6 +3967,7 @@ struct NutritionTargetsDetailView: View {
             // Patch 206 (W5-17): an edit makes the Saved
             // message stale — clear it.
             savedMessage = nil
+            savedMessageIsError = false
             applySplitComputedMacros()
         })
     }
@@ -4204,9 +4202,13 @@ struct NutritionTargetsDetailView: View {
             }
 
             if let savedMessage {
-                Text(savedMessage)
-                    .platonFont(PlatonType.sub, weight: .medium)
-                    .foregroundStyle(PlatonColor.volt)
+                if savedMessageIsError {
+                    PlatonInlineError(message: savedMessage)
+                } else {
+                    Text(savedMessage)
+                        .platonFont(PlatonType.sub, weight: .medium)
+                        .foregroundStyle(PlatonColor.volt)
+                }
             }
         }
         .onAppear {
@@ -4232,14 +4234,10 @@ struct NutritionTargetsDetailView: View {
         // outer view, so it presents whether the tap came from
         // the in-flow button or the floating copy (moved
         // verbatim from the button chain).
-        // Patch 118 (F52): one dialog site for BOTH save paths.
-        // The tap path shows the Save/Cancel confirmation; the
-        // hold path shows a confirmation-only popup ("Confirmed"
-        // + the saved message, one OK button) — never a
-        // Save/Cancel question, because the hold is the
-        // confirmation. A second dialog overlay on this same
-        // view would not reliably present, so the kind enum
-        // above is the single source of truth.
+        // Patch 118 (F52): one dialog site for the tap path's
+        // Save/Cancel confirmation. Patch 565: the hold path
+        // never shows a dialog — the hold is the confirmation
+        // and the shared Saved pill is the receipt.
 
         // Patch 105: the keyboard's overlap with this page and
         // whether the keyboard is up at all, reported by
@@ -4301,19 +4299,14 @@ struct NutritionTargetsDetailView: View {
                 // the keyboard layout guide 1:1 (Patch 257).
             }
         }
-        // Patch 126 (P10): the save confirmation is a custom
-        // centered dialog above the floating pills, not a system
-        // alert. One dialog site for both save paths (see the
-        // TargetsSaveAlert enum): the tap path asks Save/Cancel,
-        // the hold path confirms only.
+        // Patch 126 (P10): the tap path's Save/Cancel is a
+        // custom centered dialog above the floating pills,
+        // not a system alert (see the TargetsSaveAlert enum).
         .overlay {
             if let kind = targetsAlert {
                 // Patch 152 (F108): dismissal by scrim/× runs
                 // this same `onClose`, so it resets `holdDidSave`
-                // here too — a scrim-dismissed Confirmed dialog
-                // no longer leaves a dead-tap Save. The OK
-                // button's own reset below stays as the
-                // acknowledged-dismissal path.
+                // here too — no dead-tap Save after dismissing.
                 PlatonPopDialog(title: targetsAlertTitle, onClose: { holdDidSave = false; targetsAlert = nil }) {
                     VStack(alignment: .leading, spacing: 0) {
                         switch kind {
@@ -4353,20 +4346,19 @@ struct NutritionTargetsDetailView: View {
                                 .frame(maxWidth: .infinity, minHeight: 44)
                                 .overlay(RoundedRectangle(cornerRadius: PlatonLayout.radiusM, style: .continuous).stroke(PlatonColor.line, lineWidth: 1))
                                 .padding(.top, 11)
-                        case .holdSaved:
-                            Text(savedMessage ?? Self.savedMessageText)
-                                .platonFont(PlatonType.body)
-                                .lineSpacing(PlatonType.body * 0.55)
-                                .padding(.top, 8)
-                            Button("OK") {
-                                holdDidSave = false
-                                targetsAlert = nil
-                            }
-                            .platonPopStart()
-                            .padding(.top, 11)
                         }
+                        // Patch 565: hold-save success is the
+                        // Saved pill overlay below, not a
+                        // branch of this dialog.
                     }
                 }
+            }
+        }
+        // Patch 565: the shared Saved pill (profile's pill,
+        // Patch 524) for hold-save and tap-confirm alike.
+        .overlay(alignment: .bottom) {
+            if showSavedPill {
+                PlatonSavedPill { showSavedPill = false }
             }
         }
     }
@@ -4489,8 +4481,9 @@ struct NutritionTargetsDetailView: View {
     private func completeHold() {
         guard canSave, !holdDidSave else { return }
         holdDidSave = true
-        // Patch 331: "Confirmed" only when it actually saved.
-        if save() { targetsAlert = .holdSaved }
+        // Patch 565: the Saved pill only when it actually
+        // saved (Patch 331's rule, non-modal receipt).
+        _ = save()
     }
 
     /// The floating Done pill (Patch 105): capsule styling
@@ -4557,6 +4550,8 @@ struct NutritionTargetsDetailView: View {
             // state, but a save attempt must still say why it
             // could not save.
             savedMessage = "Couldn't save. Enter your calories, or log your weight for a few days so we can work out your macros from your weight trend."
+            savedMessageIsError = true
+            PlatonFeedback.announce(savedMessage ?? "")
             UINotificationFeedbackGenerator().notificationOccurred(.error)
             return false
         }
@@ -4569,12 +4564,17 @@ struct NutritionTargetsDetailView: View {
         profile.customProteinTop = Double(derived.protein.upperBound)
         profile.customCarbsTop = Double(derived.carbs.upperBound)
         profile.customFatTop = Double(derived.fat.upperBound)
-        guard modelContext.platonSaveChecked() else {
+        // Patch 565: platonSave, not the checked variant —
+        // this surface has its own inline error, so the
+        // global banner would double-report one failure.
+        guard modelContext.platonSave() else {
             profile.customCalorieCenter = prior.0
             profile.customProteinTop = prior.1
             profile.customCarbsTop = prior.2
             profile.customFatTop = prior.3
-            savedMessage = "Could not save — your targets were not changed. Try again."
+            savedMessage = "Couldn't save — your targets were not changed. Try again."
+            savedMessageIsError = true
+            PlatonFeedback.announce(savedMessage ?? "")
             UINotificationFeedbackGenerator().notificationOccurred(.error)
             return false
         }
@@ -4583,6 +4583,8 @@ struct NutritionTargetsDetailView: View {
         carbsText = (profile.customCarbsTop ?? 0).cleanNumber
         fatText = (profile.customFatTop ?? 0).cleanNumber
         savedMessage = Self.savedMessageText
+        savedMessageIsError = false
+        showSavedPill = true
         onSaved?()
         UINotificationFeedbackGenerator().notificationOccurred(.success)
         return true
@@ -4596,12 +4598,14 @@ struct NutritionTargetsDetailView: View {
         profile.customProteinTop = nil
         profile.customCarbsTop = nil
         profile.customFatTop = nil
-        guard modelContext.platonSaveChecked() else {
+        guard modelContext.platonSave() else {
             profile.customCalorieCenter = prior.0
             profile.customProteinTop = prior.1
             profile.customCarbsTop = prior.2
             profile.customFatTop = prior.3
-            savedMessage = "Could not clear — your override was not changed. Try again."
+            savedMessage = "Couldn't clear — your override was not changed. Try again."
+            savedMessageIsError = true
+            PlatonFeedback.announce(savedMessage ?? "")
             UINotificationFeedbackGenerator().notificationOccurred(.error)
             return false
         }
@@ -4610,6 +4614,8 @@ struct NutritionTargetsDetailView: View {
         carbsText = ""
         fatText = ""
         savedMessage = "Override cleared — the recommendation is used again."
+        savedMessageIsError = false
+        showSavedPill = true
         onSaved?()
         UINotificationFeedbackGenerator().notificationOccurred(.success)
         return true

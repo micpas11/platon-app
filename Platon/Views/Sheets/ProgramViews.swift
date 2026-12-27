@@ -201,6 +201,23 @@ struct ProgramSetupWizardView: View {
         }
     }
 
+    /// Patch 565: the visible reason Continue is dim, in
+    /// the same words the step itself asks for.
+    private var continueDisabledReason: String? {
+        switch step {
+        case .avail where answers.availableWeekdays.count < 2:
+            return "Pick at least 2 training days to continue."
+        case .types where types.isEmpty:
+            return "Pick at least one training type to continue."
+        case .injuries where injuriesYN.isEmpty:
+            return "Answer the injury question to continue."
+        case .injuries where injuriesYN == "yes" && injuryAreas.isEmpty:
+            return "Pick the injured area, or choose No, to continue."
+        default:
+            return nil
+        }
+    }
+
     var body: some View {
         if isPushed {
             // Host NavigationStack provides the chrome: no nested
@@ -305,6 +322,13 @@ struct ProgramSetupWizardView: View {
             // (Patch 100): outside the ScrollView, sheet-bg
             // background, so it never moves between steps.
             if step != .summary {
+                VStack(spacing: PlatonLayout.gapRow) {
+                // Patch 565: say why Continue is disabled
+                // instead of leaving it silently dim.
+                if let continueDisabledReason {
+                    PlatonInlineError(message: continueDisabledReason)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
                 HStack(spacing: 10) {
                     // Patch 264: first-run step 1 has no exit
                     // (`wizardBack` no-ops there by design), so
@@ -320,6 +344,7 @@ struct ProgramSetupWizardView: View {
                     Button("Continue") { advance() }
                         .platonPrimary()
                         .disabled(!canContinue)
+                }
                 }
                 .padding(.horizontal, PlatonLayout.margin)
                 .padding(.top, 12)
@@ -2305,7 +2330,6 @@ private struct EditDayStepperPill: View {
                 }
                 .buttonStyle(PlatonPressOpacityStyle())
                 .disabled(value <= range.lowerBound)
-                .opacity(value <= range.lowerBound ? PlatonOpacity.disabled : 1)
                 .accessibilityLabel("Decrease \(label.lowercased())")
                 Text("\(value)")
                     .platonFont(PlatonType.body, weight: .bold)
@@ -2323,7 +2347,6 @@ private struct EditDayStepperPill: View {
                 }
                 .buttonStyle(PlatonPressOpacityStyle())
                 .disabled(value >= range.upperBound)
-                .opacity(value >= range.upperBound ? PlatonOpacity.disabled : 1)
                 .accessibilityLabel("Increase \(label.lowercased())")
             }
             .background(PlatonColor.linkSoft)
@@ -2968,7 +2991,7 @@ struct ProgramDayEditorView: View {
         } label: {
             PlatonKebabGlyph()
         }
-        .buttonStyle(PlatonPressOpacityStyle())
+        .buttonStyle(PlatonPressOpacityStyle(dimsWhenDisabled: false)) // Patch 565: 564 drag-inert, no dim
         .disabled(reorderDragging)
         .accessibilityLabel("Exercise options")
     }
@@ -4176,6 +4199,7 @@ struct AddWorkoutBuilderView: View {
                         Button("Save workout") { requestSave(action: "save") }
                             .platonPrimary()
                             .disabled(exercises.isEmpty)
+                            .accessibilityHint(exercises.isEmpty ? "Add your first exercise before saving." : "")
                             .padding(.top, 11)
                     }
                 }
@@ -5377,6 +5401,7 @@ struct AccessoryWorkoutsView: View {
                 }
                 .platonPrimary()
                 .disabled(routine.exercises.isEmpty)
+                .accessibilityHint(routine.exercises.isEmpty ? "Add an exercise to this routine before starting it." : "")
                 Button("Edit") {
                     editingRoutine = routine
                     showEditor = true
@@ -5885,14 +5910,10 @@ struct AccessoryRoutineEditorView: View {
             // reverted Sets value — the rule and the value
             // it changed back to.
             if item.wrappedValue.setsOutOfRange {
-                Text("Sets must be between 1 and 10 — changed back to \(item.wrappedValue.sets).")
-                    .platonFont(PlatonType.footnote, weight: .semibold)
-                    .foregroundStyle(PlatonColor.danger)
+                PlatonInlineError(message: "Sets must be between 1 and 10 — changed back to \(item.wrappedValue.sets).")
             }
             if item.wrappedValue.repsOutOfRange {
-                Text("Reps must be 1–30 or a range like 8-12 — changed back to \(item.wrappedValue.repLower)-\(item.wrappedValue.repUpper).")
-                    .platonFont(PlatonType.footnote, weight: .semibold)
-                    .foregroundStyle(PlatonColor.danger)
+                PlatonInlineError(message: "Reps must be 1–30 or a range like 8-12 — changed back to \(item.wrappedValue.repLower)-\(item.wrappedValue.repUpper).")
             }
         }
         .padding(.vertical, PlatonLayout.rowPadV)

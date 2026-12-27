@@ -276,7 +276,6 @@ struct QuickOptimizationsView: View {
                                         // renders decided too, not just one
                                         // decided in this visit (local state).
                                         .disabled(isRowDecided(row))
-                                        .opacity(isRowDecided(row) ? PlatonOpacity.disabled : 1)
                                         .padding(.top, 12)
                                     }
                                     if failedDecisions.contains(row.decisionKey) {

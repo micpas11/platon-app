@@ -366,10 +366,34 @@ enum PlatonLayout {
 /// `PlatonApp.swift` is deliberately NOT migrated (it is a
 /// one-shot intro, not a micro-interaction).
 enum PlatonMotion {
-    static let spring: Animation = .spring(response: 0.35, dampingFraction: 0.8, blendDuration: 0)
+    /// Patch 565 (Apple-feel #11): the shared tokens are
+    /// Reduce-Motion aware at the source. Every
+    /// `withAnimation(PlatonMotion.spring)` and
+    /// `.animation(PlatonMotion.spring, value:)` site in the
+    /// app — including the non-View callers (undo centre,
+    /// closures) that cannot read the SwiftUI environment —
+    /// cuts instead of travelling when Reduce Motion is on,
+    /// the way Apple's own controls do. Reading
+    /// `UIAccessibility.isReduceMotionEnabled` at access time
+    /// (the Patch 559 swipe-settle precedent in this file)
+    /// means toggling the setting mid-session is honoured on
+    /// the next animation, no relaunch. Callers that already
+    /// read the environment keep using `spring(reduceMotion:)`
+    /// below; both paths agree.
+    static var spring: Animation? {
+        UIAccessibility.isReduceMotionEnabled
+            ? nil
+            : .spring(response: 0.35, dampingFraction: 0.8, blendDuration: 0)
+    }
     /// Patch 519: press feedback is shorter than layout motion
     /// so a tap answers instantly and release settles fast.
-    static let press: Animation = .spring(response: 0.18, dampingFraction: 0.9, blendDuration: 0)
+    /// Patch 565: Reduce Motion cuts it too — the pressed
+    /// dim/scale still shows, it just does not spring.
+    static var press: Animation? {
+        UIAccessibility.isReduceMotionEnabled
+            ? nil
+            : .spring(response: 0.18, dampingFraction: 0.9, blendDuration: 0)
+    }
     /// Patch 519: Reduce Motion turns travel/bounce into a cut;
     /// callers that read the environment pass it here.
     static func spring(reduceMotion: Bool) -> Animation? {
@@ -2317,6 +2341,11 @@ final class PlatonUndoCenter: ObservableObject {
     /// a successful save, so the pill never offers to undo a
     /// delete that rolled back.
     func show(message: String, restore: @escaping () -> Bool) {
+        // Patch 565 (Apple-feel #10): VoiceOver hears the
+        // delete and that Undo exists — the pill is visual
+        // only otherwise, and its five seconds are a trap
+        // for a VoiceOver user who never knew it appeared.
+        PlatonFeedback.announce("\(message) Undo available.")
         dismissTask?.cancel()
         let newItem = Item(message: message, restore: restore)
         withAnimation(PlatonMotion.spring) { item = newItem }
@@ -2408,6 +2437,261 @@ struct PlatonUndoPill: View {
             }
         }
         .animation(PlatonMotion.spring(reduceMotion: reduceMotion), value: center.item?.id)
+    }
+}
+
+/// Patch 565 (Apple-feel #10): the ONE feedback grammar.
+/// Success is the Saved pill (Patch 524's profile pill,
+/// shared); a save failure is a non-modal banner in the
+/// undo pill's chrome — never a modal "Couldn't save" with
+/// an OK button to dismiss before retrying, which is not
+/// how Apple's apps report a failed save. The banner sits
+/// at the top of its surface, the page behind it stays
+/// live, it dismisses itself (or by its ×), and VoiceOver
+/// hears it the moment it appears. Validation under a
+/// field is `PlatonInlineError`, one look everywhere.
+/// Internal, never private: every tab and sheet uses these.
+enum PlatonFeedback {
+    /// VoiceOver announcement for transient feedback
+    /// (banner, Saved pill, undo pill) — Patch 565. There
+    /// were zero announcements in the app before this.
+    static func announce(_ message: String) {
+        UIAccessibility.post(notification: .announcement, argument: message)
+    }
+
+    /// Patch 565: the checked-save failure banner for
+    /// surfaces with no message surface of their own
+    /// (Patch 265's notification). It presents in the key
+    /// window, above sheets and covers — the exact reach
+    /// the old topmost-view-controller alert had — but
+    /// non-modally: nothing to dismiss before retrying,
+    /// touches outside the banner pass through, and it
+    /// leaves on its own. Main-thread only, like the undo
+    /// centre: the notification posts from UI actions.
+    private static var bannerHost: UIHostingController<PlatonFeedbackBanner>?
+    private static var bannerDismissTask: Task<Void, Never>?
+
+    static func showSaveFailureBanner(message: String) {
+        // The banner announces itself on appear.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
+            let scenes = UIApplication.shared.connectedScenes
+                .compactMap { $0 as? UIWindowScene }
+                .filter { $0.activationState == .foregroundActive }
+            guard let window = scenes.first?.windows.first(where: { $0.isKeyWindow })
+                    ?? scenes.first?.windows.first
+            else { return }
+            bannerDismissTask?.cancel()
+            bannerHost?.view.removeFromSuperview()
+            let host = UIHostingController(
+                rootView: PlatonFeedbackBanner(message: message) {
+                    bannerHost?.view.removeFromSuperview()
+                    bannerHost = nil
+                }
+            )
+            host.view.backgroundColor = .clear
+            let width = window.bounds.width
+            let height = host.sizeThatFits(
+                in: CGSize(width: width, height: .greatestFiniteMagnitude)
+            ).height
+            host.view.frame = CGRect(
+                x: 0,
+                y: window.safeAreaInsets.top + PlatonLayout.gap,
+                width: width,
+                height: height
+            )
+            window.addSubview(host.view)
+            bannerHost = host
+            // The banner's own task also dismisses; this is
+            // the window-level backstop so a banner can
+            // never strand above a later sheet.
+            bannerDismissTask = Task { @MainActor in
+                try? await Task.sleep(nanoseconds: 7_000_000_000)
+                guard !Task.isCancelled else { return }
+                bannerHost?.view.removeFromSuperview()
+                bannerHost = nil
+            }
+        }
+    }
+}
+
+/// Patch 565: the non-modal save-failure banner. Undo-pill
+/// chrome (surfaceSolid, glass-line stroke, lift shadow,
+/// margin-12 sides) so the floating feedback family reads
+/// as one; danger icon, the plain sentence, a 44pt ×.
+/// Appears on the shared spring (Reduce Motion: fade only),
+/// announces to VoiceOver, auto-dismisses after six
+/// seconds. Callers place it top-aligned in an overlay;
+/// the surface behind stays tappable.
+struct PlatonFeedbackBanner: View {
+    let message: String
+    var onDismiss: () -> Void
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var shown = false
+
+    var body: some View {
+        HStack(alignment: .top, spacing: PlatonLayout.gapRow) {
+            Image(systemName: "exclamationmark.circle.fill")
+                .platonFont(PlatonType.body, weight: .semibold)
+                .foregroundStyle(PlatonColor.danger)
+                .accessibilityHidden(true)
+            Text(message)
+                .platonFont(PlatonType.sub, weight: .semibold)
+                .foregroundStyle(PlatonColor.text)
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 0)
+            Button { dismiss() } label: {
+                Image(systemName: "xmark")
+                    .platonFont(PlatonType.sub, weight: .semibold)
+                    .foregroundStyle(PlatonColor.muted)
+                    .frame(width: PlatonLayout.hitTarget, height: PlatonLayout.hitTarget)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(PlatonPressOpacityStyle())
+            .accessibilityLabel("Dismiss")
+        }
+        .padding(.leading, PlatonLayout.pillPadH)
+        .padding(.trailing, PlatonLayout.gapRow)
+        .padding(.vertical, PlatonLayout.gapRow)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(PlatonColor.surfaceSolid)
+        .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusMD, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: PlatonLayout.radiusMD, style: .continuous)
+                .stroke(PlatonColor.glassLine, lineWidth: 1)
+        )
+        .shadow(color: .black.opacity(0.18), radius: 12, x: 0, y: 4)
+        .padding(.horizontal, PlatonLayout.margin)
+        .opacity(shown ? 1 : 0)
+        .offset(y: shown || reduceMotion ? 0 : -12)
+        .onAppear {
+            PlatonFeedback.announce(message)
+            withAnimation(PlatonMotion.spring(reduceMotion: reduceMotion)) {
+                shown = true
+            }
+        }
+        .task(id: message) {
+            try? await Task.sleep(nanoseconds: 6_000_000_000)
+            guard !Task.isCancelled else { return }
+            dismiss()
+        }
+        .accessibilityElement(children: .contain)
+    }
+
+    private func dismiss() {
+        withAnimation(PlatonMotion.spring(reduceMotion: reduceMotion)) {
+            shown = false
+        }
+        // Let the fade/slide finish before the caller
+        // removes it; Reduce Motion removes at once.
+        DispatchQueue.main.asyncAfter(deadline: .now() + (reduceMotion ? 0 : 0.25)) {
+            onDismiss()
+        }
+    }
+}
+
+/// Patch 565: the ONE success signal — Patch 524's profile
+/// Saved pill, shared. Checkmark, "Saved", floats above
+/// the bottom margin, touches pass through, announces to
+/// VoiceOver. With `onDismiss` it leaves on its own after
+/// about two seconds (the profile timing); without, the
+/// caller owns removal. Nutrition targets' hold-to-save
+/// now ends here instead of a modal "Confirmed" — the hold
+/// is still the confirmation, the pill is the receipt.
+struct PlatonSavedPill: View {
+    var message: String = "Saved"
+    var onDismiss: (() -> Void)? = nil
+    @State private var shown = false
+
+    var body: some View {
+        HStack(spacing: 7) {
+            Image(systemName: "checkmark.circle.fill")
+                .platonFont(PlatonType.body, weight: .semibold)
+                .foregroundStyle(PlatonColor.volt)
+                .accessibilityHidden(true)
+            Text(message)
+                .platonFont(PlatonType.body, weight: .semibold)
+                .foregroundStyle(PlatonColor.text)
+        }
+        .padding(.horizontal, PlatonLayout.pillPadH)
+        .frame(minHeight: PlatonLayout.hitTarget)
+        .background(PlatonColor.surfaceSolid)
+        .clipShape(Capsule())
+        .overlay(Capsule().stroke(PlatonColor.glassLine, lineWidth: 1))
+        .shadow(color: .black.opacity(0.18), radius: 12, x: 0, y: 4)
+        .padding(.bottom, PlatonLayout.margin)
+        .allowsHitTesting(false)
+        .opacity(shown ? 1 : 0)
+        .onAppear {
+            PlatonFeedback.announce(message)
+            withAnimation(PlatonMotion.spring) { shown = true }
+        }
+        .task(id: message) {
+            guard let onDismiss else { return }
+            try? await Task.sleep(nanoseconds: 2_000_000_000)
+            guard !Task.isCancelled else { return }
+            withAnimation(PlatonMotion.spring) { shown = false }
+            try? await Task.sleep(nanoseconds: 250_000_000)
+            guard !Task.isCancelled else { return }
+            onDismiss()
+        }
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// Patch 565: validation / disabled-reason text, ONE way —
+/// the settled error role (sub semibold, danger; Design
+/// type-scale note) under the field or button it explains.
+/// Surfaces do not hand-roll their own weight or size for
+/// this sentence any more.
+struct PlatonInlineError: View {
+    let message: String
+
+    var body: some View {
+        Text(message)
+            .platonFont(PlatonType.sub, weight: .semibold)
+            .foregroundStyle(PlatonColor.danger)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+}
+
+/// Patch 565 (Apple-feel #11): bottom bars slide up on the
+/// shared spring normally and only fade under Reduce
+/// Motion — the undo pill's transition, shared by the tab
+/// bar and the selection bars instead of each hand-rolling
+/// a move transition Reduce Motion could not reach.
+private struct PlatonBottomTransitionModifier: ViewModifier {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func body(content: Content) -> some View {
+        content.transition(
+            reduceMotion
+                ? .opacity
+                : .move(edge: .bottom).combined(with: .opacity)
+        )
+    }
+}
+
+/// Patch 565: a scale-in (the set-done check) fades only
+/// under Reduce Motion.
+private struct PlatonScaleTransitionModifier: ViewModifier {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func body(content: Content) -> some View {
+        content.transition(
+            reduceMotion
+                ? .opacity
+                : .scale(scale: 0.5).combined(with: .opacity)
+        )
+    }
+}
+
+extension View {
+    func platonBottomTransition() -> some View {
+        modifier(PlatonBottomTransitionModifier())
+    }
+
+    func platonScaleTransition() -> some View {
+        modifier(PlatonScaleTransitionModifier())
     }
 }
 
@@ -2685,9 +2969,9 @@ struct PlatonDayPager: View {
                 .background(PlatonColor.surface)
                 .clipShape(Circle())
         }
+        // Patch 565: the press style owns the disabled dim.
         .buttonStyle(PlatonPressOpacityStyle())
         .disabled(!enabled)
-        .opacity(enabled ? 1 : PlatonOpacity.disabled)
         .accessibilityLabel(label)
     }
 }
@@ -3390,6 +3674,9 @@ struct PlatonOptionRowStyle: ButtonStyle {
     /// pattern (link-soft-2 + link border), and the ring
     /// completes it.
     var showsInsetRing: Bool = true
+    /// Patch 565 (Apple-feel #10): disabled dims and never
+    /// shows press feedback, like every other press style.
+    @Environment(\.isEnabled) private var isEnabled
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
@@ -3428,7 +3715,7 @@ struct PlatonOptionRowStyle: ButtonStyle {
                         .padding(1)
                 }
             }
-            .opacity(configuration.isPressed ? PlatonOpacity.pressed : 1)
+            .opacity(isEnabled ? (configuration.isPressed ? PlatonOpacity.pressed : 1) : PlatonOpacity.disabled)
             .animation(PlatonMotion.press, value: configuration.isPressed)
             .animation(PlatonMotion.spring, value: isSelected)
     }
@@ -3800,13 +4087,18 @@ struct PlatonCardRow<Trailing: View>: View {
 /// release. It replaces `.plain` on those links; it changes no
 /// activation behaviour, only the pressed rendering.
 struct PlatonPressedWashStyle: ButtonStyle {
+    /// Patch 565 (Apple-feel #10): a disabled row dims and
+    /// never washes — press feedback only for live controls.
+    @Environment(\.isEnabled) private var isEnabled
+
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .overlay {
                 RoundedRectangle(cornerRadius: PlatonLayout.radiusS, style: .continuous)
                     .fill(PlatonColor.surface2)
-                    .opacity(configuration.isPressed ? 1 : 0)
+                    .opacity(configuration.isPressed && isEnabled ? 1 : 0)
             }
+            .opacity(isEnabled ? 1 : PlatonOpacity.disabled)
             .animation(PlatonMotion.press, value: configuration.isPressed)
     }
 }
@@ -3815,9 +4107,24 @@ struct PlatonPressedWashStyle: ButtonStyle {
 /// label dims to the pressed token while held, identical at
 /// rest, so headers/pills/icons answer the tap.
 struct PlatonPressOpacityStyle: ButtonStyle {
+    /// Patch 565 (Apple-feel #10): disabled dims to the one
+    /// disabled token and never shows the pressed dim, the
+    /// way Apple's plain buttons behave. The one exception
+    /// is Patch 564's hold-drag: header controls disable
+    /// while a card is lifted so they cannot fire, and that
+    /// transient inertness must NOT dim (the lifted card's
+    /// look is settled) — those call sites pass
+    /// `dimsWhenDisabled: false` explicitly.
+    var dimsWhenDisabled: Bool = true
+    @Environment(\.isEnabled) private var isEnabled
+
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .opacity(configuration.isPressed ? PlatonOpacity.pressed : 1)
+            .opacity(
+                !isEnabled && dimsWhenDisabled
+                    ? PlatonOpacity.disabled
+                    : (configuration.isPressed && isEnabled ? PlatonOpacity.pressed : 1)
+            )
             .animation(PlatonMotion.press, value: configuration.isPressed)
     }
 }
@@ -5207,7 +5514,7 @@ struct PlatonTextInput: View {
                 .frame(minHeight: PlatonLayout.hitTarget)
                 .background(PlatonColor.surface)
                 .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS, style: .continuous))
-                .animation(.easeInOut(duration: 0.2), value: text)
+                .animation(PlatonMotion.spring, value: text) // Patch 565: shared spring, Reduce Motion cuts
         } else {
             field
                 .padding(.vertical, 11)
@@ -5731,6 +6038,10 @@ struct PlatonPopDialog<Content: View>: View {
 /// 13: every dialog button stood 4pt taller than every page
 /// button.)
 struct PlatonPopStartButtonStyle: ButtonStyle {
+    /// Patch 565 (Apple-feel #10): disabled dims, no press
+    /// scale — same grammar as `PlatonButtonStyle`.
+    @Environment(\.isEnabled) private var isEnabled
+
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .platonFont(PlatonType.body, weight: .bold)
@@ -5740,8 +6051,8 @@ struct PlatonPopStartButtonStyle: ButtonStyle {
             .background(PlatonGradient.primaryButton)
             .foregroundStyle(PlatonColor.buttonInk)
             .clipShape(Capsule())
-            .opacity(configuration.isPressed ? PlatonOpacity.pressed : 1)
-            .scaleEffect(configuration.isPressed ? 0.98 : 1)
+            .opacity(isEnabled ? (configuration.isPressed ? PlatonOpacity.pressed : 1) : PlatonOpacity.disabled)
+            .scaleEffect(configuration.isPressed && isEnabled ? 0.98 : 1)
             .animation(PlatonMotion.press, value: configuration.isPressed)
     }
 }
@@ -5776,6 +6087,10 @@ extension Button {
 /// invisible). Unlinking ("Remove from superset") destroys
 /// nothing and stays neutral.
 struct PlatonDangerButtonStyle: ButtonStyle {
+    /// Patch 565 (Apple-feel #10): disabled dims, no press
+    /// scale — same grammar as `PlatonButtonStyle`.
+    @Environment(\.isEnabled) private var isEnabled
+
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .platonFont(PlatonType.body, weight: .bold)
@@ -5787,8 +6102,8 @@ struct PlatonDangerButtonStyle: ButtonStyle {
                     .stroke(PlatonColor.line, lineWidth: 1)
             )
             .contentShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusM, style: .continuous))
-            .opacity(configuration.isPressed ? PlatonOpacity.pressed : 1)
-            .scaleEffect(configuration.isPressed ? 0.98 : 1)
+            .opacity(isEnabled ? (configuration.isPressed ? PlatonOpacity.pressed : 1) : PlatonOpacity.disabled)
+            .scaleEffect(configuration.isPressed && isEnabled ? 0.98 : 1)
             .animation(PlatonMotion.press, value: configuration.isPressed)
     }
 }
@@ -6641,9 +6956,11 @@ struct PlatonSelectionBarButton: View {
             .frame(maxWidth: .infinity, minHeight: PlatonLayout.hitTarget)
             .contentShape(Rectangle())
         }
+        // Patch 565: the press style dims disabled to the
+        // one token (0.45, was a local 0.35) — no second
+        // outer opacity, or it would double-dim.
         .buttonStyle(PlatonPressOpacityStyle())
         .disabled(!isEnabled)
-        .opacity(isEnabled ? 1 : 0.35)
         .accessibilityLabel(title)
     }
 }

@@ -1,5 +1,6 @@
 import SwiftUI
 import Charts
+import UIKit // Patch 565: Reduce Motion check for the chart animation
 
 // MARK: - Patch 262: one shared chart style (gold rule)
 //
@@ -27,7 +28,14 @@ enum PlatonChartStyle {
     /// The scrub selection dot.
     static let selectionDotSize: CGFloat = 72
     /// Range/metric change animation, chart-scoped only.
-    static let animation = Animation.easeInOut(duration: 0.35)
+    /// Patch 565 (Apple-feel #11): Reduce Motion cuts the
+    /// morph — the new range/metric simply appears, the
+    /// way Apple's charts behave with the setting on.
+    static var animation: Animation? {
+        UIAccessibility.isReduceMotionEnabled
+            ? nil
+            : .easeInOut(duration: 0.35)
+    }
 
     /// Soft area gradient under a primary line, in the line's own
     /// color family (token color at fixed alphas — no per-chart

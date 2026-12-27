@@ -825,17 +825,12 @@ struct CheckInFlowView: View {
                     }
                 }
             } else if showSaveFailed {
-                PlatonPopDialog(title: "Could not save", onClose: { showSaveFailed = false }) {
-                    VStack(alignment: .leading, spacing: 0) {
-                        Text("Your check-in could not be saved, so nothing was recorded. Try again.")
-                            .platonFont(PlatonType.body)
-                            .lineSpacing(PlatonType.body * 0.55)
-                            .padding(.top, 8)
-                        Button("OK") { showSaveFailed = false }
-                            .platonPopStart()
-                            .padding(.top, 11)
-                    }
-                }
+                // Patch 565: non-modal banner, flow stays live.
+                PlatonFeedbackBanner(
+                    message: "Couldn't save — your check-in was not recorded. Try again."
+                ) { showSaveFailed = false }
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                .padding(.top, PlatonLayout.gap)
             } else if showConfidenceInfo {
                 PlatonPopDialog(title: "About this recommendation", onClose: { showConfidenceInfo = false }) {
                     VStack(alignment: .leading, spacing: 0) {
@@ -1013,6 +1008,11 @@ struct CheckInFlowView: View {
         // no-verdict page (Dec 15 screenshot).
         .safeAreaInset(edge: .bottom) {
             VStack(spacing: PlatonLayout.gap) {
+                // Patch 565: say why the actions below are
+                // disabled instead of leaving them silently dim.
+                if profile == nil {
+                    PlatonInlineError(message: "No profile yet, so this check-in can't be recorded.")
+                }
                 switch recommendationState {
                 case .adjustment:
                     Button("Accept new target") { acceptRecommendation() }

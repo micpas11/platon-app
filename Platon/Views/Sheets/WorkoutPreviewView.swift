@@ -1119,7 +1119,7 @@ struct WorkoutPreviewView: View {
                 }
                 .contentShape(Rectangle())
             }
-            .buttonStyle(PlatonPressOpacityStyle())
+            .buttonStyle(PlatonPressOpacityStyle(dimsWhenDisabled: false)) // Patch 565: 564 drag-inert, no dim
             // Patch 564: row controls disable while a
             // card is lifted, so a hold that starts on
             // the kebab lifts the card instead of opening
@@ -1201,7 +1201,7 @@ struct WorkoutPreviewView: View {
                 .frame(width: 44, height: 44)
                 .contentShape(Rectangle())
         }
-        .buttonStyle(PlatonPressOpacityStyle())
+        .buttonStyle(PlatonPressOpacityStyle(dimsWhenDisabled: false)) // Patch 565: 564 drag-inert, no dim
         .disabled(reorderDragging)
         .accessibilityLabel("Exercise options")
     }

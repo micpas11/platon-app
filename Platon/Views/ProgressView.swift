@@ -1657,12 +1657,16 @@ struct ProgressView: View {
 /// `PlatonChip`, `PlatonEmptyState`, and `PlatonSegmentControl`
 /// in Design.swift are the one implementation each.)
 struct FlatTilePressedButtonStyle: ButtonStyle {
+    // Patch 565: disabled dims, no press wash.
+    @Environment(\.isEnabled) private var isEnabled
+
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .overlay(
                 RoundedRectangle(cornerRadius: PlatonLayout.radiusS, style: .continuous)
-                    .fill(configuration.isPressed ? PlatonColor.surface3 : .clear)
+                    .fill(configuration.isPressed && isEnabled ? PlatonColor.surface3 : .clear)
             )
+            .opacity(isEnabled ? 1 : PlatonOpacity.disabled)
             .animation(PlatonMotion.press, value: configuration.isPressed)
     }
 }
@@ -2810,7 +2814,6 @@ private struct StepGoalDetailView: View {
             .buttonStyle(PlatonPressOpacityStyle())
             .accessibilityLabel("Next day")
             .disabled(dayOffset >= 0)
-            .opacity(dayOffset >= 0 ? PlatonOpacity.disabled : 1)
         }
     }
 
@@ -3202,10 +3205,14 @@ private struct StepCountEditSheet: View {
             .padding(.vertical, PlatonLayout.gapRow)
             .background(PlatonColor.sheetBg)
         }
-        .alert("Couldn't save", isPresented: $showSaveFailed) {
-            Button("OK", role: .cancel) {}
-        } message: {
-            Text("Your change could not be saved and was undone. Please try again.")
+        // Patch 565: non-modal banner inside the sheet.
+        .overlay(alignment: .top) {
+            if showSaveFailed {
+                PlatonFeedbackBanner(
+                    message: "Couldn't save — your change was undone. Please try again."
+                ) { showSaveFailed = false }
+                .padding(.top, PlatonLayout.gap)
+            }
         }
         .onAppear {
             text = duplicates.isEmpty
@@ -3281,10 +3288,14 @@ private struct StepGoalEditSheet: View {
             .padding(.vertical, PlatonLayout.gapRow)
             .background(PlatonColor.sheetBg)
         }
-        .alert("Couldn't save", isPresented: $showSaveFailed) {
-            Button("OK", role: .cancel) {}
-        } message: {
-            Text("Your change could not be saved and was undone. Please try again.")
+        // Patch 565: non-modal banner inside the sheet.
+        .overlay(alignment: .top) {
+            if showSaveFailed {
+                PlatonFeedbackBanner(
+                    message: "Couldn't save — your change was undone. Please try again."
+                ) { showSaveFailed = false }
+                .padding(.top, PlatonLayout.gap)
+            }
         }
         .onAppear {
             text = "\(profile.dailyStepGoal)"
@@ -4571,17 +4582,10 @@ private struct ProgressEntryFormView: View {
         }
         .overlay {
             if let saveError {
-                PlatonPopDialog(title: "Couldn't save", onClose: { self.saveError = nil }) {
-                    VStack(alignment: .leading, spacing: 0) {
-                        Text(saveError)
-                            .platonFont(PlatonType.body)
-                            .lineSpacing(16 * 0.55)
-                            .padding(.top, PlatonLayout.gapRow)
-                        Button("OK") { self.saveError = nil }
-                            .platonPopStart()
-                            .padding(.top, PlatonLayout.cardPadV)
-                    }
-                }
+                // Patch 565: non-modal banner, editor stays live.
+                PlatonFeedbackBanner(message: saveError) { self.saveError = nil }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                    .padding(.top, PlatonLayout.gap)
             } else if showDeleteConfirm {
                 PlatonPopDialog(title: "Delete this entry?", onClose: { showDeleteConfirm = false }) {
                     VStack(alignment: .leading, spacing: 0) {

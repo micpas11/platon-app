@@ -338,7 +338,7 @@ struct ExportView: View {
                 }
                 .buttonStyle(PlatonPressOpacityStyle())
                 .disabled(selectedFilenames.isEmpty || isExporting || isImporting)
-                .opacity(selectedFilenames.isEmpty || isExporting || isImporting ? PlatonOpacity.disabled : 1)
+                .accessibilityHint(selectedFilenames.isEmpty ? "Select at least one file to share." : "")
 
                 // Patch 100: CSV import (backup/restore). Same
                 // heading/note/row treatment as the export

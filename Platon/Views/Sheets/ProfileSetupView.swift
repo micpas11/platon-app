@@ -430,23 +430,10 @@ struct ProfileSetupView: View {
     @ViewBuilder
     private var profileSavedPill: some View {
         if showSavedPill {
-            HStack(spacing: 7) {
-                Image(systemName: "checkmark.circle.fill")
-                    .platonFont(PlatonType.body, weight: .semibold)
-                    .foregroundStyle(PlatonColor.volt)
-                Text("Saved")
-                    .platonFont(PlatonType.body, weight: .semibold)
-                    .foregroundStyle(PlatonColor.text)
-            }
-            .padding(.horizontal, PlatonLayout.pillPadH)
-            .frame(minHeight: 44)
-            .background(PlatonColor.surfaceSolid)
-            .clipShape(Capsule())
-            .overlay(Capsule().stroke(PlatonColor.glassLine, lineWidth: 1))
-            .shadow(color: .black.opacity(0.18), radius: 12, x: 0, y: 4)
-            .padding(.bottom, PlatonLayout.margin)
-            .allowsHitTesting(false)
-            .transition(.opacity)
+            // Patch 565: the shared Saved pill (this pill's
+            // Patch 524 look, now one component app-wide).
+            // Caller timing/task above is unchanged.
+            PlatonSavedPill()
         }
     }
 
@@ -728,9 +715,7 @@ struct ProfileSetupView: View {
                         )
                     }
                     if showSexRequired {
-                        Text("Sex is required for the calculations.")
-                            .platonFont(PlatonType.sub, weight: .medium)
-                            .foregroundStyle(PlatonColor.danger)
+                        PlatonInlineError(message: "Sex is required for the calculations.")
                     }
                 }
                 // Patch 371: locked until the pencil is tapped.
@@ -753,9 +738,7 @@ struct ProfileSetupView: View {
                             PlatonPInput(text: $ageText, keyboardType: .numberPad, fontWeight: .semibold)
                         }
                         if let ageError {
-                            Text(ageError)
-                                .platonFont(PlatonType.sub, weight: .medium)
-                                .foregroundStyle(PlatonColor.danger)
+                            PlatonInlineError(message: ageError)
                         }
                     }
 
@@ -782,9 +765,7 @@ struct ProfileSetupView: View {
                             }
                         }
                         if let heightError {
-                            Text(heightError)
-                                .platonFont(PlatonType.sub, weight: .medium)
-                                .foregroundStyle(PlatonColor.danger)
+                            PlatonInlineError(message: heightError)
                         }
                     }
 
@@ -806,9 +787,7 @@ struct ProfileSetupView: View {
                                 PlatonUnitPill(text: profile.unitsWeight.label, fontWeight: .semibold)
                             }
                             if let weightError {
-                                Text(weightError)
-                                    .platonFont(PlatonType.sub, weight: .medium)
-                                    .foregroundStyle(PlatonColor.danger)
+                                PlatonInlineError(message: weightError)
                             }
                         }
                     } else {

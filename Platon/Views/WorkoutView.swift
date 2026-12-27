@@ -3757,7 +3757,7 @@ struct WorkoutView: View {
             PlatonKebabGlyph()
                 .frame(width: 44, height: 44)
         }
-        .buttonStyle(PlatonPressOpacityStyle())
+        .buttonStyle(PlatonPressOpacityStyle(dimsWhenDisabled: false)) // Patch 565: 564 drag-inert, no dim
         // Patch 564: inert while a day card is lifted,
         // so a hold starting on the kebab drags the
         // card instead of opening this menu.
@@ -4776,7 +4776,6 @@ struct FatigueCheckInSheet: View {
             }
             .platonPrimary()
             .disabled(!canSaveCheckIn)
-            .opacity(canSaveCheckIn ? 1 : PlatonOpacity.disabled)
             if let checkInHint {
                 Text(checkInHint)
                     .platonFont(PlatonType.sub, weight: .semibold)
@@ -7043,7 +7042,9 @@ struct LiveWorkoutView: View {
                 // Let the keyboard inset settle first, then centre
                 // the row in what remains visible.
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
-                    withAnimation(.easeInOut(duration: 0.25)) {
+                    // Patch 565: shared spring; Reduce Motion
+                    // jumps straight to the focused set.
+                    withAnimation(PlatonMotion.spring) {
                         scrollProxy.scrollTo(rowID, anchor: .center)
                     }
                 }
@@ -7601,29 +7602,14 @@ struct LiveWorkoutView: View {
                 }
             }
         } else if showFinishSaveFailedAlert {
-            // Patch 264: plain failure message; the workout and
-            // its saved snapshot are untouched, Finish retries.
-            PlatonPopDialog(title: "Couldn't save this workout", onClose: { showFinishSaveFailedAlert = false }) {
-                VStack(alignment: .leading, spacing: 0) {
-                    Text("Your workout is still here and still saved as in progress — nothing was lost. Tap Finish to try saving again.")
-                        .platonFont(PlatonType.body)
-                        .lineSpacing(16 * 0.55)
-                        .padding(.top, 8)
-                    Button("Try Finish again") {
-                        showFinishSaveFailedAlert = false
-                        finish()
-                    }
-                    .platonPopStart()
-                    .padding(.top, 11)
-                    Button("Keep editing") { showFinishSaveFailedAlert = false }
-                        .platonFont(PlatonType.sub, weight: .semibold)
-                        .foregroundStyle(PlatonColor.text)
-                        .padding(PlatonLayout.dialogButtonPad)
-                        .frame(maxWidth: .infinity, minHeight: 44)
-                        .overlay(RoundedRectangle(cornerRadius: PlatonLayout.radiusM, style: .continuous).stroke(PlatonColor.line, lineWidth: 1))
-                        .padding(.top, 11)
-                }
-            }
+            // Patch 565: non-modal banner — the workout and
+            // its saved snapshot are untouched, and Finish
+            // itself is the retry (no OK to dismiss first).
+            PlatonFeedbackBanner(
+                message: "Couldn't save this workout — it is still here, saved as in progress. Tap Finish to try again."
+            ) { showFinishSaveFailedAlert = false }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+            .padding(.top, PlatonLayout.gap)
         }
     }
 
@@ -9523,7 +9509,7 @@ struct LiveWorkoutView: View {
                     )
                     .contentShape(Capsule())
                     }
-                    .buttonStyle(PlatonPressOpacityStyle())
+                    .buttonStyle(PlatonPressOpacityStyle(dimsWhenDisabled: false)) // Patch 565: 564 drag-inert, no dim
                     .disabled(liveReorderDragging)
                     .accessibilityLabel(isCollapsed ? "Expand superset" : "Collapse superset")
                     Spacer()
@@ -9608,7 +9594,7 @@ struct LiveWorkoutView: View {
                 .frame(width: 44, height: 44)
                 .contentShape(Rectangle())
         }
-        .buttonStyle(PlatonPressOpacityStyle())
+        .buttonStyle(PlatonPressOpacityStyle(dimsWhenDisabled: false)) // Patch 565: 564 drag-inert, no dim
         .disabled(liveReorderDragging)
         .accessibilityLabel(isCollapsed ? "Expand" : "Collapse")
     }
@@ -9653,7 +9639,7 @@ struct LiveWorkoutView: View {
             .frame(minHeight: 28)
             .contentShape(Rectangle())
         }
-        .buttonStyle(PlatonPressOpacityStyle())
+        .buttonStyle(PlatonPressOpacityStyle(dimsWhenDisabled: false)) // Patch 565: 564 drag-inert, no dim
         .disabled(liveReorderDragging)
         .accessibilityLabel(noteText != nil ? "Exercise notes. Open notes history." : "Notes. Open notes history.")
     }
@@ -9955,14 +9941,15 @@ struct LiveWorkoutView: View {
                         .fixedSize(horizontal: false, vertical: true)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                .buttonStyle(PlatonPressOpacityStyle())
+                .buttonStyle(PlatonPressOpacityStyle(dimsWhenDisabled: false)) // Patch 565: 564 drag-inert, no dim
                 // Patch 564: header controls disable while
                 // a card is lifted, so grabbing the header
                 // by the name/kebab/chevron can neither
                 // fire it on release nor open its menu
                 // mid-drag (the 553 header-surface risk).
-                // Press style ignores isEnabled, so nothing
-                // dims — the look at rest is unchanged.
+                // Patch 565: this site passes
+                // dimsWhenDisabled: false, so the transient
+                // drag-inert state still does not dim.
                 .disabled(liveReorderDragging)
                 // Patch 178: the rep range is a gray subline
                 // under the name (reference); a fully-completed
@@ -10945,7 +10932,7 @@ struct LiveWorkoutView: View {
                     Image(systemName: "checkmark")
                         .platonFont(PlatonType.body, weight: .bold)
                         .foregroundStyle(PlatonColor.effortInk)
-                        .transition(.scale(scale: 0.5).combined(with: .opacity))
+                        .platonScaleTransition() // Patch 565: fade only under Reduce Motion
                 }
             }
             .frame(width: 32, height: 32)
@@ -11011,7 +10998,7 @@ struct LiveWorkoutView: View {
             PlatonKebabGlyph(prominent: true)
                 .frame(width: 44, height: 44)
         }
-        .buttonStyle(PlatonPressOpacityStyle())
+        .buttonStyle(PlatonPressOpacityStyle(dimsWhenDisabled: false)) // Patch 565: 564 drag-inert, no dim
         .disabled(liveReorderDragging)
     }
 

@@ -882,19 +882,13 @@ struct AddFoodView: View {
         }
         // Patch 264: plain save-failure message (see
         // `showSaveFailedAlert`).
-        .overlay {
+        // Patch 565: non-modal banner, entry stays live.
+        .overlay(alignment: .top) {
             if showSaveFailedAlert {
-                PlatonPopDialog(title: "Couldn't save", onClose: { showSaveFailedAlert = false }) {
-                        VStack(alignment: .leading, spacing: 0) {
-                            Text("That didn't save, so nothing changed. Your entry is still here — tap again to retry.")
-                                .platonFont(PlatonType.body)
-                                .lineSpacing(16 * 0.55)
-                                .padding(.top, 8)
-                            Button("OK") { showSaveFailedAlert = false }
-                                .platonPopStart()
-                                .padding(.top, 11)
-                        }
-                    }
+                PlatonFeedbackBanner(
+                    message: "Couldn't save — nothing changed. Your entry is still here; tap again to retry."
+                ) { showSaveFailedAlert = false }
+                .padding(.top, PlatonLayout.gap)
             }
         }
         .onAppear {
