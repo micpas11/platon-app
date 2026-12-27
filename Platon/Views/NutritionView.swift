@@ -48,7 +48,6 @@ private struct NutritionSearchRequest: Identifiable {
 }
 
 /// Non-invalidating frame holder (Patch 236).
-private final class CopyButtonFrameBox { var frame: CGRect = .zero }
 
 struct NutritionView: View {
     @Environment(\.modelContext) private var modelContext
@@ -103,17 +102,6 @@ struct NutritionView: View {
     /// the search sheet shows the Often-logged suggestions
     /// section. Default ON; persisted like the chip toggles.
     @AppStorage("nutrition.display.smartSuggestions") private var showSmartSuggestions = true
-    @State private var showCopyPopover = false
-    /// Live global frame of the Meals-header copy button, tracked
-    /// in the `NutritionRoot` coordinate space (Patch 91.9).
-    // Patch 236: reference box, not @State — writing the frame
-    // on every scroll tick re-evaluated the whole tab per frame.
-    @State private var copyButtonFrameBox = CopyButtonFrameBox()
-    /// Frame snapshot taken when the popover opens (Patch 91.9):
-    /// the reference `.nut-pop` is `position: fixed` — it stays
-    /// put while the page scrolls, so the open-time frame, not
-    /// the live one, anchors the card.
-    @State private var popoverAnchor: CGRect?
     /// The meal food search was opened for, or nil. Food search is
     /// the flow's one sheet: Worker E's FoodSearchView owns its
     /// own NavigationStack, and pushing it here would nest stacks.
@@ -414,27 +402,11 @@ struct NutritionView: View {
             // Patch 553: page scroll freezes only while
             // a food row is lifted for hold-and-drag.
             .scrollDisabled(reorderDragging)
-            .coordinateSpace(name: "NutritionRoot")
-            .overlay {
-                // Patch 91.9: the `.nut-pop` menu is a FIXED glass
-                // card anchored under the copy button (reference
-                // JS `openNutPop`, L3399–3408), not a system
-                // popover — `.popover` presented as a sheet on
-                // iPhone, nothing like the reference menu.
-                if showCopyPopover, let anchor = popoverAnchor, anchor != .zero {
-                    nutPopOverlay(anchor: anchor)
-                }
-            }
             .onChange(of: selectedDate) {
                 // Patch 450: browsing to a past day stops
                 // following today; landing back on today
                 // resumes it.
                 followingToday = selectedDate.isSameDay(as: Date())
-                // A day change hides the panel that owned the
-                // button in the reference (one pair per pager
-                // day); the menu never survives it here either.
-                showCopyPopover = false
-                popoverAnchor = nil
                 // Patch 540: selection belongs to one day —
                 // browsing away ends it rather than carrying
                 // checks onto another day's rows.
@@ -1108,41 +1080,53 @@ struct NutritionView: View {
                         .accessibilityLabel(selectionMode ? "Done selecting" : "Select foods")
                     }
                     Button {
-                        // Reference gear tap closes the menu
-                        // (JS L3419–3422) before opening settings.
-                        showCopyPopover = false
-                        popoverAnchor = nil
                         path.append(.displaySettings)
                     } label: {
                         Image(systemName: "gearshape")
                     }
                     .buttonStyle(NutHeadButtonStyle())
                     .accessibilityLabel("Display settings")
-                    Button {
-                        // Reference toggle (JS L3411–3413). The
-                        // anchor snapshot is taken on open so the
-                        // fixed card never follows a scroll.
-                        if showCopyPopover {
-                            showCopyPopover = false
-                            popoverAnchor = nil
-                        } else {
-                            popoverAnchor = copyButtonFrameBox.frame
-                            showCopyPopover = true
+                    // Patch 563 (Apple-feel #8): native Menu
+                    // on the copy button — system morph and
+                    // drag-through; the fixed anchored card
+                    // and its frame tracking are gone. Same
+                    // four rows, same destinations.
+                    Menu {
+                        Button {
+                            path.append(.copyMeals(selectedDate))
+                        } label: {
+                            Label("Copy meals", systemImage: "calendar")
+                        }
+                        // Patch 264: the saved-meals manage
+                        // page (rename/delete) existed but
+                        // nothing pushed it, so a saved meal
+                        // could never be removed.
+                        Button {
+                            path.append(.saveMeal(selectedDate))
+                        } label: {
+                            Label("Save meal", systemImage: "square.and.arrow.down")
+                        }
+                        Button {
+                            path.append(.savedMeals)
+                        } label: {
+                            Label("Saved meals", systemImage: "tray.full")
+                        }
+                        // Patch 265: recipes were a silo
+                        // (stored and importable, never
+                        // loggable). This row opens the
+                        // recipe list; a recipe logs to a
+                        // chosen meal at a chosen number of
+                        // servings.
+                        Button {
+                            path.append(.recipes(selectedDate))
+                        } label: {
+                            Label("Recipes", systemImage: "text.book.closed")
                         }
                     } label: {
                         Image(systemName: "square.on.square")
                     }
                     .buttonStyle(NutHeadButtonStyle())
                     .accessibilityLabel("Copy meals or save meal")
-                    .background(
-                        GeometryReader { proxy in
-                            Color.clear
-                                .onAppear { copyButtonFrameBox.frame = proxy.frame(in: .named("NutritionRoot")) }
-                                .onChange(of: proxy.frame(in: .named("NutritionRoot"))) { _, newValue in
-                                    copyButtonFrameBox.frame = newValue
-                                }
-                        }
-                    )
                 }
                 .padding(.bottom, PlatonLayout.gap)
                 // Patch 278: no "No logged foods yet." line — an
@@ -1196,76 +1180,6 @@ struct NutritionView: View {
         selectedDate.isSameDay(as: Date())
             ? "Today"
             : selectedDate.formatted(.dateTime.weekday(.wide))
-    }
-
-    /// Floating copy menu: a fixed card anchored 8pt below
-    /// the tapped copy button and right-aligned to it, built
-    /// from the shared `PlatonMenuCard`/`PlatonMenuRow`
-    /// (Patch 206, F224 — the local glass-card copy and its
-    /// row style are gone). The backdrop is a transparent
-    /// full-screen layer: an outside tap closes, and rows
-    /// beneath cannot be tapped while it is open. The card
-    /// never follows a scroll — `anchor` is the open-time
-    /// snapshot. Dismissal: backdrop tap, row selection, copy
-    /// -button toggle, gear tap, day change.
-    private func nutPopOverlay(anchor: CGRect) -> some View {
-        GeometryReader { geo in
-            let containerWidth = geo.size.width
-            let cardWidth = min(PlatonLayout.menuWidth, containerWidth - 32)
-            let trailing = min(anchor.maxX, containerWidth - 16)
-            let leading = max(16, trailing - cardWidth)
-            // Patch 295: clamp vertically too — opened low on
-            // screen, the menu ran off the bottom. Four rows
-            // + dividers ≈ 227pt; flip above the anchor when
-            // there is not room below.
-            let estimatedHeight: CGFloat = 232
-            let belowY = anchor.maxY + PlatonLayout.gapRow
-            let topY = belowY + estimatedHeight <= geo.size.height - 16
-                ? belowY
-                : max(16, anchor.minY - PlatonLayout.gapRow - estimatedHeight)
-            ZStack(alignment: .topLeading) {
-                Color.clear
-                    .contentShape(Rectangle())
-                    .onTapGesture {
-                        showCopyPopover = false
-                        popoverAnchor = nil
-                    }
-                PlatonMenuCard(width: cardWidth) {
-                    PlatonMenuRow(title: "Copy meals", systemImage: "calendar") {
-                        showCopyPopover = false
-                        popoverAnchor = nil
-                        path.append(.copyMeals(selectedDate))
-                    }
-                    Rectangle().fill(PlatonColor.line).frame(height: 1)
-                    PlatonMenuRow(title: "Save meal", systemImage: "square.and.arrow.down") {
-                        showCopyPopover = false
-                        popoverAnchor = nil
-                        path.append(.saveMeal(selectedDate))
-                    }
-                    Rectangle().fill(PlatonColor.line).frame(height: 1)
-                    // Patch 264: the saved-meals manage page
-                    // (rename/delete) existed but nothing pushed
-                    // it, so a saved meal could never be removed.
-                    PlatonMenuRow(title: "Saved meals", systemImage: "tray.full") {
-                        showCopyPopover = false
-                        popoverAnchor = nil
-                        path.append(.savedMeals)
-                    }
-                    Rectangle().fill(PlatonColor.line).frame(height: 1)
-                    // Patch 265: recipes were a silo (stored and
-                    // importable, never loggable). This row opens
-                    // the recipe list; a recipe logs to a chosen
-                    // meal at a chosen number of servings.
-                    PlatonMenuRow(title: "Recipes", systemImage: "text.book.closed") {
-                        showCopyPopover = false
-                        popoverAnchor = nil
-                        path.append(.recipes(selectedDate))
-                    }
-                }
-                .offset(x: leading, y: topY)
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        }
     }
 
     /// Day pager: chevron arrows only (Patch 41 reference form;

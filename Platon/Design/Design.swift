@@ -309,9 +309,6 @@ enum PlatonLayout {
     static let tileStandardGlyph: CGFloat = 16
     static let tileLarge: CGFloat = 38
     static let tileLargeGlyph: CGFloat = 17
-    /// Patch 206 (F224): the one kebab-menu card width
-    /// (`PlatonMenuCard` default).
-    static let menuWidth: CGFloat = 210
     /// Patch 282 (QA Section 4): minimum hit target (HIG 44).
     /// Visual glyphs/circles may stay smaller (iconButtonSize
     /// 36 is the settled look); the tappable frame reaches 44.
@@ -2502,92 +2499,16 @@ extension PlatonPickerOptionRow where Badge == EmptyView {
     }
 }
 
-/// Patch 206 (F224): the one kebab-menu card — width
-/// `menuWidth` (248) by default, padding `gapRow`, `radiusMD`,
-/// `surfaceSolid` fill, glass-line border, `.menu` shadow.
-/// Rows are `PlatonMenuRow`s (or dividers) stacked with no
-/// gap; callers own anchoring/presentation.
-struct PlatonMenuCard<Content: View>: View {
-    var width: CGFloat = PlatonLayout.menuWidth
-    let content: Content
-
-    init(width: CGFloat = PlatonLayout.menuWidth, @ViewBuilder content: () -> Content) {
-        self.width = width
-        self.content = content()
-    }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            content
-        }
-        .padding(PlatonLayout.gapRow)
-        .frame(width: width)
-        .background(PlatonColor.surfaceSolid)
-        .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusMD, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: PlatonLayout.radiusMD, style: .continuous)
-                .stroke(PlatonColor.glassLine, lineWidth: 1)
-        )
-        .platonShadow(.menu)
-    }
-}
-
-/// Patch 206 (F224): the one menu row — title (body bold,
-/// `trackingRow`) + optional description (sub medium,
-/// muted), trailing icon (20pt, muted; danger rows ink the
-/// title `danger`), padding 12v/14h, min-height `rowCardHeight`. Title-
-/// only and described rows share the one floor.
-struct PlatonMenuRow: View {
-    let title: String
-    var description: String? = nil
-    var systemImage: String? = nil
-    var isDanger: Bool = false
-    let action: () -> Void
-
-    init(
-        title: String,
-        description: String? = nil,
-        systemImage: String? = nil,
-        isDanger: Bool = false,
-        action: @escaping () -> Void
-    ) {
-        self.title = title
-        self.description = description
-        self.systemImage = systemImage
-        self.isDanger = isDanger
-        self.action = action
-    }
-
-    var body: some View {
-        Button(action: action) {
-            HStack(spacing: PlatonLayout.gap) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(title)
-                        .platonFont(PlatonType.body, weight: .semibold)
-                        .tracking(PlatonType.trackingRow)
-                        .foregroundStyle(isDanger ? PlatonColor.danger : PlatonColor.text)
-                    if let description {
-                        Text(description)
-                            .platonFont(PlatonType.sub, weight: .medium)
-                            .foregroundStyle(PlatonColor.muted)
-                            .lineSpacing(2)
-                    }
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                if let systemImage {
-                    Image(systemName: systemImage)
-                        .platonFont(PlatonType.title2)
-                        .foregroundStyle(PlatonColor.muted)
-                }
-            }
-            .padding(.vertical, PlatonLayout.gap)
-            .padding(.horizontal, PlatonLayout.pillPadH)
-            .frame(maxWidth: .infinity, minHeight: PlatonLayout.rowCardHeight, alignment: .leading)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(PlatonPressOpacityStyle())
-    }
-}
+/// Patch 563 (Apple-feel #8): kebab menus are native
+/// SwiftUI `Menu`s anchored on their trigger — the system
+/// morph, drag-through selection, and dismissal — since
+/// Patch 556 removed the presentation swizzle that kept
+/// native menus from presenting on pushed pages. The
+/// custom `PlatonMenuCard`/`PlatonMenuRow` popovers are
+/// deleted; row descriptions survive as native menu-item
+/// subtitles (a `Label` plus a second `Text` in the
+/// button's label, per Apple's Menu documentation), and
+/// danger rows use the destructive role.
 
 /// Patch 206 (F224): the one kebab (⋯) glyph — three dots,
 /// 3pt at 2.8 spacing, muted; `prominent` is 4.5pt dots at
@@ -5345,57 +5266,34 @@ struct PlatonPInput: View {
     }
 }
 
-/// THE switch (Patch 206, F226): 46×28 Capsule, surface-3
-/// background + 1px line border; knob 22×22 surface-solid at
-/// top/left 2px with `0 2px 6px rgba(0,0,0,0.3)` shadow;
-/// on-state volt background/border with the knob at left
-/// 20px. Knob travel (2 → 20) is the specified positions
-/// exactly, not the symmetric inset (which would be 22) —
-/// the reference values govern. Every Toggle in the app uses
-/// this one geometry (`.platonMesoSwitch()`); there is no
-/// second switch size.
-struct PlatonMesoSwitchStyle: ToggleStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        HStack(spacing: 0) {
-            configuration.label
-            ZStack(alignment: .leading) {
-                Capsule()
-                    .fill(configuration.isOn ? PlatonColor.volt : PlatonColor.surface3)
-                    .overlay(
-                        Capsule()
-                            .stroke(configuration.isOn ? PlatonColor.volt : PlatonColor.line, lineWidth: 1)
-                    )
-                Circle()
-                    .fill(PlatonColor.surfaceSolid)
-                    .frame(width: 22, height: 22)
-                    .shadow(color: .black.opacity(0.3), radius: 6, x: 0, y: 2)
-                    .padding(.leading, configuration.isOn ? 20 : 2)
-            }
-            .frame(width: 46, height: 28)
-            // Patch 100 Delta 3 (beauty #1/#9): the knob rides
-            // the shared spring, and flipping the switch gives
-            // the light selection tap. The knob travel stays
-            // the reference 2 → 20 positions exactly.
-            .animation(PlatonMotion.spring, value: configuration.isOn)
-            .sensoryFeedback(.selection, trigger: configuration.isOn)
-        }
-        .contentShape(Rectangle())
-        .onTapGesture { configuration.$isOn.wrappedValue.toggle() }
+/// THE switch (Patch 563, Apple-feel #8): Apple's own
+/// switch — native drag-to-flip, knob physics, and haptic
+/// — tinted with Platón's volt token for the on-state, the
+/// same on-colour the custom 46x28 capsule used. The
+/// custom tap-only style is deleted; every Toggle in the
+/// app still goes through `.platonMesoSwitch()`, so there
+/// is one switch look. The native switch is a touch larger
+/// than the old capsule (51x31 vs 46x28) and its off track
+/// is the system grey instead of surface-3 — the Apple
+/// look, kept deliberately.
+extension View {
+    /// Apply the one switch look: native switch, volt tint.
+    func platonMesoSwitch() -> some View {
+        toggleStyle(.switch)
+            .tint(PlatonColor.volt)
     }
 }
 
-extension View {
-    /// Apply the `.meso-switch` style (46×28, volt on-state).
-    func platonMesoSwitch() -> some View { toggleStyle(PlatonMesoSwitchStyle()) }
-}
-
 /// Patch 206 (F168): segment sizes — `regular` is the
-/// long-standing control (sub semibold, padding 8v/16h,
-/// segment min-height 40, container padding 4, total height
-/// 48); `compact` is the same control one step smaller
-/// (padding 6v/12h, min-height 32, total 40) for dense rows.
-/// Active ink is `accent` on `linkSoft2` in both; inactive
-/// is `muted`; the track and segments are Capsules.
+/// long-standing control; `compact` is the same control
+/// with tighter horizontal padding and a shorter pill for
+/// dense rows (no caller uses it today). Patch 563
+/// (Apple-feel #8): both sizes answer on the full 44pt
+/// `hitTarget` height while the pill keeps its settled
+/// 36/32pt visual height, so the regular track stays
+/// exactly 44pt tall as before. Active ink is `accent` on
+/// `linkSoft2` in both; inactive is `muted`; the track and
+/// segments are Capsules.
 enum PlatonSegmentSize {
     case regular
     case compact
@@ -5458,9 +5356,22 @@ struct PlatonSegmentControl<Value: Hashable>: View {
     // cardPadH (15) — content-sized segments widen less,
     // protecting the Patch 211 squeeze beside other pills.
     private var padH: CGFloat { size == .regular ? PlatonLayout.pillPadH : PlatonLayout.gap }
+    /// Patch 563: the pill's settled visual height. The
+    /// tappable segment is `hitTarget` (44) tall; the pill
+    /// is inset inside it, so the look at rest is unchanged.
     private var segmentMinHeight: CGFloat { size == .regular ? 36 : 32 }
     @Namespace private var segmentNamespace
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// Patch 563: each segment's frame in the control's own
+    /// coordinate space, so a finger sliding across the
+    /// track selects the segment under it — Apple's
+    /// segmented-control drag. Content-sized segments are
+    /// unequal, so the frames are measured, not divided.
+    @State private var segmentFrames: [Value: CGRect] = [:]
+    /// Patch 563: a mostly-vertical drag starting on the
+    /// track is a scroll, not a slide — once it reads
+    /// vertical it never selects for the rest of that drag.
+    @State private var dragIsScroll = false
 
     var body: some View {
         HStack(spacing: 2) {
@@ -5485,41 +5396,107 @@ struct PlatonSegmentControl<Value: Hashable>: View {
                             .minimumScaleFactor(0.85)
                     }
                     .platonFont(PlatonType.sub, weight: .semibold)
-                    // Patch 73 (SH-05): governing unified `.seg`
-                    // rule (L2664): 40pt min-height, 8/16
-                    // padding — the 36pt/7pt base rule (L1008)
-                    // is superseded (same specificity, later
-                    // wins). Patch 206: those are the `regular`
-                    // size values.
                     .padding(.vertical, padV)
                     .padding(.horizontal, padH)
                     // Patch 303.1: equal segments when the
                     // track fills the width; nil keeps the
                     // content-sized segment everywhere else.
+                    // Patch 563: the segment answers on the
+                    // full 44pt hit height; the pill below
+                    // keeps its 36/32pt visual height.
                     .frame(
                         maxWidth: fillsWidth ? .infinity : nil,
-                        minHeight: segmentMinHeight
+                        minHeight: PlatonLayout.hitTarget
                     )
                     .background {
                         if isActive {
                             Capsule().fill(PlatonColor.linkSoft2)
+                                .padding(.vertical, (PlatonLayout.hitTarget - segmentMinHeight) / 2)
                                 .matchedGeometryEffect(id: "segmentPill", in: segmentNamespace)
                         }
                     }
                     .foregroundStyle(isActive ? PlatonColor.accent : PlatonColor.muted)
-                    .clipShape(Capsule())
+                    .contentShape(Rectangle())
                 }
                 .buttonStyle(PlatonPressOpacityStyle())
                 .frame(maxWidth: fillsWidth ? .infinity : nil)
+                .accessibilityAddTraits(isActive ? .isSelected : [])
+                .background {
+                    GeometryReader { proxy in
+                        Color.clear.preference(
+                            key: PlatonSegmentFrameKey<Value>.self,
+                            value: [option: proxy.frame(in: .named("PlatonSegment"))]
+                        )
+                    }
+                }
             }
         }
         .frame(maxWidth: fillsWidth ? .infinity : nil)
-        .padding(4)
+        // Patch 563: horizontal inset only — the segments
+        // themselves carry the 44pt height now, so the
+        // regular track's total height is unchanged (44).
+        .padding(.horizontal, 4)
         .background(PlatonColor.surfaceSecondary)
         .clipShape(Capsule())
+        .coordinateSpace(name: "PlatonSegment")
+        .onPreferenceChange(PlatonSegmentFrameKey<Value>.self) { frames in
+            segmentFrames = frames
+        }
+        // Patch 563: press and slide across the segments,
+        // like Apple's segmented control — the pill follows
+        // the finger segment by segment. Simultaneous with
+        // the buttons, so a plain tap still selects on
+        // touch-up exactly as before; a slide ending on
+        // another segment never fires the first button
+        // (touch-up lands outside it).
+        .simultaneousGesture(
+            DragGesture(minimumDistance: 4, coordinateSpace: .named("PlatonSegment"))
+                .onChanged { value in
+                    if dragIsScroll { return }
+                    let dx = abs(value.translation.width)
+                    let dy = abs(value.translation.height)
+                    if dy > dx, dy > 8 {
+                        dragIsScroll = true
+                        return
+                    }
+                    guard dx > dy,
+                          let option = segmentOption(atX: value.location.x),
+                          option != selection else { return }
+                    withAnimation(PlatonMotion.spring(reduceMotion: reduceMotion)) {
+                        selection = option
+                    }
+                }
+                .onEnded { _ in dragIsScroll = false }
+        )
         // Patch 100 Delta 3 (beauty #9): light selection tap
         // when the active segment changes.
         .sensoryFeedback(.selection, trigger: selection)
+    }
+
+    /// Patch 563: the segment under a track x-position,
+    /// clamped to the nearest segment past either end, so
+    /// sliding off the track's edge keeps the end segment
+    /// selected instead of dropping the drag.
+    private func segmentOption(atX x: CGFloat) -> Value? {
+        let measured = options.compactMap { option in
+            segmentFrames[option].map { (option: option, frame: $0) }
+        }
+        guard !measured.isEmpty else { return nil }
+        if let hit = measured.first(where: { $0.frame.minX <= x && x <= $0.frame.maxX }) {
+            return hit.option
+        }
+        return measured.min(by: {
+            abs($0.frame.midX - x) < abs($1.frame.midX - x)
+        })?.option
+    }
+}
+
+/// Patch 563: segment frames for `PlatonSegmentControl`'s
+/// drag-slide, keyed by option value.
+private struct PlatonSegmentFrameKey<Value: Hashable>: PreferenceKey {
+    static var defaultValue: [Value: CGRect] { [:] }
+    static func reduce(value: inout [Value: CGRect], nextValue: () -> [Value: CGRect]) {
+        value.merge(nextValue()) { _, new in new }
     }
 }
 
@@ -5784,7 +5761,8 @@ extension Button {
 /// data is ALWAYS red, never the blue primary
 /// (`.platonPopStart()` / `.platonPrimary()`). In a dialog
 /// it is this style; in a footer pair `.platonDangerPill()`;
-/// in a menu `PlatonMenuRow(isDanger: true)`; native
+/// in a menu, a native `Menu` item with
+/// `role: .destructive` (Patch 563); native
 /// alerts/confirmation dialogs use `role: .destructive`.
 /// A reversible single-record delete whose snapshot
 /// restores exactly (food/drink rows, saved meal, activity,

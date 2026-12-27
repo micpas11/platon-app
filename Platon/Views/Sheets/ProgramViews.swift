@@ -1224,92 +1224,12 @@ private struct WizChipFlow: Layout {
 // and the kebab/menu card/row/glyph) are deleted — those
 // surfaces now use the shared `PlatonOptionRow`,
 // `PlatonOptionRowStyle`, `.platonPrimary()` /
-// `.platonSecondary()`, `PlatonChip`, and `PlatonMenuCard` /
-// `PlatonMenuRow` / `PlatonKebabGlyph`. Only the anchored-
-// popover plumbing below remains local: its preference keys
-// are keyed per menu surface (program id / weekday / exercise
-// index), so they never mix.
-
-/// Patch 100.10: anchors for the program-card ⋯ popovers,
-/// keyed by the program's persistent id (mirrors the Workout
-/// tab's `DayMenuAnchorKey` pattern, which is private to its
-/// file). One key struct per menu surface: the three surfaces
-/// key their anchors differently (program id / weekday /
-/// exercise index), and the overlay helper below takes an
-/// already-resolved anchor, so the key types never mix.
-private struct PgmProgramMenuAnchorKey: PreferenceKey {
-    static var defaultValue: [PersistentIdentifier: Anchor<CGRect>] = [:]
-    static func reduce(value: inout [PersistentIdentifier: Anchor<CGRect>], nextValue: () -> [PersistentIdentifier: Anchor<CGRect>]) {
-        value.merge(nextValue()) { _, new in new }
-    }
-}
-
-/// Patch 100.10: anchors for the week-editor day-row ⋯
-/// popovers, keyed by Calendar weekday.
-private struct PgmDayMenuAnchorKey: PreferenceKey {
-    static var defaultValue: [Int: Anchor<CGRect>] = [:]
-    static func reduce(value: inout [Int: Anchor<CGRect>], nextValue: () -> [Int: Anchor<CGRect>]) {
-        value.merge(nextValue()) { _, new in new }
-    }
-}
-
-/// Patch 100.10: anchors for the day-editor exercise-row ⋯
-/// popovers, keyed by the exercise's index in the day's list
-/// (mirrors the Workout tab's live-menu index keying). The
-/// menu closes on every action, so an index can never go
-/// stale while a menu is open.
-private struct PgmExerciseMenuAnchorKey: PreferenceKey {
-    static var defaultValue: [Int: Anchor<CGRect>] = [:]
-    static func reduce(value: inout [Int: Anchor<CGRect>], nextValue: () -> [Int: Anchor<CGRect>]) {
-        value.merge(nextValue()) { _, new in new }
-    }
-}
-
-/// Patch 100.10: the anchored-popover overlay itself, mirroring
-/// the Workout tab's `dayMenuOverlay`: a full-size clear
-/// tap-catcher that dismisses, and the card trailing-aligned
-/// 16pt from the edge, opening below the anchor — or above it
-/// when the anchor sits in the lower half of the container.
-/// The caller resolves the anchor from its own preference key
-/// and supplies the already-built card as `content`.
-private struct PgmAnchoredMenu<Content: View>: View {
-    var anchor: Anchor<CGRect>?
-    var onDismiss: () -> Void
-    @ViewBuilder var content: () -> Content
-
-    var body: some View {
-        GeometryReader { proxy in
-            let rect = anchor.map { proxy[$0] }
-            let lowRow = (rect?.minY ?? 0) > proxy.size.height * 0.5
-            ZStack(alignment: .topLeading) {
-                Color.clear
-                    .contentShape(Rectangle())
-                    .onTapGesture {
-                        withAnimation(PlatonMotion.spring) { onDismiss() }
-                    }
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                VStack(spacing: 0) {
-                    if lowRow {
-                        Spacer()
-                    } else {
-                        Spacer().frame(height: max(rect?.minY ?? 120, 12))
-                    }
-                    HStack(spacing: 0) {
-                        Spacer()
-                        content()
-                    }
-                    .padding(.trailing, PlatonLayout.margin)
-                    if lowRow {
-                        Spacer().frame(height: max(proxy.size.height - (rect?.maxY ?? proxy.size.height), 8))
-                    } else {
-                        Spacer()
-                    }
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-            }
-        }
-    }
-}
+// `.platonSecondary()`, `PlatonChip`, and
+// `PlatonKebabGlyph`. Patch 563 (Apple-feel #8): the kebab
+// menus themselves are native SwiftUI `Menu`s on their
+// triggers (descriptions as item subtitles), so the
+// anchored-popover plumbing that used to position the
+// custom cards is deleted.
 
 /// Patch 546: the one superset link rule for draft
 /// exercise lists (+New builder, accessory editor) —
@@ -1342,35 +1262,17 @@ enum SupersetDraftLink {
     }
 }
 
-/// Patch 546: the draft-row ⋮ button (+New builder,
-/// accessory editor) — Edit day's kebab, reporting its
-/// bounds under the same anchor key so the shared
-/// `PgmAnchoredMenu` popover positions it identically.
-private struct DraftSupersetKebabButton: View {
-    var index: Int
-    var onTap: () -> Void
-
-    var body: some View {
-        Button {
-            withAnimation(PlatonMotion.spring) { onTap() }
-        } label: {
-            PlatonKebabGlyph()
-        }
-        .buttonStyle(PlatonPressOpacityStyle())
-        .anchorPreference(key: PgmExerciseMenuAnchorKey.self, value: .bounds) { [index: $0] }
-        .accessibilityLabel("Exercise options")
-    }
-}
-
-/// Patch 546: the draft-row ⋮ menu — Edit day's
-/// superset row (bolt, same titles) plus Delete, and
+/// Patch 546/563: the draft-row ⋮ menu (+New builder,
+/// accessory editor) as a native `Menu` on Edit day's
+/// kebab — Edit day's superset row (bolt, same titles,
+/// description as the item subtitle) plus Delete, and
 /// nothing else. The create description names the next
-/// exercise, as approved in mockup A. The last row
-/// shows no create row (nothing to group with); a
-/// grouped last row still shows Remove. Delete keeps
-/// today's instant draft behaviour (no confirmation —
-/// nothing is saved yet on either surface).
-private struct DraftSupersetMenuCard: View {
+/// exercise, as approved in mockup A. The last row shows
+/// no create row (nothing to group with); a grouped last
+/// row still shows Remove. Delete keeps today's instant
+/// draft behaviour (no confirmation — nothing is saved
+/// yet on either surface).
+private struct DraftSupersetMenuButton: View {
     var linked: Bool
     var nextName: String?
     var deleteDescription: String
@@ -1378,27 +1280,31 @@ private struct DraftSupersetMenuCard: View {
     var onDelete: () -> Void
 
     var body: some View {
-        PlatonMenuCard {
+        Menu {
             if linked || nextName != nil {
-                PlatonMenuRow(
-                    title: linked ? "Remove from superset" : "Create superset with next",
-                    description: linked
-                        ? "Ungroup this exercise from its superset."
-                        : "Group with \(nextName ?? "the next exercise") \u{2014} one card, one rest.",
-                    systemImage: "bolt"
-                ) {
+                Button {
                     onToggle()
+                } label: {
+                    Label(
+                        linked ? "Remove from superset" : "Create superset with next",
+                        systemImage: "bolt"
+                    )
+                    Text(linked
+                        ? "Ungroup this exercise from its superset."
+                        : "Group with \(nextName ?? "the next exercise") — one card, one rest.")
                 }
             }
-            PlatonMenuRow(
-                title: "Delete",
-                description: deleteDescription,
-                systemImage: "trash",
-                isDanger: true
-            ) {
+            Button(role: .destructive) {
                 onDelete()
+            } label: {
+                Label("Delete", systemImage: "trash")
+                Text(deleteDescription)
             }
+        } label: {
+            PlatonKebabGlyph()
         }
+        .buttonStyle(PlatonPressOpacityStyle())
+        .accessibilityLabel("Exercise options")
     }
 }
 
@@ -1426,9 +1332,6 @@ struct ProgramsView: View {
     @State private var viewingProgram: TrainingProgram?
     @State private var programToDelete: TrainingProgram?
     @State private var showDeleteConfirm = false
-    /// Patch 100.10: the program whose ⋯ anchored popover is
-    /// open (Edit/Delete), keyed by persistent id.
-    @State private var menuProgramID: PersistentIdentifier?
 
     /// Patch 206 (F147): typed destination binding, hoisted
     /// out of `body` (Release type-check load).
@@ -1479,20 +1382,6 @@ struct ProgramsView: View {
                         .padding(.top, 15)
                         .padding(.bottom, 2)
                         .background(PlatonColor.sheetBg)
-                }
-                // Patch 100.10: the program-card ⋯ anchored
-                // popover (Edit/Delete), positioned from the
-                // tapped kebab's anchor. Tap-outside dismisses.
-                .overlayPreferenceValue(PgmProgramMenuAnchorKey.self) { anchors in
-                    if let id = menuProgramID,
-                       let anchor = anchors[id],
-                       let program = programs.first(where: { $0.persistentModelID == id }) {
-                        PgmAnchoredMenu(anchor: anchor, onDismiss: {
-                            withAnimation(PlatonMotion.spring) { menuProgramID = nil }
-                        }) {
-                            programMenuCard(program)
-                        }
-                    }
                 }
                 // Patch 24 single-stack rule: sub-screens PUSH onto
                 // this NavigationStack (no nested sheets). The
@@ -1633,35 +1522,28 @@ struct ProgramsView: View {
         }
     }
 
-    /// Patch 100.10: the card's ⋯ button — reports its bounds
-    /// as the popover anchor and opens the menu for this
-    /// program. Tapping the kebab while its menu is open hits
-    /// the overlay's tap-catcher and closes it.
+    /// Patch 563 (Apple-feel #8): the program-card ⋯ menu
+    /// as a native `Menu` on the kebab — Edit and Delete
+    /// only (Activate stays on the card). Delete keeps the
+    /// existing confirm dialog; Edit opens the week editor.
     private func programKebabButton(_ program: TrainingProgram) -> some View {
-        Button {
-            withAnimation(PlatonMotion.spring) { menuProgramID = program.persistentModelID }
+        Menu {
+            Button {
+                viewingProgram = program
+            } label: {
+                Label("Edit", systemImage: "pencil")
+            }
+            Button(role: .destructive) {
+                programToDelete = program
+                showDeleteConfirm = true
+            } label: {
+                Label("Delete", systemImage: "trash")
+            }
         } label: {
             PlatonKebabGlyph()
         }
         .buttonStyle(PlatonPressOpacityStyle())
-        .anchorPreference(key: PgmProgramMenuAnchorKey.self, value: .bounds) { [program.persistentModelID: $0] }
-    }
-
-    /// Patch 100.10: the program-card ⋯ menu — Edit and Delete
-    /// only (Activate stays on the card). Delete keeps the
-    /// existing confirm dialog; Edit opens the week editor.
-    private func programMenuCard(_ program: TrainingProgram) -> some View {
-        PlatonMenuCard {
-            PlatonMenuRow(title: "Edit", systemImage: "pencil") {
-                withAnimation(PlatonMotion.spring) { menuProgramID = nil }
-                viewingProgram = program
-            }
-            PlatonMenuRow(title: "Delete", systemImage: "trash", isDanger: true) {
-                withAnimation(PlatonMotion.spring) { menuProgramID = nil }
-                programToDelete = program
-                showDeleteConfirm = true
-            }
-        }
+        .accessibilityLabel("Program options")
     }
 
     private func activate(_ program: TrainingProgram) {
@@ -1704,9 +1586,6 @@ struct ProgramWeekEditorView: View {
     @State private var name: String = ""
     @State private var nameLoaded = false
     @State private var editingWeekday: Int?
-    /// Patch 100.10: the weekday whose day-row ⋯ anchored
-    /// popover is open.
-    @State private var menuWeekday: Int?
     /// Patch 100.10: the weekday the template workout picker
     /// is open for (Swap or Add); `pickerTitle` carries which
     /// one, since the picker itself behaves the same either
@@ -1836,59 +1715,44 @@ struct ProgramWeekEditorView: View {
         .frame(width: PlatonLayout.tileLarge, height: PlatonLayout.tileLarge)
     }
 
-    /// Patch 100.10: the day card's ⋯ button — reports its
-    /// bounds as the popover anchor and opens the menu for
-    /// this weekday.
+    /// Patch 563 (Apple-feel #8): the day-row ⋯ menu as a
+    /// native `Menu` on the kebab — Swap + Delete on a
+    /// training day, Add only on a rest day (the reference
+    /// shows kebabs on rest rows but never the open menu;
+    /// the link and the kebab do the same thing).
+    /// Descriptions survive as item subtitles.
     private func dayKebabButton(_ day: ProgramDay) -> some View {
-        Button {
-            withAnimation(PlatonMotion.spring) { menuWeekday = day.weekday }
+        Menu {
+            if day.isRest {
+                Button {
+                    pickerTitle = "Add workout"
+                    pickerWeekday = day.weekday
+                } label: {
+                    Label("Add workout", systemImage: "plus")
+                    Text("Copy a workout from this or another program, or create a new one.")
+                }
+            } else {
+                Button {
+                    pickerTitle = "Swap workout"
+                    pickerWeekday = day.weekday
+                } label: {
+                    Label("Swap workout", systemImage: "arrow.left.arrow.right")
+                    Text("Replace this workout with one from this or another program.")
+                }
+                Button(role: .destructive) {
+                    // Patch 295: confirm first — this
+                    // clears the repeating day for good.
+                    pendingDeleteWeekday = day.weekday
+                } label: {
+                    Label("Delete workout", systemImage: "trash")
+                    Text("Remove this workout and make it a rest day.")
+                }
+            }
         } label: {
             PlatonKebabGlyph()
         }
         .buttonStyle(PlatonPressOpacityStyle())
-        .anchorPreference(key: PgmDayMenuAnchorKey.self, value: .bounds) { [day.weekday: $0] }
-    }
-
-    /// Patch 100.10: the day-row ⋯ menu — Swap + Delete on a
-    /// training day (the reference's open menu, in Platón's
-    /// wording and styling), Add only on a rest day (the
-    /// reference shows kebabs on rest rows but never the open
-    /// menu; the link and the kebab do the same thing).
-    private func dayMenuCard(_ day: ProgramDay) -> some View {
-        PlatonMenuCard {
-            if day.isRest {
-                PlatonMenuRow(
-                    title: "Add workout",
-                    description: "Copy a workout from this or another program, or create a new one.",
-                    systemImage: "plus"
-                ) {
-                    withAnimation(PlatonMotion.spring) { menuWeekday = nil }
-                    pickerTitle = "Add workout"
-                    pickerWeekday = day.weekday
-                }
-            } else {
-                PlatonMenuRow(
-                    title: "Swap workout",
-                    description: "Replace this workout with one from this or another program.",
-                    systemImage: "arrow.left.arrow.right"
-                ) {
-                    withAnimation(PlatonMotion.spring) { menuWeekday = nil }
-                    pickerTitle = "Swap workout"
-                    pickerWeekday = day.weekday
-                }
-                PlatonMenuRow(
-                    title: "Delete workout",
-                    description: "Remove this workout and make it a rest day.",
-                    systemImage: "trash",
-                    isDanger: true
-                ) {
-                    withAnimation(PlatonMotion.spring) { menuWeekday = nil }
-                    // Patch 295: confirm first — this
-                    // clears the repeating day for good.
-                    pendingDeleteWeekday = day.weekday
-                }
-            }
-        }
+        .accessibilityLabel("Day options")
     }
 
     /// Patch 100.10: the day kebab's Delete Workout — clears
@@ -2074,19 +1938,6 @@ struct ProgramWeekEditorView: View {
                                 .overlay(RoundedRectangle(cornerRadius: PlatonLayout.radiusM, style: .continuous).stroke(PlatonColor.line, lineWidth: 1))
                                 .padding(.top, 11)
                         }
-                    }
-                }
-            }
-            // Patch 100.10: the day-row ⋯ anchored popover,
-            // positioned from the tapped kebab's anchor.
-            .overlayPreferenceValue(PgmDayMenuAnchorKey.self) { anchors in
-                if let weekday = menuWeekday,
-                   let anchor = anchors[weekday],
-                   let day = mondayFirstDays.first(where: { $0.weekday == weekday }) {
-                    PgmAnchoredMenu(anchor: anchor, onDismiss: {
-                        withAnimation(PlatonMotion.spring) { menuWeekday = nil }
-                    }) {
-                        dayMenuCard(day)
                     }
                 }
             }
@@ -2585,9 +2436,6 @@ struct ProgramDayEditorView: View {
     @State private var showPicker = false
     @State private var showWarmup = false
     @State private var loaded = false
-    /// Patch 100.10: the exercise whose ⋯ anchored popover is
-    /// open (Reorder/Swap/Delete), by index in `exercises`.
-    @State private var menuExerciseIndex: Int?
     /// Patch 553: simple hold-and-drag — hold a row
     /// header, drag the same card (superset = one unit),
     /// let go and it commits every week. No mode/Done/
@@ -2714,7 +2562,6 @@ struct ProgramDayEditorView: View {
                                 reorderDragging = dragging
                                 if dragging {
                                     ExerciseReorderTip().invalidate(reason: .actionPerformed)
-                                    menuExerciseIndex = nil
                                 }
                             },
                             onCommit: { from, to, _ in
@@ -2761,21 +2608,6 @@ struct ProgramDayEditorView: View {
                     workoutName = day.workoutName
                     isRest = day.isRest
                     exercises = day.exercises
-                }
-            }
-            // Patch 100.10: the exercise-row ⋯ anchored
-            // popover, positioned from the tapped kebab's
-            // anchor. The index is re-checked on every render,
-            // so a menu can never address a removed row.
-            .overlayPreferenceValue(PgmExerciseMenuAnchorKey.self) { anchors in
-                if let index = menuExerciseIndex,
-                   let anchor = anchors[index],
-                   exercises.indices.contains(index) {
-                    PgmAnchoredMenu(anchor: anchor, onDismiss: {
-                        withAnimation(PlatonMotion.spring) { menuExerciseIndex = nil }
-                    }) {
-                        exerciseMenuCard(index: index)
-                    }
                 }
             }
             // Patch 295: Delete exercise confirmation.
@@ -3074,34 +2906,20 @@ struct ProgramDayEditorView: View {
         }
     }
 
-    /// Patch 100.10: the exercise row's ⋯ button — reports
-    /// its bounds as the popover anchor and opens the menu
-    /// for this row's index.
+    /// Patch 563 (Apple-feel #8): the exercise-row ⋯ menu
+    /// as a native `Menu` on the kebab — Swap (picker in
+    /// swap mode), superset, Delete (removes the row, the
+    /// old × behavior), descriptions as item subtitles.
+    /// Sets/rep-range editing stays inline on the row and
+    /// is not duplicated here.
     private func exerciseKebabButton(index: Int) -> some View {
-        Button {
-            withAnimation(PlatonMotion.spring) { menuExerciseIndex = index }
-        } label: {
-            PlatonKebabGlyph()
-        }
-        .buttonStyle(PlatonPressOpacityStyle())
-        .anchorPreference(key: PgmExerciseMenuAnchorKey.self, value: .bounds) { [index: $0] }
-    }
-
-    /// Patch 100.10/553: the exercise-row ⋯ menu — Swap
-    /// (picker in swap mode), superset, Delete
-    /// (removes the row, the old × behavior). Sets/rep-range
-    /// editing stays inline on the row and is not duplicated
-    /// here.
-    private func exerciseMenuCard(index: Int) -> some View {
-        PlatonMenuCard {
-            PlatonMenuRow(
-                title: "Swap",
-                description: "Replace this exercise with another from the library.",
-                systemImage: "arrow.left.arrow.right"
-            ) {
-                withAnimation(PlatonMotion.spring) { menuExerciseIndex = nil }
+        Menu {
+            Button {
                 swapExerciseIndex = index
                 showSwapPicker = true
+            } label: {
+                Label("Swap", systemImage: "arrow.left.arrow.right")
+                Text("Replace this exercise with another from the library.")
             }
             // Patch 295: supersets can be created/removed
             // here (was preview/live only). Adjacent link
@@ -3114,14 +2932,7 @@ struct ProgramDayEditorView: View {
                 let linkedBack = index > 0 && exercises[index - 1].isSupersetWithNext
                 let linked = linkedForward || linkedBack
                 if linked || index + 1 < exercises.count {
-                    PlatonMenuRow(
-                        title: linked ? "Remove from superset" : "Create superset with next",
-                        description: linked
-                            ? "Ungroup this exercise from its superset."
-                            : "Group this exercise with the next one — one card, one rest timer.",
-                        systemImage: "bolt"
-                    ) {
-                        withAnimation(PlatonMotion.spring) { menuExerciseIndex = nil }
+                    Button {
                         // Patch 546: using the superset menu
                         // anywhere retires its first-use tip.
                         SupersetCreationTip().invalidate(reason: .actionPerformed)
@@ -3133,20 +2944,29 @@ struct ProgramDayEditorView: View {
                             exercises[index].isSupersetWithNext = true
                         }
                         if !persist() { exercises = before }
+                    } label: {
+                        Label(
+                            linked ? "Remove from superset" : "Create superset with next",
+                            systemImage: "bolt"
+                        )
+                        Text(linked
+                            ? "Ungroup this exercise from its superset."
+                            : "Group this exercise with the next one — one card, one rest timer.")
                     }
                 }
             }
-            PlatonMenuRow(
-                title: "Delete",
-                description: "Remove this exercise from the workout.",
-                systemImage: "trash",
-                isDanger: true
-            ) {
-                withAnimation(PlatonMotion.spring) { menuExerciseIndex = nil }
+            Button(role: .destructive) {
                 // Patch 295: confirm first.
                 pendingDeleteExerciseIndex = index
+            } label: {
+                Label("Delete", systemImage: "trash")
+                Text("Remove this exercise from the workout.")
             }
+        } label: {
+            PlatonKebabGlyph()
         }
+        .buttonStyle(PlatonPressOpacityStyle())
+        .accessibilityLabel("Exercise options")
     }
 
     // MARK: - Patch 553 exercise hold-and-drag
@@ -3214,11 +3034,9 @@ struct ProgramDayEditorView: View {
     /// (the program object itself is rolled back by
     /// `platonSave`, and `platonSaveChecked` has already
     /// said so plainly), so the editor never shows an order
-    /// that did not save. The index-addressed menu closes
-    /// so it cannot point at the wrong row afterwards.
+    /// that did not save.
     private func applyEditorReorder(_ result: (order: [Int], linked: [Bool])?, animated: Bool = true) -> Bool {
         guard let result, result.order.count == exercises.count else { return false }
-        menuExerciseIndex = nil
         let before = exercises
         // Patch 553: hold-drag release already settled the
         // card; animating the commit too double-draws it.
@@ -4156,9 +3974,6 @@ struct AddWorkoutBuilderView: View {
     @State private var exercises: [ProgramExercise] = []
     @State private var showPicker = false
     @State private var showWarmup = false
-    /// Patch 546: the exercise row whose ⋮ superset
-    /// menu is open (mockup A — Edit day's menu).
-    @State private var menuExerciseIndex: Int?
     /// Patch 295: Save/Start staged while the overwrite
     /// confirmation is up (the date already has a day-only
     /// workout this draft would replace).
@@ -4314,7 +4129,6 @@ struct AddWorkoutBuilderView: View {
                         accessibilityName: { $0.name },
                         onDraggingChanged: { dragging in
                             reorderDragging = dragging
-                            if dragging { menuExerciseIndex = nil }
                         },
                         onCommit: { from, to, _ in
                             guard let result = programUnitMove(
@@ -4327,7 +4141,6 @@ struct AddWorkoutBuilderView: View {
                                     result.linked[result.order.firstIndex(of: index) ?? 0]
                                 return exercise
                             }
-                            menuExerciseIndex = nil
                             return true
                         },
                         gestureOnWholeRow: false
@@ -4427,39 +4240,24 @@ struct AddWorkoutBuilderView: View {
                 }
             }
         }
-        // Patch 546: the exercise-row ⋮ anchored popover,
-        // Edit day's mechanism. The index is re-checked on
-        // every render, so a menu can never address a
-        // removed row.
         .scrollDisabled(reorderDragging)
-        .overlayPreferenceValue(PgmExerciseMenuAnchorKey.self) { anchors in
-            if let index = menuExerciseIndex,
-               let anchor = anchors[index],
-               exercises.indices.contains(index) {
-                PgmAnchoredMenu(anchor: anchor, onDismiss: {
-                    withAnimation(PlatonMotion.spring) { menuExerciseIndex = nil }
-                }) {
-                    builderMenuCard(index: index)
-                }
-            }
-        }
     }
 
-    /// Patch 546: the builder row menu — Create/Remove
-    /// superset with next + Delete (mockup A). Draft-only:
-    /// nothing persists until Save/Start, as before.
-    private func builderMenuCard(index: Int) -> some View {
+    /// Patch 546/563: the builder row menu — Create/Remove
+    /// superset with next + Delete (mockup A) as a native
+    /// Menu on the kebab. Draft-only: nothing persists
+    /// until Save/Start, as before.
+    private func builderMenuButton(index: Int) -> some View {
         let links = exercises.map(\.isSupersetWithNext)
         let nextName = index + 1 < exercises.count
             ? ExerciseLibrary.entry(forId: exercises[index + 1].exerciseId)?.name
                 ?? exercises[index + 1].exerciseId
             : nil
-        return DraftSupersetMenuCard(
+        return DraftSupersetMenuButton(
             linked: SupersetDraftLink.isLinked(links, at: index),
             nextName: nextName,
             deleteDescription: "Remove this exercise from the workout.",
             onToggle: {
-                withAnimation(PlatonMotion.spring) { menuExerciseIndex = nil }
                 SupersetCreationTip().invalidate(reason: .actionPerformed)
                 guard exercises.indices.contains(index) else { return }
                 let toggled = SupersetDraftLink.toggling(
@@ -4469,7 +4267,6 @@ struct AddWorkoutBuilderView: View {
                 }
             },
             onDelete: {
-                withAnimation(PlatonMotion.spring) { menuExerciseIndex = nil }
                 guard exercises.indices.contains(index) else { return }
                 // Patch 505: deleting a group's last
                 // member clears the link into it, or
@@ -4537,9 +4334,7 @@ struct AddWorkoutBuilderView: View {
                 // Patch 546: the ⋮ menu replaces the ×
                 // delete circle (mockup A, Edit day's
                 // language) — Delete lives in the menu.
-                DraftSupersetKebabButton(index: index) {
-                    menuExerciseIndex = index
-                }
+                builderMenuButton(index: index)
             }
             // Patch 553: hold the header and drag.
             .modifier(dragHandle ?? HoldDragHandle(gesture: nil))
@@ -4574,12 +4369,10 @@ struct AddWorkoutBuilderView: View {
         }
         // Patch 546: first-use tip teaches the ⋮ menu
         // (app-wide first-use tips, Patch 536). Anchored
-        // to the first row once grouping is possible;
-        // never while a menu is open.
+        // to the first row once grouping is possible.
         .platonTipAnchor(
             SupersetCreationTip(),
-            isActive: index == 0 && exercises.count > 1
-                && menuExerciseIndex == nil,
+            isActive: index == 0 && exercises.count > 1,
             arrowEdge: .top
         ) {
             SupersetCreationTip().invalidate(reason: .actionPerformed)
@@ -4604,7 +4397,6 @@ struct AddWorkoutBuilderView: View {
             exercise.isSupersetWithNext = result.linked[position]
             return exercise
         }
-        menuExerciseIndex = nil
         return true
     }
 
@@ -5735,9 +5527,6 @@ struct AccessoryRoutineEditorView: View {
     @State private var showSetsError = false
     @State private var showRepsError = false
     @State private var loaded = false
-    /// Patch 546: the exercise row whose ⋮ superset
-    /// menu is open (mockup A — Edit day's menu).
-    @State private var menuExerciseIndex: Int?
     /// Patch 553: hold-and-drag lifted (scroll freeze).
     @State private var reorderDragging = false
 
@@ -5769,7 +5558,6 @@ struct AccessoryRoutineEditorView: View {
                         onDraggingChanged: { dragging in
                             reorderDragging = dragging
                             if dragging {
-                                menuExerciseIndex = nil
                                 UIApplication.shared.sendAction(
                                     #selector(UIResponder.resignFirstResponder),
                                     to: nil, from: nil, for: nil)
@@ -5885,22 +5673,7 @@ struct AccessoryRoutineEditorView: View {
             }
             .onChange(of: name) { showError = false }
             .onChange(of: items) { showError = false }
-            // Patch 546: the exercise-row ⋮ anchored
-            // popover, Edit day's mechanism. The index
-            // is re-checked on every render, so a menu
-            // can never address a removed row.
             .scrollDisabled(reorderDragging)
-            .overlayPreferenceValue(PgmExerciseMenuAnchorKey.self) { anchors in
-                if let index = menuExerciseIndex,
-                   let anchor = anchors[index],
-                   items.indices.contains(index) {
-                    PgmAnchoredMenu(anchor: anchor, onDismiss: {
-                        withAnimation(PlatonMotion.spring) { menuExerciseIndex = nil }
-                    }) {
-                        accessoryMenuCard(index: index)
-                    }
-                }
-            }
         }
     }
 
@@ -5943,7 +5716,6 @@ struct AccessoryRoutineEditorView: View {
             item.isSupersetWithNext = result.linked[position]
             return item
         }
-        menuExerciseIndex = nil
         return true
     }
 
@@ -5959,21 +5731,21 @@ struct AccessoryRoutineEditorView: View {
             fromUnit: unit, toUnit: unit + direction)
     }
 
-    /// Patch 546: the accessory row menu — Create/Remove
-    /// superset with next + Delete (mockup A). Draft-only:
-    /// nothing persists until Save routine, as before.
-    private func accessoryMenuCard(index: Int) -> some View {
+    /// Patch 546/563: the accessory row menu — Create/Remove
+    /// superset with next + Delete (mockup A) as a native
+    /// Menu on the kebab. Draft-only: nothing persists
+    /// until Save routine, as before.
+    private func accessoryMenuButton(index: Int) -> some View {
         let links = items.map(\.isSupersetWithNext)
         let nextName = index + 1 < items.count
             ? ExerciseLibrary.entry(forId: items[index + 1].exerciseId)?.name
                 ?? items[index + 1].exerciseId
             : nil
-        return DraftSupersetMenuCard(
+        return DraftSupersetMenuButton(
             linked: SupersetDraftLink.isLinked(links, at: index),
             nextName: nextName,
             deleteDescription: "Remove this exercise from the routine.",
             onToggle: {
-                withAnimation(PlatonMotion.spring) { menuExerciseIndex = nil }
                 SupersetCreationTip().invalidate(reason: .actionPerformed)
                 guard items.indices.contains(index) else { return }
                 let toggled = SupersetDraftLink.toggling(
@@ -5983,7 +5755,6 @@ struct AccessoryRoutineEditorView: View {
                 }
             },
             onDelete: {
-                withAnimation(PlatonMotion.spring) { menuExerciseIndex = nil }
                 guard items.indices.contains(index) else { return }
                 // Patch 505: deleting a group's last
                 // member clears the link into it — the
@@ -6101,9 +5872,7 @@ struct AccessoryRoutineEditorView: View {
             // circle (mockup A, Edit day's language) —
             // Delete lives in the menu.
             if let rowIndex {
-                DraftSupersetKebabButton(index: rowIndex) {
-                    menuExerciseIndex = rowIndex
-                }
+                accessoryMenuButton(index: rowIndex)
             }
             }
             // Patch 144 (F-26): the visible feedback for a
@@ -6141,12 +5910,10 @@ struct AccessoryRoutineEditorView: View {
         }
         // Patch 546: first-use tip teaches the ⋮ menu
         // (app-wide first-use tips, Patch 536). Anchored
-        // to the first row once grouping is possible;
-        // never while a menu is open.
+        // to the first row once grouping is possible.
         .platonTipAnchor(
             SupersetCreationTip(),
-            isActive: rowIndex == 0 && items.count > 1
-                && menuExerciseIndex == nil,
+            isActive: rowIndex == 0 && items.count > 1,
             arrowEdge: .top
         ) {
             SupersetCreationTip().invalidate(reason: .actionPerformed)

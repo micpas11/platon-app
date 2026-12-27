@@ -255,19 +255,11 @@ struct WorkoutView: View {
     @State private var previewDate: Date?
     @State private var showLibrary = false
     @State private var swapDay: WeekDayPlan?
-    /// Day whose per-day ⋯ anchored popover (Patch 100) is
-    /// open. Nil = closed. Separate from `swapDay`: the
-    /// popover only chooses an action; Swap itself still
-    /// pushes. The old `DayMenuSheet` sheet is gone.
-    @State private var menuDayPlan: WeekDayPlan?
     /// Patch 264: day held while the Delete Workout
     /// confirmation is up (nil = no confirmation). Delete used
     /// to fire on the menu tap itself, one mis-tap from wiping
     /// the day's session, template, and snapshot.
     @State private var pendingDeletePlan: WeekDayPlan?
-    /// Whether the "This Week's Schedule" header ⋯ popover
-    /// (Patch 100, five actions) is open.
-    @State private var showHeaderMenu = false
     /// Date the Add Workout menu sheet (Patch 100) is open
     /// for: the menu/builder reads this date and never picks
     /// one silently. Set by the rest-day "Add workout"
@@ -490,15 +482,15 @@ struct WorkoutView: View {
                     // header, so whichever card is first
                     // starts at the same Y as the other tabs.
                     PlatonTabHeader(title: "This Week's Schedule") {
-                        // Patch 100: no SwiftUI Menu (it never
-                        // presented on-device from pushed pages) —
-                        // the anchored popover (`headerMenuOverlay`)
-                        // carries the five reference rows.
-                        Button {
-                            withAnimation(PlatonMotion.spring) {
-                                menuDayPlan = nil
-                                showHeaderMenu.toggle()
-                            }
+                        // Patch 563 (Apple-feel #8): a native
+                        // Menu on the kebab — system morph and
+                        // drag-through, descriptions as item
+                        // subtitles. (Patch 100 avoided Menu
+                        // because it never presented from
+                        // pushed pages; Patch 556 removed the
+                        // presentation swizzle behind that.)
+                        Menu {
+                            headerMenuItems
                         } label: {
                             // Patch 206 (F224/F235): the shared
                             // kebab glyph at its own 36pt hit
@@ -509,7 +501,6 @@ struct WorkoutView: View {
                             PlatonKebabGlyph()
                         }
                         .buttonStyle(PlatonPressOpacityStyle())
-                        .anchorPreference(key: HeaderMenuAnchorKey.self, value: .bounds) { [0: $0] }
                         .accessibilityLabel("Schedule options")
                     }
 
@@ -588,9 +579,8 @@ struct WorkoutView: View {
             // the flow's one sheet each until that file gains the
             // `isPushed` dual mode the wizard/day editor already
             // have; see the Patch 28 report.
-            // Patch 100: the day ⋯ menu is the anchored
-            // popover (`dayMenuOverlay`), not a sheet — the
-            // `DayMenuSheet` sheet is deleted below.
+            // Patch 563: the day ⋯ menu is a native Menu on
+            // the kebab (`dayMenu(plan:)`), not a sheet.
             // Patch 253: no fatigue check-in sheet here — the
             // daily check-in lives on the Dashboard checklist;
             // this tab only renders today's suggestion (if
@@ -1039,11 +1029,6 @@ struct WorkoutView: View {
             // a stale one.
             .onChange(of: isPushed) { _, pushed in tabBarHidden.wrappedValue = pushed }
             .onAppear { tabBarHidden.wrappedValue = isPushed }
-            // Patch 100: the anchored kebab popovers consume
-            // their anchor preferences here (same pattern as
-            // the 99.9 preview kebab).
-            .overlayPreferenceValue(DayMenuAnchorKey.self) { anchors in dayMenuOverlay(anchors: anchors) }
-            .overlayPreferenceValue(HeaderMenuAnchorKey.self) { anchors in headerMenuOverlay(anchors: anchors) }
             // Patch 529/553: recorded-day swap confirmation
             // for a hold-drag trade (no mode, no Done).
             .overlay { scheduleReorderOverlay }
@@ -1316,8 +1301,6 @@ struct WorkoutView: View {
                     scheduleReorderDragging = dragging
                     if dragging {
                         scheduleReorderTip.invalidate(reason: .actionPerformed)
-                        menuDayPlan = nil
-                        showHeaderMenu = false
                     }
                 },
                 onCommit: { from, to, _ in
@@ -3445,18 +3428,9 @@ struct WorkoutView: View {
                                     .frame(width: PlatonLayout.iconButtonSize, height: PlatonLayout.iconButtonSize)
                             }
                             .buttonStyle(PlatonPressOpacityStyle())
-                            Button {
-                                withAnimation(PlatonMotion.spring) {
-                                    showHeaderMenu = false
-                                    menuDayPlan = plan
-                                }
-                            } label: {
-                                PlatonKebabGlyph()
-                                    .frame(width: 44, height: 44)
-                            }
-                            .anchorPreference(key: DayMenuAnchorKey.self, value: .bounds) { [plan.id: $0] }
-                            .buttonStyle(PlatonPressOpacityStyle())
-                            .accessibilityLabel("Options for \(expandedName)")
+                            // Patch 563: native Menu on the kebab.
+                            dayMenu(plan: plan)
+                                .accessibilityLabel("Options for \(expandedName)")
                         }
     }
 
@@ -3564,18 +3538,9 @@ struct WorkoutView: View {
                                 .contentShape(Rectangle())
                             }
                             .buttonStyle(PlatonPressOpacityStyle())
-                            Button {
-                                withAnimation(PlatonMotion.spring) {
-                                    showHeaderMenu = false
-                                    menuDayPlan = plan
-                                }
-                            } label: {
-                                PlatonKebabGlyph()
-                                    .frame(width: 44, height: 44)
-                            }
-                            .anchorPreference(key: DayMenuAnchorKey.self, value: .bounds) { [plan.id: $0] }
-                            .buttonStyle(PlatonPressOpacityStyle())
-                            .accessibilityLabel("Options for \(expandedName)")
+                            // Patch 563: native Menu on the kebab.
+                            dayMenu(plan: plan)
+                                .accessibilityLabel("Options for \(expandedName)")
                         }
     }
 
@@ -3758,158 +3723,82 @@ struct WorkoutView: View {
                     }
     }
 
-    // MARK: - Patch 100 kebab popovers
+    // MARK: - Patch 563 native kebab menus
 
-    /// Patch 100: the day-row ⋯ menu as the 99.9 preview-style
-    /// anchored popover — a compact card anchored to the
-    /// tapped row, no backdrop dim, no name header. Tap-outside
-    /// dismisses. With no reported anchor it falls back to
-    /// the top-trailing corner, as the preview overlay does.
-    @ViewBuilder
-    private func dayMenuOverlay(anchors: [UUID: Anchor<CGRect>]) -> some View {
-        if let plan = menuDayPlan {
-            GeometryReader { proxy in
-                let rect = anchors[plan.id].map { proxy[$0] }
-                let lowRow = (rect?.minY ?? 0) > proxy.size.height * 0.5
-                ZStack(alignment: .topLeading) {
-                    Color.clear
-                        .contentShape(Rectangle())
-                        .onTapGesture {
-                            withAnimation(PlatonMotion.spring) { menuDayPlan = nil }
-                        }
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    VStack(spacing: 0) {
-                        if lowRow {
-                            Spacer()
-                        } else {
-                            Spacer().frame(height: max(rect?.minY ?? 120, 12))
-                        }
-                        HStack(spacing: 0) {
-                            Spacer()
-                            dayMenuCard(plan: plan)
-                        }
-                        .padding(.trailing, PlatonLayout.margin)
-                        if lowRow {
-                            Spacer().frame(height: max(proxy.size.height - (rect?.maxY ?? proxy.size.height), 8))
-                        } else {
-                            Spacer()
-                        }
-                    }
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                }
-            }
-        }
-    }
-
-    /// Patch 100: the day menu's three reference rows only.
-    /// The four former middle rows moved to the header menu
-    /// (`headerMenuCard`); their destinations are unchanged.
-    /// Delete keeps its danger styling and its hide rule
-    /// (hidden on an untouched rest day).
-    private func dayMenuCard(plan: WeekDayPlan) -> some View {
-        let hasSession = session(for: plan.date) != nil
-        let hasOutsideFull = activities.contains { $0.date.isSameDay(as: plan.date) && $0.kind == .fullWorkout }
-        return PlatonMenuCard {
-            PlatonMenuRow(
-                title: "Swap workout",
-                description: "Replace this workout with one from your programs or saved workouts.",
-                systemImage: "arrow.left.arrow.right"
-            ) {
-                menuDayPlan = nil
+    /// Patch 563 (Apple-feel #8): the day-row ⋯ menu as a
+    /// native `Menu` on the kebab — system anchor morph,
+    /// drag-through selection, tap-outside dismissal. The
+    /// two reference rows keep their descriptions as menu
+    /// item subtitles; Delete keeps its danger role and its
+    /// hide rule (hidden on an untouched rest day), and
+    /// still lands on the same confirmation.
+    private func dayMenu(plan: WeekDayPlan) -> some View {
+        // The hide-rule inputs are read inside the menu
+        // content, so they are only computed when the menu
+        // opens, not on every schedule render.
+        return Menu {
+            let hasSession = session(for: plan.date) != nil
+            let hasOutsideFull = activities.contains { $0.date.isSameDay(as: plan.date) && $0.kind == .fullWorkout }
+            Button {
                 swapDay = plan
+            } label: {
+                Label("Swap workout", systemImage: "arrow.left.arrow.right")
+                Text("Replace this workout with one from your programs or saved workouts.")
             }
             if !(plan.isRest && plan.exercises.isEmpty && !hasSession && !hasOutsideFull) {
-                PlatonMenuRow(
-                    title: "Delete workout",
-                    description: "Remove this workout and make it a rest day.",
-                    systemImage: "trash",
-                    isDanger: true
-                ) {
-                    menuDayPlan = nil
+                Button(role: .destructive) {
                     pendingDeletePlan = plan
+                } label: {
+                    Label("Delete workout", systemImage: "trash")
+                    Text("Remove this workout and make it a rest day.")
                 }
             }
+        } label: {
+            PlatonKebabGlyph()
+                .frame(width: 44, height: 44)
         }
+        .buttonStyle(PlatonPressOpacityStyle())
     }
 
-    /// Patch 100: the "This Week's Schedule" header ⋯ menu as
-    /// the same anchored popover, opening below the header
-    /// kebab. Five reference rows, in reference order; the
-    /// four rows that left the day menu live here now, with
-    /// their destinations unchanged.
+    /// Patch 563: the "This Week's Schedule" header ⋯ menu
+    /// items for the native `Menu` on the header kebab.
+    /// Five reference rows, in reference order, descriptions
+    /// as subtitles; destinations unchanged.
     @ViewBuilder
-    private func headerMenuOverlay(anchors: [Int: Anchor<CGRect>]) -> some View {
-        if showHeaderMenu {
-            GeometryReader { proxy in
-                let rect = anchors[0].map { proxy[$0] }
-                ZStack(alignment: .topLeading) {
-                    Color.clear
-                        .contentShape(Rectangle())
-                        .onTapGesture {
-                            withAnimation(PlatonMotion.spring) { showHeaderMenu = false }
-                        }
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    VStack(spacing: 0) {
-                        Spacer().frame(height: max((rect?.maxY ?? 120) + 8, 12))
-                        HStack(spacing: 0) {
-                            Spacer()
-                            headerMenuCard()
-                        }
-                        .padding(.trailing, PlatonLayout.margin)
-                        Spacer()
-                    }
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                }
-            }
+    private var headerMenuItems: some View {
+        // Patch 555 (user, Dec 27, 2026): Exercise
+        // Library lives in this options menu, not as a
+        // card under the schedule. Same destination
+        // (`showLibrary`), same count line.
+        Button {
+            showLibrary = true
+        } label: {
+            Label("Exercise Library", systemImage: "book")
+            Text("\(ExerciseLibrary.count) exercises · form guides & history")
         }
-    }
-
-    private func headerMenuCard() -> some View {
-        PlatonMenuCard {
-            // Patch 555 (user, Dec 27, 2026): Exercise
-            // Library lives in this options menu, not as a
-            // card under the schedule. Same destination
-            // (`showLibrary`), same count line.
-            PlatonMenuRow(
-                title: "Exercise Library",
-                description: "\(ExerciseLibrary.count) exercises · form guides & history",
-                systemImage: "book"
-            ) {
-                showHeaderMenu = false
-                showLibrary = true
-            }
-            PlatonMenuRow(
-                title: "Progress reviews",
-                description: "See when each workout's next progress review is due.",
-                systemImage: "list.clipboard"
-            ) {
-                showHeaderMenu = false
-                showReviews = true
-            }
-            PlatonMenuRow(
-                title: "How your plan evolves",
-                description: "How progress reviews keep what works and change what has stalled.",
-                systemImage: "chart.line.uptrend.xyaxis"
-            ) {
-                showHeaderMenu = false
-                showEvolves = true
-            }
-            PlatonMenuRow(
-                title: "Accessory workouts",
-                description: "Optional supplementary routines to enhance your training.",
-                systemImage: "plus"
-            ) {
-                showHeaderMenu = false
-                showAccessory = true
-            }
-            PlatonMenuRow(
-                title: "See all programs",
-                description: "View your list of previous programs or create a new one.",
-                systemImage: "list.bullet"
-            ) {
-                showHeaderMenu = false
-                showPrograms = true
-            }
+        Button {
+            showReviews = true
+        } label: {
+            Label("Progress reviews", systemImage: "list.clipboard")
+            Text("See when each workout's next progress review is due.")
+        }
+        Button {
+            showEvolves = true
+        } label: {
+            Label("How your plan evolves", systemImage: "chart.line.uptrend.xyaxis")
+            Text("How progress reviews keep what works and change what has stalled.")
+        }
+        Button {
+            showAccessory = true
+        } label: {
+            Label("Accessory workouts", systemImage: "plus")
+            Text("Optional supplementary routines to enhance your training.")
+        }
+        Button {
+            showPrograms = true
+        } label: {
+            Label("See all programs", systemImage: "list.bullet")
+            Text("View your list of previous programs or create a new one.")
         }
     }
 
@@ -6564,7 +6453,6 @@ struct LiveWorkoutView: View {
     // W-32/W-35/W-36/W-38 overlay targets. Only one overlay is
     // open at a time; opening one clears the others (see
     // closeLiveOverlays, defined with the rest overlays below).
-    @State private var liveMenuIndex: Int?
     @State private var setTypeExerciseIndex: Int?
     @State private var setTypeSetIndex: Int?
     @State private var effortExerciseIndex: Int?
@@ -7461,7 +7349,6 @@ struct LiveWorkoutView: View {
                     focusedSetField = nil
                 }
             }
-            .overlayPreferenceValue(LiveMenuAnchorKey.self) { anchors in liveMenuOverlay(anchors: anchors) }
             .overlay { setTypePopOverlay }
             .overlay { effortPopOverlay }
             .overlay { restPickerOverlay }
@@ -8874,7 +8761,6 @@ struct LiveWorkoutView: View {
         // or dialog. No flow re-focuses after an overlay: every
         // caller is a tap or gesture away from the fields.
         focusedSetField = nil
-        liveMenuIndex = nil
         setTypeExerciseIndex = nil
         setTypeSetIndex = nil
         effortExerciseIndex = nil
@@ -10125,21 +10011,13 @@ struct LiveWorkoutView: View {
                     .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusXS, style: .continuous))
                     .padding(.top, 7)
             }
-            Button {
-                closeLiveOverlays()
-                withAnimation(PlatonMotion.spring) { liveMenuIndex = index }
-            } label: {
-                // Patch 178: bare kebab glyph, no circle chrome
-                // (reference); the 44pt frame keeps the tap
-                // target. Patch 178.2 (H7): the `prominent`
-                // variant only — the shared glyph's default
-                // (muted, schedule surfaces) is untouched.
-                PlatonKebabGlyph(prominent: true)
-                    .frame(width: 44, height: 44)
-            }
-            .anchorPreference(key: LiveMenuAnchorKey.self, value: .bounds) { [index: $0] }
-            .buttonStyle(PlatonPressOpacityStyle())
-            .accessibilityLabel("Exercise options")
+            // Patch 563 (Apple-feel #8): native Menu on the
+            // kebab. The simultaneous tap keeps Patch 175's
+            // rule — opening the menu ends typing and closes
+            // any other live overlay first.
+            liveMenu(index: index)
+                .simultaneousGesture(TapGesture().onEnded { closeLiveOverlays() })
+                .accessibilityLabel("Exercise options")
             // Patch 180: no per-item chevron inside groups —
             // reference group items show a kebab but no
             // chevron; only the group-level chevron controls
@@ -11068,83 +10946,57 @@ struct LiveWorkoutView: View {
 
     // MARK: - Live overlays (W-32/W-35/W-36)
 
-    /// Patch 100 (M16/M16a): the live menu as the
-    /// preview-style anchored popover at the preview
-    /// popover's size (232pt card, no backdrop dim, no
-    /// exercise-name header), anchored to the tapped row's
-    /// kebab via `LiveMenuAnchorKey`. The action set is
-    /// unchanged apart from the "Form guide" rename — Edit
-    /// Sets & Reps is NOT added here (M16 open point: keep
-    /// the live actions). Tap-outside dismisses.
-    @ViewBuilder
-    private func liveMenuOverlay(anchors: [Int: Anchor<CGRect>]) -> some View {
-        if let index = liveMenuIndex, index < exercises.count {
-            GeometryReader { proxy in
-                let rect = anchors[index].map { proxy[$0] }
-                let lowRow = (rect?.minY ?? 0) > proxy.size.height * 0.5
-                ZStack(alignment: .topLeading) {
-                    Color.clear
-                        .contentShape(Rectangle())
-                        .onTapGesture {
-                            withAnimation(PlatonMotion.spring) { liveMenuIndex = nil }
-                        }
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    VStack(spacing: 0) {
-                        if lowRow {
-                            Spacer()
-                        } else {
-                            Spacer().frame(height: max(rect?.minY ?? 120, 12))
-                        }
-                        HStack(spacing: 0) {
-                            Spacer()
-                            liveMenuCard(index: index)
-                        }
-                        .padding(.trailing, PlatonLayout.margin)
-                        if lowRow {
-                            Spacer().frame(height: max(proxy.size.height - (rect?.maxY ?? proxy.size.height), 8))
-                        } else {
-                            Spacer()
-                        }
-                    }
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                }
-            }
-        }
-    }
-
-    private func liveMenuCard(index: Int) -> some View {
-        let exercise = exercises[index]
-        return PlatonMenuCard {
-            PlatonMenuRow(title: "Form guide") {
-                liveMenuIndex = nil
-                if let entry = LiveExerciseLookup.entry(forId: exercise.exerciseId) {
+    /// Patch 563 (Apple-feel #8): the live exercise menu as
+    /// a native `Menu` on the row's kebab — system morph,
+    /// drag-through, tap-outside dismissal. The action set
+    /// is unchanged (Form guide / Add a set / Swap /
+    /// superset / Remove with its confirm); Edit Sets &
+    /// Reps is NOT added here (M16 open point: keep the
+    /// live actions). Rows were title-only, so nothing is
+    /// lost in the move; Remove takes the destructive role.
+    private func liveMenu(index: Int) -> some View {
+        Menu {
+            Button("Form guide") {
+                closeLiveOverlays()
+                guard exercises.indices.contains(index) else { return }
+                if let entry = LiveExerciseLookup.entry(forId: exercises[index].exerciseId) {
                     detailEntry = entry
                 } else {
                     showMissingFormGuide = true
                 }
             }
-            PlatonMenuRow(title: "Add a set") {
-                liveMenuIndex = nil
+            Button("Add a set") {
+                closeLiveOverlays()
+                guard exercises.indices.contains(index) else { return }
                 exercises[index].sets.append(LoggedSet())
             }
-            PlatonMenuRow(title: "Swap exercise") {
-                liveMenuIndex = nil
+            Button("Swap exercise") {
+                closeLiveOverlays()
                 swapExerciseIndex = index
             }
-            PlatonMenuRow(title: isInSupersetGroup(index) ? "Remove from superset" : "Create superset") {
-                liveMenuIndex = nil
+            Button(isInSupersetGroup(index) ? "Remove from superset" : "Create superset") {
+                closeLiveOverlays()
                 if isInSupersetGroup(index) {
                     removeFromSuperset(at: index)
                 } else {
                     supersetSource = SupersetSourceSelection(index: index)
                 }
             }
-            PlatonMenuRow(title: "Remove exercise", isDanger: true) {
-                liveMenuIndex = nil
+            Button("Remove exercise", role: .destructive) {
+                closeLiveOverlays()
                 removeExerciseIndex = index
                 showRemoveExerciseAlert = true
             }
+        } label: {
+            // Patch 178: bare kebab glyph, no circle chrome
+            // (reference); the 44pt frame keeps the tap
+            // target. Patch 178.2 (H7): the `prominent`
+            // variant only — the shared glyph's default
+            // (muted, schedule surfaces) is untouched.
+            PlatonKebabGlyph(prominent: true)
+                .frame(width: 44, height: 44)
         }
+        .buttonStyle(PlatonPressOpacityStyle())
     }
 
     /// Set-type picker (Patch 206, F167): the shared centred
@@ -16756,23 +16608,6 @@ struct ExerciseDetailView: View {
 // are consumed only where the reference pattern is shared
 // (search field, pop dialog) — see the fix log.
 
-/// Patch 100: anchors for the day-row ⋯ popovers, keyed by
-/// the row plan's id (mirrors the 99.9 preview pattern).
-private struct DayMenuAnchorKey: PreferenceKey {
-    static var defaultValue: [UUID: Anchor<CGRect>] = [:]
-    static func reduce(value: inout [UUID: Anchor<CGRect>], nextValue: () -> [UUID: Anchor<CGRect>]) {
-        value.merge(nextValue()) { _, new in new }
-    }
-}
-
-/// Patch 100: anchor for the header ⋯ popover (single key 0).
-private struct HeaderMenuAnchorKey: PreferenceKey {
-    static var defaultValue: [Int: Anchor<CGRect>] = [:]
-    static func reduce(value: inout [Int: Anchor<CGRect>], nextValue: () -> [Int: Anchor<CGRect>]) {
-        value.merge(nextValue()) { _, new in new }
-    }
-}
-
 /// One expanded-day action button (W-08): 26pt SOLID link
 /// circle icon (`.wk-action-ic`, `var(--link)` — not the
 /// link-bg gradient), left-aligned label, 15pt trailing
@@ -16974,15 +16809,6 @@ private struct BadgeFlow: Layout {
 }
 
 private enum LiveFootState { case normal, running }
-
-/// Patch 100: anchors for the live-menu popover, keyed by
-/// exercise index (mirrors the 99.9 preview pattern).
-private struct LiveMenuAnchorKey: PreferenceKey {
-    static var defaultValue: [Int: Anchor<CGRect>] = [:]
-    static func reduce(value: inout [Int: Anchor<CGRect>], nextValue: () -> [Int: Anchor<CGRect>]) {
-        value.merge(nextValue()) { _, new in new }
-    }
-}
 
 /// `.eff-opt` rows (W-36; Patch 177 proportions from the
 /// reference shot): 80pt min-height, r18, 13/15 padding,

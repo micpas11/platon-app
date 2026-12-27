@@ -92,17 +92,10 @@ struct WorkoutPreviewView: View {
     @State private var removePlanIndex: Int?
     /// Patch 99.10: kebab-menu destinations for session
     /// rows, mirroring the plan destinations above.
-    @State private var menuSessionIndex: Int?
     @State private var swapSessionIndex: Int?
     @State private var editSessionIndex: Int?
     @State private var supersetSourceSession: PreviewSupersetSource?
     @State private var removeSessionIndex: Int?
-    /// Patch 99.8: the kebab menu's open row. The 99.6
-    /// SwiftUI `Menu` never presented on-device; 99.8 used
-    /// the live view's bottom-anchored overlay, and 99.9
-    /// replaced it with the reference-style popover
-    /// (see `previewMenuOverlay`).
-    @State private var menuPlanIndex: Int?
     /// Patch 553: simple hold-and-drag — hold a group
     /// card, drag it within its recorded/plan segment,
     /// let go and it commits. No mode, no Done, no page.
@@ -518,8 +511,6 @@ struct WorkoutPreviewView: View {
                     reorderDragging = dragging
                     if dragging {
                         ExerciseReorderTip().invalidate(reason: .actionPerformed)
-                        menuPlanIndex = nil
-                        menuSessionIndex = nil
                     }
                 },
                 onCommit: { from, to, _ in
@@ -615,9 +606,6 @@ struct WorkoutPreviewView: View {
         }
         .background(PlatonField())
         .scrollDisabled(reorderDragging)
-        .overlayPreferenceValue(PreviewMenuAnchorKey.self) { anchors in
-            previewMenuOverlay(anchors: anchors)
-        }
         .toolbar(.hidden, for: .navigationBar)
         .navigationBarBackButtonHidden(true)
         .navigationDestination(isPresented: detailBinding) {
@@ -1145,48 +1133,63 @@ struct WorkoutPreviewView: View {
         .padding(.vertical, PlatonLayout.rowPadV)
         .padding(.horizontal, PlatonLayout.cardPadH)
         .frame(maxWidth: .infinity, minHeight: PlatonLayout.rowCardHeight, alignment: .leading)
-        // Patch 99.9: report the row's bounds for the kebab
-        // popover, keyed by the menu's target index — the
-        // plan index when mapped, else the session index
-        // (Patch 99.10). Nothing when the row has neither.
-        .anchorPreference(key: PreviewMenuAnchorKey.self, value: .bounds) { anchor in
-            // Patch 295: plan and session indices are
-            // different lists — keying both by bare Int let
-            // a session row and a plan row with the same
-            // index collide, anchoring the menu to the
-            // wrong row.
-            if let planIndex = row.planIndex { return ["plan:\(planIndex)": anchor] }
-            if let sessionIndex = row.sessionIndex { return ["session:\(sessionIndex)": anchor] }
-            return [:]
-        }
         .accessibilityActions {
             Button("Move exercise up") { stepReorder(row: row, direction: -1) }
             Button("Move exercise down") { stepReorder(row: row, direction: 1) }
         }
     }
 
-    /// Patch 99.9: the row menu from the reference
-    /// workout-detail sheet — Swap, Remove, Edit Sets & Reps,
-    /// Superset with... — in the reference's order. The
-    /// superset item reads "Remove from superset" while the
-    /// exercise already sits in a group (the live view's
-    /// wording); grouping and ungrouping are exclusive, as
-    /// in the live menu. Remove confirms first, mirroring
-    /// the live view's remove dialog. The kebab is a plain
-    /// Button opening the reference-style popover
-    /// (`previewMenuOverlay`): the 99.6 SwiftUI `Menu` never
-    /// presented on-device, and the 99.8 bottom card looked
-    /// nothing like the reference. Patch 99.10: the plan
-    /// target wins when the row has both; a recorded row
-    /// with no plan match opens the session menu instead.
+    /// Patch 563 (Apple-feel #8): the row menu as a native
+    /// `Menu` on the kebab — system morph, drag-through,
+    /// tap-outside dismissal. (The 99.6 SwiftUI `Menu`
+    /// never presented on-device, which is why 99.9 built
+    /// the anchored popover; Patch 556 removed the
+    /// presentation swizzle behind that.) Same items in
+    /// the same order — Swap, Remove, Edit sets & reps,
+    /// superset — and the Patch 280 scope line ("Edits
+    /// your plan for next time" / "Edits this recorded
+    /// workout") survives as the menu's section header, so
+    /// what the edit touches is still named before a tap.
+    /// Patch 99.10: the plan target wins when the row has
+    /// both; a recorded row with no plan match edits the
+    /// FINISHED workout itself (Swap keeps the recorded
+    /// sets, Remove deletes the recorded row, Edit sets &
+    /// reps resizes the recorded sets, superset groups the
+    /// recorded rows — recorded order never moves).
+    /// Remove still confirms first, as in the live view.
     private func rowMenu(row: PreviewRow) -> some View {
-        Button {
+        Menu {
             if let planIndex = row.planIndex {
-                menuSessionIndex = nil
-                menuPlanIndex = planIndex
+                Section {
+                    Button("Swap") { swapPlanIndex = planIndex }
+                    Button("Remove", role: .destructive) { removePlanIndex = planIndex }
+                    Button("Edit sets & reps") { editPlanIndex = planIndex }
+                    if isPlanInSupersetGroup(planIndex) {
+                        Button("Remove from superset") { onUngroupPlanExercise?(planIndex) }
+                    } else {
+                        Button("Create superset with...") {
+                            supersetSourcePlan = PreviewSupersetSource(index: planIndex)
+                        }
+                    }
+                } header: {
+                    // Patch 280 (W2): scope disclosed in the menu.
+                    Text(hasRecordedExercises ? "Edits your plan for next time" : "Edits this workout's plan")
+                }
             } else if let sessionIndex = row.sessionIndex {
-                menuPlanIndex = nil
-                menuSessionIndex = sessionIndex
+                Section {
+                    Button("Swap") { swapSessionIndex = sessionIndex }
+                    Button("Remove", role: .destructive) { removeSessionIndex = sessionIndex }
+                    Button("Edit sets & reps") { editSessionIndex = sessionIndex }
+                    if isSessionInSupersetGroup(sessionIndex) {
+                        Button("Remove from superset") { onUngroupSessionExercise?(sessionIndex) }
+                    } else {
+                        Button("Create superset with...") {
+                            supersetSourceSession = PreviewSupersetSource(index: sessionIndex)
+                        }
+                    }
+                } header: {
+                    Text("Edits this recorded workout")
+                }
             }
         } label: {
             previewKebab
@@ -1194,145 +1197,7 @@ struct WorkoutPreviewView: View {
                 .contentShape(Rectangle())
         }
         .buttonStyle(PlatonPressOpacityStyle())
-    }
-
-    /// Patch 99.9: the kebab menu as the reference's
-    /// floating popover — a compact card beside the tapped
-    /// row, no backdrop dim, no name header, all four items
-    /// in the text color, exactly as the reference
-    /// screenshot shows (the 99.8 bottom card looked
-    /// nothing like it). The card anchors to the row's
-    /// reported bounds: right edge at the row's right edge,
-    /// top at the row's top for rows in the upper half of
-    /// the page, bottom at the row's bottom for low rows
-    /// (so it never runs off the bottom edge). With no
-    /// reported anchor it falls back to the top-trailing
-    /// corner. A tap anywhere outside the card dismisses
-    /// it; each action clears the menu first, then triggers
-    /// the existing destination state — the live view's
-    /// exact sequencing, including Remove's dialog. Patch
-    /// 99.10: the same overlay carries the session menu
-    /// for a recorded row with no plan match, anchored by
-    /// its session index.
-    @ViewBuilder
-    private func previewMenuOverlay(anchors: [String: Anchor<CGRect>]) -> some View {
-        let anchorIndex = menuPlanIndex.map { "plan:\($0)" } ?? menuSessionIndex.map { "session:\($0)" }
-        let planValid = menuPlanIndex.map { plan.exercises.indices.contains($0) } ?? false
-        let sessionValid = menuSessionIndex.map { session?.exercises.indices.contains($0) ?? false } ?? false
-        if let anchorIndex, planValid || sessionValid {
-            GeometryReader { proxy in
-                let rect = anchors[anchorIndex].map { proxy[$0] }
-                let lowRow = (rect?.minY ?? 0) > proxy.size.height * 0.5
-                ZStack(alignment: .topLeading) {
-                    Color.clear
-                        .contentShape(Rectangle())
-                        .onTapGesture {
-                            menuPlanIndex = nil
-                            menuSessionIndex = nil
-                        }
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    VStack(spacing: 0) {
-                        if lowRow {
-                            Spacer()
-                        } else {
-                            Spacer().frame(height: max(rect?.minY ?? 120, 12))
-                        }
-                        HStack(spacing: 0) {
-                            Spacer()
-                            if let planIndex = menuPlanIndex, plan.exercises.indices.contains(planIndex) {
-                                previewMenuCard(index: planIndex)
-                            } else if let sessionIndex = menuSessionIndex, session?.exercises.indices.contains(sessionIndex) == true {
-                                previewSessionMenuCard(sessionIndex: sessionIndex)
-                            }
-                        }
-                        .padding(.trailing, PlatonLayout.margin)
-                        if lowRow {
-                            Spacer().frame(height: max(proxy.size.height - (rect?.maxY ?? proxy.size.height), 8))
-                        } else {
-                            Spacer()
-                        }
-                    }
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                }
-            }
-        }
-    }
-
-    private func previewMenuCard(index: Int) -> some View {
-        PlatonMenuCard {
-            // Patch 280 (W2): scope disclosed in the menu.
-            Text(hasRecordedExercises ? "Edits your plan for next time" : "Edits this workout's plan")
-                .platonFont(PlatonType.caption, weight: .semibold)
-                .foregroundStyle(PlatonColor.muted)
-                .padding(.horizontal, PlatonLayout.cardPadH)
-                .padding(.vertical, PlatonLayout.gapRow)
-            PlatonMenuRow(title: "Swap") {
-                menuPlanIndex = nil
-                swapPlanIndex = index
-            }
-            PlatonMenuRow(title: "Remove", isDanger: true) {
-                menuPlanIndex = nil
-                removePlanIndex = index
-            }
-            PlatonMenuRow(title: "Edit sets & reps") {
-                menuPlanIndex = nil
-                editPlanIndex = index
-            }
-            if isPlanInSupersetGroup(index) {
-                PlatonMenuRow(title: "Remove from superset") {
-                    menuPlanIndex = nil
-                    onUngroupPlanExercise?(index)
-                }
-            } else {
-                PlatonMenuRow(title: "Create superset with...") {
-                    menuPlanIndex = nil
-                    supersetSourcePlan = PreviewSupersetSource(index: index)
-                }
-            }
-        }
-
-    }
-
-    /// Patch 99.10: the same popover for a recorded
-    /// exercise with no plan match — the actions edit the
-    /// FINISHED workout itself (the recorded row), not the
-    /// plan. Swap keeps the recorded sets, Remove deletes
-    /// the recorded row, Edit Sets & Reps resizes the
-    /// recorded sets and sets every set's reps, and the
-    /// superset item groups/unlinks the recorded rows
-    /// (recorded order never moves).
-    private func previewSessionMenuCard(sessionIndex: Int) -> some View {
-        PlatonMenuCard {
-            Text("Edits this recorded workout")
-                .platonFont(PlatonType.caption, weight: .semibold)
-                .foregroundStyle(PlatonColor.muted)
-                .padding(.horizontal, PlatonLayout.cardPadH)
-                .padding(.vertical, PlatonLayout.gapRow)
-            PlatonMenuRow(title: "Swap") {
-                menuSessionIndex = nil
-                swapSessionIndex = sessionIndex
-            }
-            PlatonMenuRow(title: "Remove", isDanger: true) {
-                menuSessionIndex = nil
-                removeSessionIndex = sessionIndex
-            }
-            PlatonMenuRow(title: "Edit sets & reps") {
-                menuSessionIndex = nil
-                editSessionIndex = sessionIndex
-            }
-            if isSessionInSupersetGroup(sessionIndex) {
-                PlatonMenuRow(title: "Remove from superset") {
-                    menuSessionIndex = nil
-                    onUngroupSessionExercise?(sessionIndex)
-                }
-            } else {
-                PlatonMenuRow(title: "Create superset with...") {
-                    menuSessionIndex = nil
-                    supersetSourceSession = PreviewSupersetSource(index: sessionIndex)
-                }
-            }
-        }
-
+        .accessibilityLabel("Exercise options")
     }
 
     /// `.exs` subline: the sets run semibold in the text
@@ -1463,18 +1328,6 @@ struct WorkoutPreviewView: View {
 }
 
 /// One exercise row on the workout preview. `planIndex` is
-/// Row anchors for the kebab popover (Patch 99.9): each
-/// row reports its bounds keyed by its plan index, so the
-/// popover card can float beside the tapped row the way the
-/// reference menu does. Rows with no plan index report
-/// nothing.
-private struct PreviewMenuAnchorKey: PreferenceKey {
-    static var defaultValue: [String: Anchor<CGRect>] = [:]
-    static func reduce(value: inout [String: Anchor<CGRect>], nextValue: () -> [String: Anchor<CGRect>]) {
-        value.merge(nextValue()) { _, new in new }
-    }
-}
-
 /// the index into the plan's exercises for plan rows and for
 /// recorded-session rows mapped to a plan exercise (Patch
 /// 99.9), and nil for recorded rows with no plan match —
