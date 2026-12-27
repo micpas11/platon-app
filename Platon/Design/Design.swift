@@ -1663,6 +1663,13 @@ struct PlatonButtonStyle: ButtonStyle {
     /// in both variants — only the text color differs. Existing
     /// call sites pass no value and keep plain behavior.
     var isGhost: Bool = false
+    /// Patch 558 (Apple-feel #3): the destructive split.
+    /// `true` keeps the secondary surface capsule exactly
+    /// and inks the label `danger` — Discard/Clear in a
+    /// footer pair reads red like every other destructive
+    /// verb, never accent-blue. Primary ignores it: a
+    /// destructive action is never the blue primary.
+    var isDanger: Bool = false
 
     // Patch 59 (D-31): the disabled state reads through the
     // environment — `ButtonStyleConfiguration` carries no enabled
@@ -1715,7 +1722,7 @@ struct PlatonButtonStyle: ButtonStyle {
                     }
                 }
             )
-            .foregroundStyle(isPrimary ? PlatonColor.buttonInk : (isGhost ? PlatonColor.text : PlatonColor.accent))
+            .foregroundStyle(isPrimary ? PlatonColor.buttonInk : (isDanger ? PlatonColor.danger : (isGhost ? PlatonColor.text : PlatonColor.accent)))
             .clipShape(Capsule())
             .opacity(isEnabled ? (configuration.isPressed ? PlatonOpacity.pressed : 1) : PlatonOpacity.disabled)
             .scaleEffect(configuration.isPressed && isEnabled ? 0.98 : 1)
@@ -1726,6 +1733,10 @@ struct PlatonButtonStyle: ButtonStyle {
 extension Button {
     func platonPrimary() -> some View { buttonStyle(PlatonButtonStyle(isPrimary: true)) }
     func platonSecondary() -> some View { buttonStyle(PlatonButtonStyle(isPrimary: false)) }
+    /// Patch 558: secondary capsule, danger ink — the
+    /// footer-pair destructive look (Discard beside Save,
+    /// Clear date). Dialogs use `.platonDanger()` instead.
+    func platonDangerPill() -> some View { buttonStyle(PlatonButtonStyle(isPrimary: false, isDanger: true)) }
 }
 
 extension View {
@@ -2003,9 +2014,9 @@ struct PlatonDonePill: View {
 }
 
 /// Patch 533: the ONE undo pill (Mail undo-send pattern,
-/// approved Dec 26, 2026). A covered delete (food row, drink
-/// row, saved meal) happens immediately — no "are you sure?"
-/// dialog — and this centre holds ONE pending undo for five
+/// approved Dec 26, 2026). A covered delete happens
+/// immediately — no "are you sure?" dialog — and this
+/// centre holds ONE pending undo for five
 /// seconds: "Deleted <name>" with an Undo button that
 /// re-inserts the exact snapshot the delete captured. A
 /// second delete while the pill is up REPLACES it: the first
@@ -2014,9 +2025,16 @@ struct PlatonDonePill: View {
 /// — one pill, one undo, never a queue. The pill is hosted
 /// once in MainTabView above the return pill and tab bar, so
 /// it floats over tab roots and pushed pages alike; sheets
-/// and full-screen covers present above it, which is why
-/// deletes inside them (custom food/drink pickers, live
-/// workout sets) are NOT covered by this patch. Internal,
+/// and full-screen covers present above it, so a covered
+/// delete inside one must dismiss it as part of the delete
+/// (Patch 558: weigh-in sheet — the pill is revealed as the
+/// sheet leaves, still inside its five seconds) or sit on
+/// a pushed page (Patch 558: activity editor, food-entry
+/// editor, check-in history). Deletes that stay inside a sheet
+/// or cover (custom food/saved meal in search, notes,
+/// cycle starts, live workout sets) keep their red
+/// confirmation instead — see the grammar on
+/// `PlatonDangerButtonStyle`. Internal,
 /// never private: Nutrition/Hydration/MainTabView use it.
 /// Main-thread only: every entry point is a UI action, and
 /// the timer hops back to the main actor before touching
@@ -5288,6 +5306,25 @@ extension Button {
 /// `radiusM`, 1px `line` border, full width. Previously the
 /// same construction copied inside dialogs ("Mark set not
 /// done" and kin). Apply with `.platonDanger()`.
+///
+/// Patch 558 (Apple-feel #3) — the ONE destructive grammar,
+/// app-wide: a Delete/Discard/Remove/Replace that destroys
+/// data is ALWAYS red, never the blue primary
+/// (`.platonPopStart()` / `.platonPrimary()`). In a dialog
+/// it is this style; in a footer pair `.platonDangerPill()`;
+/// in a menu `PlatonMenuRow(isDanger: true)`; native
+/// alerts/confirmation dialogs use `role: .destructive`.
+/// A reversible single-record delete whose snapshot
+/// restores exactly (food/drink rows, saved meal, activity,
+/// weigh-in, check-in, food-entry editor) does not confirm
+/// at all — it deletes and offers Undo on `PlatonUndoPill`.
+/// Everything else confirms first, red: recorded
+/// workout/set/exercise edits, program/accessory/custom
+/// exercise, progress/DEXA entries, unsaved-change discards,
+/// and deletes that stay inside a sheet (the pill hosts at
+/// the tab root, under sheets, so Undo there would be
+/// invisible). Unlinking ("Remove from superset") destroys
+/// nothing and stays neutral.
 struct PlatonDangerButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label

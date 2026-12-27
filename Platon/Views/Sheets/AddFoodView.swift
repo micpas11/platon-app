@@ -68,9 +68,6 @@ struct AddFoodView: View {
     /// from the edit-values sheet) must not reset the amount,
     /// unit, or star the user already set on this page.
     @State private var didPrefill = false
-    /// Patch 295: delete confirmation for the entry being
-    /// edited (Edit food had no delete path; swipe-only).
-    @State private var showingDeleteEntryConfirmation = false
     /// Patch 264: `platonSave()` failed — say so plainly. The
     /// sheet already stayed open on the same values (Patch
     /// 150); without this it read as a dead button.
@@ -413,7 +410,7 @@ struct AddFoodView: View {
                     // Patch 295: Edit food gains a delete path
                     // (was swipe-only on the meal list).
                     if existingEntry != nil {
-                        Button { showingDeleteEntryConfirmation = true } label: {
+                        Button { deleteExistingEntry() } label: {
                             Image(systemName: "trash")
                                 .font(.system(size: PlatonLayout.tileLargeGlyph))
                                 .foregroundStyle(PlatonColor.danger)
@@ -876,17 +873,6 @@ struct AddFoodView: View {
                     // above the keyboard.
             }
         }
-        // Patch 295: Edit food delete, confirmed first.
-        .confirmationDialog(
-            "Delete this food entry?",
-            isPresented: $showingDeleteEntryConfirmation,
-            titleVisibility: .visible
-        ) {
-            Button("Delete entry", role: .destructive) { deleteExistingEntry() }
-            Button("Cancel", role: .cancel) {}
-        } message: {
-            Text("This removes the entry from the meal. The food itself stays in search.")
-        }
         // Patch 264: plain save-failure message (see
         // `showSaveFailedAlert`).
         .overlay {
@@ -1305,15 +1291,69 @@ struct AddFoodView: View {
     }
 
     /// Patch 295: delete the entry being edited; a failed
-    /// save keeps the page (and the entry) in place.
+    /// save keeps the page (and the entry) in place. Patch
+    /// 558 (Apple-feel #3): immediate, no confirmation —
+    /// the same delete the meal list's swipe already does
+    /// (Patch 533) — popping this pushed editor and offering
+    /// Undo on the shared pill for five seconds. The
+    /// snapshot is every stored field, captured BEFORE the
+    /// delete (the Nutrition swipe snapshot exactly); Undo
+    /// re-inserts those exact values, so the row returns to
+    /// the same meal slot. The food itself stays in search
+    /// either way. A failed save offers no pill.
     private func deleteExistingEntry() {
         guard let existingEntry else { return }
+        let context = modelContext
+        let name = existingEntry.foodName
+        let date = existingEntry.date
+        let meal = existingEntry.meal
+        let brand = existingEntry.brand
+        let calories = existingEntry.calories
+        let protein = existingEntry.protein
+        let carbs = existingEntry.carbs
+        let fat = existingEntry.fat
+        let fiber = existingEntry.fiber
+        let sugar = existingEntry.sugar
+        let sodium = existingEntry.sodium
+        let servingAmount = existingEntry.servingAmount
+        let servingUnit = existingEntry.servingUnit
+        let servingWeightGrams = existingEntry.servingWeightGrams
+        let isCustom = existingEntry.isCustom
+        let foodKey = existingEntry.foodKey
+        let cholesterol = existingEntry.cholesterol
+        let vitaminC = existingEntry.vitaminC
+        let vitaminD = existingEntry.vitaminD
+        let vitaminB12 = existingEntry.vitaminB12
+        let calcium = existingEntry.calcium
+        let iron = existingEntry.iron
+        let magnesium = existingEntry.magnesium
+        let potassium = existingEntry.potassium
+        let zinc = existingEntry.zinc
+        let sortOrder = existingEntry.sortOrder
         modelContext.delete(existingEntry)
         guard modelContext.platonSave() else {
             showSaveFailedAlert = true
             return
         }
         dismiss()
+        PlatonUndoCenter.shared.show(message: "Deleted \(name)") {
+            let restored = FoodEntry(
+                date: date, meal: meal, foodName: name, brand: brand,
+                calories: calories, protein: protein, carbs: carbs, fat: fat,
+                fiber: fiber, sugar: sugar, sodium: sodium,
+                servingAmount: servingAmount, servingUnit: servingUnit,
+                servingWeightGrams: servingWeightGrams, isCustom: isCustom,
+                foodKey: foodKey,
+                cholesterol: cholesterol, vitaminC: vitaminC,
+                vitaminD: vitaminD, vitaminB12: vitaminB12,
+                calcium: calcium, iron: iron,
+                magnesium: magnesium, potassium: potassium,
+                zinc: zinc
+            )
+            restored.sortOrder = sortOrder
+            context.insert(restored)
+            return context.platonSaveChecked()
+        }
     }
 
     private func save() {

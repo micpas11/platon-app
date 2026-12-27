@@ -1159,7 +1159,7 @@ struct WorkoutView: View {
                         liveSuppressSaveScope = pending.suppressSaveScope
                         showLiveWorkout = true
                     }
-                    .platonPopStart()
+                    .platonDanger()
                     .padding(.top, 11)
                     Button("Cancel") { pendingOverwriteWorkout = nil; showOverwriteWarning = false }
                         .font(.system(size: PlatonType.sub, weight: .semibold))
@@ -5097,8 +5097,6 @@ struct AddActivityView: View {
     /// `.wk-act-err` below the Log button. The negative-number
     /// message is derived live (`displayedError`), never stored.
     @State private var activeError: String?
-    /// Delete-confirm presentation (Patch 134, edit mode only).
-    @State private var showDeleteActivityConfirm = false
     /// Focus target for save failures that focus a field: a
     /// duration failure focuses Duration with NO message; a
     /// name failure focuses the name field WITH its message.
@@ -5352,12 +5350,13 @@ struct AddActivityView: View {
                         }
                         // Patch 134 (F66): edit mode only — the
                         // delete affordance lives in the form, next
-                        // to the fields it deletes. The confirm is
-                        // the custom dialog below, never a system
-                        // alert. Styling mirrors the Progress edit
-                        // form's "Delete this entry" button.
+                        // to the fields it deletes. Patch 558
+                        // (Apple-feel #3): immediate + Undo, no
+                        // confirmation dialog. Styling mirrors the
+                        // Progress edit form's "Delete this entry"
+                        // button.
                         if editing != nil {
-                            Button("Delete this activity") { showDeleteActivityConfirm = true }
+                            Button("Delete this activity") { deleteActivity() }
                                 .font(.system(size: PlatonType.body, weight: .bold))
                                 .foregroundStyle(PlatonColor.danger)
                                 .frame(maxWidth: .infinity, minHeight: 44)
@@ -5431,39 +5430,6 @@ struct AddActivityView: View {
                             .frame(maxWidth: .infinity, alignment: .trailing)
                             .offset(y: -(activityKeyboardLift + 73))
                             .transition(.identity) // Patch 364: no cross-fade ghost
-                    }
-                }
-                // Patch 134 (F66): delete confirm — the custom
-                // `PlatonPopDialog` (Patch 126 pattern), never a
-                // system alert. The scrim/X close path only
-                // dismisses the dialog; only the Delete button
-                // deletes, and it deletes only this log.
-                .overlay {
-                    if showDeleteActivityConfirm, let log = editing {
-                        PlatonPopDialog(title: "Delete this activity?", onClose: { showDeleteActivityConfirm = false }) {
-                            VStack(alignment: .leading, spacing: 0) {
-                                Text("\(log.displayLabel) will be removed from this day. The workout and your other activities are untouched.")
-                                    .font(.system(size: PlatonType.body))
-                                    .lineSpacing(16 * 0.55)
-                                    .padding(.top, 8)
-                                Button("Delete") {
-                                    modelContext.delete(log)
-                                    // Patch 295: stay on failure.
-                                    guard modelContext.platonSaveChecked() else { return }
-                                    showDeleteActivityConfirm = false
-                                    dismiss()
-                                }
-                                .platonPopStart()
-                                .padding(.top, 11)
-                                Button("Cancel") { showDeleteActivityConfirm = false }
-                                    .font(.system(size: PlatonType.sub, weight: .semibold))
-                                    .foregroundStyle(PlatonColor.text)
-                                    .padding(PlatonLayout.dialogButtonPad)
-                                    .frame(maxWidth: .infinity, minHeight: 44)
-                                    .overlay(RoundedRectangle(cornerRadius: PlatonLayout.radiusM, style: .continuous).stroke(PlatonColor.line, lineWidth: 1))
-                                    .padding(.top, 11)
-                            }
-                        }
                     }
                 }
     }
@@ -5621,6 +5587,65 @@ struct AddActivityView: View {
         .frame(maxWidth: .infinity)
         .background(PlatonColor.surface)
         .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS, style: .continuous))
+    }
+
+    /// Patch 558 (Apple-feel #3): deletes the edited
+    /// activity immediately — no confirmation — dismisses
+    /// the editor, and offers Undo on the shared pill for
+    /// five seconds (the pill hosts at the tab root and
+    /// floats over the Workout tab as this pushed editor
+    /// pops). The snapshot is every
+    /// stored field of the log as saved — unsaved form edits
+    /// are not part of it — captured BEFORE the delete; Undo
+    /// re-inserts those exact values, Peloton provenance
+    /// included. A failed save stays in the editor (Patch
+    /// 295) and no pill is offered.
+    private func deleteActivity() {
+        guard let log = editing else { return }
+        let context = modelContext
+        let label = log.displayLabel
+        let date = log.date
+        let kind = log.kind
+        let customText = log.customText
+        let durationMinutes = log.durationMinutes
+        let calories = log.calories
+        let distance = log.distance
+        let distanceUnit = log.distanceUnit
+        let avgWatts = log.avgWatts
+        let avgSpeed = log.avgSpeed
+        let incline = log.incline
+        let avgHR = log.avgHR
+        let note = log.note
+        let source = log.source
+        let pelotonWorkoutId = log.pelotonWorkoutId
+        let maxWatts = log.maxWatts
+        let avgCadence = log.avgCadence
+        let maxCadence = log.maxCadence
+        let maxHR = log.maxHR
+        let avgResistance = log.avgResistance
+        let resistance = log.resistance
+        let maxResistance = log.maxResistance
+        let totalWorkKJ = log.totalWorkKJ
+        modelContext.delete(log)
+        guard modelContext.platonSaveChecked() else { return }
+        dismiss()
+        PlatonUndoCenter.shared.show(message: "Deleted \(label)") {
+            context.insert(ActivityLog(
+                date: date, kind: kind, customText: customText,
+                durationMinutes: durationMinutes, calories: calories,
+                distance: distance, distanceUnit: distanceUnit,
+                avgWatts: avgWatts, avgSpeed: avgSpeed,
+                incline: incline, avgHR: avgHR, note: note,
+                source: source, pelotonWorkoutId: pelotonWorkoutId,
+                maxWatts: maxWatts, avgCadence: avgCadence,
+                maxCadence: maxCadence, maxHR: maxHR,
+                avgResistance: avgResistance,
+                resistance: resistance,
+                maxResistance: maxResistance,
+                totalWorkKJ: totalWorkKJ
+            ))
+            return context.platonSaveChecked()
+        }
     }
 
     private func save() {
@@ -7560,7 +7585,7 @@ struct LiveWorkoutView: View {
                         pendingDeleteGroupIndices = nil
                         pendingDeleteGroupSetIndex = nil
                     }
-                    .platonPopStart()
+                    .platonDanger()
                     .padding(.top, 11)
                     Button("Cancel") {
                         pendingDeleteExerciseIndex = nil
@@ -7623,7 +7648,7 @@ struct LiveWorkoutView: View {
                         }
                         removeExerciseIndex = nil
                     }
-                    .platonPopStart()
+                    .platonDanger()
                     .padding(.top, 11)
                     Button("Cancel") {
                         removeExerciseIndex = nil
@@ -12637,7 +12662,7 @@ private struct AddExerciseSheet: View {
                             pendingRemoval = nil
                             performToggleOff(entry)
                         }
-                        .platonPopStart()
+                        .platonDanger()
                         .padding(.top, 11)
                         Button("Cancel") { pendingRemoval = nil }
                             .font(.system(size: PlatonType.sub, weight: .semibold))
@@ -12877,7 +12902,7 @@ private struct NotesHistoryView: View {
                             if let index = pendingDeleteIndex { deleteNote(at: index) }
                             pendingDeleteIndex = nil
                         }
-                        .platonPopStart()
+                        .platonDanger()
                         .padding(.top, 11)
                         Button("Cancel") {
                             pendingDeleteIndex = nil

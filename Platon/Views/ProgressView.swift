@@ -96,8 +96,6 @@ struct ProgressView: View {
     /// page and saving wrote a NEW current-week record while
     /// the old one stayed.
     @State private var editingCheckInRecord: CheckInRecord?
-    /// Patch 295: check-in record pending delete confirmation.
-    @State private var checkInRecordToDelete: CheckInRecord?
     /// Patch 301: check-in history rows are collapsed summary
     /// rows (date + verdict) — the evidence snapshot only shows
     /// on the tapped row. Patch 487 (user, Dec 23, 2026): the
@@ -725,11 +723,10 @@ struct ProgressView: View {
     /// under its eyebrow (Patch 487) — the same cards the
     /// two Bonus tracking
     /// rows used to expand in place, now in their own
-    /// window behind one "Check-ins" pill. The delete
-    /// confirmation lives here, not on the tab root: the
-    /// weekly row's trash is only reachable on this page,
-    /// and a dialog on the hidden root would not present
-    /// over the pushed page. Edit (pencil) pushes the
+    /// window behind one "Check-ins" pill. Patch 558: the
+    /// weekly row's trash deletes immediately and offers
+    /// Undo (this is a pushed page, so the pill floats over
+    /// it). Edit (pencil) pushes the
     /// weekly check-in flow on top of this page, so back
     /// returns here.
     private var combinedCheckInsPage: some View {
@@ -759,24 +756,6 @@ struct ProgressView: View {
                     checkInHistoryRow(record)
                 }
             }
-        }
-        .confirmationDialog("Delete this check-in?", isPresented: Binding(
-            get: { checkInRecordToDelete != nil },
-            set: { if !$0 { checkInRecordToDelete = nil } }
-        ), titleVisibility: .visible) {
-            Button("Delete check-in", role: .destructive) {
-                if let record = checkInRecordToDelete {
-                    modelContext.delete(record)
-                    // Patch 295: failure rolls back and
-                    // the MainTabView alert shows (no
-                    // sheet is up here).
-                    _ = modelContext.platonSaveChecked()
-                }
-                checkInRecordToDelete = nil
-            }
-            Button("Cancel", role: .cancel) { checkInRecordToDelete = nil }
-        } message: {
-            Text("This check-in record will be removed. Your calorie target does not change.")
         }
     }
 
@@ -874,10 +853,10 @@ struct ProgressView: View {
                         }
                         .buttonStyle(PlatonPressOpacityStyle())
                         .accessibilityLabel("Open check-in")
-                        Button { checkInRecordToDelete = record } label: {
+                        Button { deleteCheckIn(record) } label: {
                             Image(systemName: "trash")
                                 .font(.system(size: PlatonType.sub, weight: .medium))
-                                .foregroundStyle(PlatonColor.muted)
+                                .foregroundStyle(PlatonColor.danger)
                                 .frame(width: 44, height: 44)
                                 .contentShape(Rectangle())
                         }
@@ -886,6 +865,41 @@ struct ProgressView: View {
                     }
                 }
             }
+        }
+    }
+
+    /// Patch 558 (Apple-feel #3): deletes one weekly
+    /// check-in immediately — no confirmation — and offers
+    /// Undo on the shared pill for five seconds. The
+    /// snapshot is every stored field, captured BEFORE the
+    /// delete; Undo re-inserts those exact values, so the
+    /// row returns to its week slot with its verdict,
+    /// applied change and frozen evidence intact. The
+    /// calorie target never moves on either path (deleting
+    /// the record never moved it). A failed delete save
+    /// rolls back, the shared alert shows, and no pill is
+    /// offered — there is nothing to undo.
+    private func deleteCheckIn(_ record: CheckInRecord) {
+        let context = modelContext
+        let weekStartDate = record.weekStartDate
+        let verdict = record.verdict
+        let appliedCalorieChange = record.appliedCalorieChange
+        let evidenceSnapshot = record.evidenceSnapshot
+        var saved = false
+        withAnimation(PlatonMotion.spring) {
+            modelContext.delete(record)
+            saved = modelContext.platonSaveChecked()
+        }
+        guard saved else { return }
+        let label = weekStartDate.formatted(date: .abbreviated, time: .omitted)
+        PlatonUndoCenter.shared.show(message: "Deleted \(label) check-in") {
+            context.insert(CheckInRecord(
+                weekStartDate: weekStartDate,
+                verdict: verdict,
+                appliedCalorieChange: appliedCalorieChange,
+                evidenceSnapshot: evidenceSnapshot
+            ))
+            return context.platonSaveChecked()
         }
     }
 
@@ -4558,7 +4572,7 @@ private struct ProgressEntryFormView: View {
                             showDeleteConfirm = false
                             deleteEntry()
                         }
-                        .platonPopStart()
+                        .platonDanger()
                         .padding(.top, 11)
                         Button("Cancel") { showDeleteConfirm = false }
                             .font(.system(size: PlatonType.sub, weight: .semibold))

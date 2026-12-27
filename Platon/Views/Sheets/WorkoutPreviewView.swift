@@ -854,7 +854,7 @@ struct WorkoutPreviewView: View {
                             onRemovePlanExercise?(planIndex)
                             removePlanIndex = nil
                         }
-                        .platonPopStart()
+                        .platonDanger()
                         .padding(.top, 11)
                         Button("Cancel") { removePlanIndex = nil }
                             .font(.system(size: PlatonType.sub, weight: .semibold))
@@ -879,7 +879,7 @@ struct WorkoutPreviewView: View {
                             onRemoveSessionExercise?(sessionIndex)
                             removeSessionIndex = nil
                         }
-                        .platonPopStart()
+                        .platonDanger()
                         .padding(.top, 11)
                         Button("Cancel") { removeSessionIndex = nil }
                             .font(.system(size: PlatonType.sub, weight: .semibold))
@@ -1258,7 +1258,7 @@ struct WorkoutPreviewView: View {
                 menuPlanIndex = nil
                 swapPlanIndex = index
             }
-            PlatonMenuRow(title: "Remove") {
+            PlatonMenuRow(title: "Remove", isDanger: true) {
                 menuPlanIndex = nil
                 removePlanIndex = index
             }
@@ -1300,7 +1300,7 @@ struct WorkoutPreviewView: View {
                 menuSessionIndex = nil
                 swapSessionIndex = sessionIndex
             }
-            PlatonMenuRow(title: "Remove") {
+            PlatonMenuRow(title: "Remove", isDanger: true) {
                 menuSessionIndex = nil
                 removeSessionIndex = sessionIndex
             }

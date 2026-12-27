@@ -1553,7 +1553,7 @@ struct ProgramsView: View {
                                     showDeleteConfirm = false
                                     programToDelete = nil
                                 }
-                                .platonPopStart()
+                                .platonDanger()
                                 .padding(.top, 11)
                                 Button("Cancel") {
                                     programToDelete = nil
@@ -5532,7 +5532,7 @@ struct AccessoryWorkoutsView: View {
                                     showDeleteConfirm = false
                                     routineToDelete = nil
                                 }
-                                .platonPopStart()
+                                .platonDanger()
                                 .padding(.top, 11)
                                 Button("Cancel") {
                                     routineToDelete = nil

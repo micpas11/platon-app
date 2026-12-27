@@ -1817,7 +1817,6 @@ private struct DailyWeighInSheet: View {
     /// sits behind this sheet, and dismissing anyway lost
     /// the typed weight with no visible reason.
     @State private var showSaveFailed = false
-    @State private var showDeleteWeighInConfirm = false
     @State private var showRemovePeriodConfirm = false
 
     init(lastWeighIn: WeighIn?, day: Date, dayWeighIn: WeighIn?, profile: Profile?, cycleState: CycleState?, opensKeyboard: Bool = false) {
@@ -2168,10 +2167,21 @@ private struct DailyWeighInSheet: View {
 
     /// Patch 295: delete this day's weigh-in (there was no
     /// delete path — a mistyped weight could only be
-    /// overwritten, never removed). Confirmed in the body;
-    /// a failed save keeps the sheet and says so locally.
+    /// overwritten, never removed). Patch 558 (Apple-feel
+    /// #3): immediate, no confirmation — the sheet dismisses
+    /// as part of the delete, revealing the shared Undo pill
+    /// for five seconds. The snapshot is every stored field,
+    /// captured BEFORE the delete; Undo re-inserts those
+    /// exact values and re-syncs the stored profile weight
+    /// to the trend, mirroring the delete. A failed save
+    /// keeps the sheet, says so locally, and offers no pill.
     private func deleteWeighIn() {
         guard let existing = dayWeighIn, existing.date.isSameDay(as: day) else { return }
+        let context = modelContext
+        let profile = profile
+        let date = existing.date
+        let weightLbs = existing.weightLbs
+        let periodStarted = existing.periodStarted
         modelContext.delete(existing)
         syncStoredWeightToTrend()
         guard modelContext.platonSave() else {
@@ -2180,6 +2190,24 @@ private struct DailyWeighInSheet: View {
         }
         dayWeighIn = nil
         dismiss()
+        PlatonUndoCenter.shared.show(message: "Deleted weigh-in") {
+            context.insert(WeighIn(date: date, weightLbs: weightLbs, periodStarted: periodStarted))
+            // Patch 359 mirror: the stored profile weight
+            // re-pulls the rolling trend with the restored
+            // weigh-in counted, before the checked save, so a
+            // failure rolls both back together.
+            if let profile {
+                let all = (try? context.fetch(FetchDescriptor<WeighIn>())) ?? []
+                if let trend = Platon.currentTrendWeight(
+                    weighIns: all.map { (date: $0.date, weightLbs: $0.weightLbs) },
+                    endDate: Date(),
+                    days: 7
+                ) {
+                    profile.weightLbs = trend
+                }
+            }
+            return context.platonSaveChecked()
+        }
     }
 
     /// Period logging mirrors `logCycleStartToday`
@@ -2278,7 +2306,7 @@ private struct DailyWeighInSheet: View {
             saveButton
             if dayWeighIn != nil {
                 Button("Remove weigh-in", role: .destructive) {
-                    showDeleteWeighInConfirm = true
+                    deleteWeighIn()
                 }
                 .font(.system(size: PlatonType.sub, weight: .semibold))
                 .frame(maxWidth: .infinity, minHeight: 44)
@@ -2342,17 +2370,14 @@ private struct DailyWeighInSheet: View {
         }
         .platonInstantTransition(value: showTimePicker) // Patch 324
         // Patch 295: local save-failure alert (see
-        // `showSaveFailed`) + destructive confirmations.
+        // `showSaveFailed`) + the period-log confirmation
+        // (Patch 558: weigh-in removal is immediate + Undo;
+        // the period log stays in this sheet, where the undo
+        // pill would be hidden, so it keeps its red confirm).
         .alert("Couldn't save", isPresented: $showSaveFailed) {
             Button("OK", role: .cancel) {}
         } message: {
             Text("Your change could not be saved and was undone. Please try again.")
-        }
-        .confirmationDialog("Remove this weigh-in?", isPresented: $showDeleteWeighInConfirm, titleVisibility: .visible) {
-            Button("Remove weigh-in", role: .destructive) { deleteWeighIn() }
-            Button("Cancel", role: .cancel) {}
-        } message: {
-            Text("The weight logged for \(dayLabel) will be removed.")
         }
         .confirmationDialog("Remove period log?", isPresented: $showRemovePeriodConfirm, titleVisibility: .visible) {
             Button("Remove period log", role: .destructive) { removePeriodStart() }

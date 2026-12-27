@@ -410,7 +410,7 @@ struct ProfileSetupView: View {
                         discardProfileChanges()
                         dismiss()
                     }
-                    .platonPopStart()
+                    .platonDanger()
                     .padding(.top, 11)
                     Button("Keep editing") { showDiscardAlert = false }
                         .font(.system(size: PlatonType.sub, weight: .semibold))
@@ -467,7 +467,7 @@ struct ProfileSetupView: View {
                     Button("Discard") {
                         discardProfileChanges()
                     }
-                    .platonSecondary()
+                    .platonDangerPill()
                     .frame(width: 120)
                     Button("Save changes") {
                         saveProfileChanges()

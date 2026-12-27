@@ -272,7 +272,7 @@ struct CycleTrackingView: View {
                             }
                             pendingDeleteStart = nil
                         }
-                        .platonPopStart()
+                        .platonDanger()
                         .padding(.top, 11)
                         Button("Cancel") { pendingDeleteStart = nil }
                             .font(.system(size: PlatonType.sub, weight: .semibold))

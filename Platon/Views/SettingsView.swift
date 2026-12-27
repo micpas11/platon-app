@@ -1643,7 +1643,7 @@ private struct DexaDetailContent: View {
                     modelContext.platonSaveChecked()
                     showDexaDatePicker = false
                 }
-                .platonSecondary()
+                .platonDangerPill()
             }
             // Patch 264: explicit Cancel — once a date was
             // picked, swipe-dismiss is disabled below, so Done
@@ -2514,7 +2514,7 @@ private struct DexaResultEntryView: View {
                             showDexaDiscardAlert = false
                             dismiss()
                         }
-                        .platonPopStart()
+                        .platonDanger()
                         .padding(.top, 11)
                         Button("Keep editing") { showDexaDiscardAlert = false }
                             .font(.system(size: PlatonType.sub, weight: .semibold))
@@ -3169,7 +3169,7 @@ private struct NutritionDetailPage: View {
                             dirty = false
                             dismiss()
                         }
-                        .platonPopStart()
+                        .platonDanger()
                         .padding(.top, 11)
                         Button("Keep editing") { showDiscardAlert = false }
                             .font(.system(size: PlatonType.sub, weight: .semibold))
@@ -3578,7 +3578,7 @@ struct MesocycleDetailView: View {
                         modelContext.platonSaveChecked()
                     }
                     .font(.system(size: PlatonType.body, weight: .semibold))
-                    .foregroundStyle(PlatonColor.accent)
+                    .foregroundStyle(PlatonColor.danger)
                     .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                     .buttonStyle(PlatonPressOpacityStyle())
                     // Patch 384: say the reset is automatic —

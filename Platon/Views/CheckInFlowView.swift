@@ -1644,7 +1644,7 @@ private struct CheckInManualTargetsSheet: View {
                                 dirty = false
                                 dismiss()
                             }
-                            .platonPopStart()
+                            .platonDanger()
                             .padding(.top, 11)
                             Button("Keep editing") { showDiscardAlert = false }
                                 .font(.system(size: PlatonType.sub, weight: .semibold))
