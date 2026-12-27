@@ -1589,6 +1589,7 @@ struct DashboardView: View {
     var body: some View {
         NavigationStack(path: $dashboardPath) {
             dashboardOverlays {
+                ScrollViewReader { scrollProxy in
                 ScrollView {
                     dashboardContent
                         .padding(PlatonLayout.margin)
@@ -1601,6 +1602,23 @@ struct DashboardView: View {
                         // so the last card on every tab was trapped
                         // behind the floating tab bar.
                         .padding(.bottom, PlatonLayout.bottomClearance)
+                        // Patch 562: re-tap scroll-to-top anchor
+                        // (after the padding, like the other
+                        // tab roots, so the top margin is kept).
+                        .id(PlatonTabRetap.topAnchorID)
+                }
+                // Patch 562 (Apple-feel #7): re-tapping the
+                // Dashboard tab pops this stack to the root,
+                // or scrolls the root to the top.
+                .platonTabRetap(tag: 2) { reduceMotion in
+                    if dashboardPath.isEmpty {
+                        PlatonTabRetap.scrollToTop(scrollProxy, reduceMotion: reduceMotion)
+                    } else {
+                        withAnimation(PlatonMotion.spring(reduceMotion: reduceMotion)) {
+                            dashboardPath = NavigationPath()
+                        }
+                    }
+                }
                 }
                 .background(PlatonField())
                 // Tab-root toolbar (UM-5): no opaque toolbar

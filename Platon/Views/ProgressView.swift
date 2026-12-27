@@ -362,6 +362,7 @@ struct ProgressView: View {
         // Patch 261: summary headers once per pass.
         let summary = rootSummary
         NavigationStack(path: $path) {
+            ScrollViewReader { scrollProxy in
             ScrollView {
                 VStack(alignment: .leading, spacing: PlatonLayout.gap) {
                     // Tab header (Patch 91.12): the shared
@@ -588,6 +589,23 @@ struct ProgressView: View {
                 // so the last card on every tab was trapped
                 // behind the floating tab bar.
                 .padding(.bottom, PlatonLayout.bottomClearance)
+                // Patch 562: re-tap scroll-to-top anchor.
+                .id(PlatonTabRetap.topAnchorID)
+            }
+            // Patch 562 (Apple-feel #7): re-tapping the
+            // Progress tab pops this stack to the root, or
+            // scrolls the root to the top. Scrolling does
+            // not re-fire the root onAppear below, so the
+            // expanded section/chart state is kept.
+            .platonTabRetap(tag: 4) { reduceMotion in
+                if path.isEmpty {
+                    PlatonTabRetap.scrollToTop(scrollProxy, reduceMotion: reduceMotion)
+                } else {
+                    withAnimation(PlatonMotion.spring(reduceMotion: reduceMotion)) {
+                        path = []
+                    }
+                }
+            }
             }
             .background(PlatonField())
             .overlay {

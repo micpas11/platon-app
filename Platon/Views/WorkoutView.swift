@@ -474,6 +474,7 @@ struct WorkoutView: View {
     // Patch 549: scroll content + background + first
     // onAppear, verbatim from `body` (see above).
     private var scheduleScrollContent: some View {
+            ScrollViewReader { scrollProxy in
             ScrollView {
                 VStack(alignment: .leading, spacing: PlatonLayout.gap) {
                     // Tab header (Patch 91.12): the shared
@@ -536,6 +537,31 @@ struct WorkoutView: View {
                 // no cross-fade ghost of the collapsed card
                 // over the expanded one (or the reverse).
                 .animation(nil, value: expandedDay)
+                // Patch 562: re-tap scroll-to-top anchor.
+                .id(PlatonTabRetap.topAnchorID)
+            }
+            // Patch 562 (Apple-feel #7): re-tapping the
+            // Workout tab pops this stack to the schedule,
+            // or scrolls the schedule to the top. This tab's
+            // pushes are `isPresented` destinations (the
+            // `isPushed` set), so popping clears exactly
+            // those — sheets/covers (Programs, Reviews, the
+            // live workout) are not pushes and stay as they
+            // are; the bar is covered while they are up.
+            .platonTabRetap(tag: 3) { reduceMotion in
+                if isPushed {
+                    withAnimation(PlatonMotion.spring(reduceMotion: reduceMotion)) {
+                        showProgramWizard = false
+                        editingProgram = nil
+                        showAddActivity = false
+                        showLibrary = false
+                        previewDate = nil
+                        swapDay = nil
+                    }
+                } else {
+                    PlatonTabRetap.scrollToTop(scrollProxy, reduceMotion: reduceMotion)
+                }
+            }
             }
             .background(PlatonField())
             // Patch 553: scroll freezes only while a day
@@ -8330,7 +8356,12 @@ struct LiveWorkoutView: View {
                     .background(PlatonColor.surfaceSecondary)
                     .clipShape(Circle())
                     .overlay(Circle().stroke(PlatonColor.glassLine, lineWidth: 1))
+                    // Patch 562: the whole 44pt frame is the
+                    // hit target, like the shared top bar —
+                    // without the content shape only the
+                    // 31.5pt circle answered.
                     .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
             }
             .buttonStyle(PlatonPressOpacityStyle())
             .accessibilityLabel("Back")

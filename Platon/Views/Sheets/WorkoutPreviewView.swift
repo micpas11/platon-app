@@ -931,6 +931,13 @@ struct WorkoutPreviewView: View {
                     .background(PlatonColor.surfaceSecondary)
                     .clipShape(Circle())
                     .overlay(Circle().stroke(PlatonColor.glassLine, lineWidth: 1))
+                    // Patch 562 (Apple-feel #7): 44pt hit
+                    // target like every shared-bar back; the
+                    // visual circle stays 31.5. This was the
+                    // one true back button still answering
+                    // only on its circle.
+                    .frame(width: PlatonLayout.hitTarget, height: PlatonLayout.hitTarget)
+                    .contentShape(Rectangle())
             }
             .buttonStyle(PlatonPressOpacityStyle())
             .accessibilityLabel("Back to schedule")
@@ -970,6 +977,11 @@ struct WorkoutPreviewView: View {
                         RoundedRectangle(cornerRadius: PlatonLayout.radiusM, style: .continuous)
                             .stroke(PlatonColor.glassLine, lineWidth: 1)
                     )
+                    // Patch 562: 44pt hit target, matching
+                    // the back circle opposite; tile visual
+                    // unchanged.
+                    .frame(width: PlatonLayout.hitTarget, height: PlatonLayout.hitTarget)
+                    .contentShape(Rectangle())
             }
             .buttonStyle(PlatonPressOpacityStyle())
             .accessibilityLabel("Open the Exercise Library")

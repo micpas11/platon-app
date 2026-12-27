@@ -923,6 +923,9 @@ private struct PlatonFloatingTabBar: View {
     @Binding var selection: Int
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    // Patch 562: Reduce Transparency makes the bar opaque
+    // again, exactly as Patch 438 shipped it.
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Namespace private var pillNamespace
 
     private enum TabIcon {
@@ -963,15 +966,20 @@ private struct PlatonFloatingTabBar: View {
         // tint sits directly behind the content with the
         // material behind it, so the field blurs through the
         // 0.55 tint as in the reference.
-        // Patch 352 (ghost scroll): no ultraThin material —
-        // the backdrop blur over scrolling content ghosted.
-        // Opaque surfaceSolid under the tabbar tint instead.
-        // Patch 438: one opaque fill. The translucent
-        // tabbarBg layer over surfaceSolid let scrolling
-        // content ghost through the bar (Dec 22 video:
-        // tabs at the bottom read doubled/dimmed over the
-        // schedule). Solid only — nothing shows through.
-        .background(PlatonColor.surfaceSolid, in: RoundedRectangle(cornerRadius: PlatonLayout.radiusL, style: .continuous))
+        // Patch 562 (Apple-feel #7): system glass under the
+        // settled `tabbarBg` tint (regular material below
+        // iOS 26), like Apple's own tab bar — same shape,
+        // border, shadow, pill, and labels at rest. This
+        // deliberately revisits Patches 352/438, which made
+        // the bar opaque because the old ultraThin blur
+        // ghosted scrolling rows through it (Dec 22 video);
+        // the system glass/regular material is the stronger
+        // blur Apple ships, and Reduce Transparency restores
+        // the exact opaque 438 bar. Phone check owed
+        // (Release): scroll the schedule so rows pass under
+        // the bar — blurred field is right, doubled/dimmed
+        // text is the 438 ghost and the named revert.
+        .platonTabBarBackground(reduceTransparency: reduceTransparency)
         .overlay(
             RoundedRectangle(cornerRadius: PlatonLayout.radiusL, style: .continuous)
                 .stroke(PlatonFloatingTabBarStyle.borderColor(isDark: isDark), lineWidth: 1)
@@ -1008,12 +1016,24 @@ private struct PlatonFloatingTabBar: View {
             ? PlatonColor.volt
             : PlatonColor.muted
         return Button {
-            // Patch 272: content cuts, no tab cross-fade
-            // (see selectTab). The pill slides via the
-            // bar's value-scoped animation (Patch 556).
-            var transaction = Transaction()
-            transaction.animation = nil
-            withTransaction(transaction) { selection = item.tag }
+            if isSelected {
+                // Patch 562 (Apple-feel #7): re-tapping the
+                // selected tab pops it to its root / scrolls
+                // its root to the top, the system behavior.
+                // The tab root answers its own tag (see
+                // `platonTabRetap` in Design.swift); selection
+                // itself does not change, so no content cut
+                // and no pill move.
+                NotificationCenter.default.post(
+                    name: .platonTabRetapped, object: item.tag)
+            } else {
+                // Patch 272: content cuts, no tab cross-fade
+                // (see selectTab). The pill slides via the
+                // bar's value-scoped animation (Patch 556).
+                var transaction = Transaction()
+                transaction.animation = nil
+                withTransaction(transaction) { selection = item.tag }
+            }
         } label: {
             VStack(spacing: 2) {
                 tabIcon(item.icon, color: color)
@@ -1092,6 +1112,32 @@ private struct PlatonFloatingTabBar: View {
 }
 
 private extension View {
+    /// Patch 562 (Apple-feel #7): the floating tab bar's
+    /// background — system Liquid Glass tinted with the
+    /// settled `tabbarBg` on iOS 26+, the same tint over a
+    /// regular material below that, and the exact opaque
+    /// Patch 438 `surfaceSolid` fill when Reduce
+    /// Transparency is on (Apple's own bars go opaque then
+    /// too). Shape is the bar's settled `radiusL` squircle
+    /// in every branch; border/shadow/pill are untouched.
+    @ViewBuilder
+    func platonTabBarBackground(reduceTransparency: Bool) -> some View {
+        let shape = RoundedRectangle(
+            cornerRadius: PlatonLayout.radiusL, style: .continuous)
+        if reduceTransparency {
+            background(PlatonColor.surfaceSolid, in: shape)
+        } else if #available(iOS 26.0, *) {
+            glassEffect(.regular.tint(PlatonColor.tabbarBg), in: shape)
+        } else {
+            background {
+                ZStack {
+                    shape.fill(.regularMaterial)
+                    shape.fill(PlatonColor.tabbarBg)
+                }
+            }
+        }
+    }
+
     /// Applies `.toolbarVisibility(.hidden, for: .tabBar)` only where it
     /// exists (iOS 18+). The project targets iOS 17, where the bare
     /// modifier is a compile error; below iOS 18 the `.toolbar(.hidden)`

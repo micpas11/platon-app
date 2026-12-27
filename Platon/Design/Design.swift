@@ -843,15 +843,21 @@ enum PlatonColor {
         lightHC: UIColor(white: 1.0, alpha: 0.85),
         darkHC: UIColor(white: 1.0, alpha: 0.38)
     )
-    /// Floating tab bar fill (`--tabbar-bg`, Patch 73, SH-01):
+    /// Floating tab bar tint (`--tabbar-bg`, Patch 73, SH-01):
     /// white 0.55 Light, `rgba(13,30,52,0.55)` Dark (L196/L267).
-    /// Translucent: the bar blurs the field behind it through a
-    /// material, then tints with this color.
-    // Patch 364: opaque composite (was white 0.55 /
-    // rgba(13,30,52,0.55) over surfaceSolid since 352).
+    /// Patch 562 (Apple-feel #7): translucent again — it tints
+    /// the tab bar's glass/material (see `PlatonFloatingTabBar`),
+    /// the way Apple's own bar tints its material. Patches
+    /// 352/438 made it an opaque composite because the old
+    /// ultraThin blur ghosted scrolling rows through the bar;
+    /// 562 uses the system glass (regular material below
+    /// iOS 26) under this same tint, and Reduce Transparency
+    /// restores the exact opaque `surfaceSolid` bar of 438.
+    /// Phone check owed (Release): rows scrolling under the
+    /// bar must read as blurred field, never doubled text.
     static let tabbarBg = dynamic(
-        light: UIColor(red: 0.949, green: 0.975, blue: 0.994, alpha: 1),
-        dark: UIColor(red: 0.100, green: 0.167, blue: 0.259, alpha: 1)
+        light: UIColor(white: 1.0, alpha: 0.55),
+        dark: UIColor(red: 13 / 255, green: 30 / 255, blue: 52 / 255, alpha: 0.55)
     )
     /// Volt ink (`--volt-ink`): white Light, #06230f Dark.
     static let voltInk = dynamic(
@@ -2872,6 +2878,61 @@ struct PlatonInstantNavigationStack<Content: View>: View {
     }
 }
 
+/// Patch 562 (Apple-feel #7): re-tapping the selected tab does
+/// what Apple's tab bar does — pop that tab to its root, or,
+/// already at the root, scroll the root back to the top.
+/// `PlatonFloatingTabBar` posts this with the tab tag as the
+/// object; each tab root answers only its own tag through
+/// `platonTabRetap(tag:action:)` below, so the other four
+/// tabs keep their place exactly (place-keeping is settled).
+/// The floating bar hides on pushed pages (Patch 93.3, slide
+/// animated by Patch 556), so in normal use the re-tap lands
+/// at a root and scrolls to top; the pop half is wired
+/// through each tab's own path/presentation state so the
+/// behavior is the system one wherever the bar is visible.
+/// No other tab, sheet, or cover is touched.
+extension Notification.Name {
+    static let platonTabRetapped = Notification.Name("platon.tabRetapped")
+}
+
+enum PlatonTabRetap {
+    /// Scroll anchor each tab root puts on its scroll content.
+    static let topAnchorID = "platon.tabRoot.top"
+
+    /// Scroll a tab root to its top on the shared spring;
+    /// Reduce Motion cuts, like every other travel here.
+    static func scrollToTop(_ proxy: ScrollViewProxy, reduceMotion: Bool) {
+        withAnimation(PlatonMotion.spring(reduceMotion: reduceMotion)) {
+            proxy.scrollTo(topAnchorID, anchor: .top)
+        }
+    }
+}
+
+private struct PlatonTabRetapModifier: ViewModifier {
+    let tag: Int
+    let action: (Bool) -> Void
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func body(content: Content) -> some View {
+        content.onReceive(
+            NotificationCenter.default.publisher(for: .platonTabRetapped)
+        ) { note in
+            guard (note.object as? Int) == tag else { return }
+            action(reduceMotion)
+        }
+    }
+}
+
+extension View {
+    /// Answer a re-tap of tab `tag` (Patch 562, see
+    /// `platonTabRetapped`): the tab root pops its own stack
+    /// or scrolls to `PlatonTabRetap.topAnchorID`. The action
+    /// receives the current Reduce Motion value.
+    func platonTabRetap(tag: Int, action: @escaping (Bool) -> Void) -> some View {
+        modifier(PlatonTabRetapModifier(tag: tag, action: action))
+    }
+}
+
 /// Opaque sheet background: full-screen sheets are a solid pale
 /// blue (Light) / deep blue (Dark), never translucent.
 struct PlatonSheet<Content: View>: View {
@@ -3005,7 +3066,10 @@ struct PlatonSheetScaffold<Content: View>: View {
                 Button(doneLabel, action: onDone)
                     .platonFont(PlatonType.body, weight: .semibold)
                     .foregroundStyle(PlatonColor.accent)
-                    .frame(minHeight: PlatonLayout.iconButtonSize)
+                    // Patch 562: 44pt hit height like the back
+                    // circle opposite it (the bar is already
+                    // 44 tall, so nothing moves).
+                    .frame(minHeight: PlatonLayout.hitTarget)
             } else {
                 EmptyView()
             }
@@ -3094,7 +3158,11 @@ struct PlatonSheetTopBar<Trailing: View>: View {
                 }
                 Spacer()
                 trailing
-                    .frame(minWidth: PlatonLayout.iconButtonSize, minHeight: PlatonLayout.iconButtonSize, alignment: .trailing)
+                    // Patch 562: trailing slot floors at the
+                    // 44pt hit target, matching the back
+                    // circle's frame; the title is centred in
+                    // the full row (ZStack), so it does not move.
+                    .frame(minWidth: PlatonLayout.hitTarget, minHeight: PlatonLayout.hitTarget, alignment: .trailing)
             }
         }
         // Patch 100.6: NO frosted background — the Patch 100

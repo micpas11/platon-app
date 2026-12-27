@@ -747,6 +747,7 @@ struct HydrationView: View {
         // Patch 261: one snapshot per body pass (see DaySnapshot).
         let snap = daySnapshot
         NavigationStack(path: $path) {
+            ScrollViewReader { scrollProxy in
             ScrollView {
                 VStack(alignment: .leading, spacing: PlatonLayout.gap) {
                     // Tab header (Patch 91.12): the shared
@@ -793,6 +794,21 @@ struct HydrationView: View {
                 // so the last card on every tab was trapped
                 // behind the floating tab bar.
                 .padding(.bottom, PlatonLayout.bottomClearance)
+                // Patch 562: re-tap scroll-to-top anchor.
+                .id(PlatonTabRetap.topAnchorID)
+            }
+            // Patch 562 (Apple-feel #7): re-tapping the
+            // Hydration tab pops this stack to the root, or
+            // scrolls the root to the top.
+            .platonTabRetap(tag: 0) { reduceMotion in
+                if path.isEmpty {
+                    PlatonTabRetap.scrollToTop(scrollProxy, reduceMotion: reduceMotion)
+                } else {
+                    withAnimation(PlatonMotion.spring(reduceMotion: reduceMotion)) {
+                        path = []
+                    }
+                }
+            }
             }
             .background(PlatonField())
             // Patch 553: scroll freezes only while a
