@@ -12725,9 +12725,6 @@ private struct CreateCustomExerciseRow: View {
                         .padding(.top, 2)
                 }
                 Spacer()
-                Image(systemName: "chevron.right")
-                    .font(.system(size: PlatonLayout.glyphChevron, weight: .semibold))
-                    .foregroundStyle(PlatonColor.faint)
             }
             .padding(.vertical, 9)
             .padding(.horizontal, PlatonLayout.cardPadH)
@@ -15525,7 +15522,7 @@ struct ExerciseBrowserView: View {
         .padding(.top, 12)
     }
 
-    /// A drill-down row: the bucket name + chevron, in the
+    /// A drill-down row: the bucket name, in the
     /// card geometry — no artwork. The reference rows carry
     /// anatomy thumbnails; Platón's tokens carry none for
     /// muscle groups, and none is invented here.
@@ -15536,9 +15533,6 @@ struct ExerciseBrowserView: View {
                 .tracking(PlatonType.trackingRow)
                 .foregroundStyle(PlatonColor.text)
             Spacer()
-            Image(systemName: "chevron.right")
-                .font(.system(size: PlatonLayout.glyphChevron, weight: .semibold))
-                .foregroundStyle(PlatonColor.faint)
         }
         .padding(.vertical, 9)
         .padding(.horizontal, PlatonLayout.cardPadH)
@@ -15628,7 +15622,7 @@ struct ExerciseBrowserView: View {
         switch mode {
         case .browse:
             Button { selectedEntry = entry } label: {
-                ExRowView(entry: entry, isSelected: selectedEntry?.id == entry.id, showChevron: true)
+                ExRowView(entry: entry, isSelected: selectedEntry?.id == entry.id)
             }
             // Patch 527: scrolling rows keep the plain style.
             // Patch 520's press-dim made the touched row
@@ -17522,24 +17516,23 @@ private struct EffOptRow: View {
 /// r24, 9/16 padding, 80pt min-height (76pt for swap rows);
 /// 60×60 thumbnail; `.exn` 600/16; `.exs` muted 14/500
 /// tabular = first primary muscle · equipment; `.lib-sel`
-/// link-soft fill when selected; faint 16pt chevron on
-/// library rows; `.swap-reason` link 12/700 line on swap
+/// link-soft fill when selected; no trailing chevron
+/// (Patch 551 — it sat under the A-Z rail); `.swap-reason`
 /// rows. Local — no shared card row carries this shape.
 private struct ExRowView: View {
     var entry: ExerciseEntry
     var minHeight: CGFloat = 94
     var swapReason: String? = nil
     var isSelected: Bool = false
-    var showChevron: Bool = false
     /// `.lib-add` pill state: nil = no pill (library/swap
     /// rows). Non-nil renders the Add / "Added ✓" toggle
-    /// pill at the row's trailing edge, in place of the
-    /// chevron; `onLibAdd` fires on pill taps only.
+    /// pill at the row's trailing edge; `onLibAdd`
+    /// fires on pill taps only.
     var libAddIsAdded: Bool? = nil
     var onLibAdd: (() -> Void)? = nil
     /// Patch 99.11: `showAdded` renders the muted "Added"
-    /// label at the trailing edge (picker rows, in place of
-    /// the chevron); `hideSubline` drops the muscle ·
+    /// label at the trailing edge (picker rows);
+    /// `hideSubline` drops the muscle ·
     /// equipment line (swap rows show the name only — the
     /// section carries the meaning). Both default off, so
     /// existing call sites are unchanged. Last parameters,
@@ -17624,10 +17617,6 @@ private struct ExRowView: View {
                 }
                 .buttonStyle(PlatonPressOpacityStyle())
                 .accessibilityLabel(isAdded ? "Added. Tap to remove." : "Add")
-            } else if showChevron {
-                Image(systemName: "chevron.right")
-                    .font(.system(size: PlatonLayout.glyphChevron, weight: .semibold))
-                    .foregroundStyle(PlatonColor.faint)
             }
         }
         .padding(.vertical, 9)
