@@ -3663,37 +3663,16 @@ struct PlatonSwipeActionButton: View {
 
 // MARK: - Hand-built UIKit swipe rows (Patch 110, F21)
 
-/// Layout mode for `SwipeRowHost`: how the revealed actions are
-/// exposed. Each live row keeps the motion it already had —
-/// the mode is caller-chosen so neither row's look changes.
-///
-/// - `growSlot`: the content keeps its leading edge and
-///   shrinks as the action slot grows beside it (the Hydration
-///   rows' long-standing form).
-/// - `translateContent`: the actions sit fixed at the trailing
-///   edge beneath the content, and the content translates left
-///   to reveal them (the Nutrition `FoodRow` form).
-enum SwipeRowLayout {
-    case growSlot
-    case translateContent
-}
-
-/// Settle formula for `SwipeRowHost`, keyed to the row that
-/// already used it. Both formulas decide from the gesture's
-/// TOTAL translation and the settled open state; they differ
-/// only at the exact halfway tie, so each row keeps its own
-/// verbatim.
-///
-/// - `hydration`: from open, a rightward drag keeps the row
-///   open while `dx <= width / 2`; from closed, it opens only
-///   while `dx < -width / 2`.
-/// - `food`: open when the revealed width
-///   `(open ? width : 0) - dx` is strictly greater than
-///   `width / 2`.
-enum SwipeRowSettleRule {
-    case hydration
-    case food
-}
+/// Patch 559 (Apple-feel #4): ONE swipe rule on every tab.
+/// The per-tab `SwipeRowLayout` (Hydration grow-slot vs
+/// Nutrition translate) and `SwipeRowSettleRule` (hydration
+/// vs food tie formulas, 0.2s+0.05s delay vs 0.22s) are
+/// deleted: every row translates its content over fixed
+/// action blocks (the Mail form), tracks the finger 1:1
+/// once direction locks, rubber-bands past the end stop,
+/// and settles on a velocity-aware spring to the detent
+/// the finger's position AND velocity point at. Look at
+/// rest, actions, colors, and widths are unchanged.
 
 /// Hand-built UIKit swipe row (Patch 110, F21). The row's
 /// `DragGesture` is gone: SwiftUI's gesture installs no UIKit
@@ -3731,10 +3710,16 @@ enum SwipeRowSettleRule {
 /// scrolls while the row yields, and a committed horizontal
 /// swipe freezes the scroll view until gesture end. No failure
 /// requirement is set against the scroll view's pan and its
-/// recognisers and delegates are never touched. The settle
-/// animation keeps each row's own
-/// duration and delay; the tap-to-close animation uses the
-/// same duration with no delay, as before.
+/// recognisers and delegates are never touched. Patch 559:
+/// direction locks on a 6pt sample (the old 24pt / 2.0x
+/// commit gate was a dead zone, then the row jumped the
+/// full 24pt to catch the finger); from the lock the row
+/// tracks 1:1, rubber-bands past its end stop instead of
+/// hitting a wall, and settles on one spring whose initial
+/// velocity is the finger's release velocity — a flick
+/// opens/shuts from a short travel, a slow drag decides by
+/// position. Opening a row closes any other open row, and
+/// scrolling the list closes an open row (Mail).
 ///
 /// Patch 534: one shared swipe language on this host —
 /// swipe RIGHT reveals the leading positive action, swipe
@@ -3751,10 +3736,6 @@ enum SwipeRowSettleRule {
 /// call sites).
 struct SwipeRowHost<Content: View, Actions: View>: UIViewRepresentable {
     var actionsWidth: CGFloat
-    var layout: SwipeRowLayout
-    var settleRule: SwipeRowSettleRule
-    var settleDuration: TimeInterval
-    var settleDelay: TimeInterval
     var cornerRadius: CGFloat
     @Binding var isOpen: Bool
     /// Patch 534: the leading (swipe-RIGHT) side. Width 0 /
@@ -3774,10 +3755,6 @@ struct SwipeRowHost<Content: View, Actions: View>: UIViewRepresentable {
 
     init(
         actionsWidth: CGFloat,
-        layout: SwipeRowLayout,
-        settleRule: SwipeRowSettleRule,
-        settleDuration: TimeInterval,
-        settleDelay: TimeInterval,
         cornerRadius: CGFloat,
         isOpen: Binding<Bool>,
         leadingActionsWidth: CGFloat = 0,
@@ -3789,10 +3766,6 @@ struct SwipeRowHost<Content: View, Actions: View>: UIViewRepresentable {
         @ViewBuilder actions: () -> Actions
     ) {
         self.actionsWidth = actionsWidth
-        self.layout = layout
-        self.settleRule = settleRule
-        self.settleDuration = settleDuration
-        self.settleDelay = settleDelay
         self.cornerRadius = cornerRadius
         self._isOpen = isOpen
         self.leadingActionsWidth = leadingActionsWidth
@@ -3813,7 +3786,7 @@ struct SwipeRowHost<Content: View, Actions: View>: UIViewRepresentable {
     /// gesture-end unfreeze may never run — restore scrolling
     /// here so a freeze can never outlive the row.
     static func dismantleUIView(_ uiView: SwipeRowHostView, coordinator: SwipeRowHostCoordinator) {
-        coordinator.unfreezeScroll()
+        coordinator.teardown()
     }
 
     func makeUIView(context: Context) -> SwipeRowHostView {
@@ -3829,10 +3802,6 @@ struct SwipeRowHost<Content: View, Actions: View>: UIViewRepresentable {
             content: AnyView(content),
             actions: AnyView(actions),
             actionsWidth: actionsWidth,
-            layout: layout,
-            settleRule: settleRule,
-            settleDuration: settleDuration,
-            settleDelay: settleDelay,
             cornerRadius: cornerRadius,
             isOpen: $isOpen,
             leadingActions: leadingActions,
@@ -3921,10 +3890,6 @@ final class SwipeRowHostCoordinator: NSObject, UIGestureRecognizerDelegate, Swip
     private let pan = UIPanGestureRecognizer()
 
     private var actionsWidth: CGFloat = 0
-    private var layout: SwipeRowLayout = .translateContent
-    private var settleRule: SwipeRowSettleRule = .food
-    private var settleDuration: TimeInterval = 0.2
-    private var settleDelay: TimeInterval = 0
     private var isOpenBinding: Binding<Bool>?
     private var leadingActionsWidth: CGFloat = 0
     private var isLeadingOpenBinding: Binding<Bool>?
@@ -3943,7 +3908,26 @@ final class SwipeRowHostCoordinator: NSObject, UIGestureRecognizerDelegate, Swip
     private var gestureBaseOpen = false
     private var gestureBaseLeadingOpen = false
     private var verticalLocked = false
-    private var swipeCommitted = false
+    /// Patch 559: direction lock. `horizontalLocked` once a
+    /// 6pt sample proves horizontal intent; `lockOffsetX` is
+    /// the signed 6pt sample subtracted from the translation
+    /// so tracking starts at the settled position with no
+    /// jump and no dead zone. `isDragging` is the pan itself
+    /// (vs `isInteracting`, which also covers the settle
+    /// animation) — outside closes may interrupt a settle
+    /// but never a finger.
+    private var horizontalLocked = false
+    private var lockOffsetX: CGFloat = 0
+    private var isDragging = false
+    /// Patch 559: every live row, weakly held, so opening
+    /// one row closes any other open row app-wide (Mail).
+    private static let registry =
+        NSHashTable<SwipeRowHostCoordinator>.weakObjects()
+    /// Patch 559: scroll-close observation on the enclosing
+    /// scroll view while this row sits open.
+    private var scrollObservation: NSKeyValueObservation?
+    private weak var observedScrollView: UIScrollView?
+    private var scrollAnchorY: CGFloat = 0
     /// Patch 534: which full-swipe side is armed right now
     /// (-1 trailing, +1 leading, 0 none) — the haptic tick
     /// fires only on the crossing into armed.
@@ -3983,7 +3967,21 @@ final class SwipeRowHostCoordinator: NSObject, UIGestureRecognizerDelegate, Swip
         hostView.addSubview(actionsHost.view)
         hostView.addSubview(contentHost.view)
         hostView.addGestureRecognizer(pan)
+        Self.registry.add(self)
         hostView.setNeedsLayout()
+    }
+
+    /// Patch 559: dismantle path — restore scrolling, stop
+    /// watching it, and leave the open-row registry, so no
+    /// freeze, observation, or stale row outlives the view.
+    func teardown() {
+        unfreezeScroll()
+        stopScrollObservation()
+        Self.registry.remove(self)
+    }
+
+    deinit {
+        scrollObservation?.invalidate()
     }
 
     func update(
@@ -3991,10 +3989,6 @@ final class SwipeRowHostCoordinator: NSObject, UIGestureRecognizerDelegate, Swip
         content: AnyView,
         actions: AnyView,
         actionsWidth: CGFloat,
-        layout: SwipeRowLayout,
-        settleRule: SwipeRowSettleRule,
-        settleDuration: TimeInterval,
-        settleDelay: TimeInterval,
         cornerRadius: CGFloat,
         isOpen: Binding<Bool>,
         leadingActions: AnyView?,
@@ -4004,10 +3998,6 @@ final class SwipeRowHostCoordinator: NSObject, UIGestureRecognizerDelegate, Swip
         onFullSwipeTrailing: (() -> Void)?
     ) {
         self.actionsWidth = actionsWidth
-        self.layout = layout
-        self.settleRule = settleRule
-        self.settleDuration = settleDuration
-        self.settleDelay = settleDelay
         self.isOpenBinding = isOpen
         self.leadingActionsWidth = leadingActionsWidth
         self.isLeadingOpenBinding = isLeadingOpen
@@ -4042,9 +4032,11 @@ final class SwipeRowHostCoordinator: NSObject, UIGestureRecognizerDelegate, Swip
             return
         }
         // A SwiftUI-side open change (the tap-to-close path):
-        // animate the layout with the tap-close curve — the
-        // settle duration, no delay.
-        animateSettled(trailing: open, leading: leadingOpen, delay: 0)
+        // settle on the one spring, from rest.
+        if open || leadingOpen {
+            Self.closeOtherRows(except: self)
+        }
+        animateSettled(trailing: open, leading: leadingOpen, velocity: 0)
     }
 
     // MARK: Layout
@@ -4095,26 +4087,23 @@ final class SwipeRowHostCoordinator: NSObject, UIGestureRecognizerDelegate, Swip
         } else {
             hostView.backgroundColor = .clear
         }
-        switch layout {
-        case .growSlot:
-            let contentWidth = max(0, bounds.width - revealed - leadingRevealedWidth)
-            leadingHost.view.frame = CGRect(x: 0, y: rowY, width: leadingRevealedWidth, height: rowHeight)
-            contentHost.view.frame = CGRect(x: leadingRevealedWidth, y: rowY, width: contentWidth, height: rowHeight)
-            actionsHost.view.frame = CGRect(
-                x: leadingRevealedWidth + contentWidth, y: rowY, width: revealed, height: rowHeight
-            )
-        case .translateContent:
-            let trailingFrameWidth = max(actionsWidth, revealed)
-            actionsHost.view.frame = CGRect(
-                x: bounds.width - trailingFrameWidth, y: rowY, width: trailingFrameWidth, height: rowHeight
-            )
-            let leadingFrameWidth = max(leadingActionsWidth, leadingRevealedWidth)
-            leadingHost.view.frame = CGRect(x: 0, y: rowY, width: leadingFrameWidth, height: rowHeight)
-            contentHost.view.frame = CGRect(x: 0, y: rowY, width: bounds.width, height: rowHeight)
-            contentHost.view.transform = CGAffineTransform(
-                translationX: leadingRevealedWidth - revealed, y: 0
-            )
-        }
+        // Patch 559: the one layout — action blocks fixed at
+        // their edges beneath the content, content translates
+        // over them (Mail). Hydration's grow-slot form, which
+        // shrank the content and re-wrapped its text mid-drag,
+        // is gone; at rest and fully open every row renders
+        // exactly as before.
+        let trailingFrameWidth = max(actionsWidth, revealed)
+        actionsHost.view.frame = CGRect(
+            x: bounds.width - trailingFrameWidth, y: rowY, width: trailingFrameWidth, height: rowHeight
+        )
+        let leadingFrameWidth = max(leadingActionsWidth, leadingRevealedWidth)
+        leadingHost.view.frame = CGRect(x: 0, y: rowY, width: leadingFrameWidth, height: rowHeight)
+        contentHost.view.frame = CGRect(x: 0, y: rowY, width: bounds.width, height: rowHeight)
+        contentHost.view.transform = CGAffineTransform(
+            translationX: leadingRevealedWidth - revealed, y: 0
+        )
+        ensureScrollObservation()
     }
 
     private func settledRevealed() -> CGFloat {
@@ -4134,29 +4123,48 @@ final class SwipeRowHostCoordinator: NSObject, UIGestureRecognizerDelegate, Swip
         return min(PlatonLayout.swipeFullThreshold, width * 0.55)
     }
 
-    /// Reveal cap for one side: the actions width, or — when
-    /// that side has a full-swipe action — past the arm
-    /// point by a short overshoot so the finger keeps
-    /// tracking a little after the tick, then stops.
-    private func revealCap(actionsWidth sideWidth: CGFloat, fullAction: (() -> Void)?) -> CGFloat {
+    /// Patch 559: free 1:1 travel for one side — the actions
+    /// width, or — when that side has a full-swipe action —
+    /// past the arm point by the same 48pt overshoot Patch
+    /// 534 allowed, so full-swipe finger travel is unchanged.
+    /// Past free travel the row rubber-bands (below) instead
+    /// of stopping dead against a wall.
+    private func freeTravel(actionsWidth sideWidth: CGFloat, fullAction: (() -> Void)?) -> CGFloat {
         guard sideWidth > 0 else { return 0 }
         guard fullAction != nil else { return sideWidth }
         return fullSwipeThreshold() + 48
     }
 
-    /// Applies a signed row offset (positive = swiped right,
-    /// leading revealed; negative = swiped left, trailing
-    /// revealed). One signed value, so the two sides can
-    /// never show at once mid-drag.
+    /// Patch 559: displayed offset for a raw signed finger
+    /// offset (positive = swiped right, leading revealed;
+    /// negative = swiped left, trailing revealed). 1:1 up to
+    /// free travel; past it, UIScrollView's rubber-band
+    /// curve (coefficient 0.55 over the row width) so the
+    /// row keeps yielding with diminishing travel and
+    /// springs back on release. A side with no actions
+    /// (set-row right, bundled-drink left) never moves —
+    /// there is no block to reveal and a blank peek would
+    /// read as a ghost.
+    private func displayedOffset(_ rawOffset: CGFloat) -> CGFloat {
+        let sideWidth = rawOffset > 0 ? leadingActionsWidth : actionsWidth
+        guard sideWidth > 0 else { return 0 }
+        let fullAction = rawOffset > 0 ? onFullSwipeLeading : onFullSwipeTrailing
+        let free = freeTravel(actionsWidth: sideWidth, fullAction: fullAction)
+        let magnitude = abs(rawOffset)
+        guard magnitude > free else { return rawOffset }
+        let excess = magnitude - free
+        let dimension = max(hostView?.bounds.width ?? 0, 1)
+        let rubber = (excess * dimension * 0.55) / (dimension + 0.55 * excess)
+        return (free + rubber) * (rawOffset > 0 ? 1 : -1)
+    }
+
+    /// Applies a signed row offset through the rubber band.
+    /// One signed value, so the two sides can never show at
+    /// once mid-drag.
     private func applyOffset(_ offset: CGFloat) {
-        let trailing = min(
-            revealCap(actionsWidth: actionsWidth, fullAction: onFullSwipeTrailing),
-            max(0, -offset)
-        )
-        let leading = min(
-            revealCap(actionsWidth: leadingActionsWidth, fullAction: onFullSwipeLeading),
-            max(0, offset)
-        )
+        let displayed = displayedOffset(offset)
+        let trailing = max(0, -displayed)
+        let leading = max(0, displayed)
         guard trailing != revealedWidth || leading != leadingRevealedWidth else { return }
         revealedWidth = trailing
         leadingRevealedWidth = leading
@@ -4168,23 +4176,54 @@ final class SwipeRowHostCoordinator: NSObject, UIGestureRecognizerDelegate, Swip
         applyOffset(settledLeadingRevealed() - settledRevealed())
     }
 
-    /// Animates the layout to a settled open/closed position.
-    /// The completion only clears the interaction flag for the
-    /// animation it started (a newer gesture invalidates the
-    /// token) and re-reports the state, which is a no-op when
-    /// the decision-time report already landed.
-    private func animateSettled(trailing open: Bool, leading leadingOpen: Bool, delay: TimeInterval) {
+    /// Animates the layout to a settled open/closed position
+    /// on the one spring (Patch 559): 0.35s response matching
+    /// `PlatonMotion.spring`, damping 0.9 so the row lands
+    /// on its detent without bouncing past it into the
+    /// opposite blank, and initial velocity inherited from
+    /// the finger (release velocity over remaining distance,
+    /// clamped) so a flick settles fast and a slow drag
+    /// settles gently — the same motion on every tab, for
+    /// gesture settles and tap-to-close alike. Reduce Motion
+    /// cuts straight to the detent. The completion only
+    /// clears the interaction flag for the animation it
+    /// started (a newer gesture invalidates the token) and
+    /// re-reports the state, which is a no-op when the
+    /// decision-time report already landed.
+    private func animateSettled(trailing open: Bool, leading leadingOpen: Bool, velocity: CGFloat) {
         animationToken += 1
         let token = animationToken
         lastAppliedOpen = open
         lastAppliedLeadingOpen = leadingOpen
-        isInteracting = true
+        if !open, !leadingOpen {
+            stopScrollObservation()
+        }
         let target = open ? actionsWidth : 0
         let leadingTarget = leadingOpen ? leadingActionsWidth : 0
+        if UIAccessibility.isReduceMotionEnabled {
+            revealedWidth = target
+            leadingRevealedWidth = leadingTarget
+            hostView?.setNeedsLayout()
+            hostView?.layoutIfNeeded()
+            isInteracting = false
+            reportOpen(open)
+            reportLeadingOpen(leadingOpen)
+            ensureScrollObservation()
+            return
+        }
+        isInteracting = true
+        let currentOffset = leadingRevealedWidth - revealedWidth
+        let targetOffset = leadingTarget - target
+        let distance = targetOffset - currentOffset
+        let springVelocity = abs(distance) > 1
+            ? min(max(velocity / distance, -1), 1.5)
+            : 0
         UIView.animate(
-            withDuration: settleDuration,
-            delay: delay,
-            options: [.curveEaseOut, .beginFromCurrentState],
+            withDuration: 0.35,
+            delay: 0,
+            usingSpringWithDamping: 0.9,
+            initialSpringVelocity: springVelocity,
+            options: [.beginFromCurrentState, .allowUserInteraction],
             animations: {
                 self.revealedWidth = target
                 self.leadingRevealedWidth = leadingTarget
@@ -4196,8 +4235,61 @@ final class SwipeRowHostCoordinator: NSObject, UIGestureRecognizerDelegate, Swip
                 self.isInteracting = false
                 self.reportOpen(open)
                 self.reportLeadingOpen(leadingOpen)
+                // Re-anchor scroll-close at the resting offset,
+                // so drift during the settle cannot close the
+                // row on the next 1pt of scroll.
+                self.stopScrollObservation()
+                self.ensureScrollObservation()
             }
         )
+    }
+
+    /// Patch 559: close this row because something outside
+    /// it happened — another row opening, or the list
+    /// scrolling (Mail). Interrupts a settle animation, never
+    /// a finger: a row being dragged owns itself.
+    private func closeIfOpenFromOutside() {
+        guard currentOpen || currentLeadingOpen, !isDragging else { return }
+        reportOpen(false)
+        reportLeadingOpen(false)
+        animateSettled(trailing: false, leading: false, velocity: 0)
+    }
+
+    /// Patch 559: one open row at a time, app-wide.
+    private static func closeOtherRows(except row: SwipeRowHostCoordinator) {
+        for other in registry.allObjects where other !== row {
+            other.closeIfOpenFromOutside()
+        }
+    }
+
+    /// Patch 559: while this row sits open, watch the
+    /// enclosing scroll view; scrolling the list more than
+    /// 2pt from where the row settled closes it (Mail).
+    /// Started from layout (the row is in the hierarchy
+    /// there) and re-anchored when a settle lands; stopped
+    /// on close, teardown, and deinit. The row's own
+    /// committed swipe freezes scrolling, and the callback
+    /// also ignores this row's drag, so a swipe can never
+    /// close itself.
+    private func ensureScrollObservation() {
+        guard currentOpen || currentLeadingOpen, !isDragging else { return }
+        guard let scrollView = resolveEnclosingScrollView() else { return }
+        if observedScrollView === scrollView, scrollObservation != nil { return }
+        stopScrollObservation()
+        observedScrollView = scrollView
+        scrollAnchorY = scrollView.contentOffset.y
+        scrollObservation = scrollView.observe(\.contentOffset, options: [.new]) { [weak self] scrollView, _ in
+            guard let self, !self.isDragging, !self.didFreezeScroll else { return }
+            guard abs(scrollView.contentOffset.y - self.scrollAnchorY) > 2 else { return }
+            self.stopScrollObservation()
+            self.closeIfOpenFromOutside()
+        }
+    }
+
+    private func stopScrollObservation() {
+        scrollObservation?.invalidate()
+        scrollObservation = nil
+        observedScrollView = nil
     }
 
     /// Reports a settled open state to SwiftUI. The coordinator's
@@ -4349,19 +4441,25 @@ final class SwipeRowHostCoordinator: NSObject, UIGestureRecognizerDelegate, Swip
 
     // MARK: Drag handling
 
-    /// The drag gates, ported verbatim in shape from the old
-    /// SwiftUI `onChanged` handlers: direction lock first, then
-    /// the 24pt / 2.0x commit gate, then 1.4x / 12pt tracking —
-    /// all on the gesture's TOTAL translation, exactly as the
-    /// `DragGesture` value reported it. The one addition is the
-    /// yield: when a drag proves vertical mid-gesture, the row
-    /// pan disables and re-enables itself, failing outright so
-    /// the scroll view owns the rest of the touch (the old code
-    /// could only pin the slot shut and leave the recogniser
-    /// competing). A cancelled gesture needs no flag reset here:
-    /// the flags are per-gesture locals, re-initialised in
-    /// `.began`, so the old cancelled-gesture latch edge is gone
-    /// by construction.
+    /// Patch 559 drag handling — immediate tracking, one
+    /// rule. Direction locks on the first 6pt sample that
+    /// proves intent: vertical-dominant yields to the scroll
+    /// view (and closes this row if it was open — scrolling
+    /// closes, Mail), horizontal-dominant locks the swipe,
+    /// freezes scrolling (Patch 266), closes any other open
+    /// row, and from there the row tracks the finger 1:1
+    /// with the 6pt lock sample subtracted, so there is no
+    /// dead zone and no catch-up jump. The old gates — 24pt
+    /// / 2.0x to commit, then 1.4x / 12pt to track, snapping
+    /// shut between them — are deleted. A held press never
+    /// moves the pan, so hold-and-drag reorder (Patch 553,
+    /// long-press sequenced into a vertical drag) arbitrates
+    /// exactly as before: hold still, lift, drag vertical
+    /// and this pan yields; swipe horizontal and it locks.
+    /// Release decides by position AND velocity (below) and
+    /// settles on the one spring carrying the finger's
+    /// velocity. Flags are re-initialised in `.began`, so a
+    /// cancelled gesture cannot latch.
     @objc func handlePan(_ pan: UIPanGestureRecognizer) {
         guard let hostView else { return }
         switch pan.state {
@@ -4370,7 +4468,9 @@ final class SwipeRowHostCoordinator: NSObject, UIGestureRecognizerDelegate, Swip
             gestureBaseOpen = currentOpen
             gestureBaseLeadingOpen = currentLeadingOpen
             verticalLocked = false
-            swipeCommitted = false
+            horizontalLocked = false
+            lockOffsetX = 0
+            isDragging = true
             armedSide = 0
             tickFeedback.prepare()
             isInteracting = true
@@ -4380,41 +4480,47 @@ final class SwipeRowHostCoordinator: NSObject, UIGestureRecognizerDelegate, Swip
             if verticalLocked {
                 return
             }
-            if abs(translation.y) > abs(translation.x), abs(translation.y) >= 12 {
-                verticalLocked = true
-                applySettledOffset()
-                isInteracting = false
-                // Patch 266: with simultaneous recognition the
-                // scroll pan is still alive and already driving
-                // the content; cancelling the row pan here no
-                // longer strands the touch. Unfreeze is a
-                // no-op on this path (a vertical drag never
-                // committed), kept so every exit restores.
-                unfreezeScroll()
-                pan.isEnabled = false
-                pan.isEnabled = true
-                return
-            }
-            if !swipeCommitted {
-                guard abs(translation.x) >= 24, abs(translation.x) > abs(translation.y) * 2.0 else {
-                    applySettledOffset()
+            if !horizontalLocked {
+                if abs(translation.y) >= 6, abs(translation.y) >= abs(translation.x) {
+                    verticalLocked = true
+                    isDragging = false
+                    isInteracting = false
+                    // Patch 266: with simultaneous recognition
+                    // the scroll pan is still alive and
+                    // already driving the content; cancelling
+                    // the row pan here no longer strands the
+                    // touch. Patch 559: the list is scrolling,
+                    // so an open row closes (Mail) instead of
+                    // parking open under the scroll.
+                    unfreezeScroll()
+                    closeIfOpenFromOutside()
+                    pan.isEnabled = false
+                    pan.isEnabled = true
                     return
                 }
-                swipeCommitted = true
+                guard abs(translation.x) >= 6,
+                      abs(translation.x) > abs(translation.y) else {
+                    return
+                }
+                horizontalLocked = true
+                lockOffsetX = translation.x > 0 ? 6 : -6
                 // Patch 266: the swipe owns this touch now —
                 // freeze the scroll view so simultaneous
                 // recognition cannot drift the content offset
                 // under the reveal. Restored on gesture end.
                 freezeScrollForSwipe()
+                // Patch 559: opening this row closes any
+                // other open row (Mail), at the lock — not
+                // after it settles.
+                Self.closeOtherRows(except: self)
             }
-            let tracked = abs(translation.x) > abs(translation.y) * 1.4 && abs(translation.x) >= 12
-                ? translation.x : 0
-            // Patch 534: one signed offset from the settled
-            // base, so dragging an open row back across
-            // centre hands over to the other side cleanly.
+            // One signed offset from the settled base, so
+            // dragging an open row back across centre hands
+            // over to the other side cleanly (Patch 534),
+            // tracking 1:1 from the lock sample (Patch 559).
             let baseOffset = (gestureBaseLeadingOpen ? leadingActionsWidth : 0)
                 - (gestureBaseOpen ? actionsWidth : 0)
-            let offset = baseOffset + tracked
+            let offset = baseOffset + translation.x - lockOffsetX
             applyOffset(offset)
             // Haptic tick on crossing INTO armed (either
             // side); dragging back below the threshold
@@ -4431,80 +4537,113 @@ final class SwipeRowHostCoordinator: NSObject, UIGestureRecognizerDelegate, Swip
         case .ended, .cancelled, .failed:
             // Patch 266: every gesture-end path restores
             // scrolling, including a system-cancelled swipe —
-            // a frozen scroll view must never outlive the touch
-            // that froze it.
+            // a frozen scroll view must never outlive the
+            // touch that froze it.
             unfreezeScroll()
+            isDragging = false
             let translation = pan.translation(in: hostView)
-            let horizontal = abs(translation.x) > abs(translation.y)
             let baseOffset = (gestureBaseLeadingOpen ? leadingActionsWidth : 0)
                 - (gestureBaseOpen ? actionsWidth : 0)
-            let endOffset = baseOffset + translation.x
+            let endOffset = horizontalLocked
+                ? baseOffset + translation.x - lockOffsetX
+                : baseOffset
+            // Patch 559: release velocity, the input the old
+            // settle ignored. A system-cancelled or failed
+            // gesture carries no velocity — interruption
+            // settles by position, never flicks.
+            let velocity = pan.state == .ended && horizontalLocked
+                ? pan.velocity(in: hostView).x
+                : 0
             let threshold = fullSwipeThreshold()
-            // Patch 534: released past the arm point — fire
-            // the full-swipe action instead of settling open.
-            // The row reports closed and settles shut; the
-            // action itself hops one runloop turn so it never
-            // runs inside the gesture callback (a delete
-            // removing this row included).
-            if horizontal, endOffset >= threshold, let fire = onFullSwipeLeading {
+            // Patch 534, preserved: released past the arm
+            // point — fire the full-swipe action instead of
+            // settling open. Position only: a fast flick that
+            // never reached the arm point opens the row, it
+            // does not fire. The row reports closed and
+            // settles shut on the spring, carrying the
+            // finger's velocity; the action itself hops one
+            // runloop turn so it never runs inside the
+            // gesture callback (a delete removing this row
+            // included).
+            if pan.state == .ended, horizontalLocked, endOffset >= threshold, let fire = onFullSwipeLeading {
                 reportOpen(false)
                 reportLeadingOpen(false)
-                animateSettled(trailing: false, leading: false, delay: 0)
+                animateSettled(trailing: false, leading: false, velocity: velocity)
                 DispatchQueue.main.async { fire() }
                 break
             }
-            if horizontal, endOffset <= -threshold, let fire = onFullSwipeTrailing {
+            if pan.state == .ended, horizontalLocked, endOffset <= -threshold, let fire = onFullSwipeTrailing {
                 reportOpen(false)
                 reportLeadingOpen(false)
-                animateSettled(trailing: false, leading: false, delay: 0)
+                animateSettled(trailing: false, leading: false, velocity: velocity)
                 DispatchQueue.main.async { fire() }
                 break
             }
+            // Patch 559: the one settle rule, every tab. A
+            // flick (450pt/s or faster) steps to the next
+            // detent in the flick's direction — flick left
+            // from closed opens Delete, flick right from
+            // Delete open shuts it (never flips straight to
+            // the other side unless the finger already
+            // dragged past that side's halfway). Below flick
+            // speed, position decides with velocity projected
+            // 0.1s ahead, so a short drag thrown gently still
+            // opens and a drag past halfway pulled back
+            // toward centre still shuts. A side with no
+            // actions can never settle open.
             let target: Bool
             let leadingTarget: Bool
-            if !horizontal {
-                // Vertical-dominant ending: park at the settled
-                // position, open state unchanged.
+            if !horizontalLocked {
+                // Never proved horizontal: park exactly as
+                // settled, open state unchanged.
                 target = currentOpen
                 leadingTarget = currentLeadingOpen
-            } else if leadingActionsWidth > 0, endOffset > leadingActionsWidth / 2 {
-                // Patch 534: past halfway right — the positive
-                // side settles open, trailing shut.
-                target = false
-                leadingTarget = true
-            } else {
+            } else if velocity <= -450 {
                 leadingTarget = false
-                let rawTarget: Bool
-                switch settleRule {
-                case .hydration:
-                    rawTarget = currentOpen
-                        ? translation.x <= actionsWidth / 2
-                        : translation.x < -actionsWidth / 2
-                case .food:
-                    rawTarget = (currentOpen ? actionsWidth : 0) - translation.x > actionsWidth / 2
+                target = actionsWidth > 0
+                    && !(gestureBaseLeadingOpen && endOffset > -actionsWidth / 2)
+                    && !(leadingActionsWidth > 0 && endOffset > leadingActionsWidth / 2
+                         && !gestureBaseOpen)
+            } else if velocity >= 450 {
+                target = false
+                leadingTarget = leadingActionsWidth > 0
+                    && !(gestureBaseOpen && endOffset < leadingActionsWidth / 2)
+                    && !(actionsWidth > 0 && endOffset < -actionsWidth / 2
+                         && !gestureBaseLeadingOpen)
+            } else {
+                var projected = endOffset + velocity * 0.1
+                // Projection alone never flips an open row to
+                // the opposite side; only the finger crossing
+                // centre does.
+                if gestureBaseOpen, endOffset < 0 {
+                    projected = min(projected, 0)
                 }
-                // Patch 534: a zero-width trailing side
-                // (bundled drink rows) can never settle open —
-                // the raw formulas say "open" for any leftward
-                // drag at width 0, which would make the next
-                // tap close a reveal that never showed.
-                target = actionsWidth > 0 && rawTarget
+                if gestureBaseLeadingOpen, endOffset > 0 {
+                    projected = max(projected, 0)
+                }
+                if leadingActionsWidth > 0, projected > leadingActionsWidth / 2 {
+                    target = false
+                    leadingTarget = true
+                } else if actionsWidth > 0, projected < -actionsWidth / 2 {
+                    target = true
+                    leadingTarget = false
+                } else {
+                    target = false
+                    leadingTarget = false
+                }
             }
-            // Report at decision time, as the old `onEnded` did,
-            // so taps during the settle animation read the
-            // settled state. A park uses no delay, matching the
-            // old park-shut branch; a real open/close uses the
-            // row's settle delay. (Capture the pre-report state
-            // first: `reportOpen` moves `currentOpen` to the
-            // target, so the comparison must precede it.)
-            let wasOpen = currentOpen
-            let wasLeadingOpen = currentLeadingOpen
+            // Report at decision time, as the old `onEnded`
+            // did, so taps during the settle animation read
+            // the settled state.
+            if target || leadingTarget {
+                Self.closeOtherRows(except: self)
+            }
             reportOpen(target)
             reportLeadingOpen(leadingTarget)
             animateSettled(
                 trailing: target,
                 leading: leadingTarget,
-                delay: target == wasOpen && leadingTarget == wasLeadingOpen ? 0 : settleDelay
+                velocity: velocity
             )
         default:
             break

@@ -6061,10 +6061,6 @@ private struct SwipeDeleteSetRow<Content: View>: View {
             // fires that same Delete.
             SwipeRowHost(
                 actionsWidth: PlatonLayout.swipeActionWidth,
-                layout: .translateContent,
-                settleRule: .food,
-                settleDuration: 0.22,
-                settleDelay: 0,
                 // Patch 537 (mockup A): flat set rows — the
                 // swipe host no longer paints a surface slab
                 // behind the row; the card shows through and

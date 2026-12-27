@@ -3856,10 +3856,6 @@ private struct SavedMealRow: View {
     var body: some View {
         SwipeRowHost(
             actionsWidth: PlatonLayout.swipeActionWidth,
-            layout: .translateContent,
-            settleRule: .food,
-            settleDuration: 0.22,
-            settleDelay: 0,
             cornerRadius: PlatonLayout.radiusS,
             isOpen: $isOpen,
             leadingActionsWidth: PlatonLayout.swipeActionWidth,
@@ -4571,10 +4567,6 @@ private struct RecipeInstructionRow: View {
     var body: some View {
         SwipeRowHost(
             actionsWidth: actionsWidth,
-            layout: .translateContent,
-            settleRule: .food,
-            settleDuration: 0.22,
-            settleDelay: 0,
             cornerRadius: PlatonLayout.radiusS,
             isOpen: $isOpen,
             leadingActionsWidth: actionsWidth,
@@ -4932,9 +4924,9 @@ private struct FoodRow: View {
     /// `DragGesture` is gone; see `SwipeRowHost` for why).
     /// The shared `SwipeableRow` keeps its overlay motion (its
     /// sole other consumer relies on it), so this row does not
-    /// use it; the host's `translateContent` layout reproduces
-    /// this row's motion exactly: the content translates left
-    /// (0.22s) to reveal the actions beneath it, the reference
+    /// use it; the host's one layout (Patch 559) reproduces
+    /// this row's motion: the content translates left on the
+    /// shared spring to reveal the actions beneath it, the reference
     /// `.swipe` motion. Actions total 152pt (2× the shared
     /// 76pt swipe-action width, Patch 91.4 — was a 148pt
     /// literal, 74pt buttons); labels 12/600. Copy uses the
@@ -4992,10 +4984,6 @@ private struct FoodRow: View {
         // Undo pill from the caller's `deleteFoodEntry`.
         SwipeRowHost(
             actionsWidth: actionsWidth,
-            layout: .translateContent,
-            settleRule: .food,
-            settleDuration: 0.22,
-            settleDelay: 0,
             cornerRadius: PlatonLayout.radiusS,
             isOpen: $isOpen,
             leadingActionsWidth: actionsWidth,

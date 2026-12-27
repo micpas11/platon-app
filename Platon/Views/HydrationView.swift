@@ -1775,16 +1775,15 @@ private struct HydrationRow: View {
         // row's SwiftUI `DragGesture` is gone (its recogniser
         // arbitrated against the ScrollView below the SwiftUI
         // layer and stuck vertical flicks through five gating
-        // rounds). The look is unchanged: `growSlot` layout —
-        // the Delete slot grows from zero width beside the
-        // content, the button keeps its full slot width and
-        // slides in from the trailing edge, clipped to the live
-        // slot width. Tap-when-open closes, tap-when-closed
-        // opens the editor, exactly as before; both tap
-        // handlers below read the settled `isDeleteOpen` state
-        // the host reports. No SwiftUI state is written during
-        // a drag. The 0.2s settle keeps its 0.05s delay; the
-        // tap-close keeps no delay.
+        // rounds). Patch 559: the one swipe rule on every
+        // tab — content translates over the fixed Delete/Edit
+        // blocks like Nutrition (the grow-slot shrink is
+        // gone); at rest and fully open the row renders
+        // exactly as before. Tap-when-open closes,
+        // tap-when-closed opens the editor, exactly as
+        // before; both tap handlers below read the settled
+        // `isDeleteOpen` state the host reports. No SwiftUI
+        // state is written during a drag.
         // Patch 534: the shared swipe language — swipe
         // RIGHT reveals Edit (the row's existing tap action,
         // opening the editor), swipe LEFT reveals Delete; a
@@ -1793,10 +1792,6 @@ private struct HydrationRow: View {
         // `deleteDrinkEntry`.
         SwipeRowHost(
             actionsWidth: deleteWidth,
-            layout: .growSlot,
-            settleRule: .hydration,
-            settleDuration: 0.2,
-            settleDelay: 0.05,
             cornerRadius: PlatonLayout.radiusS,
             isOpen: $isDeleteOpen,
             leadingActionsWidth: deleteWidth,
@@ -3984,10 +3979,6 @@ private struct DrinkRowView: View {
             // swipe either way fires that action.
             SwipeRowHost(
                 actionsWidth: isCustom && drink != nil ? deleteWidth : 0,
-                layout: .growSlot,
-                settleRule: .hydration,
-                settleDuration: 0.2,
-                settleDelay: 0.05,
                 cornerRadius: PlatonLayout.radiusS,
                 isOpen: $isDeleteOpen,
                 leadingActionsWidth: deleteWidth,
