@@ -301,6 +301,38 @@ enum PlatonMotion {
     static let keyboard: Animation = .easeOut(duration: 0.25)
 }
 
+/// Patch 554 (user, Dec 27, 2026): rolling numbers, the
+/// Apple way — the native numeric-text transition on the
+/// ONE shared spring, direction taken from the value
+/// itself (Remaining counts down as food is logged,
+/// Consumed counts up). Hero totals only: a number that
+/// changes in place rolls; timers, the measurement tape,
+/// and typed amounts stay instant, because Apple keeps
+/// those instant too. Reduce Motion cuts to the new
+/// value with no roll. Look at rest is unchanged.
+private struct PlatonRollingNumberModifier: ViewModifier {
+    let value: Double
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func body(content: Content) -> some View {
+        content
+            .contentTransition(.numericText(value: value))
+            .animation(
+                PlatonMotion.spring(reduceMotion: reduceMotion),
+                value: value
+            )
+    }
+}
+
+extension View {
+    /// Patch 554: roll this number to its new value when
+    /// `value` changes. Pass the number actually shown,
+    /// so the roll direction matches what the eye sees.
+    func platonRollingNumber(value: Double) -> some View {
+        modifier(PlatonRollingNumberModifier(value: value))
+    }
+}
+
 /// Patch 206 (W7-39): the two state opacities, named once —
 /// disabled controls and pressed buttons. Surfaces do not
 /// invent their own dimming values.

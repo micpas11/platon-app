@@ -2787,6 +2787,7 @@ private struct StepGoalDetailView: View {
                     .font(.system(size: PlatonType.hero, weight: .bold))
                     .tracking(PlatonType.trackingHero)
                     .monospacedDigit()
+                    .platonRollingNumber(value: Double(selectedSteps ?? 0))
                 Text("steps")
                     .font(.system(size: PlatonType.body, weight: .semibold))
                     .foregroundStyle(PlatonColor.muted)
@@ -2804,6 +2805,7 @@ private struct StepGoalDetailView: View {
                     .font(.system(size: PlatonType.title, weight: .bold))
                     .foregroundStyle(PlatonColor.accent)
                     .monospacedDigit()
+                    .platonRollingNumber(value: Double(selectedSteps ?? 0))
             }
             PlatonBar(value: Double(selectedSteps ?? 0), topOfRange: Double(goal), fillColor: PlatonColor.accent, height: 8)
             Text(goalLineText)
@@ -3575,8 +3577,7 @@ private struct CheckInPage: View {
                                         // #2): glides on the shared
                                         // spring when the estimate
                                         // changes with the profile.
-                                        .contentTransition(.numericText())
-                                        .animation(PlatonMotion.spring, value: estimatedTDEE)
+                                        .platonRollingNumber(value: estimatedTDEE)
                                     Text(" Cal/day")
                                         .font(.system(size: PlatonType.body, weight: .semibold))
                                         .foregroundStyle(PlatonColor.muted)
@@ -5754,6 +5755,7 @@ private struct BodyMeasurementsSection: View {
                     .font(.system(size: PlatonType.hero, weight: .bold))
                     .foregroundStyle(PlatonColor.accent)
                     .monospacedDigit()
+                    .platonRollingNumber(value: ratio)
                 ratioBar(ratio: ratio, threshold: threshold)
                 Text(ratio < threshold
                      ? "Under \(String(format: "%.2f", threshold)) is the lower-risk range"

@@ -2456,8 +2456,7 @@ private struct DailyWeighInSheet: View {
                             // value on the shared spring instead
                             // of snapping (steppers and typed
                             // commits both flow through `lbs`).
-                            .contentTransition(.numericText())
-                            .animation(PlatonMotion.spring, value: weightText)
+                            .platonRollingNumber(value: weight ?? 0)
                             .foregroundStyle(PlatonColor.text)
                         Text(unitLabel)
                             .font(.system(size: PlatonType.sub, weight: .medium))

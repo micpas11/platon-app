@@ -677,8 +677,7 @@ struct HydrationView: View {
                     Text(totalText)
                         .font(.system(size: PlatonType.hero, weight: .bold).monospacedDigit())
                         .tracking(PlatonType.trackingHero)
-                        .contentTransition(.numericText())
-                        .animation(PlatonMotion.spring, value: snap.totalOz)
+                        .platonRollingNumber(value: snap.totalOz)
                         .foregroundStyle(PlatonColor.text)
                     Text("oz")
                         .font(.system(size: PlatonType.sub, weight: .semibold))
@@ -691,8 +690,14 @@ struct HydrationView: View {
                     Text(captionValueText)
                         .font(.system(size: PlatonType.hero, weight: .bold).monospacedDigit())
                         .tracking(PlatonType.trackingHero)
-                        .contentTransition(.numericText())
-                        .animation(PlatonMotion.spring, value: snap.totalOz)
+                        // Patch 554: pass the shown amount
+                        // so "to go" rolls down as drinks
+                        // are logged, "over" rolls up.
+                        .platonRollingNumber(
+                            value: snap.ozOverRounded > 0
+                                ? snap.ozOverRounded
+                                : max(0, snap.goalOz - snap.totalOz)
+                        )
                         .foregroundStyle(PlatonColor.text)
                     // Patch 491 (font mockup A): the unit
                     // matches the left "oz" and Nutrition's

@@ -880,8 +880,7 @@ struct NutritionView: View {
                             // calories glide to the new total on
                             // the shared spring as foods are
                             // logged/removed.
-                            .contentTransition(.numericText())
-                            .animation(PlatonMotion.spring, value: snap.calories)
+                            .platonRollingNumber(value: snap.calories)
                         // Patch 526 (Card A): the target range
                         // beside the number, muted sub size.
                         // Only for a usable positive range;
@@ -916,11 +915,15 @@ struct NutritionView: View {
                             .tracking(PlatonType.trackingHero)
                             .monospacedDigit()
                             .foregroundStyle(snap.isOverRange ? PlatonColor.amber : PlatonColor.text)
-                            // Patch 100 Delta 3 (beauty #2):
-                            // same glide as Consumed mode; the
-                            // value tracks `calories`.
-                            .contentTransition(.numericText())
-                            .animation(PlatonMotion.spring, value: snap.calories)
+                            // Patch 554: the value passed is
+                            // the remaining/over amount shown,
+                            // so logging the 120 Cal bagel
+                            // rolls 1,800 down to 1,680.
+                            .platonRollingNumber(
+                                value: snap.isOverRange
+                                    ? snap.calories - top
+                                    : top - snap.calories
+                            )
                         // Patch 526 (Card A): Remaining reads
                         // "13 Cal left in range" (mockup);
                         // over the top it reads "Cal over
@@ -4825,8 +4828,7 @@ private struct MacroColumn: View {
                 .allowsTightening(true)
                 // Patch 100 Delta 3 (beauty #2): macro values
                 // glide with the hero on the shared spring.
-                .contentTransition(.numericText())
-                .animation(PlatonMotion.spring, value: shownValue)
+                .platonRollingNumber(value: shownValue)
                 // Patch 120 (N-27): name→value gap 3pt.
                 .padding(.top, 3)
             if let barTop {
