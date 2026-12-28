@@ -199,6 +199,24 @@ struct FoodSearchView: View {
     /// and for callers that do not show meal sections. Never
     /// called on cancel or a failed save.
     var onLogged: ((Meal) -> Void)? = nil
+    /// Patch 570 (#15/#14): true when this search is PUSHED
+    /// inside a host stack (the saved-meal editor's food
+    /// picker) instead of presented as its own sheet. The
+    /// root exit is then a back chevron that pops to the
+    /// editor; as a sheet root it is X/Cancel. Everything
+    /// else — its own stack and destinations — is
+    /// identical either way.
+    var isPushed: Bool = false
+    /// Patch 570 (#15): explicit one-level exit for the
+    /// pushed picker (root back + pick summary), clearing
+    /// only the editor's picker binding — `dismiss()` can
+    /// clear the outer destination too (Patch 402). Nil
+    /// as a sheet: `dismiss()` dismisses the sheet.
+    var onExit: (() -> Void)? = nil
+
+    private func exitSearch() {
+        if let onExit { onExit() } else { dismiss() }
+    }
 
     /// True while this sheet is picking foods for a meal
     /// under construction (see `onPickItems`).
@@ -1387,7 +1405,7 @@ struct FoodSearchView: View {
                 pickMode: isPickMode,
                 onPick: { items in
                     onPickItems?(items)
-                    dismiss()
+                    exitSearch()
                 }
             )
         case .addMeal(let id):
@@ -1752,7 +1770,9 @@ struct FoodSearchView: View {
                             // pill tracks the guide 1:1.
                     }
                 }
-                .platonSheetTopChrome(title: "Add to \(meal.label)", paintsField: false)
+                // Patch 570 (#14): sheet root = X/Cancel;
+                // pushed picker page = back chevron.
+                .platonSheetTopChrome(title: "Add to \(meal.label)", onBack: exitSearch, paintsField: false, exit: isPushed ? .back : .close("Cancel"))
                 // Header (Patch 91.15): the system navigation
                 // bar + Cancel/Custom-food toolbar pills are
                 // gone. The shared `.sheet-top` chrome carries
@@ -3947,10 +3967,22 @@ struct CustomFoodPage: View {
     /// (never a plain Save or edit), before dismiss, so the
     /// meal section expands on return to Nutrition.
     var onLogged: (() -> Void)? = nil
+    /// Patch 570 (#15): explicit one-level exit when pushed
+    /// by a boolean destination (the Add food editor).
+    /// `dismiss()` there can clear the OUTER destination
+    /// too (Patch 402 evidence); clearing only the host's
+    /// editor binding pops exactly this page. Nil (the
+    /// food-search stack's typed destination) keeps
+    /// `dismiss()`, which pops one typed level.
+    var onExit: (() -> Void)? = nil
 
     @Environment(\.dismiss) private var dismiss
     @Environment(\.modelContext) private var modelContext
     @Query private var allCustomFoods: [CustomFood]
+
+    private func exitPage() {
+        if let onExit { onExit() } else { dismiss() }
+    }
     @State private var name = ""
     @State private var brand = ""
     @State private var servingAmount = ""
@@ -4170,7 +4202,7 @@ struct CustomFoodPage: View {
         // the pencil beside the star — edit mode with a saved
         // record only (an unsaved database-edit draft has
         // nothing to delete yet; Back discards it).
-        .platonSheetTopChrome(title: editing == nil ? "Custom food" : "Edit custom food", paintsField: false) {
+        .platonSheetTopChrome(title: editing == nil ? "Custom food" : "Edit custom food", onBack: exitPage, paintsField: false) {
             if let editing, editing.modelContext != nil {
                 Button { showingDeleteConfirmation = true } label: {
                     Image(systemName: "trash")
@@ -4319,7 +4351,7 @@ struct CustomFoodPage: View {
         modelContext.delete(editing)
         guard modelContext.platonSaveChecked() else { return }
         onDeleted?()
-        dismiss()
+        exitPage()
     }
 
     /// Builds the custom-food record (and, when `logEntry`, the
@@ -4458,7 +4490,7 @@ struct CustomFoodPage: View {
             }
             guard modelContext.platonSaveChecked() else { return }
             onEdited?(editing)
-            dismiss()
+            exitPage()
             return
         }
         let custom = CustomFood(
@@ -4527,7 +4559,7 @@ struct CustomFoodPage: View {
             onCreated(custom)
         } else {
             if logEntry { onLogged?() }
-            dismiss()
+            exitPage()
         }
     }
 }

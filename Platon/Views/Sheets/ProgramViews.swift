@@ -237,7 +237,10 @@ struct ProgramSetupWizardView: View {
             PlatonSheet {
                 PlatonInstantNavigationStack {
                     wizardContent
-                        .platonSheetTopChrome(title: "Create a program", onBack: wizardBack, showsBack: !(isFirstRun && stepIndex == 0), paintsField: false) { EmptyView() }
+                        // Patch 570 (#14): sheet root — X/Cancel
+                        // on the first step, chevron once stepping
+                        // back through the wizard.
+                        .platonSheetTopChrome(title: "Create a program", onBack: wizardBack, showsBack: !(isFirstRun && stepIndex == 0), paintsField: false, exit: stepIndex == 0 ? .close("Cancel") : .back) { EmptyView() }
                 }
             }
             // First-run mode: the sheet cannot be swiped away.
@@ -1436,7 +1439,7 @@ struct ProgramsView: View {
                 // sheet-presented, so the sheet's `sheetBg`
                 // governs. Title "Your programs" is the
                 // reference sheet title (v.126 L4875).
-                .platonSheetTopChrome(title: "Your programs", paintsField: false) {
+                .platonSheetTopChrome(title: "Your programs", paintsField: false, exit: .close("Close")) { // Patch 570 (#14): sheet root
                     Button("Done") { dismiss() }
                         .platonFont(PlatonType.body, weight: .semibold)
                         .foregroundStyle(PlatonColor.accent)
@@ -1534,25 +1537,39 @@ struct ProgramsView: View {
             }
         }
         }
+        // Patch 570 (#16): long-press the card for the same
+        // menu the kebab opens (Files/Photos grammar). Tap
+        // still opens, Activate still activates, a scroll
+        // drag cancels the press.
+        .contextMenu {
+            programMenuItems(program)
+        }
     }
 
     /// Patch 563 (Apple-feel #8): the program-card ⋯ menu
     /// as a native `Menu` on the kebab — Edit and Delete
     /// only (Activate stays on the card). Delete keeps the
     /// existing confirm dialog; Edit opens the week editor.
+    /// Patch 570 (#16): the same items, one builder, two
+    /// entrances — kebab tap and card long-press.
+    @ViewBuilder
+    private func programMenuItems(_ program: TrainingProgram) -> some View {
+        Button {
+            viewingProgram = program
+        } label: {
+            Label("Edit", systemImage: "pencil")
+        }
+        Button(role: .destructive) {
+            programToDelete = program
+            showDeleteConfirm = true
+        } label: {
+            Label("Delete", systemImage: "trash")
+        }
+    }
+
     private func programKebabButton(_ program: TrainingProgram) -> some View {
         Menu {
-            Button {
-                viewingProgram = program
-            } label: {
-                Label("Edit", systemImage: "pencil")
-            }
-            Button(role: .destructive) {
-                programToDelete = program
-                showDeleteConfirm = true
-            } label: {
-                Label("Delete", systemImage: "trash")
-            }
+            programMenuItems(program)
         } label: {
             PlatonKebabGlyph()
         }
@@ -1709,6 +1726,11 @@ struct ProgramWeekEditorView: View {
                 dayKebabButton(day)
             }
             }
+            // Patch 570 (#16): long-press the day card for
+            // the same menu its kebab opens.
+            .contextMenu {
+                dayMenuItems(day)
+            }
         }
     }
 
@@ -1735,8 +1757,9 @@ struct ProgramWeekEditorView: View {
     /// shows kebabs on rest rows but never the open menu;
     /// the link and the kebab do the same thing).
     /// Descriptions survive as item subtitles.
-    private func dayKebabButton(_ day: ProgramDay) -> some View {
-        Menu {
+    /// Patch 570 (#16): one builder for kebab + long-press.
+    @ViewBuilder
+    private func dayMenuItems(_ day: ProgramDay) -> some View {
             if day.isRest {
                 Button {
                     pickerTitle = "Add workout"
@@ -1762,6 +1785,11 @@ struct ProgramWeekEditorView: View {
                     Text("Remove this workout and make it a rest day.")
                 }
             }
+    }
+
+    private func dayKebabButton(_ day: ProgramDay) -> some View {
+        Menu {
+            dayMenuItems(day)
         } label: {
             PlatonKebabGlyph()
         }
@@ -3689,7 +3717,7 @@ struct AddWorkoutMenuView: View {
                 // false`: sheet-presented, so the sheet's
                 // `sheetBg` governs. The "+ New" pill (44pt)
                 // opens the builder.
-                .platonSheetTopChrome(title: repeatWorkoutName == nil ? "Add workout" : "Start another workout", paintsField: false) {
+                .platonSheetTopChrome(title: repeatWorkoutName == nil ? "Add workout" : "Start another workout", paintsField: false, exit: .close("Close")) { // Patch 570 (#14): sheet root
                     Button("+ New") { showBuilder = true }
                         .platonFont(PlatonType.body, weight: .semibold)
                         .foregroundStyle(PlatonColor.accent)
@@ -4517,10 +4545,17 @@ struct ProgramExercisePickerView: View {
     // header is the title now.
     var body: some View {
         PlatonSheet {
-            ProgramExercisePickerList(onPick: { entry in
-                onAdd(entry)
-                dismiss()
-            }, addedIds: addedIds)
+            // Patch 570 (#15): the sheet owns a stack, so
+            // create-custom pushes inside it. Root look
+            // unchanged; pushed pages carry shared chrome.
+            PlatonInstantNavigationStack {
+                ProgramExercisePickerList(onPick: { entry in
+                    onAdd(entry)
+                    dismiss()
+                }, addedIds: addedIds)
+                .toolbar(.hidden, for: .navigationBar)
+                .navigationBarBackButtonHidden(true)
+            }
             // Patch 527: sheet frame stays put when the search
             // keyboard rises/falls (see SwapExerciseSheet).
             .ignoresSafeArea(.keyboard, edges: .bottom)
@@ -4585,7 +4620,12 @@ struct ProgramExercisePickerList: View {
             addedIds: addedIds,
             horizontalPadding: searchHorizontalPadding,
             bottomPadding: bottomPadding,
-            showHeader: showHeader
+            showHeader: showHeader,
+            // Patch 570 (#15): the inline accessory list
+            // sits in a field-painted pushed page; the
+            // picker sheet's list sits on sheetBg. The
+            // header flag is exactly that distinction.
+            pushedPaintsField: !showHeader
         )
     }
 }
@@ -4795,7 +4835,7 @@ struct ProgressReviewsView: View {
             // sheet-presented, so the sheet's `sheetBg` governs.
             // No NavigationStack remains: nothing pushes from
             // this page anymore (the QO-view push is removed).
-            .platonSheetTopChrome(title: "Progress reviews", paintsField: false) {
+            .platonSheetTopChrome(title: "Progress reviews", paintsField: false, exit: .close("Close")) { // Patch 570 (#14): sheet root
                 Button("Done") { dismiss() }
                     .platonFont(PlatonType.body, weight: .semibold)
                     .foregroundStyle(PlatonColor.accent)
@@ -5132,7 +5172,7 @@ struct PlanEvolvesView: View {
             // sheet-presented, so the sheet's `sheetBg` governs.
             // No NavigationStack remains: nothing pushes from
             // this page.
-            .platonSheetTopChrome(title: "How your plan evolves", paintsField: false) {
+            .platonSheetTopChrome(title: "How your plan evolves", paintsField: false, exit: .close("Close")) { // Patch 570 (#14): sheet root
                 Button("Done") { dismiss() }
                     .platonFont(PlatonType.body, weight: .semibold)
                     .foregroundStyle(PlatonColor.accent)
@@ -5301,7 +5341,7 @@ struct AccessoryWorkoutsView: View {
                 // with the Done in the trailing slot (Mesocycle
                 // pattern). `paintsField: false`: this view is
                 // sheet-presented, so the sheet's `sheetBg` governs.
-                .platonSheetTopChrome(title: "Accessory workouts", paintsField: false) {
+                .platonSheetTopChrome(title: "Accessory workouts", paintsField: false, exit: .close("Close")) { // Patch 570 (#14): sheet root
                     Button("Done") { dismiss() }
                         .platonFont(PlatonType.body, weight: .semibold)
                         .foregroundStyle(PlatonColor.accent)

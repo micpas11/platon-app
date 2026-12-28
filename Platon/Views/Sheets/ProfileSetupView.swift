@@ -367,6 +367,9 @@ struct ProfileSetupView: View {
             title: stepTitle,
             showsBack: !isFirstRun,
             paintsField: isPushed,
+            // Patch 570 (#14): sheet root exits with
+            // X/Cancel, the pushed page with a chevron.
+            exit: isPushed ? .back : .close("Cancel"),
             onBack: setupBackTapped
         ) {
             profilePencilButton
@@ -1056,11 +1059,12 @@ private extension View {
         title: String,
         showsBack: Bool,
         paintsField: Bool,
+        exit: PlatonTopBarExit,
         onBack: @escaping () -> Void,
         @ViewBuilder trailing: () -> Trailing
     ) -> some View {
         if showsBack {
-            platonSheetTopChrome(title: title, onBack: onBack, paintsField: paintsField) {
+            platonSheetTopChrome(title: title, onBack: onBack, paintsField: paintsField, exit: exit) {
                 trailing()
             }
         } else {

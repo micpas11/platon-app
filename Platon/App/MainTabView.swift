@@ -4,16 +4,50 @@ import UIKit
 
 struct MainTabView: View {
     @Environment(\.modelContext) private var modelContext
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Query private var profiles: [Profile]
     @State private var selection = 2 // Dashboard is the middle tab.
-    /// Whether the floating tab bar is hidden because the
-    /// selected tab has a pushed page (Patch 93.3). Each tab
-    /// reports its own pushed-ness into this shared flag via
-    /// its `tabBarHidden` binding; the flag is shared, not
-    /// per-tab, because only the selected tab is visible and
-    /// each tab re-reports on appear.
-    @State private var tabBarHidden = false
+    /// Patch 570 (#10): whether each tab has a pushed page.
+    /// The tab bar itself no longer hides on push (Patch
+    /// 93.3 retired — Apple's bar persists, so tabs switch
+    /// from anywhere and re-tap pops to root); pushed-ness
+    /// now only drives the bottom clearance reserved under
+    /// the selected tab's frame (see `pushedBottomReserve`).
+    /// Per-tab slots, not one shared flag: switching from a
+    /// pushed page to another tab must land with that tab's
+    /// own clearance in the same update, and a modal
+    /// re-appearing the other roots (Patch 304.2) writes
+    /// only its own slot, never the visible tab's.
+    @State private var tabPushed: [Bool] = [false, false, false, false, false]
+
+    /// Whether the SELECTED tab is showing a pushed page.
+    private var selectedTabPushed: Bool {
+        tabPushed.indices.contains(selection) && tabPushed[selection]
+    }
+
+    /// Patch 570 (#10) clearance math, stated once. The
+    /// floating bar's top edge sits 74.5pt above the
+    /// safe-area bottom (65pt bar + its bottom `gap`).
+    /// At a tab ROOT nothing is reserved: content floats
+    /// under the glass bar and roots carry `bottomClearance`
+    /// in their scroll content (Patches 435/439, settled).
+    /// On a PUSHED page the frame reserves 84pt under the
+    /// page (74.5 + one `gap`), so fixed footers, safe-area
+    /// insets, and scroll viewports all end one `gap` above
+    /// the bar — no pushed page can hide content under it,
+    /// whatever its own layout. The 48pt return pill, when
+    /// up, stacks one `gap` above the bar and adds its
+    /// 57.5 to the reserve. The keyboard needs no special
+    /// case: the reserve sits under the keyboard, so a
+    /// pushed footer rides the keyboard top exactly as
+    /// before (Patch 557), and the bar pins under it.
+    private var pushedBottomReserve: CGFloat {
+        guard selectedTabPushed else { return 0 }
+        var reserve: CGFloat = 65 + PlatonLayout.gap + PlatonLayout.gap
+        if returnBarInfo != nil {
+            reserve += 48 + PlatonLayout.gap
+        }
+        return reserve
+    }
     /// Patch 265: plain alert for quarantined unreadable
     /// data (see BlobQuarantine). Checked-save failures
     /// present from the topmost view controller instead
@@ -74,39 +108,36 @@ struct MainTabView: View {
         return decoded
     }
 
-    /// Patch 424: only the SELECTED tab may write the
-    /// shared tab-bar flag. Every tab root reports on
-    /// appear, and presenting a modal over a pushed page
-    /// re-appears the other tab roots (Patch 304.2
-    /// evidence) — their empty paths wrote `false`, the
-    /// floating bar flashed back over the pushed page and
-    /// the bottom inset collapsed/expanded under it: the
-    /// "tabs glitch out" half of the Dec 21 export report,
-    /// still present after Patch 423. Reads stay shared.
-    private func tabBarHiddenBinding(for tag: Int) -> Binding<Bool> {
+    /// Patch 570 (#10): each tab writes only its own
+    /// pushed slot. This replaces Patch 424's
+    /// selected-tab-only write to the shared flag: with
+    /// per-tab slots, a modal re-appearing the other roots
+    /// (Patch 304.2) can no longer collapse the visible
+    /// tab's clearance, and a tab switch reads the new
+    /// tab's already-reported state in the same update.
+    private func tabPushedBinding(for tag: Int) -> Binding<Bool> {
         Binding(
-            get: { tabBarHidden },
-            set: { if selection == tag { tabBarHidden = $0 } }
+            get: { tabPushed.indices.contains(tag) && tabPushed[tag] },
+            set: { if tabPushed.indices.contains(tag) { tabPushed[tag] = $0 } }
         )
     }
 
     /// Patch 533: how far above the safe-area bottom the
     /// undo pill floats — one `gap` above whatever chrome is
-    /// already there, never covering it. Tab bar visible: its
-    /// 65pt height (44pt buttons + 5 + 4 padding + 6pt bar
-    /// padding x2, see PlatonFloatingTabBar) plus its own
-    /// bottom `gap`, plus one more `gap`. Pushed page (bar
-    /// hidden): just one `gap` off the bottom. The 48pt
-    /// return pill, when up, adds its height plus one `gap`
-    /// in both cases. The keyboard Done/action pills float
-    /// above the keyboard on pushed pages, far above this
-    /// pill, which stays pinned under the keyboard with the
-    /// rest of the bottom chrome (Patch 91.6) — covered
-    /// deletes happen with the keyboard down.
+    /// already there, never covering it. Patch 570 (#10):
+    /// the tab bar is always there now, root or pushed, so
+    /// the offset is always its 65pt height (44pt buttons +
+    /// 5 + 4 padding + 6pt bar padding x2, see
+    /// PlatonFloatingTabBar) plus its own bottom `gap`,
+    /// plus one more `gap`. The 48pt return pill, when up,
+    /// adds its height plus one `gap`. The keyboard
+    /// Done/action pills float above the keyboard on pushed
+    /// pages, far above this pill, which stays pinned under
+    /// the keyboard with the rest of the bottom chrome
+    /// (Patch 91.6) — covered deletes happen with the
+    /// keyboard down.
     private var undoPillBottomOffset: CGFloat {
-        var offset = tabBarHidden
-            ? PlatonLayout.gap
-            : 65 + PlatonLayout.gap + PlatonLayout.gap
+        var offset: CGFloat = 65 + PlatonLayout.gap + PlatonLayout.gap
         if returnBarInfo != nil {
             offset += 48 + PlatonLayout.gap
         }
@@ -123,23 +154,23 @@ struct MainTabView: View {
         // reference crop; the screenshot walk now switches tabs
         // via `app.buttons[...]` on the custom buttons.
         TabView(selection: $selection) {
-            HydrationView(tabBarHidden: tabBarHiddenBinding(for: 0))
+            HydrationView(pushedPage: tabPushedBinding(for: 0))
                 .toolbar(.hidden, for: .tabBar)
                 .tag(0)
 
-            NutritionView(tabBarHidden: tabBarHiddenBinding(for: 1))
+            NutritionView(pushedPage: tabPushedBinding(for: 1))
                 .toolbar(.hidden, for: .tabBar)
                 .tag(1)
 
-            DashboardView(tabSelection: $selection, tabBarHidden: tabBarHiddenBinding(for: 2))
+            DashboardView(tabSelection: $selection, pushedPage: tabPushedBinding(for: 2))
                 .toolbar(.hidden, for: .tabBar)
                 .tag(2)
 
-            WorkoutView(tabBarHidden: tabBarHiddenBinding(for: 3))
+            WorkoutView(pushedPage: tabPushedBinding(for: 3))
                 .toolbar(.hidden, for: .tabBar)
                 .tag(3)
 
-            ProgressView(tabBarHidden: tabBarHiddenBinding(for: 4))
+            ProgressView(pushedPage: tabPushedBinding(for: 4))
                 .toolbar(.hidden, for: .tabBar)
                 .tag(4)
         }
@@ -218,9 +249,16 @@ struct MainTabView: View {
         // root-only, so pushed scroll pages don't get
         // the room twice. Tab roots keep Patch 435's
         // float-over-content, no reserve, card stays
-        // gone. No pill, no reserve anywhere.
-        .contentMargins(.bottom, (returnBarInfo == nil || tabBarHidden) ? 0 : 57.5, for: .scrollContent)
-        .padding(.bottom, (tabBarHidden && returnBarInfo != nil) ? 67 : 0)
+        // gone. No pill, no margin at a root.
+        // Patch 570 (#10): the pushed-page reserve is no
+        // longer pill-only. The bar persists on pushed
+        // pages, so `pushedBottomReserve` (bar footprint
+        // + one gap, plus the pill stack when up) is
+        // reserved under every pushed page — the Patch
+        // 437 mechanism, generalized. Roots reserve
+        // nothing and keep floating under the glass.
+        .contentMargins(.bottom, (returnBarInfo == nil || selectedTabPushed) ? 0 : 57.5, for: .scrollContent)
+        .padding(.bottom, pushedBottomReserve)
         // Patch 272 (ghost round 3): opaque field behind the
         // whole TabView, so no tab page area is ever
         // transparent to the window or another tab during a
@@ -422,47 +460,31 @@ struct MainTabView: View {
         }
         .overlay(alignment: .bottom) {
             GeometryReader { geo in
-            // Patch 93.3: the floating bar shows only at a tab
-            // root. On any pushed page the selected tab reports
-            // `tabBarHidden`, the bar is removed, and the inset
-            // collapses — so the pushed page's bottom content
-            // (e.g. a Save button) is never covered by the bar.
-            // At the root the bar returns with its inset, as
-            // before. No animation is added: the bar appears /
-            // disappears with the push / pop. Sheets and
-            // full-screen covers present above this inset, so
-            // they are unaffected.
+            // Patch 570 (#10): the floating bar persists on
+            // pushed pages, the way Apple's does — tabs
+            // switch from anywhere and re-tapping the
+            // selected tab pops it to its root (Patch 562,
+            // now reachable). Clearance is the frame reserve
+            // above (`pushedBottomReserve`), not the bar
+            // leaving. Sheets and full-screen covers present
+            // above this overlay, so they are unaffected.
             // Patch 370: return bar sits one uniform `gap`
             // above the tab bar (reserve above matches).
             VStack(spacing: PlatonLayout.gap) {
                 // Patch 270: return-to-workout bar above the
-                // floating tab bar on every tab (and alone at
-                // the bottom on pushed pages, where the tab
-                // bar hides). The inset reserves its height,
-                // so content is pushed up, never covered.
+                // floating tab bar on every tab, root or
+                // pushed (Patch 570: it stacks over the bar
+                // in both, never alone at the bottom).
                 if let info = returnBarInfo {
                     ReturnToWorkoutBar(info: info, onReturn: returnToWorkout) {
                         showDiscardWorkoutConfirm = true
                     }
-                    .padding(.bottom, tabBarHidden ? PlatonLayout.gap : 0)
                 }
-                if !tabBarHidden {
-                    PlatonFloatingTabBar(selection: $selection)
-                        // Patch 556 (#7 transition part): the
-                        // bar slides down and fades as a page
-                        // pushes, and slides back on pop, the
-                        // way the system tab bar leaves.
-                        .platonBottomTransition() // Patch 565: fade only under Reduce Motion
-                }
+                PlatonFloatingTabBar(selection: $selection)
             }
-            // Patch 556: value-scoped, and inside the Patch
-            // 271 nil-animation transaction below, so only
-            // the bar's own hide/show animates; other stack
-            // layout changes still cut. Reduce Motion cuts.
-            .animation(PlatonMotion.spring(reduceMotion: reduceMotion), value: tabBarHidden)
-            // Patch 271 (ghost round 2): the inset height
-            // change when tabBarHidden flips mid-push/pop (or
-            // the return bar appears) must not animate — an
+            // Patch 271 (ghost round 2): the reserve change
+            // when pushed-ness flips mid-push/pop (or the
+            // return bar appears) must not animate — an
             // implicit animation here shifts every tab's
             // scroll content while the navigation transition
             // is sliding, which reads as a double-image ghost.
@@ -472,7 +494,7 @@ struct MainTabView: View {
             // Patch 435: float at the safe-area bottom
             // (above the home indicator), where the inset
             // used to place the bar, without reserving
-            // any content height for it.
+            // any content height for it at a root.
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
             .padding(.bottom, geo.safeAreaInsets.bottom)
             }
@@ -918,6 +940,16 @@ private struct PlatonFloatingTabBar: View {
     // again, exactly as Patch 438 shipped it.
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Namespace private var pillNamespace
+    /// Patch 570 (#10): press-and-slide state. The bar's
+    /// width (for finger-x → tab), where the press started,
+    /// what was selected then, and whether the slide ever
+    /// crossed into another tab (a slide away and back is
+    /// not a re-tap).
+    @State private var barWidth: CGFloat = 0
+    @State private var slideStartTag: Int?
+    @State private var slideStartSelection: Int?
+    @State private var slideStartTime: Date?
+    @State private var slideCrossed = false
 
     private enum TabIcon {
         case droplet
@@ -945,10 +977,32 @@ private struct PlatonFloatingTabBar: View {
         let isDark = colorScheme == .dark
         HStack(spacing: 0) {
             ForEach(items, id: \.tag) { item in
-                tabButton(item, isDark: isDark)
+                tabItemView(item, isDark: isDark)
             }
         }
         .padding(PlatonLayout.space6)
+        // Patch 570 (#10): press-and-slide across the tabs,
+        // the system tab bar's gesture — press, slide, and
+        // the selection (pill, tick, content) follows the
+        // finger tab to tab; release leaves it where the
+        // finger is. A plain tap behaves as before (other
+        // tab switches, selected tab re-taps to root/top),
+        // and sliding away and back never counts as a
+        // re-tap. One gesture owns the whole bar, so no
+        // button release can fire after a slide. VoiceOver
+        // keeps per-tab buttons via accessibility actions
+        // on each item (see `tabItemView`).
+        .contentShape(Rectangle())
+        .background {
+            GeometryReader { geo in
+                Color.clear
+                    .onAppear { barWidth = geo.size.width }
+                    .onChange(of: geo.size.width) { _, width in
+                        barWidth = width
+                    }
+            }
+        }
+        .gesture(slideGesture)
         // One rounded-rect background + one border + one shadow:
         // the translucent tabbar-bg tint over a backdrop-blur
         // material (SwiftUI has no blur(28px) saturate(1.8)
@@ -1006,31 +1060,87 @@ private struct PlatonFloatingTabBar: View {
         .sensoryFeedback(.selection, trigger: selection)
     }
 
-    private func tabButton(_ item: TabItem, isDark: Bool) -> some View {
+    /// Patch 570 (#10): the tab under a finger x in the
+    /// bar's local coordinates (padding included, clamped
+    /// to the end tabs past either edge).
+    private func tag(atX x: CGFloat) -> Int {
+        guard barWidth > 0, !items.isEmpty else { return selection }
+        let inner = barWidth - PlatonLayout.space6 * 2
+        let slot = inner / CGFloat(items.count)
+        guard slot > 0 else { return selection }
+        let index = Int((x - PlatonLayout.space6) / slot)
+        return items[min(max(index, 0), items.count - 1)].tag
+    }
+
+    /// Switch tabs with the Patch 272 content cut; the pill
+    /// slides via the bar's value-scoped spring (Patch
+    /// 556) and the tick rides `sensoryFeedback` (Patch
+    /// 566), once per tab crossed.
+    private func select(_ tag: Int) {
+        guard tag != selection else { return }
+        var transaction = Transaction()
+        transaction.animation = nil
+        withTransaction(transaction) { selection = tag }
+    }
+
+    /// Tap semantics for VoiceOver activation (the touch
+    /// path is `slideGesture`): re-tapping the selected
+    /// tab pops it to its root / scrolls its root to the
+    /// top (Patch 562); another tab switches.
+    private func activate(_ item: TabItem) {
+        if item.tag == selection {
+            NotificationCenter.default.post(
+                name: .platonTabRetapped, object: item.tag)
+        } else {
+            select(item.tag)
+        }
+    }
+
+    private var slideGesture: some Gesture {
+        DragGesture(minimumDistance: 0, coordinateSpace: .local)
+            .onChanged { value in
+                let tag = tag(atX: value.location.x)
+                if slideStartTag == nil {
+                    slideStartTag = tag
+                    slideStartSelection = selection
+                    slideStartTime = value.time
+                    slideCrossed = false
+                } else if tag != slideStartTag {
+                    slideCrossed = true
+                }
+                select(tag)
+            }
+            .onEnded { value in
+                let startTag = slideStartTag
+                let startSelection = slideStartSelection
+                let crossed = slideCrossed
+                let duration = slideStartTime.map {
+                    value.time.timeIntervalSince($0)
+                } ?? 1
+                slideStartTag = nil
+                slideStartSelection = nil
+                slideStartTime = nil
+                slideCrossed = false
+                // A re-tap is a quick tap that never left
+                // the selected tab. Anything else already
+                // selected on the way through.
+                guard !crossed,
+                      let startTag, startTag == startSelection,
+                      duration < 0.5,
+                      abs(value.translation.width) < 20,
+                      abs(value.translation.height) < 20
+                else { return }
+                NotificationCenter.default.post(
+                    name: .platonTabRetapped, object: startTag)
+            }
+    }
+
+    private func tabItemView(_ item: TabItem, isDark: Bool) -> some View {
         let isSelected = selection == item.tag
         let color = isSelected
             ? PlatonColor.volt
             : PlatonColor.muted
-        return Button {
-            if isSelected {
-                // Patch 562 (Apple-feel #7): re-tapping the
-                // selected tab pops it to its root / scrolls
-                // its root to the top, the system behavior.
-                // The tab root answers its own tag (see
-                // `platonTabRetap` in Design.swift); selection
-                // itself does not change, so no content cut
-                // and no pill move.
-                NotificationCenter.default.post(
-                    name: .platonTabRetapped, object: item.tag)
-            } else {
-                // Patch 272: content cuts, no tab cross-fade
-                // (see selectTab). The pill slides via the
-                // bar's value-scoped animation (Patch 556).
-                var transaction = Transaction()
-                transaction.animation = nil
-                withTransaction(transaction) { selection = item.tag }
-            }
-        } label: {
+        return
             VStack(spacing: PlatonLayout.space2) {
                 tabIcon(item.icon, color: color)
                 Text(item.label)
@@ -1069,11 +1179,12 @@ private struct PlatonFloatingTabBar: View {
                 }
             }
             .contentShape(Capsule())
-        }
-        .buttonStyle(PlatonPressOpacityStyle())
+        // Patch 570 (#10): touch is the bar's slide gesture;
+        // VoiceOver still gets one button per tab.
+        .accessibilityElement(children: .ignore)
         .accessibilityLabel(item.label)
-        // Patch 206 (W4-25): announce the selected tab.
-        .accessibilityAddTraits(isSelected ? .isSelected : [])
+        .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
+        .accessibilityAction { activate(item) }
     }
 
     @ViewBuilder

@@ -86,11 +86,12 @@ struct NutritionView: View {
     /// choices. A day never touched starts collapsed.
     @State private var expandedMealsByDay: [Date: Set<Meal>] = [:]
     @State private var path: [NutritionPage] = []
-    /// Reports pushed-ness to MainTabView (Patch 93.3): the
-    /// floating tab bar hides on any pushed page. Defaults to
+    /// Reports pushed-ness to MainTabView (Patch 570 #10):
+    /// the bar persists on pushed pages; this drives the
+    /// bottom clearance reserved under them. Defaults to
     /// always-false so standalone/preview construction is
     /// unaffected.
-    var tabBarHidden: Binding<Bool> = .constant(false)
+    var pushedPage: Binding<Bool> = .constant(false)
     /// Per-macro meal-header chip visibility (Display Settings sheet).
     /// Persisted with @AppStorage so a change survives relaunch;
     /// defaults all ON; the hero macros always show.
@@ -415,7 +416,9 @@ struct NutritionView: View {
             .platonTabRetap(tag: 1) { reduceMotion in
                 if path.isEmpty {
                     PlatonTabRetap.scrollToTop(scrollProxy, reduceMotion: reduceMotion)
-                } else {
+                } else if !PlatonInteractivePopGuard.Center.isActive {
+                    // Patch 570 (#10): never pop a guarded
+                    // page by re-tap — its Back asks first.
                     withAnimation(PlatonMotion.spring(reduceMotion: reduceMotion)) {
                         path = []
                     }
@@ -541,8 +544,8 @@ struct NutritionView: View {
             // MainTabView. Also onAppear, so returning to this
             // tab with a pushed page (or at root) reports the
             // current depth, not a stale one.
-            .onChange(of: path) { _, _ in tabBarHidden.wrappedValue = !path.isEmpty }
-            .onAppear { tabBarHidden.wrappedValue = !path.isEmpty }
+            .onChange(of: path) { _, _ in pushedPage.wrappedValue = !path.isEmpty }
+            .onAppear { pushedPage.wrappedValue = !path.isEmpty }
         }
         .platonInstantTransition(value: path) // Patch 332: full path, same-count swaps cut too
     }
@@ -3372,8 +3375,11 @@ struct SavedMealEditorView: View {
     @State private var editingItems: Bool
     @State private var amountTexts: [UUID: String]
     @State private var units: [UUID: String]
-    /// The food picker sheet (Patch 92.1, F4): food search in
+    /// The food picker (Patch 92.1, F4): food search in
     /// pick mode, appending to this meal under construction.
+    /// Patch 570 (#15): pushed inside the host stack
+    /// (Nutrition tab or food-search sheet) instead of a
+    /// sheet over it.
     @State private var showingFoodPicker = false
 
     /// Patch 105: keyboard lift state, mirroring Patch 104.3's
@@ -3618,10 +3624,13 @@ struct SavedMealEditorView: View {
             .padding(PlatonLayout.margin)
             .padding(.bottom, PlatonLayout.bottomClearance)
         }
-        .sheet(isPresented: $showingFoodPicker) {
-            FoodSearchView(meal: meal, date: date, onPickItems: appendPicked)
+        // Patch 570 (#15): push, don't sheet — one stack,
+        // back chevron returns to this editor with its
+        // draft intact; picking appends and pops back here
+        // through the explicit one-level exit (Patch 402).
+        .navigationDestination(isPresented: $showingFoodPicker) {
+            FoodSearchView(meal: meal, date: date, onPickItems: appendPicked, isPushed: true, onExit: { showingFoodPicker = false })
         }
-        .platonInstantTransition(value: showingFoodPicker) // Patch 324
         // The chrome lives here, not at the call sites (Patch
         // 93.1, G2): only the editor owns `editingItems`, so
         // only it can make back collapse-first.

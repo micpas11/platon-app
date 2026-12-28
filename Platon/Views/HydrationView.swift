@@ -503,11 +503,12 @@ struct HydrationView: View {
     // tapping the centre day label.
     @State private var showDayJumpCalendar = false
     @State private var path: [HydrationPage] = []
-    /// Reports pushed-ness to MainTabView (Patch 93.3): the
-    /// floating tab bar hides on any pushed page. Defaults to
+    /// Reports pushed-ness to MainTabView (Patch 570 #10):
+    /// the bar persists on pushed pages; this drives the
+    /// bottom clearance reserved under them. Defaults to
     /// always-false so standalone/preview construction is
     /// unaffected.
-    var tabBarHidden: Binding<Bool> = .constant(false)
+    var pushedPage: Binding<Bool> = .constant(false)
     /// Goal-editor dialog (Patch 45): a centered dialog over the
     /// tab, matching the reference — not a pushed page.
     @State private var showingGoalDialog = false
@@ -821,7 +822,9 @@ struct HydrationView: View {
             .platonTabRetap(tag: 0) { reduceMotion in
                 if path.isEmpty {
                     PlatonTabRetap.scrollToTop(scrollProxy, reduceMotion: reduceMotion)
-                } else {
+                } else if !PlatonInteractivePopGuard.Center.isActive {
+                    // Patch 570 (#10): never pop a guarded
+                    // page by re-tap — its Back asks first.
                     withAnimation(PlatonMotion.spring(reduceMotion: reduceMotion)) {
                         path = []
                     }
@@ -884,8 +887,8 @@ struct HydrationView: View {
             // MainTabView. Also onAppear, so returning to this
             // tab with a pushed page (or at root) reports the
             // current depth, not a stale one.
-            .onChange(of: path) { _, _ in tabBarHidden.wrappedValue = !path.isEmpty }
-            .onAppear { tabBarHidden.wrappedValue = !path.isEmpty }
+            .onChange(of: path) { _, _ in pushedPage.wrappedValue = !path.isEmpty }
+            .onAppear { pushedPage.wrappedValue = !path.isEmpty }
         }
         .platonInstantTransition(value: path) // Patch 332: full path, same-count swaps cut too
         // Patch 568: the daily-goal editor is a detent sheet

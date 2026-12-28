@@ -136,11 +136,12 @@ struct DashboardView: View {
 
     @State private var dashboardPath = NavigationPath()
 
-    /// Reports pushed-ness to MainTabView (Patch 93.3): the
-    /// floating tab bar hides on any pushed page. Defaults to
+    /// Reports pushed-ness to MainTabView (Patch 570 #10):
+    /// the bar persists on pushed pages; this drives the
+    /// bottom clearance reserved under them. Defaults to
     /// always-false so standalone/preview construction is
     /// unaffected.
-    var tabBarHidden: Binding<Bool> = .constant(false)
+    var pushedPage: Binding<Bool> = .constant(false)
 
     @State private var selectedDay: Date = Date()
     /// Patch 450: true while the pager is sitting on today.
@@ -1582,7 +1583,7 @@ struct DashboardView: View {
                 // path from root onAppear. Only sync the tab
                 // bar when the stack is genuinely at root.
                 if dashboardPath.isEmpty {
-                    DispatchQueue.main.async { tabBarHidden.wrappedValue = false }
+                    DispatchQueue.main.async { pushedPage.wrappedValue = false }
                 }
                 // Patch 450: no day reset here either — tab
                 // returns and pops both keep the viewed day
@@ -1638,7 +1639,10 @@ struct DashboardView: View {
                 .platonTabRetap(tag: 2) { reduceMotion in
                     if dashboardPath.isEmpty {
                         PlatonTabRetap.scrollToTop(scrollProxy, reduceMotion: reduceMotion)
-                    } else {
+                    } else if !PlatonInteractivePopGuard.Center.isActive {
+                        // Patch 570 (#10): never pop a guarded
+                        // page (targets/profile/check-in) by
+                        // re-tap — its Back asks first.
                         withAnimation(PlatonMotion.spring(reduceMotion: reduceMotion)) {
                             dashboardPath = NavigationPath()
                         }
@@ -1659,7 +1663,7 @@ struct DashboardView: View {
                 dashboardDestination(for: page)
             }
             // Patch 100.7: the tab-bar hide/show write is deferred
-            // one runloop turn. Writing `tabBarHidden` synchronously
+            // one runloop turn. Writing `pushedPage` synchronously
             // inside the push transition's own update cycle nests
             // a whole MainTabView re-evaluation inside the
             // transition's layout pass; in Release builds that
@@ -1670,10 +1674,10 @@ struct DashboardView: View {
             // still hides while a page is pushed and returns at
             // the root — one frame later at most, invisible.
             .onChange(of: dashboardPath.count) { _, _ in
-                DispatchQueue.main.async { tabBarHidden.wrappedValue = !dashboardPath.isEmpty }
+                DispatchQueue.main.async { pushedPage.wrappedValue = !dashboardPath.isEmpty }
             }
             .onAppear {
-                DispatchQueue.main.async { tabBarHidden.wrappedValue = !dashboardPath.isEmpty }
+                DispatchQueue.main.async { pushedPage.wrappedValue = !dashboardPath.isEmpty }
             }
         }
         .platonInstantTransition(value: dashboardPath.count) // Patch 324

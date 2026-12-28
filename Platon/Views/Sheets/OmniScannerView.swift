@@ -232,7 +232,7 @@ struct OmniScannerPage: View {
             .padding(PlatonLayout.margin)
             .padding(.bottom, PlatonLayout.bottomClearance)
         }
-        .platonSheetTopChrome(title: "Scan", onBack: onBack, paintsField: false) { EmptyView() }
+        .platonSheetTopChrome(title: "Scan", onBack: onBack, paintsField: false, exit: .close("Cancel")) { EmptyView() } // Patch 570 (#14): cover root
         .onChange(of: galleryItem) { _, item in
             guard let item else { return }
             galleryItem = nil

@@ -875,6 +875,38 @@ extension View {
 struct PlatonInteractivePopGuard: UIViewRepresentable {
     var disabled: Bool
 
+    /// Patch 570 (#10): registry of guards currently
+    /// holding a page. The tab bar now stays up on pushed
+    /// pages, so re-tapping the selected tab (pop to root,
+    /// Patch 562) is reachable from a guarded page and
+    /// would discard exactly what the guard protects.
+    /// Each guard registers while `disabled` and
+    /// unregisters when clean or dismantled; the retap
+    /// handlers refuse to pop while any guard holds.
+    /// The registry is not per-tab: a guard holding in
+    /// another tab also holds this tab's pop (the safe
+    /// side — nothing is discarded; the back circle and
+    /// swipe-back are unaffected).
+    enum Center {
+        private static let lock = NSLock()
+        private static var activeTokens: Set<UUID> = []
+        static var isActive: Bool {
+            lock.lock(); defer { lock.unlock() }
+            return !activeTokens.isEmpty
+        }
+        static func set(_ token: UUID, active: Bool) {
+            lock.lock(); defer { lock.unlock() }
+            if active { activeTokens.insert(token) }
+            else { activeTokens.remove(token) }
+        }
+    }
+
+    final class Coordinator {
+        let token = UUID()
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator() }
+
     func makeUIView(context: Context) -> UIView {
         let view = UIView()
         view.isUserInteractionEnabled = false
@@ -884,13 +916,17 @@ struct PlatonInteractivePopGuard: UIViewRepresentable {
 
     func updateUIView(_ uiView: UIView, context: Context) {
         let disabled = disabled
+        let token = context.coordinator.token
         DispatchQueue.main.async {
             Self.apply(disabled: disabled, from: uiView)
+            Center.set(token, active: disabled)
         }
     }
 
-    static func dismantleUIView(_ uiView: UIView, coordinator: ()) {
+    static func dismantleUIView(_ uiView: UIView, coordinator: Coordinator) {
         apply(disabled: false, from: uiView)
+        let token = coordinator.token
+        DispatchQueue.main.async { Center.set(token, active: false) }
     }
 
     private static func apply(disabled: Bool, from view: UIView) {
@@ -3651,11 +3687,12 @@ struct PlatonInstantNavigationStack<Content: View>: View {
 /// object; each tab root answers only its own tag through
 /// `platonTabRetap(tag:action:)` below, so the other four
 /// tabs keep their place exactly (place-keeping is settled).
-/// The floating bar hides on pushed pages (Patch 93.3, slide
-/// animated by Patch 556), so in normal use the re-tap lands
-/// at a root and scrolls to top; the pop half is wired
-/// through each tab's own path/presentation state so the
-/// behavior is the system one wherever the bar is visible.
+/// Patch 570 (#10): the bar persists on pushed pages, so
+/// the pop half is reachable in normal use. A page held
+/// by `PlatonInteractivePopGuard` (dirty targets/profile/
+/// editor/wizard/check-in) is never popped this way — the
+/// handlers check the guard registry first, so re-tap
+/// cannot discard what the guarded Back asks about.
 /// No other tab, sheet, or cover is touched.
 extension Notification.Name {
     static let platonTabRetapped = Notification.Name("platon.tabRetapped")
@@ -3766,10 +3803,11 @@ struct PlatonSheet<Content: View>: View {
 ///
 /// - `onDismiss` is the dismiss action. Cancel runs `onCancel`
 ///   when one is given and otherwise falls back to `onDismiss`.
-///   Cancel defaults to the "Cancel" label: pass
-///   `cancelLabel: nil` for sheets with no Cancel button. The
-///   label is used only as the back circle's accessibility
-///   label now ("Back" when nil) — no Cancel text renders.
+///   Patch 570 (#14): the circle carries an X (sheet-root
+///   exit, Apple's grammar) and the label is its
+///   accessibility label — "Cancel" by default, pass
+///   `cancelLabel: nil` for a read-only sheet ("Close"),
+///   or an explicit label. No Cancel text renders.
 /// - The Done/Save button appears only when BOTH `doneLabel` and
 ///   `onDone` are given, so read-only sheets get no trailing
 ///   button by default. Pass e.g. `doneLabel: "Save"` for a
@@ -3819,14 +3857,20 @@ struct PlatonSheetScaffold<Content: View>: View {
         }
     }
 
-    /// `.sheet-top`: 36pt back circle + centered 16/700 title,
+    /// `.sheet-top`: 36pt exit circle + centered 16/700 title,
     /// shared with pushed pages through `PlatonSheetTopBar`
     /// (Patch 73, SH-02) — one bar, one set of values.
+    /// Patch 570 (#14): a sheet root exits with an X, the
+    /// way Apple's sheets do — Cancel for a form, Close
+    /// for a read-only sheet (`cancelLabel: nil`). The
+    /// circle, size, and action are unchanged; only the
+    /// glyph and its label say "leave this sheet" instead
+    /// of "go back a page".
     private var sheetTopRow: some View {
         PlatonSheetTopBar(
             title: title,
             onBack: { (onCancel ?? onDismiss)() },
-            backLabel: cancelLabel ?? "Back"
+            exit: .close(cancelLabel ?? "Close")
         ) {
             if let doneLabel, let onDone {
                 Button(doneLabel, action: onDone)
@@ -3855,10 +3899,35 @@ struct PlatonSheetScaffold<Content: View>: View {
 /// padding. The trailing slot keeps the title centred: it is
 /// at least 36pt wide (the Done button, or an empty 36×36
 /// spacer when there is no trailing action).
+/// Patch 570 (#14): what the top bar's circle means.
+/// Apple distinguishes the two exits by glyph: a pushed
+/// page goes BACK (chevron), a sheet root CLOSES (X —
+/// Cancel for a form, Close for a read-only sheet). The
+/// circle itself — 36pt, surface-2, glass-line border,
+/// 44pt hit target — is identical either way.
+enum PlatonTopBarExit: Equatable {
+    case back
+    case close(String)
+
+    var glyph: String {
+        switch self {
+        case .back: return "chevron.left"
+        case .close: return "xmark"
+        }
+    }
+
+    var label: String {
+        switch self {
+        case .back: return "Back"
+        case .close(let label): return label
+        }
+    }
+}
+
 struct PlatonSheetTopBar<Trailing: View>: View {
     let title: String
     let onBack: () -> Void
-    let backLabel: String
+    let exit: PlatonTopBarExit
     /// Patch 264: false hides the back circle (first-run wizard
     /// step 1, where back is a designed no-op). Default true —
     /// every existing caller is unchanged; the title stays
@@ -3870,13 +3939,13 @@ struct PlatonSheetTopBar<Trailing: View>: View {
     init(
         title: String,
         onBack: @escaping () -> Void,
-        backLabel: String = "Back",
+        exit: PlatonTopBarExit = .back,
         showsBack: Bool = true,
         @ViewBuilder trailing: () -> Trailing
     ) {
         self.title = title
         self.onBack = onBack
-        self.backLabel = backLabel
+        self.exit = exit
         self.showsBack = showsBack
         self.trailing = trailing()
     }
@@ -3905,7 +3974,7 @@ struct PlatonSheetTopBar<Trailing: View>: View {
             HStack(spacing: PlatonLayout.gap) {
                 if showsBack {
                 Button(action: onBack) {
-                    Image(systemName: "arrow.left")
+                    Image(systemName: exit.glyph)
                         .platonFont(PlatonLayout.glyphIconButton, weight: .semibold, maxScale: 1.3)
                         .foregroundStyle(PlatonColor.muted)
                         .frame(width: PlatonLayout.iconButtonSize, height: PlatonLayout.iconButtonSize)
@@ -3918,7 +3987,7 @@ struct PlatonSheetTopBar<Trailing: View>: View {
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(PlatonPressOpacityStyle())
-                .accessibilityLabel(backLabel)
+                .accessibilityLabel(exit.label)
                 } else {
                     Color.clear.frame(width: 44, height: 44)
                 }
@@ -3964,6 +4033,11 @@ private struct PlatonSheetTopChromeModifier<Trailing: View>: ViewModifier {
     let onBack: (() -> Void)?
     var showsBack: Bool = true
     let paintsField: Bool
+    /// Patch 570 (#14): `.back` (chevron) for a pushed
+    /// page, `.close` (X) for a sheet/cover root. The
+    /// default is `.back` — most chrome pages are pushed;
+    /// sheet roots opt in at their call site.
+    var exit: PlatonTopBarExit = .back
     let trailing: Trailing
 
     @Environment(\.dismiss) private var dismiss
@@ -3972,7 +4046,7 @@ private struct PlatonSheetTopChromeModifier<Trailing: View>: ViewModifier {
         VStack(spacing: 0) {
             PlatonSheetTopBar(title: title, onBack: {
                 if let onBack { onBack() } else { dismiss() }
-            }, showsBack: showsBack) { trailing }
+            }, exit: exit, showsBack: showsBack) { trailing }
             content
         }
         // Patch 324: the pushed page itself is full-frame
@@ -4036,31 +4110,42 @@ extension View {
     /// discard warnings). Trailing actions (Done) use the
     /// scaffold's Done styling: 16/semibold, link accent, 36pt
     /// min-height.
-    func platonSheetTopChrome(title: String, paintsField: Bool = true) -> some View {
-        modifier(PlatonSheetTopChromeModifier(title: title, onBack: nil, paintsField: paintsField, trailing: EmptyView()))
+    func platonSheetTopChrome(
+        title: String,
+        paintsField: Bool = true,
+        exit: PlatonTopBarExit = .back
+    ) -> some View {
+        modifier(PlatonSheetTopChromeModifier(title: title, onBack: nil, paintsField: paintsField, exit: exit, trailing: EmptyView()))
     }
 
     /// Pushed-page `.sheet-top` chrome with a trailing action
     /// and/or a guarded back action (Patch 73, SH-02).
+    /// Patch 570 (#14): pass `exit: .close("Cancel")` (form)
+    /// or `.close("Close")` (read-only) when this page is a
+    /// sheet/cover root; pushed pages keep the chevron.
     func platonSheetTopChrome<Trailing: View>(
         title: String,
         onBack: (() -> Void)? = nil,
         showsBack: Bool = true,
         paintsField: Bool = true,
+        exit: PlatonTopBarExit = .back,
         @ViewBuilder trailing: () -> Trailing
     ) -> some View {
-        modifier(PlatonSheetTopChromeModifier(title: title, onBack: onBack, showsBack: showsBack, paintsField: paintsField, trailing: trailing()))
+        modifier(PlatonSheetTopChromeModifier(title: title, onBack: onBack, showsBack: showsBack, paintsField: paintsField, exit: exit, trailing: trailing()))
     }
 
     /// The ONE shared pushed-page chrome (Patch 31, UH-1/UH-9):
     /// a `ScrollView` whose content carries the page margin.
     /// Patch 206 (F170): the bottom padding is `margin`, NOT
-    /// `bottomClearance` — the floating tab bar is hidden on
-    /// pushed pages and its safe-area inset already collapses,
-    /// so the old 96pt clearance double-counted and left a
-    /// screenful of empty field below the last card.
+    /// `bottomClearance`. Patch 570 (#10): the tab bar now
+    /// persists on pushed pages, and MainTabView reserves
+    /// the bar's footprint under the whole tab frame while
+    /// pushed, so this page's bottom already sits one `gap`
+    /// above the bar — adding `bottomClearance` here would
+    /// double-count it and strand a screenful of empty
+    /// field below the last card.
     /// (`bottomClearance` remains only where a surface truly
-    /// scrolls under the visible bar.) The glass field
+    /// scrolls under the visible bar at a tab root.) The glass field
     /// background is painted by `platonSheetTopChrome`
     /// (Patch 73, SH-02), NOT here: painting it in both places
     /// would seam at the ScrollView's frame edge, so this helper

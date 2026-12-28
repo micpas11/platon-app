@@ -624,15 +624,21 @@ struct WorkoutPreviewView: View {
         // this fresh pick list.
         .sheet(isPresented: $showDayPicker) {
             PlatonSheet {
-                ExerciseBrowserView(
-                    mode: .pick,
-                    onSelect: { entry in
-                        onAddDayExercise?(entry)
-                        showDayPicker = false
-                    },
-                    addedIds: Set(plan.exercises.map(\.exerciseId))
-                        .union(session?.exercises.map(\.exerciseId) ?? [])
-                )
+                // Patch 570 (#15): sheet-owned stack so
+                // create-custom pushes inside it.
+                PlatonInstantNavigationStack {
+                    ExerciseBrowserView(
+                        mode: .pick,
+                        onSelect: { entry in
+                            onAddDayExercise?(entry)
+                            showDayPicker = false
+                        },
+                        addedIds: Set(plan.exercises.map(\.exerciseId))
+                            .union(session?.exercises.map(\.exerciseId) ?? [])
+                    )
+                    .toolbar(.hidden, for: .navigationBar)
+                    .navigationBarBackButtonHidden(true)
+                }
                 // Patch 527: sheet frame stays put when the
                 // search keyboard rises/falls (see
                 // SwapExerciseSheet).
@@ -891,7 +897,9 @@ struct WorkoutPreviewView: View {
     private var headerView: some View {
         HStack(alignment: .top, spacing: PlatonLayout.space10) {
             Button(action: { dismiss() }) {
-                Image(systemName: "arrow.left")
+                // Patch 570 (#14): pushed page — chevron, not
+                // an arrow (same circle, same size).
+                Image(systemName: "chevron.left")
                     .platonFont(PlatonLayout.glyphIconButton, weight: .semibold, maxScale: 1.3)
                     .foregroundStyle(PlatonColor.muted)
                     .frame(width: PlatonLayout.iconButtonSize, height: PlatonLayout.iconButtonSize)
@@ -1052,7 +1060,7 @@ struct WorkoutPreviewView: View {
     /// already carries.
     private func exerciseRow(_ row: PreviewRow, isGroupFirst: Bool, groupSets: Int) -> some View {
         let isSupersetFirst = isGroupFirst && row.isSupersetWithNext
-        return HStack(spacing: PlatonLayout.gap) {
+        let content = HStack(spacing: PlatonLayout.gap) {
             Button {
                 if let entry = ExerciseLibrary.entry(forId: row.exerciseId) {
                     detailEntry = entry
@@ -1121,6 +1129,23 @@ struct WorkoutPreviewView: View {
             Button("Move exercise up") { stepReorder(row: row, direction: -1) }
             Button("Move exercise down") { stepReorder(row: row, direction: 1) }
         }
+        // Patch 570 (#16): long-press the row for the same
+        // menu its kebab opens — second entrance, same
+        // items, no new actions. Hold-and-move still
+        // reorders: the hold lifts at 0.35s (Patch 564)
+        // and moving cancels the menu before it presents;
+        // holding still lets the menu present and the
+        // lift settles back uncommitted. Rows with no
+        // menu target (decorative kebab) get no menu.
+        return Group {
+            if row.planIndex != nil || row.sessionIndex != nil {
+                content.contextMenu {
+                    rowMenuItems(row: row)
+                }
+            } else {
+                content
+            }
+        }
     }
 
     /// Patch 563 (Apple-feel #8): the row menu as a native
@@ -1141,8 +1166,9 @@ struct WorkoutPreviewView: View {
     /// reps resizes the recorded sets, superset groups the
     /// recorded rows — recorded order never moves).
     /// Remove still confirms first, as in the live view.
-    private func rowMenu(row: PreviewRow) -> some View {
-        Menu {
+    /// Patch 570 (#16): one builder for kebab + long-press.
+    @ViewBuilder
+    private func rowMenuItems(row: PreviewRow) -> some View {
             if let planIndex = row.planIndex {
                 Section {
                     Button("Swap") { swapPlanIndex = planIndex }
@@ -1175,6 +1201,11 @@ struct WorkoutPreviewView: View {
                     Text("Edits this recorded workout")
                 }
             }
+    }
+
+    private func rowMenu(row: PreviewRow) -> some View {
+        Menu {
+            rowMenuItems(row: row)
         } label: {
             previewKebab
                 .frame(width: 44, height: 44)

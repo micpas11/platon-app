@@ -1619,13 +1619,15 @@ private struct CheckInManualTargetsSheet: View {
                     .padding(PlatonLayout.margin)
                     .padding(.bottom, PlatonLayout.bottomClearance)
             }
+            // Patch 570 (#14): sheet root — X/Cancel; the
+            // dirty discard guard on the tap is unchanged.
             .platonSheetTopChrome(title: "Nutrition targets", onBack: {
                 if dirty {
                     showDiscardAlert = true
                 } else {
                     dismiss()
                 }
-            }, paintsField: false) { EmptyView() }
+            }, paintsField: false, exit: .close("Cancel")) { EmptyView() }
             .overlay {
                 // Patch 568: native destructive confirm.
                 Color.clear.platonDialogHost()

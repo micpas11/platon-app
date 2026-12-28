@@ -56,6 +56,15 @@ struct AddFoodView: View {
     /// `food` is a let, so the page reads this override.
     @State private var editedFood: FoodItem?
     @State private var showingCustomFoodEditor = false
+    /// Patch 570 (#15): the custom-food editor now pushes
+    /// inside the host stack instead of sheeting over it.
+    /// Deleting the food there must pop BOTH pages (the
+    /// editor, then this Add food page whose food is
+    /// gone): the editor's `onDeleted` sets this, its own
+    /// dismiss pops back here, and `onAppear` finishes
+    /// the second pop. (The sheet version popped this
+    /// page under the sheet, then dismissed the sheet.)
+    @State private var popAfterCustomDelete = false
     /// Patch 228: draft override for a database/live food
     /// with no personal copy yet — built on Edit tap from
     /// the food's values, inserted only if the form saves.
@@ -746,107 +755,120 @@ struct AddFoodView: View {
         // search sheet's stack (opaque sheetBg governs), and
         // repainting either background would break the other.
         .platonSheetTopChrome(title: existingEntry == nil ? "Add food" : "Edit food", paintsField: false)
-        // Patch 227: edit-values sheet for own custom foods.
+        // Patch 227: edit-values page for own custom foods.
         // On save the page refreshes from the updated record,
         // so a newly set serving weight immediately offers
         // gram portions.
-        .sheet(isPresented: $showingCustomFoodEditor) {
+        // Patch 570 (#15): PUSHED inside whichever stack
+        // hosts this page (food-search sheet or Nutrition
+        // tab) instead of a sheet over it — one stack, one
+        // back chevron, swipe-back returns here. The
+        // editor's own dismiss/save/delete exits pop it
+        // exactly as they dismissed the sheet.
+        .navigationDestination(isPresented: $showingCustomFoodEditor) {
             if let record = matchingCustomFood ?? overrideDraft {
-                PlatonSheet {
-                    PlatonInstantNavigationStack {
-                        CustomFoodPage(
-                            meal: meal, date: date,
-                            editing: record,
-                            onEdited: { updated in
-                                // Patch 295: capture the old
-                                // identity before the rename
-                                // lands, to move star/units.
-                                let oldKey = effectiveFoodKey
-                                let oldUnit = effectiveFood.servingUnit
-                                // Patch 331: verified unit weights
-                                // and pending custom units survive
-                                // a value edit; the favorite state
-                                // is the intended one, not a stale
-                                // @Query snapshot.
-                                let oldUnitWeights = effectiveFood.unitWeightsGrams
-                                let pendingBeforeEdit = pendingCustomUnits
-                                let wasFavoriteBeforeEdit = isFavorite
-                                editedFood = FoodItem(
-                                    name: updated.name, brand: updated.brand,
-                                    serving: updated.servingAmount, servingUnit: updated.servingUnit,
-                                    calories: updated.calories, protein: updated.protein,
-                                    carbs: updated.carbs, fat: updated.fat,
-                                    fiber: updated.fiber, sugar: updated.sugar, sodium: updated.sodium,
-                                    barcode: updated.barcode, source: "Custom food",
-                                    servingWeightGrams: updated.servingWeightGrams,
-                                    unitWeightsGrams: oldUnitWeights,
-                                    cholesterol: updated.cholesterol, vitaminC: updated.vitaminC,
-                                    vitaminD: updated.vitaminD, vitaminB12: updated.vitaminB12,
-                                    calcium: updated.calcium, iron: updated.iron,
-                                    magnesium: updated.magnesium, potassium: updated.potassium,
-                                    zinc: updated.zinc
-                                )
-                                // Patch 295: a rename changes
-                                // the key — star, custom units
-                                // and last-used serving move to
-                                // the new key instead of staying
-                                // on the original identity.
-                                let newKey = effectiveFoodKey
-                                if !foodKeysAreEquivalent(oldKey, newKey) {
-                                    for (unitName, grams) in loadCustomUnits(foodKey: oldKey, from: .standard) {
-                                        storeCustomUnit(foodKey: newKey, unitName: unitName, grams: grams, in: .standard)
-                                    }
-                                    if let last = loadLastUsedServing(foodKey: oldKey, from: .standard) {
-                                        storeLastUsedServing(foodKey: newKey, serving: last, in: .standard)
-                                    }
-                                    let wasFavorite = favorites.contains {
-                                        foodKeysAreEquivalent($0.foodKey, oldKey)
-                                    }
-                                    if wasFavorite || isFavorite {
-                                        for favorite in favorites where foodKeysAreEquivalent(favorite.foodKey, oldKey) {
-                                            modelContext.delete(favorite)
-                                        }
-                                        if isFavorite {
-                                            modelContext.insert(FavoriteFood(foodKey: newKey))
-                                        }
-                                        if !modelContext.platonSave() {
-                                            showSaveFailedAlert = true
-                                        }
-                                    }
-                                }
-                                isFavorite = wasFavoriteBeforeEdit || favorites.contains {
-                                    foodKeysAreEquivalent($0.foodKey, newKey)
-                                }
-                                // Patch 331: merge session-pending
-                                // units into the persisted set
-                                // instead of discarding them.
-                                var mergedUnits = loadCustomUnits(foodKey: newKey, from: .standard)
-                                for (name, grams) in pendingBeforeEdit { mergedUnits[name] = grams }
-                                pendingCustomUnits = mergedUnits
-                                storedCustomUnits = mergedUnits
-                                if selectedUnit == oldUnit, updated.servingUnit != oldUnit {
-                                    selectedUnit = updated.servingUnit
-                                    amountText = exactNumberText(updated.servingAmount)
-                                } else if !units.contains(selectedUnit) {
-                                    // Patch 331: never keep the
-                                    // number under a different unit
-                                    // (2 tbsp became 2 g). Reset
-                                    // amount+unit together to the
-                                    // listed serving.
-                                    selectedUnit = updated.servingUnit
-                                    amountText = exactNumberText(updated.servingAmount)
-                                }
-                            },
-                            // Patch 233: the food was deleted —
-                            // this Add food page's food no longer
-                            // exists, so pop back to search/list.
-                            onDeleted: { dismiss() }
+                CustomFoodPage(
+                    meal: meal, date: date,
+                    editing: record,
+                    onEdited: { updated in
+                        // Patch 295: capture the old
+                        // identity before the rename
+                        // lands, to move star/units.
+                        let oldKey = effectiveFoodKey
+                        let oldUnit = effectiveFood.servingUnit
+                        // Patch 331: verified unit weights
+                        // and pending custom units survive
+                        // a value edit; the favorite state
+                        // is the intended one, not a stale
+                        // @Query snapshot.
+                        let oldUnitWeights = effectiveFood.unitWeightsGrams
+                        let pendingBeforeEdit = pendingCustomUnits
+                        let wasFavoriteBeforeEdit = isFavorite
+                        editedFood = FoodItem(
+                            name: updated.name, brand: updated.brand,
+                            serving: updated.servingAmount, servingUnit: updated.servingUnit,
+                            calories: updated.calories, protein: updated.protein,
+                            carbs: updated.carbs, fat: updated.fat,
+                            fiber: updated.fiber, sugar: updated.sugar, sodium: updated.sodium,
+                            barcode: updated.barcode, source: "Custom food",
+                            servingWeightGrams: updated.servingWeightGrams,
+                            unitWeightsGrams: oldUnitWeights,
+                            cholesterol: updated.cholesterol, vitaminC: updated.vitaminC,
+                            vitaminD: updated.vitaminD, vitaminB12: updated.vitaminB12,
+                            calcium: updated.calcium, iron: updated.iron,
+                            magnesium: updated.magnesium, potassium: updated.potassium,
+                            zinc: updated.zinc
                         )
-                    }
-                }
+                        // Patch 295: a rename changes
+                        // the key — star, custom units
+                        // and last-used serving move to
+                        // the new key instead of staying
+                        // on the original identity.
+                        let newKey = effectiveFoodKey
+                        if !foodKeysAreEquivalent(oldKey, newKey) {
+                            for (unitName, grams) in loadCustomUnits(foodKey: oldKey, from: .standard) {
+                                storeCustomUnit(foodKey: newKey, unitName: unitName, grams: grams, in: .standard)
+                            }
+                            if let last = loadLastUsedServing(foodKey: oldKey, from: .standard) {
+                                storeLastUsedServing(foodKey: newKey, serving: last, in: .standard)
+                            }
+                            let wasFavorite = favorites.contains {
+                                foodKeysAreEquivalent($0.foodKey, oldKey)
+                            }
+                            if wasFavorite || isFavorite {
+                                for favorite in favorites where foodKeysAreEquivalent(favorite.foodKey, oldKey) {
+                                    modelContext.delete(favorite)
+                                }
+                                if isFavorite {
+                                    modelContext.insert(FavoriteFood(foodKey: newKey))
+                                }
+                                if !modelContext.platonSave() {
+                                    showSaveFailedAlert = true
+                                }
+                            }
+                        }
+                        isFavorite = wasFavoriteBeforeEdit || favorites.contains {
+                            foodKeysAreEquivalent($0.foodKey, newKey)
+                        }
+                        // Patch 331: merge session-pending
+                        // units into the persisted set
+                        // instead of discarding them.
+                        var mergedUnits = loadCustomUnits(foodKey: newKey, from: .standard)
+                        for (name, grams) in pendingBeforeEdit { mergedUnits[name] = grams }
+                        pendingCustomUnits = mergedUnits
+                        storedCustomUnits = mergedUnits
+                        if selectedUnit == oldUnit, updated.servingUnit != oldUnit {
+                            selectedUnit = updated.servingUnit
+                            amountText = exactNumberText(updated.servingAmount)
+                        } else if !units.contains(selectedUnit) {
+                            // Patch 331: never keep the
+                            // number under a different unit
+                            // (2 tbsp became 2 g). Reset
+                            // amount+unit together to the
+                            // listed serving.
+                            selectedUnit = updated.servingUnit
+                            amountText = exactNumberText(updated.servingAmount)
+                        }
+                    },
+                    // Patch 233: the food was deleted —
+                    // this Add food page's food no longer
+                    // exists, so pop back to search/list.
+                    // Patch 570 (#15): flag it; the
+                    // editor pops itself first, then
+                    // `onAppear` below pops this page.
+                    onDeleted: { popAfterCustomDelete = true },
+                    // Patch 570 (#15): pop exactly the editor
+                    // (Patch 402 one-level rule).
+                    onExit: { showingCustomFoodEditor = false }
+                )
             }
         }
-        .platonInstantTransition(value: showingCustomFoodEditor) // Patch 324
+        .onAppear {
+            if popAfterCustomDelete {
+                popAfterCustomDelete = false
+                dismiss()
+            }
+        }
         // No Cancel toolbar item (UM-22): this page is always
         // pushed (inside the search sheet's stack or the
         // Nutrition stack), so the chrome bar's back circle is

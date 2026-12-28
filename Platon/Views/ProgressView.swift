@@ -103,11 +103,12 @@ struct ProgressView: View {
     /// newest first (superseding Patch 391's most-recent-only
     /// display). Resets on tab return (onAppear).
     @State private var expandedCheckInIDs: Set<PersistentIdentifier> = []
-    /// Reports pushed-ness to MainTabView (Patch 93.3): the
-    /// floating tab bar hides on any pushed page. Defaults to
+    /// Reports pushed-ness to MainTabView (Patch 570 #10):
+    /// the bar persists on pushed pages; this drives the
+    /// bottom clearance reserved under them. Defaults to
     /// always-false so standalone/preview construction is
     /// unaffected.
-    var tabBarHidden: Binding<Bool> = .constant(false)
+    var pushedPage: Binding<Bool> = .constant(false)
     /// Selected micros, persisted with @AppStorage as a
     /// comma-joined string (micro names contain no commas), so the
     /// choice survives relaunch. Defaults: Fiber, Sodium, Sugar.
@@ -598,7 +599,9 @@ struct ProgressView: View {
             .platonTabRetap(tag: 4) { reduceMotion in
                 if path.isEmpty {
                     PlatonTabRetap.scrollToTop(scrollProxy, reduceMotion: reduceMotion)
-                } else {
+                } else if !PlatonInteractivePopGuard.Center.isActive {
+                    // Patch 570 (#10): never pop a guarded
+                    // page by re-tap — its Back asks first.
                     withAnimation(PlatonMotion.spring(reduceMotion: reduceMotion)) {
                         path = []
                     }
@@ -721,9 +724,9 @@ struct ProgressView: View {
             // current depth, not a stale one.
             .onChange(of: path) { _, newPath in
                 if !newPath.isEmpty { returningFromPush = true }
-                tabBarHidden.wrappedValue = !path.isEmpty
+                pushedPage.wrappedValue = !path.isEmpty
             }
-            .onAppear { tabBarHidden.wrappedValue = !path.isEmpty }
+            .onAppear { pushedPage.wrappedValue = !path.isEmpty }
             // Patch 284: the weekly check-in's visual prompt
             // lands here (MainTabView selects this tab first).
             .onReceive(NotificationCenter.default.publisher(for: .platonOpenProgressPhotos)) { _ in

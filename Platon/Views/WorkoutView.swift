@@ -279,11 +279,12 @@ struct WorkoutView: View {
     @State private var previewSessionID: UUID?
     @State private var showPrograms = false
     @State private var showProgramWizard = false
-    /// Reports pushed-ness to MainTabView (Patch 93.3): the
-    /// floating tab bar hides while any pushed destination on
-    /// this tab's stack is open. Defaults to always-false so
-    /// standalone/preview construction is unaffected.
-    var tabBarHidden: Binding<Bool> = .constant(false)
+    /// Reports pushed-ness to MainTabView (Patch 570 #10):
+    /// the bar persists while a pushed destination is open;
+    /// this drives the bottom clearance under it. Defaults
+    /// to always-false so standalone/preview construction
+    /// is unaffected.
+    var pushedPage: Binding<Bool> = .constant(false)
 
     /// Whether the tab's NavigationStack currently has a pushed
     /// page (Patch 93.3): any of the seven `isPresented`
@@ -540,7 +541,9 @@ struct WorkoutView: View {
             // live workout) are not pushes and stay as they
             // are; the bar is covered while they are up.
             .platonTabRetap(tag: 3) { reduceMotion in
-                if isPushed {
+                if isPushed, !PlatonInteractivePopGuard.Center.isActive {
+                    // Patch 570 (#10): never pop a guarded
+                    // page (program wizard) by re-tap.
                     withAnimation(PlatonMotion.spring(reduceMotion: reduceMotion)) {
                         showProgramWizard = false
                         editingProgram = nil
@@ -549,7 +552,7 @@ struct WorkoutView: View {
                         previewDate = nil
                         swapDay = nil
                     }
-                } else {
+                } else if !isPushed {
                     PlatonTabRetap.scrollToTop(scrollProxy, reduceMotion: reduceMotion)
                 }
             }
@@ -1027,8 +1030,8 @@ struct WorkoutView: View {
             // onAppear, so returning to this tab with a pushed
             // page (or at root) reports the current depth, not
             // a stale one.
-            .onChange(of: isPushed) { _, pushed in tabBarHidden.wrappedValue = pushed }
-            .onAppear { tabBarHidden.wrappedValue = isPushed }
+            .onChange(of: isPushed) { _, pushed in pushedPage.wrappedValue = pushed }
+            .onAppear { pushedPage.wrappedValue = isPushed }
             // Patch 529/553: recorded-day swap confirmation
             // for a hold-drag trade (no mode, no Done).
             .overlay { scheduleReorderOverlay }
@@ -12072,7 +12075,23 @@ private struct CreateCustomExerciseView: View {
     /// Patch 295: editing an existing custom exercise
     /// (same form, same validation; the id never changes).
     var editingEntry: ExerciseEntry? = nil
+    /// Patch 570 (#15): non-nil when PUSHED inside a host
+    /// stack (library/picker/swap/detail) instead of
+    /// presented as a sheet over it — the value is the
+    /// chrome's `paintsField` for that host (field in a
+    /// tab/live stack, sheetBg in a picker sheet). Nil
+    /// keeps the sheet scaffold (no caller remains, but
+    /// the form stays presentable either way).
+    var pushedPaintsField: Bool? = nil
+    /// Patch 570 (#15): explicit one-level exit for the
+    /// pushed form, clearing only the host's binding
+    /// (Patch 402 rule); nil falls back to `dismiss()`.
+    var onExit: (() -> Void)? = nil
     var onCreated: (ExerciseEntry) -> Void
+
+    private func exitPage() {
+        if let onExit { onExit() } else { dismiss() }
+    }
 
     @Environment(\.dismiss) private var dismiss
     @State private var name: String
@@ -12086,9 +12105,11 @@ private struct CreateCustomExerciseView: View {
     @State private var repUpperText: String
     @State private var saveError: String?
 
-    init(initialName: String = "", editingEntry: ExerciseEntry? = nil, onCreated: @escaping (ExerciseEntry) -> Void) {
+    init(initialName: String = "", editingEntry: ExerciseEntry? = nil, pushedPaintsField: Bool? = nil, onExit: (() -> Void)? = nil, onCreated: @escaping (ExerciseEntry) -> Void) {
         self.initialName = initialName
         self.editingEntry = editingEntry
+        self.pushedPaintsField = pushedPaintsField
+        self.onExit = onExit
         self.onCreated = onCreated
         _name = State(initialValue: editingEntry?.name ?? initialName)
         _primaryMuscle = State(initialValue: editingEntry?.primaryMuscles.first)
@@ -12125,115 +12146,21 @@ private struct CreateCustomExerciseView: View {
     }
 
     var body: some View {
-        PlatonSheetScaffold(title: editingEntry == nil ? "Create custom exercise" : "Edit custom exercise", onDismiss: { dismiss() }) {
-            ScrollView {
-                VStack(alignment: .leading, spacing: PlatonLayout.gap) {
-                    Text(editingEntry == nil
-                        ? "It joins your exercise library and can be added to any workout or program, just like a built-in exercise."
-                        : "Changes apply everywhere this exercise is used. Workouts you already recorded keep their sets.")
-                        .platonFont(PlatonType.sub, weight: .medium)
-                        .foregroundStyle(PlatonColor.muted)
-                        .lineSpacing(3)
-
-                    fieldLabel("Name")
-                    PlatonTextInput(placeholder: "e.g. Cable Y Raise", text: $name)
-                        .frame(minHeight: 44)
-                        .onChange(of: name) { _, newValue in
-                            if newValue.count > 60 {
-                                name = String(newValue.prefix(60))
-                            }
-                            saveError = nil
-                        }
-                    if let duplicate {
-                        Text("An exercise named \(duplicate.name) already exists. Pick a different name.")
-                            .platonFont(PlatonType.sub, weight: .semibold)
-                            .foregroundStyle(PlatonColor.danger)
-                            .lineSpacing(3)
-                    }
-
-                    fieldLabel("Primary muscle")
-                    menuRow(
-                        value: primaryMuscle.map(Self.displayMuscle),
-                        placeholder: "Choose a muscle",
-                        options: ExerciseLibrary.customExerciseMuscles,
-                        optionLabel: Self.displayMuscle
-                    ) { primaryMuscle = $0 }
-
-                    fieldLabel("Equipment")
-                    menuRow(
-                        value: equipment,
-                        placeholder: "Choose equipment",
-                        options: ExerciseLibrary.customExerciseEquipment,
-                        optionLabel: { $0 }
-                    ) { equipment = $0 }
-
-                    fieldLabel("Type")
-                    VStack(spacing: PlatonLayout.gapRow) {
-                        ForEach(CustomExerciseType.allCases, id: \.self) { option in
-                            PlatonOptionRow(
-                                label: option.label,
-                                subtitle: option.detail,
-                                isSelected: type == option
-                            ) { type = option }
-                        }
-                    }
-
-                    // Patch 312: the standard rep range —
-                    // weight-and-reps and bodyweight only;
-                    // a timed hold has seconds, not reps.
-                    if type != .timed {
-                        fieldLabel("Standard reps")
-                        HStack(spacing: PlatonLayout.space10) {
-                            PlatonPInput(placeholder: "8", text: $repLowerText, width: 72, keyboardType: .numberPad)
-                            Text("to")
-                                .platonFont(PlatonType.body, weight: .semibold)
-                                .foregroundStyle(PlatonColor.muted)
-                            PlatonPInput(placeholder: "12", text: $repUpperText, width: 72, keyboardType: .numberPad)
-                            Text("reps")
-                                .platonFont(PlatonType.body, weight: .semibold)
-                                .foregroundStyle(PlatonColor.muted)
-                            Spacer()
-                        }
-                        .onChange(of: repLowerText) { _, newValue in
-                            repLowerText = String(newValue.filter(\.isNumber).prefix(3))
-                            saveError = nil
-                        }
-                        .onChange(of: repUpperText) { _, newValue in
-                            repUpperText = String(newValue.filter(\.isNumber).prefix(3))
-                            saveError = nil
-                        }
-                        Text(standardRange == nil
-                            ? "Enter a range like 8 to 12 — the low number can't be above the high one."
-                            : "Your target for every set. Adding this exercise to a program or workout starts from this range.")
-                            .platonFont(PlatonType.sub, weight: standardRange == nil ? .semibold : .medium)
-                            .foregroundStyle(standardRange == nil ? PlatonColor.danger : PlatonColor.muted)
-                            .lineSpacing(3)
-                    }
-
-                    if let saveError {
-                        Text(saveError)
-                            .platonFont(PlatonType.sub, weight: .semibold)
-                            .foregroundStyle(PlatonColor.danger)
-                            .lineSpacing(3)
-                    }
-
-                    Button(editingEntry == nil ? "Create exercise" : "Save changes") { create() }
-                        .platonPrimary()
-                        .disabled(!canCreate)
-                        .padding(.top, PlatonLayout.space6)
-                    if !canCreate && duplicate == nil {
-                        Text(editingEntry == nil
-                            ? "Add a name, a primary muscle, equipment, and a standard rep range to create it."
-                            : "Add a name, a primary muscle, equipment, and a standard rep range to save it.")
-                            .platonFont(PlatonType.sub, weight: .medium)
-                            .foregroundStyle(PlatonColor.muted)
-                            .frame(maxWidth: .infinity, alignment: .center)
-                    }
+        Group {
+            if let pushedPaintsField {
+                // Patch 570 (#15): pushed page — shared
+                // chrome, back chevron, swipe-back.
+                formContent
+                    .platonSheetTopChrome(
+                        title: editingEntry == nil ? "Create custom exercise" : "Edit custom exercise",
+                        onBack: exitPage,
+                        paintsField: pushedPaintsField
+                    ) { EmptyView() }
+            } else {
+                PlatonSheetScaffold(title: editingEntry == nil ? "Create custom exercise" : "Edit custom exercise", onDismiss: exitPage) {
+                    formContent
                 }
-                .padding(PlatonLayout.margin)
-                .padding(.bottom, PlatonLayout.bottomClearance)
             }
-            .scrollDismissesKeyboard(.interactively)
         }
         // Patch 566 (Apple-feel #14): one grabber rule —
         // partial-detent sheets show it (drag-to-dismiss is
@@ -12241,6 +12168,117 @@ private struct CreateCustomExerciseView: View {
         // Apple's. This form is large-only; the grabber it
         // showed promised a drag the detent never gave.
         .presentationDragIndicator(.hidden)
+    }
+
+    private var formContent: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: PlatonLayout.gap) {
+                Text(editingEntry == nil
+                    ? "It joins your exercise library and can be added to any workout or program, just like a built-in exercise."
+                    : "Changes apply everywhere this exercise is used. Workouts you already recorded keep their sets.")
+                    .platonFont(PlatonType.sub, weight: .medium)
+                    .foregroundStyle(PlatonColor.muted)
+                    .lineSpacing(3)
+
+                fieldLabel("Name")
+                PlatonTextInput(placeholder: "e.g. Cable Y Raise", text: $name)
+                    .frame(minHeight: 44)
+                    .onChange(of: name) { _, newValue in
+                        if newValue.count > 60 {
+                            name = String(newValue.prefix(60))
+                        }
+                        saveError = nil
+                    }
+                if let duplicate {
+                    Text("An exercise named \(duplicate.name) already exists. Pick a different name.")
+                        .platonFont(PlatonType.sub, weight: .semibold)
+                        .foregroundStyle(PlatonColor.danger)
+                        .lineSpacing(3)
+                }
+
+                fieldLabel("Primary muscle")
+                menuRow(
+                    value: primaryMuscle.map(Self.displayMuscle),
+                    placeholder: "Choose a muscle",
+                    options: ExerciseLibrary.customExerciseMuscles,
+                    optionLabel: Self.displayMuscle
+                ) { primaryMuscle = $0 }
+
+                fieldLabel("Equipment")
+                menuRow(
+                    value: equipment,
+                    placeholder: "Choose equipment",
+                    options: ExerciseLibrary.customExerciseEquipment,
+                    optionLabel: { $0 }
+                ) { equipment = $0 }
+
+                fieldLabel("Type")
+                VStack(spacing: PlatonLayout.gapRow) {
+                    ForEach(CustomExerciseType.allCases, id: \.self) { option in
+                        PlatonOptionRow(
+                            label: option.label,
+                            subtitle: option.detail,
+                            isSelected: type == option
+                        ) { type = option }
+                    }
+                }
+
+                // Patch 312: the standard rep range —
+                // weight-and-reps and bodyweight only;
+                // a timed hold has seconds, not reps.
+                if type != .timed {
+                    fieldLabel("Standard reps")
+                    HStack(spacing: PlatonLayout.space10) {
+                        PlatonPInput(placeholder: "8", text: $repLowerText, width: 72, keyboardType: .numberPad)
+                        Text("to")
+                            .platonFont(PlatonType.body, weight: .semibold)
+                            .foregroundStyle(PlatonColor.muted)
+                        PlatonPInput(placeholder: "12", text: $repUpperText, width: 72, keyboardType: .numberPad)
+                        Text("reps")
+                            .platonFont(PlatonType.body, weight: .semibold)
+                            .foregroundStyle(PlatonColor.muted)
+                        Spacer()
+                    }
+                    .onChange(of: repLowerText) { _, newValue in
+                        repLowerText = String(newValue.filter(\.isNumber).prefix(3))
+                        saveError = nil
+                    }
+                    .onChange(of: repUpperText) { _, newValue in
+                        repUpperText = String(newValue.filter(\.isNumber).prefix(3))
+                        saveError = nil
+                    }
+                    Text(standardRange == nil
+                        ? "Enter a range like 8 to 12 — the low number can't be above the high one."
+                        : "Your target for every set. Adding this exercise to a program or workout starts from this range.")
+                        .platonFont(PlatonType.sub, weight: standardRange == nil ? .semibold : .medium)
+                        .foregroundStyle(standardRange == nil ? PlatonColor.danger : PlatonColor.muted)
+                        .lineSpacing(3)
+                }
+
+                if let saveError {
+                    Text(saveError)
+                        .platonFont(PlatonType.sub, weight: .semibold)
+                        .foregroundStyle(PlatonColor.danger)
+                        .lineSpacing(3)
+                }
+
+                Button(editingEntry == nil ? "Create exercise" : "Save changes") { create() }
+                    .platonPrimary()
+                    .disabled(!canCreate)
+                    .padding(.top, PlatonLayout.space6)
+                if !canCreate && duplicate == nil {
+                    Text(editingEntry == nil
+                        ? "Add a name, a primary muscle, equipment, and a standard rep range to create it."
+                        : "Add a name, a primary muscle, equipment, and a standard rep range to save it.")
+                        .platonFont(PlatonType.sub, weight: .medium)
+                        .foregroundStyle(PlatonColor.muted)
+                        .frame(maxWidth: .infinity, alignment: .center)
+                }
+            }
+            .padding(PlatonLayout.margin)
+            .padding(.bottom, PlatonLayout.bottomClearance)
+        }
+        .scrollDismissesKeyboard(.interactively)
     }
 
     private func fieldLabel(_ text: String) -> some View {
@@ -12323,7 +12361,7 @@ private struct CreateCustomExerciseView: View {
         switch result {
         case .success(let entry):
             onCreated(entry)
-            dismiss()
+            exitPage()
         case .failure(.duplicateName(let existingName)):
             saveError = "An exercise named \(existingName) already exists. Pick a different name."
         case .failure(.emptyName):
@@ -12533,15 +12571,17 @@ private struct AddExerciseSheet: View {
         // name; a created exercise goes straight into this
         // workout and the search narrows to it, showing its
         // Added state — no hunting for the new row.
-        .sheet(isPresented: $showCreateCustom) {
+        // Patch 570 (#15): pushed in the live stack.
+        .navigationDestination(isPresented: $showCreateCustom) {
             CreateCustomExerciseView(
-                initialName: query.trimmingCharacters(in: .whitespacesAndNewlines)
+                initialName: query.trimmingCharacters(in: .whitespacesAndNewlines),
+                pushedPaintsField: true,
+                onExit: { showCreateCustom = false }
             ) { entry in
                 toggle(entry)
                 query = entry.name
             }
         }
-        .platonInstantTransition(value: showCreateCustom) // Patch 324
         // Patch 453: search Done pill (was missing here).
         .platonSearchDonePill()
     }
@@ -12594,14 +12634,24 @@ struct SwapExerciseSheet: View {
     // this view carries no pushed-page chrome. Tapping a row
     // swaps it in and the call site dismisses.
     var body: some View {
-        ExerciseBrowserView(
-            mode: .swap(currentExerciseId: currentExerciseId, currentExerciseName: currentExerciseName),
-            onSelect: { entry in onSwap(entry) },
-            bottomPadding: 24,
-            searchPlaceholder: "Search exercises (e.g. squats)",
-            excludedExerciseIds: excludedExerciseIds,
-            swapHistory: sessions.map { (date: $0.date, exercises: $0.exercises) }
-        )
+        // Patch 570 (#15): the sheet owns a stack now, so
+        // create-custom (and the detail) push inside it
+        // instead of sheeting over it. The browser root
+        // hides the system bar, as before; pushed pages
+        // carry the shared chrome. Sheet look at rest is
+        // unchanged (sheetBg presentation background).
+        PlatonInstantNavigationStack {
+            ExerciseBrowserView(
+                mode: .swap(currentExerciseId: currentExerciseId, currentExerciseName: currentExerciseName),
+                onSelect: { entry in onSwap(entry) },
+                bottomPadding: 24,
+                searchPlaceholder: "Search exercises (e.g. squats)",
+                excludedExerciseIds: excludedExerciseIds,
+                swapHistory: sessions.map { (date: $0.date, exercises: $0.exercises) }
+            )
+            .toolbar(.hidden, for: .navigationBar)
+            .navigationBarBackButtonHidden(true)
+        }
         // Patch 527: the sheet keeps its frame when the search
         // keyboard rises/falls — keyboard avoidance shrank
         // the list and slid the sheet up, then dropped it
@@ -14201,6 +14251,13 @@ struct ExerciseBrowserView: View {
     /// Patch 260: recorded history for swap ranking (swap
     /// mode only; empty elsewhere).
     var swapHistory: [(date: Date, exercises: [LoggedExercise])]
+    /// Patch 570 (#15): whether pages pushed from this
+    /// browser (detail, create-custom) paint the field.
+    /// True in a tab/live stack (Library browse, accessory
+    /// editor inline); false inside a picker/swap sheet,
+    /// where sheetBg governs. Default false: sheet hosts
+    /// are the majority; field hosts opt in.
+    var pushedPaintsField: Bool
     // Patch 375: swap ranking no longer reads the stored
     // equipment/injury profile (Settings page removed), so
     // the browser carries no profile plumbing.
@@ -14230,10 +14287,11 @@ struct ExerciseBrowserView: View {
     /// Patch 260: swap ranking computed once on appear (the
     /// Patch 259 lesson — never recompute history per render).
     @State private var swapResult: SwapSuggestionResult? = nil
-    /// Patch 283 (QA W13): create-custom-exercise sheet, and
-    /// the entry it made, held until the sheet is gone so the
-    /// follow-on (detail push / pick / swap) never races the
-    /// dismissal.
+    /// Patch 283 (QA W13): create-custom-exercise page
+    /// (Patch 570: pushed, not sheeted), and the entry it
+    /// made, held until the page has popped so the
+    /// follow-on (detail push / pick / swap) never races
+    /// the pop.
     @State private var showCreateCustom = false
     @State private var pendingCreatedEntry: ExerciseEntry? = nil
     /// Patch 541: A-Z scrubber state (browse-All only) —
@@ -14258,7 +14316,8 @@ struct ExerciseBrowserView: View {
         showHeader: Bool = true,
         searchPlaceholder: String = "Search exercises",
         excludedExerciseIds: Set<String> = [],
-        swapHistory: [(date: Date, exercises: [LoggedExercise])] = []
+        swapHistory: [(date: Date, exercises: [LoggedExercise])] = [],
+        pushedPaintsField: Bool = false
     ) {
         self.mode = mode
         self.onSelect = onSelect
@@ -14272,6 +14331,7 @@ struct ExerciseBrowserView: View {
         self.searchPlaceholder = searchPlaceholder
         self.excludedExerciseIds = excludedExerciseIds
         self.swapHistory = swapHistory
+        self.pushedPaintsField = pushedPaintsField
     }
 
     // MARK: - Data
@@ -14672,14 +14732,30 @@ struct ExerciseBrowserView: View {
             if let entry = selectedEntry {
                 // Patch 402: back to the library list, one level.
                 ExerciseDetailView(entry: entry, onBack: { selectedEntry = nil },
-                                   dayOptions: dayOptions, onAddToDays: onAddToDays)
+                                   dayOptions: dayOptions, onAddToDays: onAddToDays,
+                                   paintsField: pushedPaintsField)
             }
         }
         // Patch 283 (QA W13): the search text prefills the
         // name. Created in browse, the detail opens (with its
         // Add to workout flow); created in pick/swap, it is
         // selected on the spot, exactly like tapping its row.
-        .sheet(isPresented: $showCreateCustom, onDismiss: {
+        // Patch 570 (#15): pushed inside the host stack
+        // (tab stack in browse, the picker/swap sheet's own
+        // stack in pick/swap) instead of a sheet over it.
+        // The follow-on runs when the page has popped —
+        // the old sheet's onDismiss, as an onChange.
+        .navigationDestination(isPresented: $showCreateCustom) {
+            CreateCustomExerciseView(
+                initialName: query.trimmingCharacters(in: .whitespacesAndNewlines),
+                pushedPaintsField: pushedPaintsField,
+                onExit: { showCreateCustom = false }
+            ) { entry in
+                pendingCreatedEntry = entry
+            }
+        }
+        .onChange(of: showCreateCustom) { _, isShowing in
+            guard !isShowing else { return }
             // Patch 527: a just-created custom can match the
             // standing query; refresh the one results array.
             displayedSearchResults = computeSearchResults(for: query)
@@ -14691,14 +14767,7 @@ struct ExerciseBrowserView: View {
             case .pick, .swap:
                 onSelect?(entry)
             }
-        }) {
-            CreateCustomExerciseView(
-                initialName: query.trimmingCharacters(in: .whitespacesAndNewlines)
-            ) { entry in
-                pendingCreatedEntry = entry
-            }
         }
-        .platonInstantTransition(value: showCreateCustom) // Patch 324
         .onAppear { computeSwapSuggestions() }
         // Patch 453: search Done pill (was missing here —
         // swap/library search keyboard had no way down).
@@ -15326,7 +15395,8 @@ struct ExerciseLibraryView: View {
                 dayOptions: dayOptions,
                 onAddToDays: onAddToDays,
                 horizontalPadding: 0,
-                showHeader: false
+                showHeader: false,
+                pushedPaintsField: true // Patch 570: tab stack
             )
             // Patch 288: no credit footer — the artwork is
             // Michael's own character set.
@@ -15907,6 +15977,11 @@ struct ExerciseDetailView: View {
     /// details show no button.
     var dayOptions: [LibraryDayOption] = []
     var onAddToDays: (([Int], ExerciseEntry) -> [Int])? = nil
+    /// Patch 570 (#15): field in a tab/live stack (the
+    /// default, every pre-570 host), sheetBg when pushed
+    /// inside a picker/swap sheet's stack. The edit-custom
+    /// page pushed from here inherits it.
+    var paintsField: Bool = true
 
     @State private var showDayChooser = false
     /// Weekdays the exercise landed on (Patch 99.4; nil until
@@ -16243,7 +16318,7 @@ struct ExerciseDetailView: View {
                 )
                 .allowsHitTesting(false)
         }
-        .platonSheetTopChrome(title: displayEntry.name, onBack: onBack) { EmptyView() } // Patch 402
+        .platonSheetTopChrome(title: displayEntry.name, onBack: onBack, paintsField: paintsField) { EmptyView() } // Patch 402
         .navigationDestination(isPresented: notesHistoryBinding) {
             if let exercise = notesHistoryExercise {
                 // Patch 402: back returns here, not past it.
@@ -16257,13 +16332,17 @@ struct ExerciseDetailView: View {
                 showDayChooser = false
             }
         }
-        // Patch 295: edit sheet + delete confirmation.
-        .sheet(isPresented: $showEditCustom) {
-            CreateCustomExerciseView(editingEntry: displayEntry) { updated in
+        // Patch 295: edit page + delete confirmation.
+        // Patch 570 (#15): pushed in the host stack.
+        .navigationDestination(isPresented: $showEditCustom) {
+            CreateCustomExerciseView(
+                editingEntry: displayEntry,
+                pushedPaintsField: paintsField,
+                onExit: { showEditCustom = false }
+            ) { updated in
                 editedEntry = updated
             }
         }
-        .platonInstantTransition(value: showEditCustom) // Patch 324
         .overlay {
             // Patch 568: native destructive confirm.
             Color.clear.platonDialogHost()
