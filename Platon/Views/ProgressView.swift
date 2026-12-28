@@ -2782,14 +2782,14 @@ private struct StepGoalDetailView: View {
                 existing: stepEntries.first { $0.date.isSameDay(as: selectedDay) },
                 duplicates: stepEntries.filter { $0.date.isSameDay(as: selectedDay) }
             )
-                .presentationDetents([.medium])
+                .presentationDetents([.medium, .large]) // Patch 567 (#8): can grow to full height; opens at medium as before
                 .presentationDragIndicator(.visible)
         }
         .platonInstantTransition(value: showCountSheet) // Patch 324
         .sheet(isPresented: $showGoalSheet) {
             if let profile {
                 StepGoalEditSheet(profile: profile)
-                    .presentationDetents([.medium])
+                    .presentationDetents([.medium, .large]) // Patch 567 (#8): can grow to full height; opens at medium as before
                     .presentationDragIndicator(.visible)
             }
         }
@@ -6074,9 +6074,7 @@ private struct MeasurementEditSheet: View {
         let atBound = step < 0
             ? value <= displayRange.lowerBound
             : value >= displayRange.upperBound
-        return Button {
-            nudge(by: step)
-        } label: {
+        return PlatonRepeatButton(action: { nudge(by: step) }, dimsWhenDisabled: false) {
             VStack(spacing: PlatonLayout.space2) {
                 Image(systemName: symbol)
                     .platonFont(17, weight: .bold)
@@ -6094,7 +6092,6 @@ private struct MeasurementEditSheet: View {
             .opacity(atBound ? 0.35 : 1)
             .contentShape(Rectangle())
         }
-        .buttonStyle(PlatonPressOpacityStyle())
         .disabled(atBound)
         .accessibilityLabel(label)
     }
@@ -6759,9 +6756,10 @@ private struct ProgressPhotoCompareCard: View {
     ) -> some View {
         VStack(alignment: .leading, spacing: PlatonLayout.gapRow) {
             Menu {
-                ForEach(datedSets) { candidate in
-                    Button(candidate.date.formatted(date: .abbreviated, time: .omitted)) {
-                        selection.wrappedValue = candidate.persistentModelID
+                Picker("Compare date", selection: selection) {
+                    ForEach(datedSets) { candidate in
+                        Text(candidate.date.formatted(date: .abbreviated, time: .omitted))
+                            .tag(candidate.persistentModelID as PersistentIdentifier?)
                     }
                 }
             } label: {

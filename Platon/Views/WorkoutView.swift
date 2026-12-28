@@ -4581,6 +4581,7 @@ struct FatigueCheckInSheet: View {
     @State private var soreness = 0
     @State private var sleep = ""
     @State private var sleepHrs = ""
+    @FocusState private var sleepHoursFocused: Bool // Patch 567 (#3)
     @State private var effort = ""
     @AppStorage("platon.fatigue.soreness") private var storedSoreness = 3
     @AppStorage("platon.fatigue.sleep") private var storedSleep = "Good"
@@ -4681,11 +4682,19 @@ struct FatigueCheckInSheet: View {
                 // 0–24, step 0.5, placeholder "—". Blank stays
                 // blank; the value never feeds the rule.
                 HStack {
-                    Text("Hours")
-                        .platonFont(PlatonType.body, weight: .semibold)
-                    Spacer()
+                    Button {
+                        sleepHoursFocused = true
+                    } label: {
+                        Text("Hours")
+                            .platonFont(PlatonType.body, weight: .semibold)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityHidden(true)
                     PlatonPInput(placeholder: "—", text: $sleepHrs)
                         .keyboardType(.decimalPad)
+                        .focused($sleepHoursFocused)
                 }
                 checkinToggleRow(
                     titles: ["Good", "Fair", "Poor"],
@@ -7193,7 +7202,7 @@ struct LiveWorkoutView: View {
                         }
                     }
                     // Patch 100 (N15): the browser opens ~80% tall.
-                    .presentationDetents([.fraction(0.8)])
+                    .presentationDetents([.fraction(0.8), .large]) // Patch 567 (#8): can grow to full height; opens at 0.8 as before
                     .presentationDragIndicator(.visible)
                     // Patch 449: no background interaction.
                     // With it enabled the sheet is non-modal
@@ -7211,7 +7220,7 @@ struct LiveWorkoutView: View {
                         .padding(.horizontal, PlatonLayout.margin)
                         .padding(.top, PlatonLayout.space15)
                     }
-                    .presentationDetents([.fraction(0.8)])
+                    .presentationDetents([.fraction(0.8), .large]) // Patch 567 (#8): can grow to full height; opens at 0.8 as before
                     .presentationDragIndicator(.visible) // Patch 566 (#14): partial detent shows the grabber
                 }
             }
@@ -7227,7 +7236,7 @@ struct LiveWorkoutView: View {
                     PlatonSheet {
                         editTimeSheetContent(exerciseIndex: exerciseIndex, setIndex: setIndex)
                     }
-                    .presentationDetents([.medium])
+                    .presentationDetents([.medium, .large]) // Patch 567 (#8): can grow to full height; opens at medium as before
                     .presentationDragIndicator(.visible)
                 } else {
                     PlatonSheetScaffold(title: "Not available", onDismiss: { editTimeExerciseIndex = nil; editTimeSetIndex = nil }, cancelLabel: "Close") {
@@ -7238,7 +7247,7 @@ struct LiveWorkoutView: View {
                         .padding(.horizontal, PlatonLayout.margin)
                         .padding(.top, PlatonLayout.space15)
                     }
-                    .presentationDetents([.medium])
+                    .presentationDetents([.medium, .large]) // Patch 567 (#8): can grow to full height; opens at medium as before
                     .presentationDragIndicator(.visible) // Patch 566 (#14): partial detent shows the grabber
                 }
             }
@@ -8908,10 +8917,14 @@ struct LiveWorkoutView: View {
                                 .tracking(PlatonType.trackingSection)
                                 .foregroundStyle(PlatonColor.text)
                             Spacer()
-                            Button("−15") { adjustRest(by: -15) }
-                                .platonFont(PlatonType.title3, weight: .semibold)
-                                .foregroundStyle(PlatonColor.accent)
-                                .frame(minWidth: 44, minHeight: 44)
+                            PlatonRepeatButton(action: { adjustRest(by: -15) }) {
+                                Text("−15")
+                                    .platonFont(PlatonType.title3, weight: .semibold)
+                                    .foregroundStyle(PlatonColor.accent)
+                                    .frame(minWidth: 44, minHeight: 44)
+                                    .contentShape(Rectangle())
+                            }
+                            .accessibilityLabel("Subtract 15 seconds")
                             // Patch 198: 30pt local size in this bar
                             // only — the shared PlatonType.timer
                             // token stays 38pt for any other use.
@@ -8936,10 +8949,14 @@ struct LiveWorkoutView: View {
                             // Patch 177: second spacer balances the
                             // first, so the time sits centered.
                             Spacer()
-                            Button("+15") { adjustRest(by: 15) }
-                                .platonFont(PlatonType.title3, weight: .semibold)
-                                .foregroundStyle(PlatonColor.accent)
-                                .frame(minWidth: 44, minHeight: 44)
+                            PlatonRepeatButton(action: { adjustRest(by: 15) }) {
+                                Text("+15")
+                                    .platonFont(PlatonType.title3, weight: .semibold)
+                                    .foregroundStyle(PlatonColor.accent)
+                                    .frame(minWidth: 44, minHeight: 44)
+                                    .contentShape(Rectangle())
+                            }
+                            .accessibilityLabel("Add 15 seconds")
                             Button("SKIP") { stopRestCountdown() }
                                 .platonFont(PlatonType.body, weight: .semibold)
                                 .tracking(PlatonType.trackingEyebrow)
@@ -10528,16 +10545,24 @@ struct LiveWorkoutView: View {
             // row read as a tiny line squeezed over the keyboard.
             // Patch 353: weight and reps boxes match at
             // 50pt (were 52 / 40 — visibly unmatched).
-            .frame(width: 50, height: 40)
-            .background(PlatonColor.well)
-            .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusXS, style: .continuous))
-            .overlay(
+            // Patch 567 (#19): 44pt hit height, the slim
+            // 40pt box unchanged — the fill and focus ring
+            // stay 40 tall, centred in the taller target.
+            .frame(width: 50, height: 44)
+            .background {
+                RoundedRectangle(cornerRadius: PlatonLayout.radiusXS, style: .continuous)
+                    .fill(PlatonColor.well)
+                    .frame(height: 40)
+            }
+            .overlay {
                 RoundedRectangle(cornerRadius: PlatonLayout.radiusXS, style: .continuous)
                     // Patch 178.2 (T1): borderless solid boxes
                     // (reference) — no stroke when unfocused;
                     // the accent stroke stays when focused.
                     .stroke(focusedSetField == key ? PlatonColor.accent : Color.clear, lineWidth: 1)
-            )
+                    .frame(height: 40)
+            }
+            .contentShape(Rectangle())
         return field
     }
 
@@ -12317,8 +12342,15 @@ private struct CreateCustomExerciseView: View {
         onPick: @escaping (String) -> Void
     ) -> some View {
         Menu {
-            ForEach(options, id: \.self) { option in
-                Button(optionLabel(option)) { onPick(option) }
+            // Patch 567 (#7): checkmark on the current pick;
+            // no pick yet (nil) shows none.
+            Picker(placeholder, selection: Binding(
+                get: { value ?? "" },
+                set: { onPick($0) }
+            )) {
+                ForEach(options, id: \.self) { option in
+                    Text(optionLabel(option)).tag(option)
+                }
             }
         } label: {
             HStack(spacing: PlatonLayout.space6) {
@@ -12468,7 +12500,7 @@ private struct AddExerciseSheet: View {
     // the row tap is a gesture, not a nested Button.
     var body: some View {
         VStack(alignment: .leading, spacing: PlatonLayout.gap) {
-            PlatonSearchField(placeholder: "Search exercises", text: $query)
+            PlatonSearchField(placeholder: "Search exercises", text: $query, autoFocus: true) // Patch 567 (#4): add-exercise search
             // `#lib-mode-note` (W-24, JS L38797): `.sheet-note`,
             // margin-top 26 — composed as the 12pt stack spacing
             // + the note's 14pt top padding.
@@ -12529,7 +12561,7 @@ private struct AddExerciseSheet: View {
                                     onLibAdd: { toggle(entry) }
                                 )
                                 .contentShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusRow, style: .continuous))
-                                .platonPressHighlight()
+                                .platonPressHighlight(cornerRadius: PlatonLayout.radiusRow) // Patch 567 (#1)
                                 .onTapGesture { detailEntry = entry }
                                 .accessibilityAddTraits(.isButton)
                                 .accessibilityLabel("\(entry.name). Open form guide.")
@@ -14611,7 +14643,7 @@ struct ExerciseBrowserView: View {
             if drillBucket != nil {
                 backRow
             }
-            PlatonSearchField(placeholder: searchPlaceholder, text: searchBinding)
+            PlatonSearchField(placeholder: searchPlaceholder, text: searchBinding, autoFocus: mode != .browse) // Patch 567 (#4): pick/swap search opens keyboard-up; library browse does not
                 .padding(.horizontal, horizontalPadding)
             if drillBucket == nil {
                 // Patch 206 (F168): the shared segment control.
@@ -14648,6 +14680,9 @@ struct ExerciseBrowserView: View {
             ZStack(alignment: .trailing) {
             ScrollView {
                 VStack(spacing: 0) {
+                    // Patch 567 (#13): scroll-reset anchor.
+                    Color.clear.frame(height: 0)
+                        .id("platonLibraryTop")
                     // Patch 283 (QA W13): create-custom row at
                     // the top of every mode's list — browse,
                     // pick, and swap, searching or not.
@@ -14674,6 +14709,16 @@ struct ExerciseBrowserView: View {
             .animation(nil, value: query)
             .animation(nil, value: segment)
             .animation(nil, value: drillBucket)
+            // Patch 567 (#13): a segment or drill change
+            // starts at the top of the new list, like
+            // Apple's lists — never mid-list at the old
+            // offset, never clamped-jumping.
+            .onChange(of: segment) { _, _ in
+                scrollProxy.scrollTo("platonLibraryTop", anchor: .top)
+            }
+            .onChange(of: drillBucket) { _, _ in
+                scrollProxy.scrollTo("platonLibraryTop", anchor: .top)
+            }
             // Patch 541: Contacts-style A-Z rail, browse-All
             // ONLY (749 alphabetical). Never pick/swap (ranked
             // lists would lie) and never while searching or
@@ -14946,7 +14991,7 @@ struct ExerciseBrowserView: View {
                 } label: {
                     bucketRow(label: bucket.label)
                 }
-                .buttonStyle(.plain) // Patch 527: see browse row
+                .buttonStyle(PlatonRowHighlightStyle(cornerRadius: PlatonLayout.radiusRow)) // Patch 567 (#1)
             }
         }
         .padding(.horizontal, horizontalPadding)
@@ -15055,14 +15100,13 @@ struct ExerciseBrowserView: View {
             Button { selectedEntry = entry } label: {
                 ExRowView(entry: entry, isSelected: selectedEntry?.id == entry.id)
             }
-            // Patch 527: scrolling rows keep the plain style.
-            // Patch 520's press-dim made the touched row
-            // translucent (0.8) with a spring back — and a
-            // scroll starts as a press on a row, so that row
-            // smeared/doubled against the field while moving
-            // (Dec 25 video). Rest look is identical; only
-            // the held-press dim is gone on these rows.
-            .buttonStyle(.plain)
+            // Patch 527: scrolling rows lost the press-dim
+            // (it smeared while scrolling, Dec 25 video).
+            // Patch 567 (#1): the opaque wash replaces it —
+            // touch-down highlight, cleared by the system
+            // when the scroll takes the touch, no dim, no
+            // spring back. Rest look identical.
+            .buttonStyle(PlatonRowHighlightStyle(cornerRadius: PlatonLayout.radiusRow))
             .contextMenu {
                 entryRowMenu(entry)
             } preview: {
@@ -15073,7 +15117,7 @@ struct ExerciseBrowserView: View {
             Button { onSelect?(entry) } label: {
                 ExRowView(entry: entry, showAdded: isAdded)
             }
-            .buttonStyle(.plain) // Patch 527: see browse row
+            .buttonStyle(PlatonRowHighlightStyle(cornerRadius: PlatonLayout.radiusRow)) // Patch 567 (#1)
             .disabled(isAdded)
             // Patch 531: contextMenu sits OUTSIDE .disabled
             // so an already-added row can still be held for
@@ -15089,7 +15133,7 @@ struct ExerciseBrowserView: View {
                 ExRowView(entry: entry, hideSubline: true,
                           reasonChips: swapReasonsById[entry.id] ?? [])
             }
-            .buttonStyle(.plain) // Patch 527: see browse row
+            .buttonStyle(PlatonRowHighlightStyle(cornerRadius: PlatonLayout.radiusRow)) // Patch 567 (#1)
             .contextMenu {
                 entryRowMenu(entry)
             } preview: {

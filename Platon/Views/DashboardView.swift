@@ -1151,7 +1151,7 @@ struct DashboardView: View {
                             isMissed: state.isMissed,
                             whatLabel: state.whatLabel
                         )
-                        .platonPressHighlight()
+                        .platonPressHighlight(cornerRadius: 999) // Patch 567 (#1): wash follows the circle column
                         .onTapGesture { selectedDay = day }
                         // Patch 206 (W4-25): day circles announce
                         // date + state + selection to VoiceOver.
@@ -2450,7 +2450,7 @@ private struct DailyWeighInSheet: View {
 
     private var stepperField: some View {
         HStack(spacing: 0) {
-            Button(action: { stepWeight(by: -0.1) }) {
+            PlatonRepeatButton(action: { stepWeight(by: -0.1) }) {
                 Image(systemName: "minus")
                     .platonFont(PlatonType.title2, weight: .semibold)
                     .foregroundStyle(PlatonColor.accent)
@@ -2518,7 +2518,7 @@ private struct DailyWeighInSheet: View {
                 .accessibilityLabel("Weight \(weightText) \(unitLabel). Tap to type a value.")
             }
             Spacer()
-            Button(action: { stepWeight(by: 0.1) }) {
+            PlatonRepeatButton(action: { stepWeight(by: 0.1) }) {
                 Image(systemName: "plus")
                     .platonFont(PlatonType.title2, weight: .semibold)
                     .foregroundStyle(PlatonColor.accent)
@@ -2537,9 +2537,18 @@ private struct DailyWeighInSheet: View {
 
     private var remindersRow: some View {
         HStack(spacing: PlatonLayout.space4) {
-            Text("Daily reminders • \(reminderTimeString)")
-                .platonFont(PlatonType.body, weight: .semibold)
-                .foregroundStyle(PlatonColor.text)
+            // Patch 567 (#3): the label flips the switch;
+            // Edit keeps its own tap.
+            Button {
+                reminderToggleBinding.wrappedValue.toggle()
+            } label: {
+                Text("Daily reminders • \(reminderTimeString)")
+                    .platonFont(PlatonType.body, weight: .semibold)
+                    .foregroundStyle(PlatonColor.text)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityHidden(true)
             Button("Edit") { showTimePicker = true }
                 .platonFont(PlatonType.sub, weight: .semibold)
                 .foregroundStyle(PlatonColor.accent)

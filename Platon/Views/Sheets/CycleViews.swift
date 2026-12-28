@@ -793,10 +793,18 @@ struct CycleTrackingView: View {
     /// discreet mode can be left from the page itself.
     private var discreetToggleRow: some View {
         HStack(spacing: PlatonLayout.gap) {
-            Text("Discreet mode")
-                .platonFont(PlatonType.body, weight: .semibold)
-                .foregroundStyle(PlatonColor.text)
-            Spacer()
+            // Patch 567 (#3): the label flips the switch too.
+            Button {
+                discreetBinding.wrappedValue.toggle()
+            } label: {
+                Text("Discreet mode")
+                    .platonFont(PlatonType.body, weight: .semibold)
+                    .foregroundStyle(PlatonColor.text)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityHidden(true)
             Toggle("", isOn: discreetBinding)
                 .labelsHidden()
                 .platonMesoSwitch()

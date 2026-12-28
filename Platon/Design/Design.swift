@@ -503,12 +503,24 @@ enum PlatonHaptics {
 /// `onTapGesture`, so child-button precedence is exactly
 /// as before; this modifier only paints the press.
 private struct PlatonPressHighlightModifier: ViewModifier {
+    var cornerRadius: CGFloat = PlatonLayout.radiusS
     @State private var isPressed = false
 
     func body(content: Content) -> some View {
         content
-            .opacity(isPressed ? PlatonOpacity.pressed : 1)
-            .animation(PlatonMotion.press, value: isPressed)
+            // Patch 567 (#1): an opaque-fill wash, not the
+            // Patch 566 opacity dim — dimming made the whole
+            // row translucent, which is what smeared against
+            // the field when a scroll started on the row.
+            // The wash is instant on/off (Apple's highlight
+            // has no spring), and clears past ~10pt of travel
+            // so a scroll or swipe never leaves it behind.
+            .overlay {
+                RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                    .fill(PlatonColor.rowHighlight)
+                    .opacity(isPressed ? 0.55 : 0)
+                    .allowsHitTesting(false)
+            }
             .simultaneousGesture(
                 DragGesture(minimumDistance: 0)
                     .onChanged { value in
@@ -523,9 +535,154 @@ private struct PlatonPressHighlightModifier: ViewModifier {
 }
 
 extension View {
-    /// Patch 566 (#13): see `PlatonPressHighlightModifier`.
-    func platonPressHighlight() -> some View {
-        modifier(PlatonPressHighlightModifier())
+    /// Patch 566 (#13) / 567 (#1): see
+    /// `PlatonPressHighlightModifier`. Pass the row's own
+    /// corner radius so the wash matches its shape.
+    func platonPressHighlight(cornerRadius: CGFloat = PlatonLayout.radiusS) -> some View {
+        modifier(PlatonPressHighlightModifier(cornerRadius: cornerRadius))
+    }
+
+    /// Patch 567 (Apple handling #2): prefilled numbers
+    /// select-all when the field takes focus, so typing
+    /// replaces the old value instead of appending to it
+    /// (portion "85" + typing 100 read 85100). One handler
+    /// at the app root covers every numeric field — the
+    /// shared inputs, set weight/reps, the weigh-in — by
+    /// keyboard type, so no field opts in individually and
+    /// text/search/name fields are untouched. The select
+    /// lands on the next runloop, after the tap's own
+    /// cursor placement, or the tap would undo it.
+    func platonSelectAllNumericOnFocus() -> some View {
+        onReceive(
+            NotificationCenter.default.publisher(
+                for: UITextField.textDidBeginEditingNotification)
+        ) { note in
+            guard let field = note.object as? UITextField,
+                  let text = field.text, !text.isEmpty else { return }
+            switch field.keyboardType {
+            case .decimalPad, .numberPad, .numbersAndPunctuation, .phonePad:
+                DispatchQueue.main.async { field.selectAll(nil) }
+            default:
+                break
+            }
+        }
+    }
+}
+
+/// Patch 567 (Apple handling #1): the Button twin of
+/// `platonPressHighlight` for rows that ARE buttons
+/// (library/picker/food-search rows). Those rows kept
+/// `.plain` since Patch 527 because the press-dim smeared
+/// while scrolling; the opaque wash answers the touch-down
+/// like an Apple row and the system clears `isPressed`
+/// itself when the scroll takes the touch, so a scroll
+/// starting on the row never leaves it highlighted.
+struct PlatonRowHighlightStyle: ButtonStyle {
+    var cornerRadius: CGFloat = PlatonLayout.radiusS
+    @Environment(\.isEnabled) private var isEnabled
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .overlay {
+                RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                    .fill(PlatonColor.rowHighlight)
+                    .opacity(configuration.isPressed && isEnabled ? 0.55 : 0)
+                    .allowsHitTesting(false)
+            }
+            .opacity(isEnabled ? 1 : PlatonOpacity.disabled)
+    }
+}
+
+/// Patch 567 (Apple handling #11): a stepper button that
+/// repeats while held, accelerating, like Apple's native
+/// steppers. A tap steps once (on release, inside the
+/// row, exactly as the plain Buttons it replaces); holding
+/// past ~0.4s starts repeating and the interval tightens
+/// from 0.25s toward 0.05s, so weigh-in ±0.1, tape ±0.01,
+/// rest ±15 and mesocycle weeks no longer take a tap per
+/// step. The first step lands on touch-down, like a
+/// native stepper; sliding off cancels the repeat. The
+/// label is the caller's, unchanged; press
+/// feedback matches `PlatonPressOpacityStyle`, and a
+/// disabled stepper neither steps nor dims twice.
+struct PlatonRepeatButton<Label: View>: View {
+    var action: () -> Void
+    /// False when the label already carries its own
+    /// at-bound dim (the tape nudge), so it never dims twice.
+    var dimsWhenDisabled: Bool = true
+    @ViewBuilder var label: () -> Label
+
+    @Environment(\.isEnabled) private var isEnabled
+    @State private var isPressed = false
+    @State private var repeatTask: Task<Void, Never>?
+    /// Patch 567: the repeat task outlives the render that
+    /// started it, and some actions close over a value
+    /// (Edit-day sets/reps) that changes with every step.
+    /// The task always calls the LATEST action the body
+    /// handed over, never the stale first closure.
+    @State private var latest = LatestAction()
+
+    private final class LatestAction {
+        var action: () -> Void = {}
+    }
+
+    var body: some View {
+        latest.action = action
+        return label()
+            .opacity(
+                !isEnabled && dimsWhenDisabled
+                    ? PlatonOpacity.disabled
+                    : (isPressed && isEnabled ? PlatonOpacity.pressed : 1)
+            )
+            .animation(PlatonMotion.press, value: isPressed)
+            .contentShape(Rectangle())
+            // Simultaneous, so a scroll starting on the
+            // stepper still scrolls: the travel check below
+            // cancels the repeat as the page takes the touch.
+            .simultaneousGesture(
+                DragGesture(minimumDistance: 0)
+                    .onChanged { value in
+                        guard isEnabled else { return }
+                        let inside = abs(value.translation.width) < 44
+                            && abs(value.translation.height) < 44
+                        if inside, !isPressed {
+                            isPressed = true
+                            latest.action()
+                            startRepeating()
+                        } else if !inside, isPressed {
+                            isPressed = false
+                            stopRepeating()
+                        }
+                    }
+                    .onEnded { _ in
+                        isPressed = false
+                        stopRepeating()
+                    }
+            )
+            .accessibilityAddTraits(.isButton)
+            .accessibilityAction {
+                if isEnabled { latest.action() }
+            }
+            .onDisappear { stopRepeating() }
+    }
+
+    private func startRepeating() {
+        repeatTask?.cancel()
+        repeatTask = Task { @MainActor in
+            // Apple's repeat delay, then accelerating steps.
+            try? await Task.sleep(for: .milliseconds(400))
+            var interval = 250
+            while !Task.isCancelled {
+                latest.action()
+                try? await Task.sleep(for: .milliseconds(interval))
+                interval = max(50, interval * 3 / 4)
+            }
+        }
+    }
+
+    private func stopRepeating() {
+        repeatTask?.cancel()
+        repeatTask = nil
     }
 }
 
@@ -1121,6 +1278,20 @@ enum PlatonColor {
     static let surface3 = dynamic(
         light: UIColor(red: 0.957, green: 0.976, blue: 0.995, alpha: 1),
         dark: UIColor(red: 0.156, green: 0.243, blue: 0.357, alpha: 1)
+    )
+    /// Patch 567 (Apple handling #1): the pressed-row
+    /// highlight fill — an OPAQUE token (the Patch 364
+    /// rule: translucent row fills ghost while scrolling),
+    /// precomputed as the link tint composited over
+    /// `surface`, one step deeper than the row at rest in
+    /// both themes, the way Apple's rows darken under the
+    /// finger. Applied as a wash over the row (the row's
+    /// own fill stays underneath, text never goes
+    /// translucent) and cleared instantly on release or
+    /// scroll travel — no spring back, so nothing smears.
+    static let rowHighlight = dynamic(
+        light: UIColor(red: 0.785, green: 0.868, blue: 0.949, alpha: 1),
+        dark: UIColor(red: 0.141, green: 0.247, blue: 0.367, alpha: 1)
     )
     /// Hairline divider (`--line`): Light rgba(31,78,140,0.14),
     /// Dark rgba(147,197,253,0.16).
@@ -4059,27 +4230,50 @@ struct PlatonOptionRowStyle: ButtonStyle {
 struct PlatonLabeledRow<Trailing: View>: View {
     var label: String
     var labelWeight: Font.Weight
+    /// Patch 567 (Apple handling #3): when given, the whole
+    /// label side of the row is the tap target — tapping
+    /// the label or the empty space focuses the field (or
+    /// flips the toggle) in `trailing`, the way Apple form
+    /// rows behave, instead of only the small box answering.
+    /// The trailing control keeps its own taps. Nil (the
+    /// default) is the row exactly as before.
+    var onRowTap: (() -> Void)? = nil
     let trailing: Trailing
 
     init(
         label: String,
         labelWeight: Font.Weight = .semibold,
+        onRowTap: (() -> Void)? = nil,
         @ViewBuilder trailing: () -> Trailing
     ) {
         self.label = label
         self.labelWeight = labelWeight
+        self.onRowTap = onRowTap
         self.trailing = trailing()
     }
 
     var body: some View {
         HStack {
-            Text(label)
-                .platonFont(PlatonType.body, weight: labelWeight)
-                .tracking(PlatonType.trackingRow)
-                .foregroundStyle(PlatonColor.text)
-            Spacer()
+            if let onRowTap {
+                Button(action: onRowTap) {
+                    labelText
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            } else {
+                labelText
+                Spacer()
+            }
             trailing
         }
+    }
+
+    private var labelText: some View {
+        Text(label)
+            .platonFont(PlatonType.body, weight: labelWeight)
+            .tracking(PlatonType.trackingRow)
+            .foregroundStyle(PlatonColor.text)
     }
 }
 
@@ -4199,6 +4393,14 @@ struct PlatonSearchField: View {
     /// optional so any `iconColor: nil` call site still compiles
     /// (nil resolves to the same link color).
     var iconColor: Color? = PlatonColor.accent
+    /// Patch 567 (Apple handling #4): search sheets whose
+    /// purpose is searching open with the keyboard up, so
+    /// typing starts without the extra tap — the way Apple
+    /// search sheets open. Browse surfaces (the exercise
+    /// library) leave this off. Default off: every existing
+    /// call site is unchanged until it opts in.
+    var autoFocus: Bool = false
+    @FocusState private var searchFocused: Bool
 
     var body: some View {
         // Patch 67 (V-02): `.searchbar` (L756–764) — surface
@@ -4229,6 +4431,7 @@ struct PlatonSearchField: View {
                 // itself would replace this settled pill with
                 // the system bar — a look change, not taken.)
                 .submitLabel(.search)
+                .focused($searchFocused)
             if !text.isEmpty {
                 Button { text = "" } label: {
                     Image(systemName: "xmark.circle.fill")
@@ -4244,6 +4447,14 @@ struct PlatonSearchField: View {
         .frame(minHeight: PlatonLayout.hitTarget)
         .background(PlatonColor.surface)
         .clipShape(Capsule())
+        .onAppear {
+            // Patch 567 (#4): focus on the next runloop so
+            // the keyboard rises with the sheet instead of
+            // fighting its first layout pass.
+            if autoFocus {
+                DispatchQueue.main.async { searchFocused = true }
+            }
+        }
     }
 }
 

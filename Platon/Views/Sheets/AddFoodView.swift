@@ -490,16 +490,33 @@ struct AddFoodView: View {
                 // (11.5), matching the unit box's right inset —
                 // the old 9.5 gap read uneven beside it.
                 HStack(spacing: PlatonLayout.cardPadH) {
-                    Text("Portion")
-                        .platonFont(PlatonType.body, weight: .semibold)
-                        .foregroundStyle(PlatonColor.text)
-                    Spacer()
+                    // Patch 567 (#3): tapping "Portion" or the
+                    // empty row focuses the amount, Apple-style.
+                    Button {
+                        amountFocused = true
+                    } label: {
+                        Text("Portion")
+                            .platonFont(PlatonType.body, weight: .semibold)
+                            .foregroundStyle(PlatonColor.text)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityHidden(true)
                     PlatonPInput(text: $amountText)
                         .focused($amountFocused)
                     Menu {
-                        ForEach(units, id: \.self) { unit in
-                            Button(unit) {
-                                selectUnit(unit, unitWeightsGrams: effectiveUnitWeights)
+                        // Patch 567 (#7): Picker inside the
+                        // Menu, so the current unit carries
+                        // Apple's checkmark (the filter-menu
+                        // pattern). Picking still runs the
+                        // same reconversion.
+                        Picker("Unit", selection: Binding(
+                            get: { selectedUnit },
+                            set: { selectUnit($0, unitWeightsGrams: effectiveUnitWeights) }
+                        )) {
+                            ForEach(units, id: \.self) { unit in
+                                Text(unit).tag(unit)
                             }
                         }
                     } label: {
@@ -638,8 +655,10 @@ struct AddFoodView: View {
                             .foregroundStyle(PlatonColor.text)
                         Spacer()
                         Menu {
-                            ForEach(Meal.allCases, id: \.self) { meal in
-                                Button(meal.label) { selectedMeal = meal }
+                            Picker("Meal", selection: $selectedMeal) {
+                                ForEach(Meal.allCases, id: \.self) { meal in
+                                    Text(meal.label).tag(meal)
+                                }
                             }
                         } label: {
                             HStack(spacing: PlatonLayout.space7) {

@@ -434,7 +434,7 @@ struct OmniScannerPage: View {
                 .platonFont(PlatonType.sub, weight: .medium)
                 .foregroundStyle(PlatonColor.muted)
             HStack(spacing: PlatonLayout.gapRow) {
-                PlatonTextInput(placeholder: "Barcode digits", text: $barcodeText, submitLabel: .go)
+                PlatonTextInput(placeholder: "Barcode digits", text: $barcodeText, keyboardType: .numberPad, submitLabel: .go) // Patch 567 (#25): digits get the number pad
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
                     .onSubmit { manualLookUp() }

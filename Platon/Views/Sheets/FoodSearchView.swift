@@ -1492,7 +1492,7 @@ struct FoodSearchView: View {
                     // place). Typing on the Meals tab switches
                     // to Food, since the search drives the
                     // food list.
-                    PlatonSearchField(placeholder: "Search for a food", text: $query)
+                    PlatonSearchField(placeholder: "Search for a food", text: $query, autoFocus: true) // Patch 567 (#4)
                         .onSubmit(runSearch)
                         .onChange(of: query) { _, newValue in
                             if tab != .food, !newValue.isEmpty {
@@ -3018,7 +3018,7 @@ private struct SearchResultRow: View {
                 .padding(.vertical, PlatonLayout.space7)
                 .contentShape(Rectangle())
             }
-            .buttonStyle(.plain) // Patch 544: scrolling rows never dim (527 precedent)
+            .buttonStyle(PlatonRowHighlightStyle()) // Patch 567 (#1): opaque wash on touch-down, clears on scroll; never dims
             // Patch 92 (B/C): the circle IS the log affordance.
             // With a queue toggle it is a real Button that adds
             // (or removes) the food; without one it stays the
@@ -3255,8 +3255,10 @@ private struct ItemLogSummaryView: View {
                 // the editor, not here.
                 if !pickMode {
                     Menu {
-                        ForEach(Meal.allCases, id: \.self) { meal in
-                            Button(meal.label) { selectedMeal = meal }
+                        Picker("Meal", selection: $selectedMeal) {
+                            ForEach(Meal.allCases, id: \.self) { meal in
+                                Text(meal.label).tag(meal)
+                            }
                         }
                     } label: {
                         HStack(spacing: PlatonLayout.space7) {
@@ -3435,8 +3437,10 @@ private struct AddSavedMealView: View {
                         .foregroundStyle(PlatonColor.text)
                     Spacer()
                     Menu {
-                        ForEach(Meal.allCases, id: \.self) { meal in
-                            Button(meal.label) { targetMeal = meal }
+                        Picker("Meal", selection: $targetMeal) {
+                            ForEach(Meal.allCases, id: \.self) { meal in
+                                Text(meal.label).tag(meal)
+                            }
                         }
                     } label: {
                         HStack(spacing: PlatonLayout.space7) {
@@ -3591,6 +3595,13 @@ private struct FoodFormProw: View {
     /// sites read focus-then-color; default preserves every
     /// existing call site.
     var labelColor: Color = PlatonColor.text
+    /// Patch 567 (Apple handling #3): this row's OWN focus.
+    /// The shared `focus` binding every row carries cannot
+    /// say WHICH field a label tap means (setting it focuses
+    /// the first field bound to it), so the row focuses
+    /// itself and reports up; the form's Done pill clearing
+    /// the shared binding resigns whichever row is focused.
+    @FocusState private var ownFocus: Bool
 
     var body: some View {
         // Patch 206 (F227): the field itself is the shared
@@ -3599,25 +3610,37 @@ private struct FoodFormProw: View {
         // pairing) — inside the labelled prow card. Focus
         // rides the component exactly as Add Food's fields do.
         HStack(spacing: PlatonLayout.gap) {
-            Text(label)
-                .platonFont(PlatonType.body, weight: .semibold)
-                .foregroundStyle(labelColor)
-            Spacer()
-            if keyboardType == .default {
-                PlatonTextInput(placeholder: placeholder, text: $text)
-                    .focused(focus)
+            // Patch 567 (#3): the label side of the row
+            // focuses the field, like an Apple form row —
+            // not only the small box.
+            Button {
+                ownFocus = true
+            } label: {
+                Text(label)
+                    .platonFont(PlatonType.body, weight: .semibold)
+                    .foregroundStyle(labelColor)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            if keyboardType == .default || keyboardType == .numberPad {
+                // Patch 567 (#25): the barcode row takes the
+                // number pad in the wide text box (a barcode
+                // does not fit the 84pt number box).
+                PlatonTextInput(placeholder: placeholder, text: $text, keyboardType: keyboardType)
+                    .focused($ownFocus)
                     .textInputAutocapitalization(disableCorrections ? .never : .sentences)
                     .autocorrectionDisabled(disableCorrections)
             } else {
                 PlatonPInput(placeholder: placeholder, text: $text, keyboardType: keyboardType)
-                    .focused(focus)
+                    .focused($ownFocus)
             }
             Group {
                 if let unitSuffix {
                     Text(unitSuffix)
                         .platonFont(PlatonType.body, weight: .semibold)
                         .foregroundStyle(PlatonColor.muted)
-                } else if keyboardType != .default {
+                } else if keyboardType == .decimalPad { // Patch 567: barcode (numberPad) reserves no suffix slot, as before
                     // Patch 230 (user, Dec 14, 2026): numeric rows
                     // without a suffix (Calories) reserve the same
                     // slot invisibly, so every field box aligns
@@ -3638,6 +3661,12 @@ private struct FoodFormProw: View {
         .padding(.vertical, PlatonLayout.cardPadV)
         .background(PlatonColor.surface)
         .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS, style: .continuous))
+        .onChange(of: ownFocus) { _, focused in
+            if focused { focus.wrappedValue = true }
+        }
+        .onChange(of: focus.wrappedValue) { _, shared in
+            if !shared { ownFocus = false }
+        }
     }
 }
 
@@ -4065,8 +4094,10 @@ struct CustomFoodPage: View {
                     PlatonPInput(text: $servingAmount)
                         .focused($fieldFocused)
                     Menu {
-                        ForEach(unitOptions, id: \.self) { unit in
-                            Button(unit) { servingUnit = unit }
+                        Picker("Unit", selection: $servingUnit) {
+                            ForEach(unitOptions, id: \.self) { unit in
+                                Text(unit).tag(unit)
+                            }
                         }
                     } label: {
                         // Patch 318.4: unit box is the same
@@ -4092,7 +4123,7 @@ struct CustomFoodPage: View {
                 FoodFormProw(label: "Fiber", text: $fiber, unitSuffix: "g", focus: $fieldFocused)
                 FoodFormProw(label: "Sugar", text: $sugar, unitSuffix: "g", focus: $fieldFocused)
                 FoodFormProw(label: "Sodium", text: $sodium, unitSuffix: "mg", focus: $fieldFocused)
-                FoodFormProw(label: "Barcode", text: $barcode, placeholder: "Barcode digits", keyboardType: .default, textAlignment: .leading, disableCorrections: true, focus: $fieldFocused)
+                FoodFormProw(label: "Barcode", text: $barcode, placeholder: "Barcode digits", keyboardType: .numberPad, textAlignment: .leading, disableCorrections: true, focus: $fieldFocused) // Patch 567 (#25)
                 if let duplicateBarcodeFood {
                     Text("Another custom food (\(duplicateBarcodeFood.name)) already uses this barcode. Change or clear the barcode, or use that food instead.")
                         .platonFont(PlatonType.sub, weight: .semibold)

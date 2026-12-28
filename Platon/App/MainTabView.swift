@@ -281,6 +281,9 @@ struct MainTabView: View {
         // and the project targets iOS 17, so it goes through the
         // availability-gated helper below (Patch 53).
         .toolbar(.hidden, for: .tabBar)
+        // Patch 567 (Apple handling #2): one root handler —
+        // prefilled numeric fields select-all on focus.
+        .platonSelectAllNumericOnFocus()
         .hideTabBarVisibilityIfAvailable()
         .toolbarBackground(.hidden, for: .tabBar)
         .onAppear {

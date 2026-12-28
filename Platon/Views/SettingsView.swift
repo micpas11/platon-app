@@ -3155,6 +3155,9 @@ private struct NutritionDetailPage: View {
         }) {
             EmptyView()
         }
+        // Patch 567 (#9): swipe-back cannot bypass the
+        // discard question either (the Profile 566 guard).
+        .background(PlatonInteractivePopGuard(disabled: dirty))
         .overlay {
             if showDiscardAlert {
                 PlatonPopDialog(title: "Discard unsaved changes?", onClose: { showDiscardAlert = false }) {
@@ -3456,10 +3459,10 @@ struct MesocycleDetailView: View {
                             .platonFont(PlatonType.body, weight: .semibold)
                         Spacer()
                         HStack(spacing: PlatonLayout.space11) {
-                            Button {
+                            PlatonRepeatButton(action: {
                                 profile.mesocycleHardWeeks = max(1, profile.mesocycleHardWeeks - 1)
                                 modelContext.platonSaveChecked()
-                            } label: {
+                            }) {
                                 Image(systemName: "minus")
                                     .platonFont(PlatonType.title3, weight: .bold)
                                     .foregroundStyle(PlatonColor.text)
@@ -3468,17 +3471,16 @@ struct MesocycleDetailView: View {
                                     .clipShape(Circle())
                                     .overlay(Circle().stroke(PlatonColor.line, lineWidth: 1))
                             }
-                            .buttonStyle(PlatonPressOpacityStyle())
                             .disabled(profile.mesocycleHardWeeks <= 1)
                             .accessibilityLabel("One fewer hard week")
                             Text("\(profile.mesocycleHardWeeks)")
                                 .platonFont(PlatonType.title2, weight: .bold)
                                 .monospacedDigit()
                                 .frame(minWidth: 30)
-                            Button {
+                            PlatonRepeatButton(action: {
                                 profile.mesocycleHardWeeks = min(12, profile.mesocycleHardWeeks + 1)
                                 modelContext.platonSaveChecked()
-                            } label: {
+                            }) {
                                 Image(systemName: "plus")
                                     .platonFont(PlatonType.title3, weight: .bold)
                                     .foregroundStyle(PlatonColor.text)
@@ -3487,7 +3489,6 @@ struct MesocycleDetailView: View {
                                     .clipShape(Circle())
                                     .overlay(Circle().stroke(PlatonColor.line, lineWidth: 1))
                             }
-                            .buttonStyle(PlatonPressOpacityStyle())
                             .disabled(profile.mesocycleHardWeeks >= 12)
                             .accessibilityLabel("One more hard week")
                         }
@@ -3503,10 +3504,10 @@ struct MesocycleDetailView: View {
                             .platonFont(PlatonType.body, weight: .semibold)
                         Spacer()
                         HStack(spacing: PlatonLayout.space11) {
-                            Button {
+                            PlatonRepeatButton(action: {
                                 profile.mesocycleDeloadWeeks = max(1, profile.mesocycleDeloadWeeks - 1)
                                 modelContext.platonSaveChecked()
-                            } label: {
+                            }) {
                                 Image(systemName: "minus")
                                     .platonFont(PlatonType.title3, weight: .bold)
                                     .foregroundStyle(PlatonColor.text)
@@ -3515,17 +3516,16 @@ struct MesocycleDetailView: View {
                                     .clipShape(Circle())
                                     .overlay(Circle().stroke(PlatonColor.line, lineWidth: 1))
                             }
-                            .buttonStyle(PlatonPressOpacityStyle())
                             .disabled(profile.mesocycleDeloadWeeks <= 1)
                             .accessibilityLabel("One fewer deload week")
                             Text("\(profile.mesocycleDeloadWeeks)")
                                 .platonFont(PlatonType.title2, weight: .bold)
                                 .monospacedDigit()
                                 .frame(minWidth: 30)
-                            Button {
+                            PlatonRepeatButton(action: {
                                 profile.mesocycleDeloadWeeks = min(4, profile.mesocycleDeloadWeeks + 1)
                                 modelContext.platonSaveChecked()
-                            } label: {
+                            }) {
                                 Image(systemName: "plus")
                                     .platonFont(PlatonType.title3, weight: .bold)
                                     .foregroundStyle(PlatonColor.text)
@@ -3534,7 +3534,6 @@ struct MesocycleDetailView: View {
                                     .clipShape(Circle())
                                     .overlay(Circle().stroke(PlatonColor.line, lineWidth: 1))
                             }
-                            .buttonStyle(PlatonPressOpacityStyle())
                             .disabled(profile.mesocycleDeloadWeeks >= 4)
                             .accessibilityLabel("One more deload week")
                         }
@@ -3742,6 +3741,7 @@ struct NutritionTargetsDetailView: View {
         )
     }
 
+    @FocusState private var calorieFocused: Bool // Patch 567 (#3)
     @State private var calorieText = ""
     @State private var proteinText = ""
     @State private var carbsText = ""
@@ -4536,9 +4536,12 @@ struct NutritionTargetsDetailView: View {
 
     private func overrideField(label: String, text: Binding<String>, placeholder: String, unit: String) -> some View {
         prowRow {
-            PlatonLabeledRow(label: label) {
+            // Patch 567 (#3): the whole label side focuses
+            // the calorie field.
+            PlatonLabeledRow(label: label, onRowTap: { calorieFocused = true }) {
                 HStack(spacing: PlatonLayout.space7) {
                     PlatonPInput(placeholder: placeholder, text: text)
+                        .focused($calorieFocused)
                     PlatonUnitPill(text: unit)
                 }
             }

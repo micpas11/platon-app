@@ -227,6 +227,11 @@ struct ProgramSetupWizardView: View {
             PlatonSheet {
                 wizardContent
                     .platonSheetTopChrome(title: "Create a program", onBack: wizardBack, showsBack: !(isFirstRun && stepIndex == 0), paintsField: true) { EmptyView() }
+                    // Patch 567 (#9): swipe-back steps back
+                    // through the wizard via the back button,
+                    // never pops the whole flow mid-way (and
+                    // never exits first-run).
+                    .background(PlatonInteractivePopGuard(disabled: isFirstRun || stepIndex > 0))
             }
         } else {
             PlatonSheet {
@@ -235,10 +240,12 @@ struct ProgramSetupWizardView: View {
                         .platonSheetTopChrome(title: "Create a program", onBack: wizardBack, showsBack: !(isFirstRun && stepIndex == 0), paintsField: false) { EmptyView() }
                 }
             }
-            // First-run mode only: the sheet cannot be swiped away.
-            // Programmatic dismiss on finishing still works, and
-            // normal launches are unaffected (flag is false).
-            .interactiveDismissDisabled(isFirstRun)
+            // First-run mode: the sheet cannot be swiped away.
+            // Patch 567 (#9): mid-wizard neither — swipe-down
+            // at step 2+ discarded every answer; on the first
+            // step it is still the Cancel it always was.
+            // Programmatic dismiss on finishing still works.
+            .interactiveDismissDisabled(isFirstRun || stepIndex > 0)
         }
     }
 
@@ -246,9 +253,9 @@ struct ProgramSetupWizardView: View {
     /// L43114–43117): step back while inside the flow; on the
     /// first step, exit — except in first-run mode, where there
     /// is no exit before finishing (the chrome back then does
-    /// nothing). The swipe-back gesture cannot be intercepted in
-    /// SwiftUI and still pops a pushed wizard; that pre-existing
-    /// hole is unchanged.
+    /// nothing). Patch 567 (#9): the swipe-back hole this
+    /// comment used to record is closed by the pop guard in
+    /// `body` — mid-wizard, only this back path moves.
     private func wizardBack() {
         if stepIndex > 0 {
             stepIndex -= 1
@@ -1931,7 +1938,7 @@ struct ProgramWeekEditorView: View {
                     }
                     // Patch 206 (F238): the one picker-sheet
                     // detent rule (0.8, pinned).
-                    .presentationDetents([.fraction(0.8)])
+                    .presentationDetents([.fraction(0.8), .large]) // Patch 567 (#8): can grow to full height; opens at 0.8 as before
                     .presentationDragIndicator(.visible)
                 }
             }
@@ -2319,9 +2326,9 @@ private struct EditDayStepperPill: View {
                 .platonEyebrow()
                 .lineLimit(1)
             HStack(spacing: 0) {
-                Button {
+                PlatonRepeatButton(action: {
                     onChange(max(range.lowerBound, value - 1))
-                } label: {
+                }) {
                     Image(systemName: "minus")
                         .platonFont(PlatonType.sub, weight: .bold)
                         .foregroundStyle(PlatonColor.accent)
@@ -2336,7 +2343,6 @@ private struct EditDayStepperPill: View {
                         .contentShape(Rectangle())
                         .padding(.horizontal, -4)
                 }
-                .buttonStyle(PlatonPressOpacityStyle())
                 .disabled(value <= range.lowerBound)
                 .accessibilityLabel("Decrease \(label.lowercased())")
                 Text("\(value)")
@@ -2344,9 +2350,9 @@ private struct EditDayStepperPill: View {
                     .monospacedDigit()
                     .foregroundStyle(PlatonColor.accent)
                     .frame(maxWidth: .infinity)
-                Button {
+                PlatonRepeatButton(action: {
                     onChange(min(range.upperBound, value + 1))
-                } label: {
+                }) {
                     Image(systemName: "plus")
                         .platonFont(PlatonType.sub, weight: .bold)
                         .foregroundStyle(PlatonColor.accent)
@@ -2354,7 +2360,6 @@ private struct EditDayStepperPill: View {
                         .contentShape(Rectangle())
                         .padding(.horizontal, -4)
                 }
-                .buttonStyle(PlatonPressOpacityStyle())
                 .disabled(value >= range.upperBound)
                 .accessibilityLabel("Increase \(label.lowercased())")
             }
@@ -2752,7 +2757,7 @@ struct ProgramDayEditorView: View {
                         }
                     }
                 }
-                .presentationDetents([.fraction(0.8)])
+                .presentationDetents([.fraction(0.8), .large]) // Patch 567 (#8): can grow to full height; opens at 0.8 as before
                 .presentationDragIndicator(.visible)
                 // Patch 449: no background interaction —
                 // it kept the search keyboard from rising
@@ -2769,7 +2774,7 @@ struct ProgramDayEditorView: View {
                     .padding(.horizontal, PlatonLayout.margin)
                     .padding(.top, PlatonLayout.gap)
                 }
-                .presentationDetents([.fraction(0.8)])
+                .presentationDetents([.fraction(0.8), .large]) // Patch 567 (#8): can grow to full height; opens at 0.8 as before
                 .presentationDragIndicator(.visible) // Patch 566 (#14): partial detent shows the grabber
             }
         }
@@ -4559,7 +4564,7 @@ struct ProgramExercisePickerView: View {
         // Patch 100 (N15): the picker sheet opens at ~80% of the
         // screen (the reference top edge), pinned there (Patch
         // 174) — the same height as the Edit Sets & Reps card.
-        .presentationDetents([.fraction(0.8)])
+        .presentationDetents([.fraction(0.8), .large]) // Patch 567 (#8): can grow to full height; opens at 0.8 as before
         .presentationDragIndicator(.visible)
         // Patch 449: no background interaction — it kept
         // the search keyboard from rising and let the

@@ -3089,6 +3089,8 @@ struct PortionEditorRow: View {
     var scaleServingUnit: String? = nil
     var scaleServingWeightGrams: Double? = nil
     var scaleUnitWeightsGrams: [String: Double]? = nil
+    /// Patch 567 (#3): row-label focus (see body).
+    @FocusState private var amountFocused: Bool
 
     var body: some View {
         // Patch 318.3: label left, spacer, amount and
@@ -3096,14 +3098,25 @@ struct PortionEditorRow: View {
         // Patch 349: inter-box gap = card padding, even
         // with the unit box's right inset, as Add Food.
         HStack(spacing: PlatonLayout.cardPadH) {
-            Text("Portion")
-                .platonFont(PlatonType.body, weight: .semibold)
-                .foregroundStyle(PlatonColor.text)
-            Spacer()
+            Button {
+                amountFocused = true
+            } label: {
+                Text("Portion")
+                    .platonFont(PlatonType.body, weight: .semibold)
+                    .foregroundStyle(PlatonColor.text)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityHidden(true)
             PlatonPInput(text: $amountText)
+                .focused($amountFocused)
             Menu {
-                ForEach(units, id: \.self) { unitOption in
-                    Button(unitOption) {
+                // Patch 567 (#7): checkmark on the current
+                // unit; picking runs the same reconversion.
+                Picker("Unit", selection: Binding(
+                    get: { unit },
+                    set: { unitOption in
                         if let serving = scaleServing,
                            let servingUnit = scaleServingUnit,
                            let amount = Double(amountText.trimmingCharacters(in: .whitespacesAndNewlines)),
@@ -3119,6 +3132,10 @@ struct PortionEditorRow: View {
                             amountText = trim2String(converted)
                         }
                         unit = unitOption
+                    }
+                )) {
+                    ForEach(units, id: \.self) { unitOption in
+                        Text(unitOption).tag(unitOption)
                     }
                 }
             } label: {
@@ -3478,6 +3495,19 @@ struct SavedMealEditorView: View {
             && !isDuplicateName && !items.isEmpty && !hasUnconvertible
     }
 
+    /// Patch 567 (#9): unsaved edits vs what the editor
+    /// opened with — name, item set/order, portion texts,
+    /// units. Drives the swipe-back guard below.
+    private var hasUnsavedEdits: Bool {
+        if name != initialName { return true }
+        if items.map(\.id) != initialItems.map(\.id) { return true }
+        for item in initialItems {
+            if amountTexts[item.id] != exactNumberText(item.servingAmount) { return true }
+            if units[item.id] != item.servingUnit { return true }
+        }
+        return false
+    }
+
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: PlatonLayout.gap) {
@@ -3581,6 +3611,10 @@ struct SavedMealEditorView: View {
         // per-view, so the same values hold in both hosts with
         // no double-lift concern.
         .background(KeyboardOverlapReader(overlap: $editorKeyboardHeight, isKeyboardUp: $isEditorKeyboardUp))
+        // Patch 567 (#9): edge-swipe cannot bypass the
+        // two-stage back (collapse editors first) or drop
+        // unsaved edits silently.
+        .background(PlatonInteractivePopGuard(disabled: editingItems || hasUnsavedEdits))
         // Patch 105: the floating copy of the Save button plus
         // the Done pill, offset to sit directly above the
         // keyboard — the reported overlap plus a 12pt gap —
@@ -4555,6 +4589,7 @@ private struct RecipeInstructionRow: View {
             // corners showed (Dec 20 video).
             .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS, style: .continuous))
             .contentShape(Rectangle())
+            .platonPressHighlight() // Patch 567 (#1)
             .onTapGesture {
                 if isOpen || isLeadingOpen {
                     withAnimation(PlatonMotion.spring) {
@@ -4963,6 +4998,7 @@ private struct FoodRow: View {
             onFullSwipeTrailing: onDelete
         ) {
             content
+                .platonPressHighlight() // Patch 567 (#1): logged rows highlight like Apple's
                 .onTapGesture {
                     if isOpen || isLeadingOpen {
                         withAnimation(PlatonMotion.spring) {
@@ -5090,15 +5126,23 @@ private struct DisplaySettingsPage: View {
             // preview (the reference row has none). OFF hides the
             // Often-logged section in food search entirely.
             HStack(spacing: PlatonLayout.gap) {
-                VStack(alignment: .leading, spacing: PlatonLayout.space2) {
-                    Text("Smart suggestions")
-                        .platonFont(PlatonType.body, weight: .semibold)
-                        .foregroundStyle(PlatonColor.text)
-                    Text("See personal food suggestions based on your logging history")
-                        .platonFont(PlatonType.sub, weight: .medium)
-                        .foregroundStyle(PlatonColor.muted)
+                Button {
+                    showSmartSuggestions.toggle()
+                } label: {
+                    VStack(alignment: .leading, spacing: PlatonLayout.space2) {
+                        Text("Smart suggestions")
+                            .platonFont(PlatonType.body, weight: .semibold)
+                            .foregroundStyle(PlatonColor.text)
+                        Text("See personal food suggestions based on your logging history")
+                            .platonFont(PlatonType.sub, weight: .medium)
+                            .foregroundStyle(PlatonColor.muted)
+                            .multilineTextAlignment(.leading)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .contentShape(Rectangle())
                 }
-                Spacer()
+                .buttonStyle(.plain)
+                .accessibilityHidden(true)
                 Toggle(isOn: $showSmartSuggestions) { EmptyView() }
                     .labelsHidden()
                     .accessibilityLabel("Smart suggestions")
@@ -5120,11 +5164,21 @@ private struct DisplaySettingsPage: View {
     /// `.disp-row` vertical padding 13 (L2726).
     private func displayRow(preview: DisplayChipPreview, label: String, isOn: Binding<Bool>) -> some View {
         HStack(spacing: PlatonLayout.gap) {
-            preview
-            Text(label)
-                .platonFont(PlatonType.body, weight: .semibold)
-                .foregroundStyle(PlatonColor.text)
-            Spacer()
+            // Patch 567 (#3): chip + label flip the switch.
+            Button {
+                isOn.wrappedValue.toggle()
+            } label: {
+                HStack(spacing: PlatonLayout.gap) {
+                    preview
+                    Text(label)
+                        .platonFont(PlatonType.body, weight: .semibold)
+                        .foregroundStyle(PlatonColor.text)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityHidden(true)
             // Patch 106 (F30): label-less toggle — the custom
             // switch style renders Toggle's label, duplicating
             // the row's own label. EmptyView label + an

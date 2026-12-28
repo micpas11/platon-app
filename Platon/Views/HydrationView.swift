@@ -1904,6 +1904,7 @@ private struct HydrationRow: View {
             // It is gone; all `isDeleteOpen` changes already run
             // inside `withAnimation`, which is now the only path.
             .contentShape(Rectangle())
+            .platonPressHighlight() // Patch 567 (#1): logged rows highlight like Apple's
             .onTapGesture {
                 if isDeleteOpen || isLeadingOpen {
                     withAnimation(PlatonMotion.spring) {
@@ -2009,10 +2010,18 @@ private struct HydrationAmountUnitRow: View {
     /// `.prow` label, matching the detail page's Amount label
     /// (D-14): 16/600 in the text color.
     private var amountLabel: some View {
-        Text("Amount")
-            .platonFont(PlatonType.body, weight: .semibold)
-            .foregroundStyle(PlatonColor.text)
-            .fixedSize(horizontal: true, vertical: false)
+        // Patch 567 (#3): the label focuses the amount.
+        Button {
+            amountFocused.wrappedValue = true
+        } label: {
+            Text("Amount")
+                .platonFont(PlatonType.body, weight: .semibold)
+                .foregroundStyle(PlatonColor.text)
+                .fixedSize(horizontal: true, vertical: false)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityHidden(true)
     }
 
     /// `.punit` pill selector (Menu presentation): surface-2 fill,
@@ -2022,8 +2031,12 @@ private struct HydrationAmountUnitRow: View {
     /// (`appearance: none`, v.126 L908–909).
     private var unitMenu: some View {
         Menu {
-            ForEach(units, id: \.self) { unitOption in
-                Button(unitOption) {
+            // Patch 567 (#7): Picker in the Menu — current
+            // unit carries the checkmark; picking runs the
+            // same reconversion below.
+            Picker("Unit", selection: Binding(
+                get: { unit },
+                set: { unitOption in
                     // Unit reconvert (Patch 93.4, mirroring the
                     // detail page's H-15 handler): convert the
                     // displayed number so the ounce value is
@@ -2045,6 +2058,10 @@ private struct HydrationAmountUnitRow: View {
                         }
                     }
                     unit = unitOption
+                }
+            )) {
+                ForEach(units, id: \.self) { unitOption in
+                    Text(unitOption).tag(unitOption)
                 }
             }
         } label: {
@@ -2110,6 +2127,7 @@ private struct BeverageDetailPage: View {
     @Query(sort: \CustomDrink.name) private var customDrinks: [CustomDrink]
 
     @State private var amountText = ""
+    @FocusState private var amountFocused: Bool // Patch 567 (#3)
     @State private var unit = "oz"
     @State private var didPrefillAmount = false
     /// Patch 206 (F187): the exact text the prefill wrote, so
@@ -2337,18 +2355,26 @@ private struct BeverageDetailPage: View {
                 // stays in flow below (§10 gap — pinning has no
                 // reference value for a pushed page).
                 HStack(spacing: PlatonLayout.gap) {
-                    Text("Amount")
-                        .platonFont(PlatonType.body, weight: .semibold)
-                        .foregroundStyle(PlatonColor.text)
-                        .fixedSize(horizontal: true, vertical: false)
-                    Spacer()
+                    Button {
+                        amountFocused = true
+                    } label: {
+                        Text("Amount")
+                            .platonFont(PlatonType.body, weight: .semibold)
+                            .foregroundStyle(PlatonColor.text)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityHidden(true)
                     // No placeholder (Patch 76, H-19): the
                     // reference `#d2-portion` (v.126 L4628) has
                     // none.
                     PlatonPInput(text: $amountText)
+                        .focused($amountFocused)
                     Menu {
-                        ForEach(units, id: \.self) { unitOption in
-                            Button(unitOption) {
+                        Picker("Unit", selection: Binding(
+                            get: { unit },
+                            set: { unitOption in
                                 // Unit reconvert (Patch 76, H-15):
                                 // the reference `d2Unit` change
                                 // handler (v.126 L34495–34500)
@@ -2367,6 +2393,10 @@ private struct BeverageDetailPage: View {
                                     }
                                 }
                                 unit = unitOption
+                            }
+                        )) {
+                            ForEach(units, id: \.self) { unitOption in
+                                Text(unitOption).tag(unitOption)
                             }
                         }
                     } label: {
@@ -3806,7 +3836,7 @@ private struct BeverageSearchView: View {
                 // link-colored magnifier (Phase 1, D-09); the
                 // explicit accent pass-through here is redundant
                 // but harmless, and is left as-is.
-                PlatonSearchField(placeholder: "Search beverages", text: $query, iconColor: PlatonColor.accent)
+                PlatonSearchField(placeholder: "Search beverages", text: $query, iconColor: PlatonColor.accent, autoFocus: true) // Patch 567 (#4)
 
                 // Single list (Patch 76, H-26): no section
                 // headers when idle (the "Quick picks" head is a
@@ -4094,6 +4124,7 @@ private struct DrinkRowView: View {
                 // must live on the content.
                 .background(PlatonColor.surface)
                 .contentShape(Rectangle())
+                .platonPressHighlight() // Patch 567 (#1)
                 .onTapGesture {
                     // Tap-when-open closes the reveal instead of
                     // opening the detail page (mirrors HydrationRow):

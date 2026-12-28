@@ -797,6 +797,10 @@ struct CheckInFlowView: View {
             }
         }
         .platonInstantTransition(value: step) // Patch 332: step swap cuts
+        // Patch 567 (#9): on the recommendation step, back
+        // means "back to the summary" — edge-swipe must not
+        // pop the whole check-in instead.
+        .background(PlatonInteractivePopGuard(disabled: step != .summary))
         .sheet(isPresented: $showManualTargets, onDismiss: {
             // Patch 295: cancel/discard stays in the flow.
             if manualTargetsSaved { dismiss() }

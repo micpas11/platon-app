@@ -643,7 +643,7 @@ struct WorkoutPreviewView: View {
             // detent (the Patch 174 mechanism) — the Patch 106
             // (F9) selection binding only observed the detent
             // and did not stop growth to .large.
-            .presentationDetents([.fraction(0.8)])
+            .presentationDetents([.fraction(0.8), .large]) // Patch 567 (#8): can grow to full height; opens at 0.8 as before
             .presentationDragIndicator(.visible)
             // Patch 449: no background interaction — it
             // kept the search keyboard from rising and
@@ -664,7 +664,7 @@ struct WorkoutPreviewView: View {
                     }
                 }
                 // Patch 100: taller partial sheet.
-                .presentationDetents([.fraction(0.8)])
+                .presentationDetents([.fraction(0.8), .large]) // Patch 567 (#8): can grow to full height; opens at 0.8 as before
                 .presentationDragIndicator(.visible)
                 // Patch 449: no background interaction —
                 // it kept the search keyboard from rising
@@ -672,7 +672,7 @@ struct WorkoutPreviewView: View {
                 // (see live swap sheet).
             } else {
                 unresolvedSheet("That exercise is no longer in this workout or your library, so there is nothing to swap.") { swapPlanIndex = nil }
-                    .presentationDetents([.fraction(0.8)])
+                    .presentationDetents([.fraction(0.8), .large]) // Patch 567 (#8): can grow to full height; opens at 0.8 as before
                     .presentationDragIndicator(.visible) // Patch 566 (#14): partial detent shows the grabber
             }
         }
@@ -698,7 +698,7 @@ struct WorkoutPreviewView: View {
                     }
                 }
                 // Patch 100: taller partial sheet.
-                .presentationDetents([.fraction(0.8)])
+                .presentationDetents([.fraction(0.8), .large]) // Patch 567 (#8): can grow to full height; opens at 0.8 as before
                 .presentationDragIndicator(.visible)
                 // Patch 449: no background interaction —
                 // it kept the search keyboard from rising
@@ -706,7 +706,7 @@ struct WorkoutPreviewView: View {
                 // (see live swap sheet).
             } else {
                 unresolvedSheet("That recorded exercise is no longer in this workout or your library, so there is nothing to swap.") { swapSessionIndex = nil }
-                    .presentationDetents([.fraction(0.8)])
+                    .presentationDetents([.fraction(0.8), .large]) // Patch 567 (#8): can grow to full height; opens at 0.8 as before
                     .presentationDragIndicator(.visible) // Patch 566 (#14): partial detent shows the grabber
             }
         }
@@ -730,11 +730,11 @@ struct WorkoutPreviewView: View {
                 }
                 // Patch 100: taller sheet, matching the
                 // exercise-browser sheets.
-                .presentationDetents([.fraction(0.8)])
+                .presentationDetents([.fraction(0.8), .large]) // Patch 567 (#8): can grow to full height; opens at 0.8 as before
                 .presentationDragIndicator(.visible) // Patch 566 (#14): partial detent shows the grabber
             } else {
                 unresolvedSheet("That exercise is no longer in this workout's plan, so its sets can't be edited here.") { editPlanIndex = nil }
-                    .presentationDetents([.fraction(0.8)])
+                    .presentationDetents([.fraction(0.8), .large]) // Patch 567 (#8): can grow to full height; opens at 0.8 as before
                     .presentationDragIndicator(.visible) // Patch 566 (#14): partial detent shows the grabber
             }
         }
@@ -749,11 +749,11 @@ struct WorkoutPreviewView: View {
                 } onCancel: {
                     supersetSourcePlan = nil
                 }
-                .presentationDetents([.fraction(0.8)])
+                .presentationDetents([.fraction(0.8), .large]) // Patch 567 (#8): can grow to full height; opens at 0.8 as before
                 .presentationDragIndicator(.visible)
             } else {
                 unresolvedSheet("That exercise is no longer in this workout's plan, so it can't be grouped.") { supersetSourcePlan = nil }
-                    .presentationDetents([.fraction(0.8)])
+                    .presentationDetents([.fraction(0.8), .large]) // Patch 567 (#8): can grow to full height; opens at 0.8 as before
                     .presentationDragIndicator(.visible) // Patch 566 (#14): partial detent shows the grabber
             }
         }
@@ -780,11 +780,11 @@ struct WorkoutPreviewView: View {
                 }
                 // Patch 100: taller sheet, matching the
                 // exercise-browser sheets.
-                .presentationDetents([.fraction(0.8)])
+                .presentationDetents([.fraction(0.8), .large]) // Patch 567 (#8): can grow to full height; opens at 0.8 as before
                 .presentationDragIndicator(.visible) // Patch 566 (#14): partial detent shows the grabber
             } else {
                 unresolvedSheet("That recorded exercise is no longer in this workout, so its sets can't be edited here.") { editSessionIndex = nil }
-                    .presentationDetents([.fraction(0.8)])
+                    .presentationDetents([.fraction(0.8), .large]) // Patch 567 (#8): can grow to full height; opens at 0.8 as before
                     .presentationDragIndicator(.visible) // Patch 566 (#14): partial detent shows the grabber
             }
         }
@@ -797,11 +797,11 @@ struct WorkoutPreviewView: View {
                 } onCancel: {
                     supersetSourceSession = nil
                 }
-                .presentationDetents([.fraction(0.8)])
+                .presentationDetents([.fraction(0.8), .large]) // Patch 567 (#8): can grow to full height; opens at 0.8 as before
                 .presentationDragIndicator(.visible)
             } else {
                 unresolvedSheet("That recorded exercise is no longer in this workout, so it can't be grouped.") { supersetSourceSession = nil }
-                    .presentationDetents([.fraction(0.8)])
+                    .presentationDetents([.fraction(0.8), .large]) // Patch 567 (#8): can grow to full height; opens at 0.8 as before
                     .presentationDragIndicator(.visible) // Patch 566 (#14): partial detent shows the grabber
             }
         }
