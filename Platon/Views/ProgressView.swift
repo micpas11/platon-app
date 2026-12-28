@@ -5718,24 +5718,33 @@ private struct BodyMeasurementsSection: View {
     @Environment(\.modelContext) private var modelContext
     @State private var editingSite: String?
 
-    /// Patch 472 (user, Dec 23, 2026): cards read in the
-    /// order he actually measures, across the rows, left
-    /// card then right card, tape travelling down the
-    /// body: Neck, Shoulder, Chest, Waist, Abdomen, Hip,
-    /// L-Thigh, R-Thigh, L-Calf, R-Calf, L-Forearm,
-    /// R-Forearm, and biceps last. Biceps were in Patch
-    /// 471 already, second row; they move to their own
-    /// bottom row so they are measured last, not missed.
-    /// Left column holds the odd steps of that order,
-    /// right column the even steps.
-    private static let leftSites = ["Neck", "Chest", "Abdomen", "L-Thigh", "L-Calf", "L-Forearm"]
-    private static let rightSites = ["Shoulder", "Waist", "Hip", "R-Thigh", "R-Calf", "R-Forearm"]
-    private static let bicepSites = ["L-Bicep", "R-Bicep"]
-    /// Canonical measuring order, first to last.
+    /// Patch 604 (user, Dec 28, 2026, voice): his exact
+    /// measuring order, dictated step by step — Neck,
+    /// Shoulder, Chest, Waist, Abdomen, Hip, then the
+    /// whole left leg (L-Thigh, L-Calf), the whole right
+    /// leg (R-Thigh, R-Calf), the whole left arm
+    /// (L-Forearm, L-Bicep), and the whole right arm
+    /// last (R-Forearm, R-Bicep). Supersedes Patch 472's
+    /// order, which paired both thighs, both calves,
+    /// both forearms, then both biceps. Cards still read
+    /// across the rows, left card then right card (603
+    /// layout untouched): left column holds the odd
+    /// steps, right column the even steps, and the last
+    /// two steps keep the bottom row — so each row now
+    /// reads as one limb. Display order only: stored
+    /// site names and readings never change.
+    private static let leftSites = ["Neck", "Chest", "Abdomen", "L-Thigh", "R-Thigh", "L-Forearm"]
+    private static let rightSites = ["Shoulder", "Waist", "Hip", "L-Calf", "R-Calf", "L-Bicep"]
+    private static let bottomSites = ["R-Forearm", "R-Bicep"]
+    /// Canonical measuring order, first to last. Drives
+    /// the card grid, the ruler/tape Next sequence
+    /// (MeasurementEditSheet receives this list) and the
+    /// History entry rows, so every surface walks the
+    /// body the same way he does.
     static let allSites = [
         "Neck", "Shoulder", "Chest", "Waist", "Abdomen", "Hip",
-        "L-Thigh", "R-Thigh", "L-Calf", "R-Calf",
-        "L-Forearm", "R-Forearm", "L-Bicep", "R-Bicep",
+        "L-Thigh", "L-Calf", "R-Thigh", "R-Calf",
+        "L-Forearm", "L-Bicep", "R-Forearm", "R-Bicep",
     ]
 
     private var useMetricLength: Bool { profile?.unitsLength == .centimeters }
@@ -5775,9 +5784,10 @@ private struct BodyMeasurementsSection: View {
     /// arrive that way). A site missing from the latest
     /// or the previous entry gets no chip — never a
     /// quiet comparison against an older date than the
-    /// caption names. Neutral colour always: waist down
-    /// and bicep down mean opposite things, so the sign
-    /// carries the meaning, never red/green.
+    /// caption names. Colour was neutral in Patch 596;
+    /// Patch 604 colours the chip by site (see
+    /// deltaTone) — the sign still shows, so colour is
+    /// never the only meaning.
     private var measurementEntries: [ProgressPhotoSet] {
         photoSets.filter { set in
             set.tapeMeasurements.contains {
@@ -5811,21 +5821,86 @@ private struct BodyMeasurementsSection: View {
         return entries.first { $0.date.dayStart < current.date.dayStart }
     }
 
-    private func deltaText(for site: String) -> String? {
+    /// Signed change for a site in inches (Patch 604:
+    /// the value, not just its text, so the chip colour
+    /// reads the same number the sign shows).
+    private func deltaValue(for site: String) -> Double? {
         let entries = measurementEntries
         guard let currentEntry = entries.first,
               let previousEntry = distinctPreviousEntry(in: entries),
               let current = readingInches(in: currentEntry, site: site),
               let previous = readingInches(in: previousEntry, site: site)
         else { return nil }
-        let deltaInches = current - previous
+        return current - previous
+    }
+
+    private func deltaShownText(_ deltaInches: Double) -> String {
         let shown = useMetricLength ? inchesToCm(deltaInches) : deltaInches
         return Self.deltaText(shown)
     }
 
+    /// Patch 604 (user correction, Dec 28, 2026): chip
+    /// colour is SITE-based, never goal-based — the same
+    /// reading means the same thing on a cut, in
+    /// maintenance, and on a bulk. Down-is-good sites
+    /// (Neck, Waist, Abdomen, Hip — the fat-carrying
+    /// tape sites) read green when smaller, red when
+    /// bigger. Every muscle site (Shoulder, Chest, both
+    /// thighs, calves, forearms, biceps) reads green
+    /// when bigger, red when smaller — so a shrinking
+    /// bicep is red even on a cut, never painted as a
+    /// win. Any change that shows as 0.00 is neutral
+    /// grey; every shown nonzero change colours, no
+    /// dead band. Tokens are the Patch 561
+    /// contrast-checked volt/danger and their soft chip
+    /// fills; no new colours.
+    enum DeltaTone {
+        case good, bad, neutral
+    }
+
+    static let downIsGoodSites: Set<String> = [
+        "Neck", "Waist", "Abdomen", "Hip",
+    ]
+
+    static func deltaTone(delta: Double,
+                          downIsGood: Bool) -> DeltaTone {
+        if abs(delta) < 0.005 { return .neutral }
+        let movingDown = delta < 0
+        return movingDown == downIsGood ? .good : .bad
+    }
+
+    static func deltaInk(_ tone: DeltaTone) -> Color {
+        switch tone {
+        case .good: return PlatonColor.volt
+        case .bad: return PlatonColor.danger
+        case .neutral: return PlatonColor.muted
+        }
+    }
+
+    /// Soft chip fill per tone; neutral keeps whichever
+    /// surface the chip already sat on, so a 0.00 chip
+    /// looks exactly as it did before Patch 604.
+    static func deltaFill(_ tone: DeltaTone, neutral: Color) -> Color {
+        switch tone {
+        case .good: return PlatonColor.voltSoft
+        case .bad: return PlatonColor.dangerSoft
+        case .neutral: return neutral
+        }
+    }
+
+    /// Plain words for VoiceOver, so the site meaning is
+    /// spoken, not colour-only.
+    static func deltaToneWords(_ tone: DeltaTone) -> String {
+        switch tone {
+        case .good: return "moving the right way"
+        case .bad: return "moving the wrong way"
+        case .neutral: return "unchanged"
+        }
+    }
+
     /// Waist-Hip change, only when both entries carry
     /// both Waist and Hip (same no-chip rule).
-    private var waistHipDeltaText: String? {
+    private var waistHipDeltaValue: Double? {
         let entries = measurementEntries
         guard let currentEntry = entries.first,
               let previousEntry = distinctPreviousEntry(in: entries),
@@ -5834,7 +5909,7 @@ private struct BodyMeasurementsSection: View {
               let prevWaist = readingInches(in: previousEntry, site: "Waist"),
               let prevHip = readingInches(in: previousEntry, site: "Hip"), prevHip > 0
         else { return nil }
-        return Self.deltaText(waist / hip - prevWaist / prevHip)
+        return waist / hip - prevWaist / prevHip
     }
 
     /// Caption naming the comparison date — never
@@ -5850,14 +5925,18 @@ private struct BodyMeasurementsSection: View {
             return "First entry · \(latestDate) — changes appear after your next entry"
         }
         let previousDate = previousEntry.date.formatted(date: .abbreviated, time: .omitted)
-        return "\(latestDate) · changes vs \(previousDate)"
+        // Patch 604: the caption names the site rule the
+        // chip colours follow, so green/red never reads
+        // as a mystery judgement.
+        return "\(latestDate) · changes vs \(previousDate) · green = waist down, muscle up"
     }
 
-    /// The neutral inline chip (mockup B).
-    private func deltaChip(_ text: String) -> some View {
+    /// The inline chip (mockup B), coloured by site
+    /// since Patch 604; neutral keeps the old look.
+    private func deltaChip(_ text: String, tone: DeltaTone) -> some View {
         Text(text)
             .platonFont(PlatonType.caption, weight: .semibold)
-            .foregroundStyle(PlatonColor.muted)
+            .foregroundStyle(Self.deltaInk(tone))
             .monospacedDigit()
             .lineLimit(1)
             .fixedSize(horizontal: true, vertical: false)
@@ -5866,7 +5945,7 @@ private struct BodyMeasurementsSection: View {
             // without the value shrinking first.
             .padding(.horizontal, PlatonLayout.space4)
             .padding(.vertical, PlatonLayout.space2)
-            .background(PlatonColor.surface)
+            .background(Self.deltaFill(tone, neutral: PlatonColor.surface))
             .clipShape(Capsule())
             .overlay(Capsule().stroke(PlatonColor.glassLine, lineWidth: 1))
     }
@@ -5958,10 +6037,11 @@ private struct BodyMeasurementsSection: View {
                     }
                 }
             }
-            // Biceps last (Patch 472): their own row under
-            // the character, measured after the forearms.
+            // Patch 604: the last two steps of his order
+            // (R-Forearm, R-Bicep — the whole right arm)
+            // keep the bottom row under the character.
             HStack(spacing: PlatonLayout.space6) {
-                ForEach(Self.bicepSites, id: \.self) { site in
+                ForEach(Self.bottomSites, id: \.self) { site in
                     measurementCard(site)
                 }
             }
@@ -5969,7 +6049,13 @@ private struct BodyMeasurementsSection: View {
     }
 
     private func measurementCard(_ site: String) -> some View {
-        Button { editingSite = site } label: {
+        let deltaInches = deltaValue(for: site)
+        let tone = deltaInches.map {
+            Self.deltaTone(
+                delta: $0,
+                downIsGood: Self.downIsGoodSites.contains(site))
+        }
+        return Button { editingSite = site } label: {
             VStack(alignment: .leading, spacing: PlatonLayout.space2) {
                 // Patch 603 (mockup B, user pick Dec 28,
                 // 2026): top row is label + delta chip,
@@ -5982,8 +6068,8 @@ private struct BodyMeasurementsSection: View {
                         .lineLimit(1)
                         .minimumScaleFactor(0.8)
                     Spacer(minLength: 0)
-                    if let delta = deltaText(for: site) {
-                        deltaChip(delta)
+                    if let deltaInches, let tone {
+                        deltaChip(deltaShownText(deltaInches), tone: tone)
                     }
                 }
                 HStack(alignment: .firstTextBaseline, spacing: PlatonLayout.space3) {
@@ -6015,7 +6101,7 @@ private struct BodyMeasurementsSection: View {
             )
         }
         .buttonStyle(PlatonPressOpacityStyle())
-        .accessibilityLabel("\(site), \(displayText(site)) \(unitLabel)\(deltaText(for: site).map { ", change \($0) vs previous entry" } ?? ""). Tap to change.")
+        .accessibilityLabel("\(site), \(displayText(site)) \(unitLabel)\(deltaInches.map { ", change \(deltaShownText($0)) vs previous entry, \(Self.deltaToneWords(tone ?? .neutral))" } ?? ""). Tap to change.")
     }
 
     /// Waist ÷ hip from the latest readings, with the
@@ -6041,10 +6127,16 @@ private struct BodyMeasurementsSection: View {
                         .foregroundStyle(PlatonColor.accent)
                         .monospacedDigit()
                         .platonRollingNumber(value: ratio)
-                    // Patch 596: ratio change inline too,
-                    // same neutral chip.
-                    if let waistHipDeltaText {
-                        deltaChip(waistHipDeltaText)
+                    // Patch 596: ratio change inline too.
+                    // Patch 604: site rule — a lower ratio
+                    // is the good direction, so down reads
+                    // green, up reads red.
+                    if let waistHipDeltaValue {
+                        deltaChip(
+                            Self.deltaText(waistHipDeltaValue),
+                            tone: Self.deltaTone(
+                                delta: waistHipDeltaValue,
+                                downIsGood: true))
                     }
                 }
                 ratioBar(ratio: ratio, threshold: threshold)
@@ -6254,7 +6346,10 @@ private struct MeasurementHistoryView: View {
                     .accessibilityLabel("Edit entry from \(set.date.formatted(date: .abbreviated, time: .omitted))")
                 }
                 if let previous {
-                    Text("Changes vs \(previous.date.formatted(date: .abbreviated, time: .omitted))")
+                    // Patch 604: same site-coloured chips
+                    // as the main cards; caption names the
+                    // site rule here too.
+                    Text("Changes vs \(previous.date.formatted(date: .abbreviated, time: .omitted)) · green = waist down, muscle up")
                         .platonFont(PlatonType.sub, weight: .medium)
                         .foregroundStyle(PlatonColor.muted)
                 }
@@ -6295,15 +6390,20 @@ private struct MeasurementHistoryView: View {
                     let deltaInches = inches - previousInches
                     let deltaShown = useMetricLength
                         ? inchesToCm(deltaInches) : deltaInches
+                    let tone = BodyMeasurementsSection.deltaTone(
+                        delta: deltaInches,
+                        downIsGood: BodyMeasurementsSection
+                            .downIsGoodSites.contains(site))
                     Text(BodyMeasurementsSection.deltaText(deltaShown))
                         .platonFont(PlatonType.caption, weight: .semibold)
-                        .foregroundStyle(PlatonColor.muted)
+                        .foregroundStyle(BodyMeasurementsSection.deltaInk(tone))
                         .monospacedDigit()
                         .lineLimit(1)
                         .fixedSize(horizontal: true, vertical: false)
                         .padding(.horizontal, PlatonLayout.space6)
                         .padding(.vertical, PlatonLayout.space2)
-                        .background(PlatonColor.surfaceSecondary)
+                        .background(BodyMeasurementsSection.deltaFill(
+                            tone, neutral: PlatonColor.surfaceSecondary))
                         .clipShape(Capsule())
                         .overlay(Capsule().stroke(PlatonColor.glassLine, lineWidth: 1))
                 }
@@ -6323,8 +6423,8 @@ private struct MeasurementSiteChoice: Identifiable {
 /// Patch 474 (user, Dec 23, 2026): measurement input,
 /// mockup A — ruler, then Next. Tapping a card opens the
 /// ruler for that site; Next saves it and walks to the
-/// next site in measuring order (Neck first, biceps
-/// last), Skip moves on without saving, and Confirm —
+/// next site in measuring order (Patch 604: Neck first,
+/// R-Bicep last), Skip moves on without saving, and Confirm —
 /// where mockup A had pin-to-favorites, which he asked
 /// to remove — saves just this one and closes, so
 /// measuring only your neck never drags you through
@@ -6334,7 +6434,7 @@ private struct MeasurementSiteChoice: Identifiable {
 /// closing halfway keeps what was entered.
 private struct MeasurementEditSheet: View {
     var startSite: String
-    /// Every site in measuring order (Patch 472).
+    /// Every site in measuring order (Patch 604).
     var sites: [String]
     var useMetricLength: Bool
     /// (site, inches or nil to clear, date) -> saved?
