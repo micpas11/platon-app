@@ -1118,9 +1118,13 @@ struct ProgressView: View {
                 value: "\(intake[0]) Cal", detail: "per day"))
         }
         if let tdee = groups(#"Estimated TDEE ~([\d,]+) (?:kcal|Cal)"#) {
+            // Patch 607: this number is frozen in the record's
+            // snapshot from when that check-in was made, not
+            // the live estimate (Progress Nutrition, from logs).
+            // Label it historical; never rewrite the snapshot.
             tiles.append(CheckInEvidenceTile(
                 label: "EST. TDEE", icon: "flame",
-                value: "~\(tdee[0]) Cal", detail: "per day"))
+                value: "~\(tdee[0]) Cal", detail: "at that check-in"))
         }
         if let days = groups(#"(\d+) weigh-in days, (\d+) food-log days"#) {
             tiles.append(CheckInEvidenceTile(
