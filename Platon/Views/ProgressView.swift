@@ -1310,14 +1310,20 @@ struct ProgressView: View {
                 cardioCaloriesByDay: cardioCaloriesByDay
             )
 
+            // Patch 608 (mockup B, Michael's pick): full tile
+            // labels on two lines — "Average / calories" and
+            // "Estimated / TDEE" truncated to "Average c…" /
+            // "Estimated…" beside the info icon on one line.
+            // Streak reserves a blank second line so all three
+            // tiles stay exactly the same height.
             HStack(spacing: PlatonLayout.gap) {
-                tile(title: "Streak", value: "\(streak) \(streak == 1 ? "day" : "days")", subline: nil) {
+                tile(title: "Streak\n ", value: "\(streak) \(streak == 1 ? "day" : "days")", subline: nil) {
                     showStreakPopover = true
                 }
-                tile(title: "Average calories", value: averageCalories.map { "\($0.macroWholeNumber) Cal" } ?? "—", subline: "Per logged day") {
+                tile(title: "Average\ncalories", value: averageCalories.map { "\($0.macroWholeNumber) Cal" } ?? "—", subline: "Per logged day") {
                     showAvgCalPopover = true
                 }
-                tile(title: "Estimated TDEE", value: estimatedTDEE.map { "\($0.macroWholeNumber) Cal" } ?? "—", subline: profile.flatMap { PlatonTargets.loggedTDEE(profile: $0) } != nil ? "From your logs" : "Starting estimate") {
+                tile(title: "Estimated\nTDEE", value: estimatedTDEE.map { "\($0.macroWholeNumber) Cal" } ?? "—", subline: profile.flatMap { PlatonTargets.loggedTDEE(profile: $0) } != nil ? "From your logs" : "Starting estimate") {
                     showTDEEPopover = true
                 }
             }
@@ -1555,11 +1561,16 @@ struct ProgressView: View {
             // hand-rolled fill/clip pair.
             PlatonCard(density: .flat, flatFill: PlatonColor.surfaceSecondary) {
             VStack(alignment: .leading, spacing: 0) {
-                HStack(spacing: PlatonLayout.space6) {
+                // Patch 608: title is two lines (mockup B);
+                // the info icon stays top-aligned with the
+                // first line, as in the mockup.
+                HStack(alignment: .top, spacing: PlatonLayout.space6) {
                     Text(title)
                         .platonFont(PlatonType.footnote, weight: .semibold)
                         .foregroundStyle(PlatonColor.muted)
-                        .lineLimit(1)
+                        .lineLimit(2)
+                        .minimumScaleFactor(0.8)
+                        .fixedSize(horizontal: false, vertical: true)
                     Spacer(minLength: 0)
                     Image(systemName: "info.circle")
                         .platonFont(PlatonType.sub, weight: .medium)
