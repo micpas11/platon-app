@@ -1801,16 +1801,25 @@ private struct PlatonLargeTitleBarModifier<Trailing: View>: ViewModifier {
                 // opaque once content is under it; the
                 // scroll-linked fade-in is unchanged, so
                 // at rest there is still no bar at all.
+                // Patch 586: background opaque ALWAYS,
+                // not fade-linked. The trailing pager
+                // is always live, so a fade-linked
+                // background left it floating over
+                // scrolled rows with text ghosting
+                // around it whenever the scroll report
+                // lagged/reset. sheetBg matches the
+                // page, so at rest this is invisible;
+                // only the hairline fades in.
                 PlatonColor.sheetBg
                 Rectangle()
                     .fill(PlatonColor.glassLine)
                     .frame(height: 1)
+                    .opacity(fade)
             }
             // Patch 573.1: fills the bar's actual height
             // (safe area + grown row), not a fixed 44, so
             // the frost never cuts through the date line.
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .opacity(fade)
             .allowsHitTesting(false)
         }
     }
@@ -9136,6 +9145,11 @@ private final class HoldDragProbeView: UIView {
         onMoveToSuperview?()
     }
 
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        onMoveToSuperview?()
+    }
+
     override func hitTest(
         _ point: CGPoint, with event: UIEvent?
     ) -> UIView? {
@@ -9265,20 +9279,29 @@ private struct HoldDragRecognizerView: UIViewRepresentable {
             attachRecognizer()
         }
 
-        /// The recogniser lives on the probe's
-        /// superview, an ancestor of the row content:
-        /// it receives touches that hit the row
-        /// without the probe ever hit-testing, and
-        /// the delegate below refuses touches outside
-        /// this row's bounds, so neighbouring rows'
-        /// recognisers (often on the same ancestor)
-        /// never see each other's touches.
+        /// Patch 586: the recogniser lives on the
+        /// WINDOW. 585 attached it to the probe's
+        /// superview, but the probe is a SwiftUI
+        /// overlay — its superview is a sibling
+        /// branch, NOT an ancestor of the row
+        /// content, so touches hitting the row
+        /// never reached it: scrolling came back
+        /// and hold/rearrange/Select vanished
+        /// (Michael, Dec 27 23:22 video). The
+        /// window is an ancestor of every row; the
+        /// delegate below refuses touches outside
+        /// this row's bounds, so neighbouring
+        /// rows' recognisers never see each
+        /// other's touches, and allowableMovement
+        /// is read in window coordinates, so a
+        /// scroll (finger travels >10pt) fails the
+        /// press before it can lift.
         private func attachRecognizer() {
-            guard let probe, let superview = probe.superview
+            guard let probe, let window = probe.window
             else { return }
-            if recognizer.view !== superview {
+            if recognizer.view !== window {
                 recognizer.view?.removeGestureRecognizer(recognizer)
-                superview.addGestureRecognizer(recognizer)
+                window.addGestureRecognizer(recognizer)
             }
         }
 
