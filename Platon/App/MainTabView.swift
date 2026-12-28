@@ -518,9 +518,25 @@ struct MainTabView: View {
             alignMesocycleAnchors()
         }
         .onChange(of: selection) { _, newSelection in
+            // Patch 614: the undo pill belongs to the page
+            // the delete happened on — switching tabs ends
+            // its window instead of carrying it along
+            // (Dec 28 video). Grace logic lives in the
+            // centre (`dismissForNavigation`).
+            PlatonUndoCenter.shared.dismissForNavigation()
             if newSelection == 0 {
                 DrinkCatalogueCache.warmUp()
             }
+        }
+        // Patch 614: same for push/pop in any tab — the
+        // pill must not follow into Add beverage (or
+        // anywhere else). `tabPushed` is the per-tab
+        // pushed-ness every root already reports; a
+        // root re-appearing and re-writing its own
+        // unchanged slot leaves the array equal, so
+        // onChange does not fire for that.
+        .onChange(of: tabPushed) { _, _ in
+            PlatonUndoCenter.shared.dismissForNavigation()
         }
         // Patch 80: tapping the weigh-in reminder notification
         // selects the Dashboard tab (tag 2). A cold launch already
@@ -557,6 +573,13 @@ struct MainTabView: View {
         }
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in
             keyboardVisible = true
+            // Patch 614: starting to type also ends the
+            // undo window, so the pill never sits over
+            // the keyboard (Dec 28 video). Covered
+            // deletes happen keyboard-down, and the
+            // centre's grace covers a delete whose own
+            // editor dismissal shuffles the keyboard.
+            PlatonUndoCenter.shared.dismissForNavigation()
         }
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in
             keyboardVisible = false

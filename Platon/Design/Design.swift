@@ -3763,6 +3763,12 @@ final class PlatonUndoCenter: ObservableObject {
 
     @Published private(set) var item: Item?
     private var dismissTask: Task<Void, Never>?
+    /// Patch 614: when the current pill was shown, so a
+    /// navigation dismissal can tell "the user left the
+    /// page the delete happened on" from "the delete
+    /// itself popped its editor" (see
+    /// `dismissForNavigation`).
+    private var shownAt: Date?
 
     private init() {}
 
@@ -3783,6 +3789,7 @@ final class PlatonUndoCenter: ObservableObject {
         PlatonHaptics.light()
         dismissTask?.cancel()
         let newItem = Item(message: message, restore: restore)
+        shownAt = Date()
         withAnimation(PlatonMotion.spring) { item = newItem }
         let newID = newItem.id
         dismissTask = Task { [weak self] in
@@ -3809,6 +3816,7 @@ final class PlatonUndoCenter: ObservableObject {
         guard let current = item else { return }
         dismissTask?.cancel()
         dismissTask = nil
+        shownAt = nil
         withAnimation(PlatonMotion.spring) {
             item = nil
             _ = current.restore()
@@ -3820,7 +3828,41 @@ final class PlatonUndoCenter: ObservableObject {
     func dismiss() {
         dismissTask?.cancel()
         dismissTask = nil
+        shownAt = nil
         withAnimation(PlatonMotion.spring) { item = nil }
+    }
+
+    /// Patch 614 (Dec 28 video): the pill belongs to the
+    /// page the delete happened on. It used to float in
+    /// the root overlay for its full five seconds no
+    /// matter where the user went — delete a coffee on
+    /// Hydration, tap + into Add beverage, and "Deleted
+    /// Coffee · Undo" followed, sitting over the tab
+    /// pill and keyboard on a page it had nothing to do
+    /// with. MainTabView calls this on tab change, on
+    /// any tab's push/pop, and on keyboard show: leaving
+    /// the page (or starting to type) ends the undo
+    /// window early; staying put keeps the exact
+    /// five-second behaviour.
+    ///
+    /// The half-second grace is load-bearing, not a
+    /// fudge: two covered deletes pop their own editor
+    /// as part of the delete and THEN show the pill
+    /// (food-entry editor, activity editor — `dismiss()`
+    /// then `show(...)` in the same runloop). That pop
+    /// reports through the same push/pop signal a frame
+    /// or two later, so an unconditional navigation
+    /// dismissal would kill those pills the instant
+    /// they appear. A pop that lands within half a
+    /// second of `show` is the delete's own; a user
+    /// navigating away after reading the pill is
+    /// slower than that in practice. The one leak: a
+    /// tap away inside the grace window lets the pill
+    /// follow, and it still expires on its own timer.
+    func dismissForNavigation() {
+        guard item != nil, let shownAt,
+              Date().timeIntervalSince(shownAt) > 0.5 else { return }
+        dismiss()
     }
 }
 

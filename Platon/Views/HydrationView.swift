@@ -3946,7 +3946,13 @@ private struct BeverageSearchView: View {
                 // link-colored magnifier (Phase 1, D-09); the
                 // explicit accent pass-through here is redundant
                 // but harmless, and is left as-is.
-                PlatonSearchField(placeholder: "Search beverages", text: $query, iconColor: PlatonColor.accent, autoFocus: true) // Patch 567 (#4)
+                // Patch 614 (Dec 28 video): Add beverage
+                // opens keyboard-DOWN, like Add Food since
+                // Patch 588 — recents/favourites first, tap
+                // search to type. Reverses Patch 567
+                // auto-focus on this page only; exercise
+                // search unchanged.
+                PlatonSearchField(placeholder: "Search beverages", text: $query, iconColor: PlatonColor.accent)
 
                 // Single list (Patch 76, H-26): no section
                 // headers when idle (the "Quick picks" head is a
