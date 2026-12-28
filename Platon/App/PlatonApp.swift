@@ -269,9 +269,12 @@ struct PlatonApp: App {
             // Patch 557 (Apple-feel #2): dragging any scroll
             // view dismisses the keyboard interactively, the
             // system way (Messages/Mail), environment-inherited
-            // by every contained scroll view. The floating
-            // Done/action pills stay — no keyboard toolbar
-            // (Patch 91.7 ban stands).
+            // by every contained scroll view. Patch 602
+            // (user, Dec 28, 2026): no keyboard Done pill
+            // anywhere — Apple removed it; swipe the
+            // keyboard down, tap another control, Return,
+            // or the floating action pill. No keyboard
+            // toolbar either (Patch 91.7 ban stands).
             .scrollDismissesKeyboard(.interactively)
             // Patch 556: keep navigation-controller views
             // opaque from the app root (the ghost guard);

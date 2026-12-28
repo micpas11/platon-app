@@ -2322,7 +2322,7 @@ private struct DexaResultEntryView: View {
     @State private var dexaKeyboardHeight: CGFloat = 0
     @State private var isDexaKeyboardUp = false
 
-    /// The floating pills' lift: the reported overlap, with
+    /// The floating action pill's lift: the reported overlap, with
     /// the same 0.5pt threshold Patch 104.3 uses.
     private var dexaKeyboardLift: CGFloat {
         dexaKeyboardHeight > 0.5 ? dexaKeyboardHeight : 0
@@ -2525,11 +2525,12 @@ private struct DexaResultEntryView: View {
         .background(KeyboardOverlapReader(overlap: $dexaKeyboardHeight, isKeyboardUp: $isDexaKeyboardUp))
         .background(PlatonColor.sheetBg)
         .presentationBackground(PlatonColor.sheetBg)
-        // Patch 105: the floating copy of the Save button plus
-        // the Done pill, offset to sit directly above the
-        // keyboard — the reported overlap plus a 12pt gap —
-        // with the page margin on the sides. Both exist only
-        // while the keyboard is up; with the keyboard down the
+        // Patch 105: the floating copy of the Save button
+        // offset to sit directly above the keyboard — the
+        // reported overlap plus a 12pt gap — with the page
+        // margin on the sides. Patch 602: no Done pill
+        // beside it (Apple way). It exists only while the
+        // keyboard is up; with the keyboard down the
         // in-flow button is the only one. `.offset` (not
         // padding) carries the lift, so only the buttons' own
         // rects are tappable. No toolbar of any kind — the
@@ -2538,7 +2539,6 @@ private struct DexaResultEntryView: View {
             if isDexaKeyboardUp {
                 HStack(alignment: .bottom, spacing: PlatonLayout.space10) {
                     floatingSaveButton
-                    dexaDonePill
                 }
                 .padding(.horizontal, PlatonLayout.margin)
                 .offset(y: -(dexaKeyboardLift + 12))
@@ -2708,17 +2708,6 @@ private struct DexaResultEntryView: View {
             .disabled(parsedWeight == nil)
             .accessibilityHint(parsedWeight == nil
                 ? "Enter your weight to save this result." : "")
-    }
-
-    /// The floating Done pill (Patch 105): capsule styling
-    /// matching Patch 104.3's pills. The fields are
-    /// `PlatonTextInput`s with no focus binding exposed, so the
-    /// pill uses the global resign action; it never saves.
-    private var dexaDonePill: some View {
-        // Patch 206 (F169): the shared Done pill.
-        PlatonDonePill {
-            UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
-        }
     }
 
     private func entrySection(title: String, fields: [DexaEntryField]) -> some View {
@@ -3833,40 +3822,6 @@ struct NutritionTargetsDetailView: View {
     @State private var holdDidSave = false
     @State private var targetsAlert: TargetsSaveAlert?
 
-    /// Patch 105: keyboard lift state, mirroring Patch 104.3's
-    /// `AddFoodView` wiring — the shared
-    /// `KeyboardOverlapReader` reports the overlap and whether
-    /// the keyboard is up; visibility is driven by keyboard-up,
-    /// never by the lift (the container shrinks to the
-    /// keyboard's top edge in sheet flows, so the steady-state
-    /// overlap reads zero).
-    @State private var targetsKeyboardHeight: CGFloat = 0
-    @State private var isTargetsKeyboardUp = false
-
-    /// Patch 114.1: the second keyboard signal, from UIKit's
-    /// keyboard notifications (see the `.onReceive` pair below).
-    /// The layout-guide gate above can stick true after the
-    /// keyboard dismisses — Dec 9 screenshot: keyboard down,
-    /// floating pills still visible mid-page. `WillHide` fires
-    /// on every dismissal, including the Done pill's
-    /// resignFirstResponder, even when no layout pass follows.
-    @State private var isTargetsKeyboardUpByNotification = false
-
-    /// The floating pills show only while BOTH keyboard signals
-    /// agree the keyboard is up. A stuck-true guide alone can
-    /// no longer strand them on screen with the keyboard down,
-    /// and the in-flow pills/hint below hide on this same
-    /// signal, so exactly one copy is ever visible.
-    private var isFloatingTargetsPillsVisible: Bool {
-        isTargetsKeyboardUp && isTargetsKeyboardUpByNotification
-    }
-
-    /// The floating pills' lift: the reported overlap, with
-    /// the same 0.5pt threshold Patch 104.3 uses.
-    private var targetsKeyboardLift: CGFloat {
-        targetsKeyboardHeight > 0.5 ? targetsKeyboardHeight : 0
-    }
-
     /// Patch 31 (SN-5c): the saved message has ONE source — the two
     /// `save()` success sites below both use it.
     private static let savedMessageText = "Saved — your override is now used on the Nutrition tab."
@@ -4228,29 +4183,16 @@ struct NutritionTargetsDetailView: View {
             }
 
             saveChangesButton
-                // Patch 105: one combined disabled call (a second
-                // `.disabled` would be shadowed) — the button
-                // stays in the layout, invisible and untappable,
-                // while the keyboard is up, so the content size
-                // never jumps; the floating copy above the
-                // keyboard is the live one. The confirmation
-                // dialog lives on the outer view (see the body
-                // chain), so it presents from either copy.
-                // Patch 114.1: gated on the combined keyboard
-                // signal, so a stuck guide cannot hide it.
-                .disabled(!canSave || isFloatingTargetsPillsVisible)
-                .opacity(isFloatingTargetsPillsVisible ? 0 : 1)
-                .accessibilityHidden(isFloatingTargetsPillsVisible)
+                // Patch 602: always in flow, keyboard up or
+                // down — no floating Done stack covers it
+                // any more (the old F51/F55 hide is gone).
+                // Swipe the keyboard down to reach it, the
+                // Apple way. The confirmation dialog lives
+                // on the outer view (see the body chain).
+                .disabled(!canSave)
             Text("Press and hold to save, or tap and then confirm, so an accidental tap cannot change your targets.")
                 .platonFont(PlatonType.sub, weight: .medium)
                 .foregroundStyle(PlatonColor.muted)
-                // Patch 114.1: hidden with the pills it sits
-                // between while the floating stack is live — the
-                // stack is bottom-aligned to this content, so it
-                // lands on this text, and the translucent pill
-                // let it show through. Stays in layout, no jump.
-                .opacity(isFloatingTargetsPillsVisible ? 0 : 1)
-                .accessibilityHidden(isFloatingTargetsPillsVisible)
 
             if hasOverride || hasPartialOverride {
                 // Patch 67 (V-83): `.pf-skip` (governing
@@ -4267,17 +4209,8 @@ struct NutritionTargetsDetailView: View {
                     targetsAlert = .confirmClear
                 }
                 .buttonStyle(PlatonButtonStyle(isPrimary: false, isGhost: true))
-                // Patch 114 (F51): hidden while the keyboard is up,
-                // mirroring the in-flow Save button above — the
-                // floating copy in the overlay below is the live
-                // one, and this copy stays in the layout (no
-                // content-size jump) but invisible and
-                // untappable, so the floating Save + Done row can
-                // never cover it. Patch 114.1: gated on the
-                // combined keyboard signal, like the Save button.
-                .disabled(isFloatingTargetsPillsVisible)
-                .opacity(isFloatingTargetsPillsVisible ? 0 : 1)
-                .accessibilityHidden(isFloatingTargetsPillsVisible)
+                // Patch 602: stays visible while typing,
+                // like Save above — nothing floats over it.
             }
 
             if let savedMessage {
@@ -4318,66 +4251,6 @@ struct NutritionTargetsDetailView: View {
         // never shows a dialog — the hold is the confirmation
         // and the shared Saved pill is the receipt.
 
-        // Patch 105: the keyboard's overlap with this page and
-        // whether the keyboard is up at all, reported by
-        // `KeyboardOverlapReader` (AddFoodView.swift) from
-        // UIKit's keyboard layout guide — no frame measurement,
-        // no coordinate-space assumption. Visibility is driven
-        // by keyboard-up (see `isFloatingTargetsPillsVisible`,
-        // Patch 114.1: the guide signal AND the notification
-        // signal must agree): the container shrinks to the
-        // keyboard's top edge, so the overlap alone reads zero
-        // once the keyboard settles.
-        // Host note: this fixed VStack is the scroll content of
-        // the parent `NutritionDetailPage`'s ScrollView — the
-        // reader and the overlay share this view's frame, so the
-        // lift self-corrects for scroll position; below-fold
-        // fields still need a scroll to reach, which is a
-        // separate layout question (flagged, not redesigned).
-        .background(KeyboardOverlapReader(overlap: $targetsKeyboardHeight, isKeyboardUp: $isTargetsKeyboardUp))
-        // Patch 114.1 (F51 follow-up): the second keyboard
-        // signal for the combined gate above. The shared reader
-        // itself is untouched — this view only — so every other
-        // Patch 105 surface keeps its existing behavior.
-        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in
-            isTargetsKeyboardUpByNotification = true
-        }
-        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in
-            isTargetsKeyboardUpByNotification = false
-        }
-        // Patch 105: the floating pills, offset to sit directly
-        // above the keyboard — the reported overlap plus a 12pt
-        // gap — with the page margin on the sides. Patch 118.1
-        // (F55): the floating stack is the Done pill only; the
-        // floating Save copy was removed, so while typing only
-        // Done shows and the in-flow Save returns when Done
-        // dismisses the keyboard. The stack exists only while
-        // the keyboard is up. `.offset` (not padding) carries
-        // the lift, so only the button's own rect is tappable.
-        // No toolbar of any kind — the Patch 91.7 ban stands.
-        .overlay(alignment: .bottom) {
-            if isFloatingTargetsPillsVisible {
-                // Patch 118.1 (F55): while typing — the keyboard
-                // is up, which is the only time this stack
-                // exists — the floating stack shows only the
-                // Done pill. The Save copy and the
-                // recommendation action stay in-flow: both hide
-                // while the keyboard is up (see their modifiers
-                // above) and return when Done dismisses it, so
-                // no floating pill covers the rows mid-page.
-                // The 114/114.1 gate, lift, and shared reader
-                // are untouched.
-                HStack(alignment: .bottom, spacing: PlatonLayout.space10) {
-                    Spacer()
-                    targetsDonePill
-                }
-                .padding(.horizontal, PlatonLayout.margin)
-                .offset(y: -(targetsKeyboardLift + 12))
-                .transition(.identity) // Patch 364: no cross-fade ghost
-                // Patch 557: no lift animation — the pill tracks
-                // the keyboard layout guide 1:1 (Patch 257).
-            }
-        }
         // Patch 568: the tap path's Save/Cancel is a native
         // confirm (the hold path still never asks — the hold
         // is the confirmation). Cancel runs the old X/scrim
@@ -4416,10 +4289,11 @@ struct NutritionTargetsDetailView: View {
 
     /// The "Save changes (hold)" button (Patch 105): the tap
     /// alternative, hold-to-save gesture, styling, and
-    /// accessibility wording for the in-flow copy. Patch 118.1
-    /// (F55) removed the floating copy — while the keyboard is
-    /// up only the Done pill floats. The confirmation dialog
-    /// lives on the outer view.
+    /// accessibility wording for the in-flow copy. Patch
+    /// 118.1 (F55) removed the floating copy; Patch 602
+    /// removed the Done pill too — this in-flow copy is
+    /// the only one, keyboard up or down. The confirmation
+    /// dialog lives on the outer view.
     ///
     /// Patch 118 (F52): two changes. (1) The hold-progress bar
     /// now overlays the whole pill instead of living in the
@@ -4535,17 +4409,6 @@ struct NutritionTargetsDetailView: View {
         // Patch 565: the Saved pill only when it actually
         // saved (Patch 331's rule, non-modal receipt).
         _ = save()
-    }
-
-    /// The floating Done pill (Patch 105): capsule styling
-    /// matching Patch 104.3's pills. The fields are
-    /// `PlatonPInput`s with no focus binding exposed, so the
-    /// pill uses the global resign action; it never saves.
-    private var targetsDonePill: some View {
-        // Patch 206 (F169): the shared Done pill.
-        PlatonDonePill {
-            UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
-        }
     }
 
     /// Patch 59 (N-03): one `.prow` per field — label left

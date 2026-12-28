@@ -2173,8 +2173,8 @@ struct TemplateWorkoutPickerView: View {
                 }
             }
         }
-        // Patch 453: search Done pill (was missing here).
-        .platonSearchDonePill()
+        // Patch 602: no Done pill — swipe the keyboard
+        // down or tap a row (Apple way).
     }
 
     /// Patch 528 (mockup A): this program's own workouts in
@@ -3778,8 +3778,8 @@ struct AddWorkoutMenuView: View {
                 }
             }
         }
-        // Patch 453: search Done pill (was missing here).
-        .platonSearchDonePill()
+        // Patch 602: no Done pill — swipe the keyboard
+        // down or tap a row (Apple way).
     }
 
     /// One expandable program card: chevron + name + "N

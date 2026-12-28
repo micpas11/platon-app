@@ -3962,14 +3962,8 @@ struct ExerciseProgressSectionView: View {
                 }
             }
         }
-        // Patch 453: search Done pill (was missing here).
-        // Patch 599: pill only, no reserve padding — this
-        // page's content is a chart stack, not a scroll
-        // list with a trapped last row, and frame padding
-        // would shrink the chart while searching.
-        // Deferred: revisit if a covered row is reported
-        // here; the pill itself is unchanged.
-        .platonSearchDonePill(reservesScrollRoom: false)
+        // Patch 602: no Done pill — swipe the keyboard
+        // down or tap a row (Apple way).
     }
 }
 

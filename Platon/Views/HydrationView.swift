@@ -2245,7 +2245,7 @@ private struct BeverageDetailPage: View {
     /// overlap reads zero).
     @State private var isBeverageKeyboardUp = false
 
-    /// The floating pills' lift: the reported overlap, with
+    /// The floating action pill's lift: the reported overlap, with
     /// the same 0.5pt threshold Patch 104.3 uses.
     /// Prefill guard (Patch 93.4): the `onAppear` prefill below
     /// runs once per page lifetime. Without it, returning from
@@ -2660,10 +2660,11 @@ private struct BeverageDetailPage: View {
             amountText = prefilledAmountText
         }
         // Patch 105: the floating copy of the Log/Save button
-        // plus the Done pill, offset to sit directly above the
-        // keyboard — the reported overlap plus a 12pt gap —
-        // with the page margin on the sides. Both exist only
-        // while the keyboard is up; with the keyboard down the
+        // offset to sit directly above the keyboard — the
+        // reported overlap plus a 12pt gap — with the page
+        // margin on the sides. Patch 602: no Done pill
+        // beside it (Apple way). It exists only while the
+        // keyboard is up; with the keyboard down the
         // in-flow button is the only one. `.offset` (not
         // padding) carries the lift, so only the buttons' own
         // rects are tappable. No toolbar of any kind — the
@@ -4054,8 +4055,8 @@ private struct BeverageSearchView: View {
             pendingSearchQuery = nil
             searchGeneration += 1
         }
-        // Patch 453: search Done pill (was missing here).
-        .platonSearchDonePill()
+        // Patch 602: no Done pill — swipe the keyboard
+        // down or tap a row (Apple way).
     }
 }
 
@@ -4306,9 +4307,8 @@ private struct DrinkRowView: View {
 /// saving, exactly as the old X/scrim did). Save behaviour
 /// (Patch 76, H-29): 1–1000 oz; invalid input refocuses the
 /// field instead of saving, and (Patch 142, F104) also
-/// shows the range message below the field. The floating
-/// Done pill (Patch 105/142) rides above the keyboard
-/// inside the sheet; it never saves.
+/// shows the range message below the field. Patch 602:
+/// no Done pill inside the sheet (Apple way).
 private struct HydrationGoalDialog: View {
     var profile: Profile
     var onDismiss: () -> Void
@@ -4320,19 +4320,6 @@ private struct HydrationGoalDialog: View {
     /// the refocus, instead of the silent refocus alone.
     /// Cleared when the typed text changes.
     @State private var showsGoalRangeError = false
-    /// Keyboard-up only, for the Done pill. The sheet itself
-    /// handles keyboard avoidance (Patch 568), so the old
-    /// dialog lift math is gone.
-    @State private var dialogKeyboardHeight: CGFloat = 0
-    @State private var isDialogKeyboardUp = false
-
-    private var goalDonePill: some View {
-        PlatonDonePill {
-            goalFieldFocused = false
-            UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
-        }
-    }
-
     /// Reference bound (Patch 76, H-29): 1–1000 oz.
     /// Fractional ounces at or above 1 stay allowed;
     /// cleanNumber displays them. Patch 206 (F188): the
@@ -4393,18 +4380,9 @@ private struct HydrationGoalDialog: View {
                 .padding(.bottom, PlatonLayout.space15)
             }
         }
-        .background(KeyboardOverlapReader(overlap: $dialogKeyboardHeight, isKeyboardUp: $isDialogKeyboardUp))
-        .overlay(alignment: .bottom) {
-            if isDialogKeyboardUp {
-                HStack {
-                    Spacer()
-                    goalDonePill
-                }
-                .padding(.horizontal, PlatonLayout.margin)
-                .padding(.bottom, PlatonLayout.gap)
-                .transition(.identity) // Patch 364: no cross-fade ghost
-            }
-        }
+        // Patch 602: no Done pill — Save goal stays in
+        // flow; swipe the sheet/keyboard down or tap
+        // Save (Apple way).
         .onAppear {
             goalText = profile.hydrationGoalOz.cleanNumber
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.06) { goalFieldFocused = true }
@@ -4508,7 +4486,7 @@ private struct NewDrinkPage: View {
     /// overlap reads zero).
     @State private var isNewDrinkKeyboardUp = false
 
-    /// The floating pills' lift: the reported overlap, with
+    /// The floating action pill's lift: the reported overlap, with
     /// the same 0.5pt threshold Patch 104.3 uses.
 
     /// Post-create navigation (Patch 76, H-32): the parent
@@ -4698,11 +4676,12 @@ private struct NewDrinkPage: View {
         // dismisses by scroll-drag, tapping another field, the
         // back circle, or the Create/Save button.
         // Patch 105: the floating copy of the Create/Save
-        // button plus the Done pill, offset to sit directly
-        // above the keyboard — the reported overlap plus a 12pt
-        // gap — with the page margin on the sides. Both exist
-        // only while the keyboard is up; with the keyboard down
-        // the in-flow button is the only one. `.offset` (not
+        // offset to sit directly above the keyboard — the
+        // reported overlap plus a 12pt gap — with the page
+        // margin on the sides. Patch 602: no Done pill
+        // beside it (Apple way). It exists only while the
+        // keyboard is up; with the keyboard down the
+        // in-flow button is the only one. `.offset` (not
         // padding) carries the lift, so only the buttons' own
         // rects are tappable. No toolbar of any kind — the
         // Patch 91.7 ban stands. Short-content note: this page
@@ -4713,7 +4692,6 @@ private struct NewDrinkPage: View {
             if isNewDrinkKeyboardUp {
                 HStack(alignment: .bottom, spacing: PlatonLayout.space10) {
                     newDrinkSaveButton
-                    newDrinkDonePill
                 }
                 .padding(.horizontal, PlatonLayout.margin)
                 .offset(y: -(lift + 12))
@@ -4838,19 +4816,6 @@ private struct NewDrinkPage: View {
         }
         .platonPrimary()
     }
-
-    /// The floating Done pill (Patch 105; Patch 206 F169:
-    /// shared `PlatonDonePill`, W3-7: clears Name, Amount,
-    /// AND Brand focus); it never saves.
-    private var newDrinkDonePill: some View {
-        PlatonDonePill {
-            nameFocused = false
-            amountFocused = false
-            brandFocused = false
-            UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
-        }
-    }
-
 }
 
 // MARK: - Pure helpers (unit-tested in NutritionHydrationTests.swift)

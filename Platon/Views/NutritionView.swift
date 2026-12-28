@@ -3479,7 +3479,7 @@ struct SavedMealEditorView: View {
     @State private var editorKeyboardHeight: CGFloat = 0
     @State private var isEditorKeyboardUp = false
 
-    /// The floating pills' lift: the reported overlap, with
+    /// The floating action pill's lift: the reported overlap, with
     /// the same 0.5pt threshold Patch 104.3 uses.
     private var editorKeyboardLift: CGFloat {
         editorKeyboardHeight > 0.5 ? editorKeyboardHeight : 0
@@ -3741,11 +3741,12 @@ struct SavedMealEditorView: View {
         // two-stage back (collapse editors first) or drop
         // unsaved edits silently.
         .background(PlatonInteractivePopGuard(disabled: editingItems || hasUnsavedEdits))
-        // Patch 105: the floating copy of the Save button plus
-        // the Done pill, offset to sit directly above the
-        // keyboard — the reported overlap plus a 12pt gap —
-        // with the page margin on the sides. Both exist only
-        // while the keyboard is up; with the keyboard down the
+        // Patch 105: the floating copy of the Save button
+        // offset to sit directly above the keyboard — the
+        // reported overlap plus a 12pt gap — with the page
+        // margin on the sides. Patch 602: no Done pill
+        // beside it (Apple way). It exists only while the
+        // keyboard is up; with the keyboard down the
         // in-flow button is the only one. `.offset` (not
         // padding) carries the lift, so only the buttons' own
         // rects are tappable. No toolbar of any kind — the
@@ -3755,7 +3756,6 @@ struct SavedMealEditorView: View {
                 HStack(alignment: .bottom, spacing: PlatonLayout.space10) {
                     editorSaveButton
                         .disabled(!canSave)
-                    editorDonePill
                 }
                 .padding(.horizontal, PlatonLayout.margin)
                 .offset(y: -(editorKeyboardLift + 12))
@@ -3782,17 +3782,6 @@ struct SavedMealEditorView: View {
             }
         }
         .platonPrimary()
-    }
-
-    /// The floating Done pill (Patch 105): the shared
-    /// `PlatonDonePill` (Patch 206, F169). Neither the name
-    /// field nor the portion editors expose a focus binding,
-    /// so the pill uses the global resign action; it never
-    /// saves. Keyboard gate logic untouched.
-    private var editorDonePill: some View {
-        PlatonDonePill {
-            UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
-        }
     }
 
     /// Two-stage back (Patch 93.1, G2): while the portion

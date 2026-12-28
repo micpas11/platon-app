@@ -212,8 +212,9 @@ struct MainTabView: View {
     /// PlatonFloatingTabBar) plus its own bottom `gap`,
     /// plus one more `gap`. The 48pt return pill, when up,
     /// adds its height plus one `gap`. The keyboard
-    /// Done/action pills float above the keyboard on pushed
-    /// pages, far above this pill, which stays pinned under
+    /// action pills float above the keyboard on pushed
+    /// pages (Patch 602: no Done pill), far above this
+    /// pill, which stays pinned under
     /// the keyboard with the rest of the bottom chrome
     /// (Patch 91.6) — covered deletes happen with the
     /// keyboard down.

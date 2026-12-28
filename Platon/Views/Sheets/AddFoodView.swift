@@ -104,8 +104,7 @@ struct AddFoodView: View {
     @FocusState private var customUnitGramsFocused: Bool
 
     // Patch 104.1: keyboard tracking for the floating Add/Save
-    // button + Done pill (regen: the pill rides beside the
-    // button). The MainTabView subtree strips the keyboard from
+    // button (Patch 602: no Done pill beside it). The MainTabView subtree strips the keyboard from
     // the safe area (Patch 91.6), so a safeAreaInset footer
     // cannot rise above the keyboard in the pushed edit flow —
     // and a keyboard toolbar is banned (Patch 91.7, see the
@@ -122,7 +121,7 @@ struct AddFoodView: View {
     /// Whether the on-screen keyboard is up at all, as reported
     /// by `KeyboardOverlapReader` from the keyboard guide's own
     /// frame. Patch 104.3: this — not the overlap — drives the
-    /// floating pills' visibility. The device diagnosis proved
+    /// floating action pill's visibility. The device diagnosis proved
     /// the container shrinks to the keyboard's top edge as the
     /// keyboard appears, so the steady-state overlap is zero
     /// by construction and an overlap gate hides the pills
@@ -551,7 +550,8 @@ struct AddFoodView: View {
                 // button is always present so any food can gain a
                 // named unit. No keyboard toolbar is added (Patch
                 // 91.7): the fields dismiss by scroll-drag, by
-                // tapping another control, or by the Done pill.
+                // tapping another control, or by swipe-down
+                // (Patch 602: no Done pill, Apple way).
                 if showingCustomUnitEditor {
                     VStack(alignment: .leading, spacing: PlatonLayout.space10) {
                         HStack(spacing: PlatonLayout.gap) {
@@ -1675,7 +1675,7 @@ struct KeyboardOverlapReader: UIViewRepresentable {
     /// driven by keyboardWillShow/Hide notifications, NOT the
     /// guide's frame — Patch 229's safe-area test still read
     /// "up" idle on the Add sheet (user screenshot Dec 14,
-    /// 2026 6:47 PM). This drives the floating pills'
+    /// 2026 6:47 PM). This drives the floating action pill's
     /// visibility, not the overlap.
     @Binding var isKeyboardUp: Bool
 
@@ -1713,7 +1713,8 @@ struct KeyboardOverlapReader: UIViewRepresentable {
 /// only the floating pill layer re-renders as it ramps.
 /// The page keeps the `isKeyboardUp` bool (one change per
 /// show/hide, and page layout legitimately reads it).
-/// Same pattern as the live workout's Done pill layer.
+/// Patch 602: the live workout's Done pill layer is gone;
+/// this modifier now serves floating action pills only.
 struct KeyboardFloatingModifier<Floating: View>: ViewModifier {
     @Binding var isKeyboardUp: Bool
     @ViewBuilder var floating: (CGFloat) -> Floating
@@ -1737,117 +1738,6 @@ extension View {
         @ViewBuilder floating: @escaping (CGFloat) -> Floating
     ) -> some View {
         modifier(KeyboardFloatingModifier(isKeyboardUp: isKeyboardUp, floating: floating))
-    }
-
-    /// Patch 453: the search-surface Done pill as one shared
-    /// modifier (Patch 443 audit: six search fields had no
-    /// Done pill at all — workout pickers, beverage search,
-    /// exercise picker/browser/add). Owns its keyboard-up
-    /// state, floats trailing above the keyboard like the
-    /// food-search pill, and resigns first responder (search
-    /// fields expose no focus binding). `footerClearance`
-    /// lifts it over a bottom action footer when one shows.
-    /// Search surfaces get Done only (Patch 91.7 pill rule).
-    /// Patch 599: `footerOutside` marks a call site that
-    /// sits INSIDE its page's footer `safeAreaInset` (the
-    /// footer is outside this modifier), so the reserve
-    /// padding below cannot lift the footer itself.
-    /// `reservesScrollRoom: false` keeps the pill but
-    /// reserves no room (exercise progress, deferred —
-    /// see that call site).
-    func platonSearchDonePill(footerClearance: CGFloat = 0,
-                              footerOutside: Bool = false,
-                              reservesScrollRoom: Bool = true) -> some View {
-        modifier(PlatonSearchDonePillModifier(footerClearance: footerClearance,
-                                              footerOutside: footerOutside,
-                                              reservesScrollRoom: reservesScrollRoom))
-    }
-}
-
-/// Patch 453: see `platonSearchDonePill`. Patch 557: the
-/// lift tracks the keyboard guide 1:1 with no added
-/// animation (Patch 257) and no cross-fade (Patch 364).
-struct PlatonSearchDonePillModifier: ViewModifier {
-    var footerClearance: CGFloat = 0
-    /// Patch 599: true when this modifier is applied
-    /// inside the page's footer `safeAreaInset`. The
-    /// reserve/offset maths deliberately does NOT branch
-    /// on it: a `safeAreaInset` expands the safe area
-    /// without shrinking the content frame or the
-    /// overlay's alignment (that is exactly why the
-    /// Patch 595 clear inset failed on scroll content),
-    /// so the pill still sits `footerClearance` above
-    /// the frame's bottom edge and the reserve must
-    /// still span footer + pill. The flag records the
-    /// placement contract at the call site; moving the
-    /// modifier inside is what stops the reserve
-    /// padding from lifting the footer.
-    var footerOutside: Bool = false
-    /// Patch 599: false = pill only, no reserve padding.
-    var reservesScrollRoom: Bool = true
-    @State private var isKeyboardUp = false
-    /// Patch 595: the keyboard's overlap with this
-    /// surface, owned here (not only inside
-    /// `keyboardFloating`) so the reserve below
-    /// (Patch 599 frame padding) can include it. In a host that shrinks to the
-    /// keyboard top the overlap reads ~0 and nothing
-    /// changes; in a sheet that ignores the keyboard
-    /// safe area to keep its frame (Patch 527: swap /
-    /// Select exercise / day picker) the list ran
-    /// behind the keyboard and Patch 580's fixed 56pt
-    /// inset left the last rows trapped under the
-    /// keys + pill (Dec 28 video).
-    @State private var keyboardOverlap: CGFloat = 0
-
-    func body(content: Content) -> some View {
-        content
-            // Patch 580: reserve the pill's height while
-            // the keyboard is up, so the last row rests
-            // clear instead of sitting untappable under
-            // the floating Done pill. Patch 595 made the
-            // reserve the whole covered stack — keyboard
-            // overlap (527 sheets) + any bottom footer
-            // the pill clears + the pill itself (44 + 12
-            // gap) — but as a clear `safeAreaInset`. On
-            // scroll content that only becomes a
-            // scroll-content inset: the viewport still
-            // runs under the pill and a short list's last
-            // row stays trapped under it (Dec 28 video:
-            // Add beverage / Add to Snacks / Lunch).
-            // Patch 599: the same heights as real bottom
-            // frame padding, so the content frame itself
-            // ends at the pill's top edge. The reader and
-            // pill overlay stay OUTSIDE the padding, so
-            // the pill's placement is unchanged, and
-            // keyboard-down padding is 0 — layout
-            // identical. Reserve is the exact 56
-            // (44 pill + 12 gap); at the largest capped
-            // text size the pill reaches ~48 and the gap
-            // narrows to ~8, still clear. The padding
-            // animates on the keyboard-up flip only
-            // (overlap steps ride the keyboard guide
-            // unanimated, Patch 557); Reduce Motion cuts
-            // it, read at access time like `PlatonMotion`.
-            .padding(.bottom, reservesScrollRoom && isKeyboardUp
-                ? keyboardOverlap + footerClearance + 56
-                : 0)
-            .animation(UIAccessibility.isReduceMotionEnabled
-                ? nil
-                : .easeInOut(duration: 0.25), value: isKeyboardUp)
-            .background(KeyboardOverlapReader(
-                overlap: $keyboardOverlap,
-                isKeyboardUp: $isKeyboardUp))
-            .overlay(alignment: .bottom) {
-                if isKeyboardUp {
-                    PlatonDonePill {
-                        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
-                    }
-                    .padding(.trailing, PlatonLayout.margin)
-                    .frame(maxWidth: .infinity, alignment: .trailing)
-                    .offset(y: -((keyboardOverlap > 0.5 ? keyboardOverlap : 0) + 12 + footerClearance))
-                    .transition(.identity)
-                }
-            }
     }
 }
 

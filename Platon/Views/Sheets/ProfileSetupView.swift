@@ -147,7 +147,7 @@ struct ProfileSetupView: View {
     @State private var setupKeyboardHeight: CGFloat = 0
     @State private var isSetupKeyboardUp = false
 
-    /// The floating pills' lift: the reported overlap, with
+    /// The floating action pill's lift: the reported overlap, with
     /// the same 0.5pt threshold Patch 104.3 uses.
     private var setupKeyboardLift: CGFloat {
         setupKeyboardHeight > 0.5 ? setupKeyboardHeight : 0
@@ -378,13 +378,14 @@ struct ProfileSetupView: View {
             profilePencilButton
         }
         // Patch 105: the floating copy of the current step's
-        // primary action plus the Done pill, offset to sit
-        // directly above the keyboard — the reported overlap
-        // plus a 12pt gap — with the page margin on the sides.
-        // Both exist only while the keyboard is up; with the
+        // primary action, offset to sit directly above the
+        // keyboard — the reported overlap plus a 12pt gap —
+        // with the page margin on the sides. Patch 602: no
+        // Done pill beside it (Apple way). It exists only
+        // while the keyboard is up; with the
         // keyboard down the in-flow button is the only one.
         // `.offset` (not padding) carries the lift, so only the
-        // buttons' own rects are tappable. No toolbar of any
+        // button's own rect is tappable. No toolbar of any
         // kind — the Patch 91.7 ban stands. Dual-host (sheet +
         // pushed, see `body`): the guide reads per-view, so the
         // same values hold in both hosts with no double-lift
@@ -393,7 +394,6 @@ struct ProfileSetupView: View {
             if isSetupKeyboardUp {
                 HStack(alignment: .bottom, spacing: PlatonLayout.space10) {
                     stepPrimaryButton
-                    setupDonePill
                 }
                 .padding(.horizontal, PlatonLayout.margin)
                 .offset(y: -(setupKeyboardLift + 12))
@@ -480,18 +480,6 @@ struct ProfileSetupView: View {
             }
         }
     }
-
-    /// The floating Done pill (Patch 105): capsule styling
-    /// matching Patch 104.3's pills. The fields expose no
-    /// focus binding, so the pill uses the global resign
-    /// action; it never saves or advances the step.
-    private var setupDonePill: some View {
-        // Patch 206 (F169): the shared Done pill.
-        PlatonDonePill {
-            UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
-        }
-    }
-
 
     /// Patch 106 (F20): converts the entered height drafts when
     /// the step-1 length unit changes, so a typed number is never

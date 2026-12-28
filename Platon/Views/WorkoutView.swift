@@ -4755,15 +4755,9 @@ struct FatigueCheckInSheet: View {
                 sleepHrs = storedSleepHrs; effort = storedEffort
             }
         }
-        // Patch 557: action + Done (pill rule) — Save rides
-        // the keyboard in the footer below; Done floats over
-        // it (15 + 44 + 2 footer) so the decimal pad can be
-        // dismissed without saving or scroll-dragging.
-        // Patch 599: applied INSIDE the footer inset
-        // (footerOutside) so its reserve padding shrinks
-        // this page's frame, not the footer's position;
-        // pill placement unchanged.
-        .platonSearchDonePill(footerClearance: 61, footerOutside: true)
+        // Patch 602: no Done pill — Save rides the
+        // keyboard in the footer below; the decimal pad
+        // dismisses by swipe-down or tapping a toggle.
         .safeAreaInset(edge: .bottom) {
             // Sticky footer: padding-top 18, padding-bottom
             // 2, sheet-bg. The Save button is the shared
@@ -5038,22 +5032,6 @@ struct AddActivityView: View {
         case duration, workoutName, whatWasIt
     }
     @FocusState private var focusedField: ActivityFocus?
-
-    /// Patch 105: keyboard lift state, mirroring Patch 104.3's
-    /// `AddFoodView` wiring — the shared
-    /// `KeyboardOverlapReader` reports the overlap and whether
-    /// the keyboard is up; visibility is driven by keyboard-up,
-    /// never by the lift (the container shrinks to the
-    /// keyboard's top edge in sheet flows, so the steady-state
-    /// overlap reads zero).
-    @State private var activityKeyboardHeight: CGFloat = 0
-    @State private var isActivityKeyboardUp = false
-
-    /// The floating pills' lift: the reported overlap, with
-    /// the same 0.5pt threshold Patch 104.3 uses.
-    private var activityKeyboardLift: CGFloat {
-        activityKeyboardHeight > 0.5 ? activityKeyboardHeight : 0
-    }
 
     /// Accessory target-muscle selection (`ACC_MUSCLES` chips).
     /// Persists across kind switches like the reference's
@@ -5451,50 +5429,8 @@ struct AddActivityView: View {
                     .background(PlatonColor.sheetBg)
                 }
                 .platonSheetTopChrome(title: editing == nil ? "Add activity" : "Edit activity")
-                // Patch 105: the keyboard's overlap with this page
-                // and whether the keyboard is up at all, reported
-                // by `KeyboardOverlapReader` (AddFoodView.swift)
-                // from UIKit's keyboard layout guide — the same
-                // values in the sheet flow and the pushed flow,
-                // with no frame measurement and no
-                // coordinate-space assumption. Visibility is
-                // driven by keyboard-up (see
-                // `isActivityKeyboardUp`): the container shrinks
-                // to the keyboard's top edge, so the overlap
-                // alone reads zero once the keyboard settles.
-                .background(KeyboardOverlapReader(overlap: $activityKeyboardHeight, isKeyboardUp: $isActivityKeyboardUp))
-                // Patch 557: the Done pill only (pill rule:
-                // action + Done; the action is the footer CTA
-                // riding the keyboard, above). The pill clears
-                // that footer — 15 top + 44 button + 2 bottom —
-                // by the usual 12pt gap, trailing like every
-                // search Done pill. `.offset` (not padding)
-                // carries the lift, so only the pill's own rect
-                // is tappable, and it tracks the guide 1:1 with
-                // no added animation. No toolbar of any kind —
-                // the Patch 91.7 ban stands.
-                .overlay(alignment: .bottom) {
-                    if isActivityKeyboardUp {
-                        activityDonePill
-                            .padding(.trailing, PlatonLayout.margin)
-                            .frame(maxWidth: .infinity, alignment: .trailing)
-                            .offset(y: -(activityKeyboardLift + 73))
-                            .transition(.identity) // Patch 364: no cross-fade ghost
-                    }
-                }
-    }
-
-    /// The floating Done pill (Patch 105): capsule styling
-    /// matching Patch 104.3's pills. Tapping resigns whichever
-    /// field holds focus — only Duration, the workout name,
-    /// and "What was it?" bind the view's focus state, so the
-    /// pill uses the global resign action to cover every
-    /// field; it never saves.
-    private var activityDonePill: some View {
-        // Patch 206 (F169): the shared Done pill.
-        PlatonDonePill {
-            UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
-        }
+                // Patch 602: no Done pill — the footer CTA
+                // rides the keyboard; swipe down or tap it.
     }
 
     /// `.prow` (W-46): surface fill, r18, 14/16 padding,
@@ -6184,64 +6120,6 @@ private struct SwipeDeleteSetRow<Content: View>: View {
     }
 }
 
-/// Patch 265: the floating set-field Done pill as its own
-/// named child layer, owning the keyboard-overlap state.
-/// That state used to live on `LiveWorkoutView`, so every
-/// keyboard-animation step (the overlap ramps frame by
-/// frame) invalidated the WHOLE live workout — every card
-/// and set row — just to lift one pill. Now the reader
-/// writes into this layer only; the parent passes just
-/// visibility (focus) and the Done action. The layer fills
-/// the page (clear, hit-test-transparent except the pill)
-/// so the reader's background frame is the page frame,
-/// exactly as when it sat behind the whole live view, and
-/// the pill keeps its bottom-trailing seat and 12pt lift,
-/// tracking the keyboard guide 1:1 (Patch 557).
-private struct LiveSetDonePillLayer: View {
-    var isVisible: Bool
-    /// Extra lift above the keyboard. Patch 395: the live
-    /// call site passes none — the rest card stays at the
-    /// physical bottom while typing, so Done needs no
-    /// clearance over it.
-    var extraLift: CGFloat = 0
-    var onDone: () -> Void
-
-    /// Patch 175: keyboard-overlap state for the floating
-    /// Done pill, mirroring the Patch 104.3/105
-    /// `KeyboardOverlapReader` wiring — the shared reader
-    /// reports the overlap and whether the keyboard is up;
-    /// the pill's visibility is driven by set-field focus
-    /// (passed in), the lift by the overlap.
-    @State private var keyboardHeight: CGFloat = 0
-    @State private var isKeyboardUp = false
-
-    /// The Done pill's lift: the reported overlap, with the
-    /// same 0.5pt threshold Patch 104.3 uses, so the pill
-    /// sits 12pt above the keyboard's top edge.
-    private var lift: CGFloat {
-        keyboardHeight > 0.5 ? keyboardHeight : 0
-    }
-
-    var body: some View {
-        ZStack(alignment: .bottomTrailing) {
-            Color.clear
-                .allowsHitTesting(false)
-            if isVisible {
-                // Patch 206 (F169): the shared Done pill.
-                PlatonDonePill {
-                    onDone()
-                }
-                .accessibilityLabel("Done entering set values")
-                .padding(.trailing, PlatonLayout.margin)
-                .offset(y: -(lift + extraLift + 12))
-                .transition(.identity) // Patch 364: no cross-fade ghost
-            }
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
-        .background(KeyboardOverlapReader(overlap: $keyboardHeight, isKeyboardUp: $isKeyboardUp))
-    }
-}
-
 /// Patch 265: the live progress row (`.live-prog`, W-29) as
 /// a named, `Equatable` child with value-only inputs — the
 /// elapsed cluster, the exercise progress bar, and the
@@ -6692,10 +6570,9 @@ struct LiveWorkoutView: View {
     @State private var restNextExerciseName: String?
     @FocusState private var focusedSetField: String?
 
-    // Patch 265: keyboard-overlap state for the floating
-    // Done pill moved into `LiveSetDonePillLayer`, so
-    // keyboard-animation steps no longer invalidate this
-    // whole view (see that child).
+    // Patch 602: no floating Done pill over the set
+    // fields (Apple way) — swipe the keyboard down or
+    // tap another control; values are kept as typed.
 
     /// The active program, for applying confirmed Quick
     /// Optimization changes to the saved workout template.
@@ -7510,31 +7387,6 @@ struct LiveWorkoutView: View {
     private var liveOverlays: some View {
         liveDestinations
             .overlay(alignment: .top) { restBannerOverlay }
-            // Patch 175: the floating Done pill, right-aligned
-            // above the keyboard. It exists only while a set
-            // field is focused; tapping it clears focus and the
-            // keypad goes away with values kept. `.offset` (not
-            // padding) carries the lift, so only the pill's own
-            // rect is tappable. Patch 557: the lift tracks the
-            // guide 1:1, never animated on the container.
-            // Patch 265: the pill + its `KeyboardOverlapReader`
-            // now live in the `LiveSetDonePillLayer` child,
-            // which owns the overlap state — keyboard
-            // animation invalidates that layer only, not the
-            // whole workout. Same overlay slot, so paint order
-            // against the menu/pop/rest overlays is unchanged.
-            .overlay {
-                // Patch 395: no extra lift while resting — the
-                // rest card no longer rides the keyboard (see
-                // `restBarOverlay`), so Done sits its usual
-                // 12pt above the keyboard, fully visible. The
-                // old 72pt extra lift was also less than the
-                // card's full height, leaving Done half-buried
-                // behind it (Dec 21 screenshot).
-                LiveSetDonePillLayer(isVisible: focusedSetField != nil) {
-                    focusedSetField = nil
-                }
-            }
             .overlay { setTypePopOverlay }
             .overlay { effortPopOverlay }
             .overlay { restPickerOverlay }
@@ -9145,8 +8997,8 @@ struct LiveWorkoutView: View {
             .ignoresSafeArea(.container, edges: .bottom)
             // Patch 395: also ignore the KEYBOARD safe area —
             // Michael, Dec 21: while typing a set value the
-            // rest card rode up with the keyboard and buried
-            // the Done pill. The card now stays pinned to the
+            // rest card rode up with the keyboard. The card
+            // now stays pinned to the
             // physical bottom (behind the keyboard while
             // typing, revealed unchanged when it drops); the
             // countdown, sound, and Lock Screen alert run on
@@ -10616,12 +10468,9 @@ struct LiveWorkoutView: View {
         }
     }
 
-    /// The floating Done pill (Patch 175): capsule styling
-    /// matching the search Done pill — dark `surfaceSolid` fill,
-    /// primary label, glass-line stroke. Tapping clears the
-    /// set-field focus directly (the binding exists here, so no
-    /// global resign action). No keyboard toolbar of any kind
-    /// — the Patch 91.7 ban stands.
+    /// Patch 602: no floating Done pill over the set
+    /// fields and no keyboard toolbar (Patch 91.7 ban) —
+    /// swipe the keyboard down or tap another control.
     /// `.lset-in` (W-34): well fill, borderless when unfocused
     /// (Patch 178.2, T1) with a 1px accent border when focused,
     /// r11, 600/16 centred, 8/2 padding, 36pt min-height,
@@ -12823,8 +12672,8 @@ private struct AddExerciseSheet: View {
                 query = entry.name
             }
         }
-        // Patch 453: search Done pill (was missing here).
-        .platonSearchDonePill()
+        // Patch 602: no Done pill — swipe the keyboard
+        // down or tap a row (Apple way).
     }
 }
 
@@ -14550,7 +14399,7 @@ struct ExerciseBrowserView: View {
     /// the query) and read from state in body. The computed
     /// property it replaces re-ran the full 749-entry ranked
     /// search on EVERY body pass — including every keyboard
-    /// animation step reported by the Done pill's overlap
+    /// animation step reported by the keyboard overlap
     /// reader — dropping frames while typing/scrolling, so
     /// the empty note lingered over late results and rows
     /// smeared/doubled in motion (Dec 25 video). Empty state
@@ -15125,9 +14974,8 @@ struct ExerciseBrowserView: View {
             // add a letter) off the scroll path.
             if showsLetterRail { railLetters = browseAllLetters }
         }
-        // Patch 453: search Done pill (was missing here —
-        // swap/library search keyboard had no way down).
-        .platonSearchDonePill()
+        // Patch 602: no Done pill — swipe the keyboard
+        // down or tap a row (Apple way).
     }
 
     /// The reference sheet header: "Select exercise" + "Choose

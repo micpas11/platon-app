@@ -2285,7 +2285,6 @@ private struct GoalPickerPage: View {
                 HStack(alignment: .bottom, spacing: PlatonLayout.space10) {
                     paceNextButton
                         .disabled(paceInvalid)
-                    goalDonePill
                 }
                 .padding(.horizontal, PlatonLayout.margin)
                 .offset(y: -(goalKeyboardLift + 12))
@@ -2509,14 +2508,6 @@ private struct GoalPickerPage: View {
         // `.disabled` per copy, never two stacked.
         Button("Next") { step = 3 }
             .platonPrimary()
-    }
-
-    /// The floating Done pill (Patch 105/206): resigns the
-    /// custom-pace field, never saves.
-    private var goalDonePill: some View {
-        PlatonDonePill {
-            UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
-        }
     }
 
     // MARK: Step 4 — new targets preview
@@ -4281,7 +4272,7 @@ private struct ProgressEntryFormView: View {
     @State private var progressFormKeyboardHeight: CGFloat = 0
     @State private var isProgressFormKeyboardUp = false
 
-    /// The floating pills' lift: the reported overlap, with
+    /// The floating action pill's lift: the reported overlap, with
     /// the same 0.5pt threshold Patch 104.3 uses.
     private var progressFormKeyboardLift: CGFloat {
         progressFormKeyboardHeight > 0.5 ? progressFormKeyboardHeight : 0
@@ -4555,11 +4546,12 @@ private struct ProgressEntryFormView: View {
         // they attach to the page's ScrollView, not the scroll
         // content.
         .background(KeyboardOverlapReader(overlap: $progressFormKeyboardHeight, isKeyboardUp: $isProgressFormKeyboardUp))
-        // Patch 105: the floating copy of the Save button plus
-        // the Done pill, offset to sit directly above the
-        // keyboard — the reported overlap plus a 12pt gap —
-        // with the page margin on the sides. Both exist only
-        // while the keyboard is up; with the keyboard down the
+        // Patch 105: the floating copy of the Save button
+        // offset to sit directly above the keyboard — the
+        // reported overlap plus a 12pt gap — with the page
+        // margin on the sides. Patch 602: no Done pill
+        // beside it (Apple way). It exists only while the
+        // keyboard is up; with the keyboard down the
         // in-flow button is the only one. `.offset` (not
         // padding) carries the lift, so only the buttons' own
         // rects are tappable. No toolbar of any kind — the
@@ -4568,7 +4560,6 @@ private struct ProgressEntryFormView: View {
             if isProgressFormKeyboardUp {
                 HStack(alignment: .bottom, spacing: PlatonLayout.space10) {
                     floatingProgressFormButton
-                    progressFormDonePill
                 }
                 .padding(.horizontal, PlatonLayout.margin)
                 .offset(y: -(progressFormKeyboardLift + 12))
@@ -4692,17 +4683,6 @@ private struct ProgressEntryFormView: View {
         Button(editingSet == nil ? "Save new progress entry" : "Save changes") { save() }
             .platonPrimary()
             .disabled(!canSave)
-    }
-
-    /// The floating Done pill (Patch 105): capsule styling
-    /// matching Patch 104.3's pills. The measurement fields
-    /// expose no focus binding, so the pill uses the global
-    /// resign action; it never saves.
-    private var progressFormDonePill: some View {
-        // Patch 206 (F169): the shared Done pill.
-        PlatonDonePill {
-            UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
-        }
     }
 
     /// Visual estimator: the nearest comparison image, the big
@@ -6742,16 +6722,9 @@ private struct MeasurementEditSheet: View {
         // shows — the one rule for every partial sheet.
         .presentationDragIndicator(.visible)
         .background(PlatonField())
-        // Patch 571 (#24): the decimal pad has no Return,
-        // so typing gets the shared floating Done pill —
-        // it commits the typed reading and drops the
-        // keyboard; Confirm/Next below also commit first.
-        .overlay(alignment: .bottomTrailing) {
-            if isTypingValue {
-                PlatonDonePill { commitTypedValue() }
-                    .padding(PlatonLayout.margin)
-            }
-        }
+        // Patch 602: no Done pill (Apple way). The typed
+        // reading commits on focus loss and Return, and
+        // Confirm/Next commit first — verified in code.
         // Patch 483: re-seed once on first appearance
         // from the latest reading, so the tape opens
         // on last time's number even if SwiftUI kept

@@ -356,7 +356,7 @@ enum PlatonLayout {
     /// row card now floors at this height, multi-line content
     /// still grows past it. Pill controls floor at
     /// `hitTarget` (44) — buttons, inputs, unit/percent pills,
-    /// segment track, Done pill — one pill height.
+    /// segment track, floating action pill — one pill height.
     static let rowCardHeight: CGFloat = 63
     /// Patch 484 (user, Dec 23, 2026, mockup A): ONE hero-card
     /// height for the Nutrition and Hydration tabs, so flipping
@@ -476,7 +476,7 @@ enum PlatonMotion {
         reduceMotion ? nil : spring
     }
     // Patch 557 (Apple-feel #2): the old `keyboard` easeOut
-    // token is deleted. Floating action/Done pills track the
+    // token is deleted. Floating action pills track the
     // keyboard layout guide 1:1 (Patch 257 proved re-animating
     // each reported step only makes them lag and ghost), so
     // there is no keyboard curve to name — the system's own
@@ -3707,43 +3707,6 @@ struct PlatonBackToTodayButton: View {
             .background(PlatonGradient.primaryButton)
             .foregroundStyle(PlatonColor.buttonInk)
             .clipShape(Capsule())
-    }
-}
-
-/// Patch 206 (F169): the ONE keyboard Done pill — previously
-/// hand-copied at 15 keyboard surfaces. Body semibold,
-/// `PlatonColor.text` ink, padding 20h/10v, min-height 44 so
-/// it aligns with the 44pt action pill beside it (the copies
-/// rendered ~39pt, tops misaligned), `surfaceSolid` fill,
-/// Capsule, glass-line stroke, and a soft lift shadow so it
-/// floats like the action pill. The action+Done pattern is
-/// unchanged (search surfaces show Done only; other keyboard
-/// surfaces show action + Done); callers own placement and
-/// the keyboard-lift offset, which tracks the keyboard
-/// layout guide directly with no added animation (Patch 557).
-struct PlatonDonePill: View {
-    var title: String = "Done"
-    let action: () -> Void
-
-    init(title: String = "Done", action: @escaping () -> Void) {
-        self.title = title
-        self.action = action
-    }
-
-    var body: some View {
-        Button(action: action) {
-            Text(title)
-                .platonFont(PlatonType.body, weight: .semibold)
-                .foregroundStyle(PlatonColor.text)
-                .padding(.horizontal, PlatonLayout.pillPadH)
-                .padding(.vertical, PlatonLayout.space10)
-                .frame(minHeight: 44)
-                .background(PlatonColor.surfaceSolid)
-                .clipShape(Capsule())
-                .overlay(Capsule().stroke(PlatonColor.glassLine, lineWidth: 1))
-                .shadow(color: .black.opacity(0.18), radius: 12, x: 0, y: 4)
-        }
-        .buttonStyle(PlatonPressOpacityStyle())
     }
 }
 

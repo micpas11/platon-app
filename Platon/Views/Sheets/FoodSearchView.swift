@@ -363,51 +363,6 @@ struct FoodSearchView: View {
     /// boost + often-logged), same memo-box pattern.
     @State private var historyCache = FoodSearchHistoryCache()
 
-    // Patch 104.1: keyboard tracking for the floating Done
-    // pill — the search screen gets ONLY the Done button
-    // (user-confirmed Dec 6: no floating action buttons here).
-    // The search field is `PlatonSearchField`, whose TextField
-    // is internal with no focus binding, so the pill resigns
-    // via the global resign action instead of a new focus
-    // system, and Design.swift is untouched. The pill lives on
-    // this root page only (same root-only reasoning as the
-    // safeAreaInset footer below): pushed pages never see it,
-    // so it does NOT appear for Quick Log's fields either. The
-    // lift comes from `KeyboardOverlapReader`
-    // (AddFoodView.swift): UIKit's `UIKeyboardLayoutGuide`,
-    // maintained by Auto Layout. Patch 104's notification +
-    // PreferenceKey mechanism computed zero on-device and is
-    // gone.
-    /// How much of this page the on-screen keyboard covers, in
-    /// points, as reported by `KeyboardOverlapReader` (0 with
-    /// the keyboard down or a hardware keyboard attached).
-
-    /// Whether the on-screen keyboard is up at all, as reported
-    /// by `KeyboardOverlapReader` from the keyboard guide's own
-    /// frame. Patch 104.3: this — not the overlap — drives the
-    /// Done pill's visibility. The device diagnosis proved the
-    /// container shrinks to the keyboard's top edge as the
-    /// keyboard appears, so the steady-state overlap is zero
-    /// by construction; the guide's frame stays non-empty
-    /// while the keyboard is up.
-    @State private var isSearchKeyboardUp = false
-
-    /// The Done pill's lift: the reported overlap, with the
-    /// same 0.5pt threshold Patch 104 used, so a sub-point
-    /// residual never strands the pill with no keyboard under
-    /// it. In steady state the overlap is 0 (the container ends
-    /// at the keyboard's top edge), so the pill sits 12pt above
-    /// that edge.
-
-    /// Whether the "Log items (N)" footer is showing (same
-    /// condition as the safeAreaInset footer below): the Done
-    /// pill must clear it, so it lifts by the footer's height
-    /// (44pt button + 12pt bottom padding) plus the gap when
-    /// the footer is up, instead of overlapping the Log button.
-    private var isQueueFooterVisible: Bool {
-        (tab == .food || isPickMode) && !queuedItems.isEmpty
-    }
-
     /// The query with surrounding whitespace removed. A
     /// whitespace-only query is empty: it shows recents/hint text
     /// and never searches.
@@ -1740,35 +1695,9 @@ struct FoodSearchView: View {
                     // (Patch 99) so they pin to the top instead of
                     // floating mid-screen.
                 }
-                // Patch 595: reserve the floating Done
-                // pill's stack (44pt pill + 12pt gap)
-                // while the keyboard is up. This root had
-                // only scroll-content bottom padding in
-                // three lists (Patch 349/453), which cannot
-                // move a last row that rests under the
-                // pill when the list barely scrolls, and
-                // the Meals/Recipes lists had none (Dec 28
-                // video: Done + Log item (1) right on the
-                // keyboard, covering the last row).
-                // Patch 595's clear safe-area inset only
-                // became a scroll-content inset — viewport
-                // still under the pill, short list trapped.
-                // Patch 599: the same 56 as real bottom
-                // frame padding on the root VStack, applied
-                // BEFORE the Log footer inset below so the
-                // reserve stacks above the footer, matching
-                // the pill's lift over it; the lists' old
-                // keyboard padding stays removed so the
-                // reserve is not double-counted.
-                // Keyboard-down padding is 0 — layout
-                // identical. Pill and Log bar placement are
-                // unchanged. Animates on the keyboard-up
-                // flip only; Reduce Motion cuts it (read
-                // at access time, `PlatonMotion` precedent).
-                .padding(.bottom, isSearchKeyboardUp ? 56 : 0)
-                .animation(UIAccessibility.isReduceMotionEnabled
-                    ? nil
-                    : .easeInOut(duration: 0.25), value: isSearchKeyboardUp)
+                // Patch 602: no Done pill and no 56pt reserve
+                // over this footer — swipe the keyboard down
+                // or tap a row (Apple way).
                 // Patch 92 (C): the floating "Log items (N)" pill.
                 // A bottom safe-area inset (not an overlay): the
                 // lists shrink above it, nothing is covered, and
@@ -1791,45 +1720,6 @@ struct FoodSearchView: View {
                     }
                 }
                 .padding(PlatonLayout.margin)
-                // Patch 104.3: the keyboard's overlap with this
-                // page and whether the keyboard is up at all,
-                // reported by `KeyboardOverlapReader`
-                // (AddFoodView.swift) from UIKit's keyboard
-                // layout guide — no frame measurement, no
-                // coordinate-space assumption. Visibility is
-                // driven by keyboard-up: the container shrinks
-                // to the keyboard's top edge, so the overlap
-                // alone reads zero once the keyboard settles.
-                // Patch 104.1: no notification observer and no
-                // toolbar of any kind — the Patch 91.7 ban
-                // stands. Patch 557: the lift tracks the guide
-                // directly, no added curve.
-                // Patch 104.3: the floating Done pill,
-                // right-aligned above the keyboard. It exists
-                // only while the keyboard is up; with the
-                // keyboard down the screen is exactly as
-                // before. `.offset` (not padding) carries the
-                // lift, so only the pill's own rect is tappable.
-                // When the queue footer is showing, the pill
-                // clears it instead of covering the Log button.
-                // Patch 129 (F60) kept any lift animation off
-                // this container (it ghosted row swaps);
-                // Patch 557 removes the pill-chain animation
-                // too — the guide already moves with the
-                // keyboard, so the pill rides it 1:1.
-                .keyboardFloating(isKeyboardUp: $isSearchKeyboardUp) { lift in
-                    if isSearchKeyboardUp {
-                        searchDonePill
-                            .padding(.trailing, PlatonLayout.margin)
-                            // Patch 419: layer overlays bottom;
-                            // pill stays trailing as before.
-                            .frame(maxWidth: .infinity, alignment: .trailing)
-                            .offset(y: -(lift + 12 + (isQueueFooterVisible ? 56 : 0)))
-                            .transition(.identity) // Patch 364: no cross-fade ghost
-                            // Patch 557: no lift animation — the
-                            // pill tracks the guide 1:1.
-                    }
-                }
                 // Patch 570 (#14): sheet root = X/Cancel;
                 // pushed picker page = back chevron.
                 .platonSheetTopChrome(title: "Add to \(meal.label)", onBack: exitSearch, paintsField: false, exit: isPushed ? .back : .close("Cancel")) { EmptyView() } // Patch 560.2: explicit empty trailing, as every other guarded-back call site
@@ -1909,18 +1799,6 @@ struct FoodSearchView: View {
                     .padding(.top, PlatonLayout.gap)
                 }
             }
-        }
-    }
-
-    /// The floating Done pill: the shared `PlatonDonePill`
-    /// (Patch 206, F169). Tapping resigns whichever field
-    /// holds focus: the search field exposes no focus binding
-    /// (its TextField is internal to `PlatonSearchField`), so
-    /// the pill uses the global resign action. Keyboard gate
-    /// logic untouched.
-    private var searchDonePill: some View {
-        PlatonDonePill {
-            UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
         }
     }
 
@@ -3345,15 +3223,9 @@ private struct ItemLogSummaryView: View {
             .padding(.bottom, PlatonLayout.bottomClearance)
         }
         .platonSheetTopChrome(title: pickMode ? "Add foods" : (isDescribeEstimate ? "Review meal" : "Item log"), paintsField: false)
-        // Patch 453: portion fields use the numeric pad (no
-        // Return key) and this page had no Done pill at all —
-        // the keyboard could only be dismissed by logging or
-        // backing out. Same floating pill, clearing the
-        // Log-items footer. Patch 599: applied INSIDE the
-        // footer inset below (footerOutside) so its reserve
-        // padding shrinks this page's frame, not the
-        // footer's position; pill placement unchanged.
-        .platonSearchDonePill(footerClearance: 56, footerOutside: true)
+        // Patch 602: no Done pill over the Log-items
+        // footer — portion fields dismiss by swipe-down,
+        // tapping another field, or logging (Apple way).
         .safeAreaInset(edge: .bottom) {
             HStack(spacing: PlatonLayout.gap) {
                 // Pick mode has no meal choice: the foods go
@@ -3707,8 +3579,9 @@ private struct FoodFormProw: View {
     /// The shared `focus` binding every row carries cannot
     /// say WHICH field a label tap means (setting it focuses
     /// the first field bound to it), so the row focuses
-    /// itself and reports up; the form's Done pill clearing
-    /// the shared binding resigns whichever row is focused.
+    /// itself and reports up; clearing the shared binding
+    /// (swipe-down / Save, Patch 602 — no Done pill)
+    /// resigns whichever row is focused.
     @FocusState private var ownFocus: Bool
 
     var body: some View {
@@ -3792,9 +3665,9 @@ private struct QuickLogPage: View {
     @State private var proteinText = ""
     @State private var carbsText = ""
     @State private var fatText = ""
-    /// Focus for the Add Food keyboard pattern (UM-9): the
-    /// floating Done pill (Patch 150) resigns whichever field
-    /// is focused, through this state.
+    /// Focus for the Add Food keyboard pattern (UM-9):
+    /// clearing this state resigns whichever field is
+    /// focused (Patch 602: no floating Done pill).
     @FocusState private var fieldFocused: Bool
     /// Patch 220.2 (user, Dec 13, 2026): the Name field has
     /// its own focus state — the floating Log button must not
@@ -3811,8 +3684,8 @@ private struct QuickLogPage: View {
     /// overlap reads zero).
     @State private var isQuickLogKeyboardUp = false
 
-    /// The Done pill's lift: the reported overlap, with the
-    /// same 0.5pt threshold Patch 104.3 uses.
+    /// The floating Log pill's lift: the reported overlap,
+    /// with the same 0.5pt threshold Patch 104.3 uses.
 
     /// Validation message, or nil when the form is valid: the name
     /// defaults to "Quick log" when blank (Patch 120, N-10 — the
@@ -3841,8 +3714,8 @@ private struct QuickLogPage: View {
         // ScrollView (UM-9): Quick Log previously could not
         // scroll, so the keyboard could cover the Log button
         // and lower fields. Interactive dismissal copied from
-        // Add Food, plus the floating Done pill (Patch 150,
-        // F103) below. No field background: pushed inside the
+        // Add Food, plus the floating Log pill below
+        // (Patch 602: no Done pill, Apple way). No field background: pushed inside the
         // sheet flow. No Cancel toolbar item (UM-22): pushed
         // page, the chrome bar's back circle is the exit.
         ScrollView {
@@ -3904,15 +3777,13 @@ private struct QuickLogPage: View {
         // by keyboard-up (see `isQuickLogKeyboardUp`): the
         // container shrinks to the keyboard's top edge, so the
         // overlap alone reads zero once the keyboard settles.
-        // Patch 150 (F103): the floating Done pill ONLY — no
-        // floating copy of the Log button. Quick Log is a save
-        // surface, and the standing pill rule gives a save
-        // surface the Done pill; the in-flow "Log it" button
-        // stays live while the keyboard is up (it is not
-        // hidden like Custom Food's in-flow buttons, which
-        // have floating copies). The pill sits right-aligned
-        // above the keyboard, like the search screen's Done
-        // pill; `.offset` (not padding) carries the lift, so
+        // Patch 220: the floating Log button above the
+        // keyboard (Patch 150's Done-only pill and the old
+        // pill rule are gone — Patch 602, Apple way). The
+        // in-flow "Log it" button stays live while the
+        // keyboard is up (it is not hidden like Custom
+        // Food's in-flow buttons, which have floating
+        // copies). `.offset` (not padding) carries the lift, so
         // only the pill's own rect is tappable. Patch 557:
         // the lift tracks the guide 1:1, no added animation.
         // No toolbar of any kind — the Patch 91.7 ban stands.
@@ -3931,8 +3802,8 @@ private struct QuickLogPage: View {
         }
         // No keyboard Done toolbar (Patch 91.7, user-directed):
         // the keyboard dismisses by scroll-drag, tapping another
-        // field, the back circle, the Log button, or the
-        // floating Done pill (Patch 150).
+        // field, the back circle, or the Log button
+        // (Patch 602: no Done pill).
     }
 
 
@@ -4097,8 +3968,9 @@ struct CustomFoodPage: View {
     /// Focus for the Add Food keyboard pattern (UM-9).
     /// Patch 583: this shared Bool is a REPORT, never a
     /// field binding. Every `FoodFormProw` owns its focus
-    /// and sets this true; the Done pill clearing it
-    /// resigns whichever row is focused (Patch 567).
+    /// and sets this true; clearing it (swipe-down /
+    /// Save, Patch 602 — no Done pill) resigns whichever
+    /// row is focused (Patch 567).
     @FocusState private var fieldFocused: Bool
     /// Patch 583 (user video, Dec 27, 2026): the Serving
     /// amount's OWN focus, like every prow row. It was
@@ -4121,7 +3993,7 @@ struct CustomFoodPage: View {
     /// overlap reads zero).
     @State private var isCustomFoodKeyboardUp = false
 
-    /// The floating pills' lift: the reported overlap, with
+    /// The floating action pill's lift: the reported overlap, with
     /// the same 0.5pt threshold Patch 104.3 uses.
 
     /// The unit picker uses the same unit set Add Food offers
@@ -4262,9 +4134,9 @@ struct CustomFoodPage: View {
                 .background(PlatonColor.surface)
                 .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS, style: .continuous))
                 // Patch 583: same report/resign wiring as
-                // `FoodFormProw` — taking focus reports up,
-                // the Done pill clearing the shared Bool
-                // resigns this field too. Losing focus to
+                // `FoodFormProw` — taking focus reports up;
+                // clearing the shared Bool (Patch 602: no
+                // Done pill) resigns this field too. Losing focus to
                 // another box reports nothing, so the new
                 // field keeps it.
                 .onChange(of: servingFocused) { _, focused in
@@ -4373,11 +4245,12 @@ struct CustomFoodPage: View {
         // container shrinks to the keyboard's top edge, so the
         // overlap alone reads zero once the keyboard settles.
         // Patch 105: the floating copy of the primary save
-        // action plus the Done pill, offset to sit directly
-        // above the keyboard — the reported overlap plus a 12pt
-        // gap — with the page margin on the sides. Both exist
-        // only while the keyboard is up; with the keyboard down
-        // the in-flow buttons are the only ones. `.offset` (not
+        // action, offset to sit directly above the keyboard
+        // — the reported overlap plus a 12pt gap — with the
+        // page margin on the sides. Patch 602: no Done pill
+        // beside it (Apple way). It exists only while the
+        // keyboard is up; with the keyboard down the in-flow
+        // buttons are the only ones. `.offset` (not
         // padding) carries the lift, so only the buttons' own
         // rects are tappable. No toolbar of any kind — the
         // Patch 91.7 ban stands.
@@ -4385,7 +4258,6 @@ struct CustomFoodPage: View {
             if isCustomFoodKeyboardUp {
                 HStack(alignment: .bottom, spacing: PlatonLayout.space10) {
                     floatingCustomFoodButton
-                    customFoodDonePill
                 }
                 .padding(.horizontal, PlatonLayout.margin)
                 .offset(y: -(lift + 12))
@@ -4467,14 +4339,6 @@ struct CustomFoodPage: View {
                     .disabled(customFoodErrorMessage != nil || isDuplicateCustomFood || duplicateBarcodeFood != nil)
             }
         }
-    }
-
-    /// The floating Done pill (Patch 105): the shared
-    /// `PlatonDonePill` (Patch 206, F169). Every field shares the
-    /// view's existing `fieldFocused` state, so the pill
-    /// resigns through it; it never saves.
-    private var customFoodDonePill: some View {
-        PlatonDonePill { fieldFocused = false }
     }
 
     /// Patch 233: delete the edited record (own custom food

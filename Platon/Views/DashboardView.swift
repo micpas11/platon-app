@@ -2487,17 +2487,10 @@ private struct DailyWeighInSheet: View {
         } message: {
             Text("The period start logged for \(dayLabel) will be removed.")
         }
-        // Patch 295: floating Done pill while typing (the
-        // keyboard Done toolbar is removed app-wide, Patch
-        // 91.7 — this sheet still carried one). The pill
-        // commits the typed weight; Save/steppers/focus loss
-        // commit too, as before.
-        .overlay(alignment: .bottomTrailing) {
-            if isEditingWeight {
-                PlatonDonePill { commitTypedWeight() }
-                    .padding(PlatonLayout.margin)
-            }
-        }
+        // Patch 602: no Done pill while typing (Apple
+        // way). The typed weight commits on focus loss,
+        // Save, and steppers — verified in code, as
+        // before; swipe the keyboard down to commit.
     }
 
     private var header: some View {
@@ -2568,9 +2561,9 @@ private struct DailyWeighInSheet: View {
                     .onChange(of: weightFieldFocused) { _, focused in
                         if !focused { commitTypedWeight() }
                     }
-                    // Patch 295: no keyboard Done toolbar
-                    // (removed app-wide, Patch 91.7) — the
-                    // floating Done pill in `body` replaces it.
+                    // Patch 295/602: no keyboard Done toolbar
+                    // and no Done pill (Apple way) — focus
+                    // loss above commits the typed weight.
                     .accessibilityLabel("Weight, type a value in \(unitLabel)")
             } else {
                 Button(action: { withAnimation(PlatonMotion.spring) { beginEditingWeight() } }) {
