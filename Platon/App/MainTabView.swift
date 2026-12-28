@@ -661,7 +661,9 @@ struct MainTabView: View {
         var changed = false
         for profile in profiles {
             guard let start = profile.mesocycleStartDate else { continue }
-            let aligned = mesocycleAlignedStartDate(start, weekStart: profile.weekStart)
+            // Patch 574.2: explicit type so this call never
+            // joins a type-check timeout cascade.
+            let aligned: Date = mesocycleAlignedStartDate(start, weekStart: profile.weekStart)
             if aligned != Calendar.current.startOfDay(for: start) {
                 profile.mesocycleStartDate = aligned
                 changed = true

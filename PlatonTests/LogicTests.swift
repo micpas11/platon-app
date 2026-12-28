@@ -1973,6 +1973,39 @@ final class RepRangeTests: XCTestCase {
                 hardWeeks: 5)),
             "2027-01-10")
     }
+
+    /// Patch 574 (Michael, Dec 27, 2026): cycle anchored
+    /// Sunday Dec 20 under a Monday week start read
+    /// "Week 2 of 5" on Sunday Dec 27, his rest day, with
+    /// Mon–Sat complete and Week 2 not begun. The anchor
+    /// aligns forward to Monday Dec 21, so Dec 27 is still
+    /// Week 1 and Week 2 starts Monday Dec 28. An aligned
+    /// date is itself; a Sunday week start aligns to the
+    /// next Sunday.
+    func testMesocycleAnchorAlignsToWeekStart() throws {
+        let dec20 = try makeTestDate(year: 2026, month: 12, day: 20)
+        let dec21 = try makeTestDate(year: 2026, month: 12, day: 21)
+        let dec27 = try makeTestDate(year: 2026, month: 12, day: 27)
+        let dec28 = try makeTestDate(year: 2026, month: 12, day: 28)
+        let aligned = mesocycleAlignedStartDate(dec20, weekStart: .monday)
+        XCTAssertEqual(mesocycleCheckInDayKey(for: aligned), "2026-12-21")
+        XCTAssertEqual(
+            mesocycleCheckInDayKey(for: mesocycleAlignedStartDate(dec21, weekStart: .monday)),
+            "2026-12-21")
+        XCTAssertEqual(
+            mesocycleCheckInDayKey(for: mesocycleAlignedStartDate(dec21, weekStart: .sunday)),
+            "2026-12-27")
+        XCTAssertEqual(phase(startDate: aligned, today: dec27, hardWeeks: 5), .build(week: 1))
+        XCTAssertEqual(phase(startDate: aligned, today: dec28, hardWeeks: 5), .build(week: 2))
+        // Hard training now ends Sunday Jan 24, deload
+        // Jan 25–31, next cycle Monday Feb 1.
+        XCTAssertEqual(
+            mesocycleHardTrainingEndDate(startDate: aligned, hardWeeks: 5, today: dec27)
+                .map(mesocycleCheckInDayKey(for:)), "2027-01-24")
+        XCTAssertEqual(
+            mesocycleDeloadEndDate(startDate: aligned, hardWeeks: 5, today: dec27)
+                .map(mesocycleCheckInDayKey(for:)), "2027-01-31")
+    }
 }
 
 // MARK: - Program generation

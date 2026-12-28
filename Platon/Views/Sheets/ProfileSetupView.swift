@@ -654,6 +654,12 @@ struct ProfileSetupView: View {
                             selectedIndex: profile.weekStart == .monday ? 1 : 0,
                             onSelect: { index in
                                 profile.weekStart = index == 1 ? .monday : .sunday
+                                // Patch 574: keep the mesocycle
+                                // anchor on the week-start day.
+                                if let start = profile.mesocycleStartDate {
+                                    profile.mesocycleStartDate = mesocycleAlignedStartDate(
+                                        start, weekStart: profile.weekStart)
+                                }
                                 modelContext.platonSaveChecked()
                             }
                         )

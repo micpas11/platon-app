@@ -3549,6 +3549,13 @@ enum CSVImportService {
                     profile.cycleTrackingEnabled = false
                     profile.cycleDiscreetMode = false
                 }
+                // Patch 574: an imported anchor aligns to
+                // the (possibly imported) week-start day,
+                // like every other write of the start date.
+                if let start = profile.mesocycleStartDate {
+                    profile.mesocycleStartDate = mesocycleAlignedStartDate(
+                        start, weekStart: profile.weekStart)
+                }
             }
             if let existingProfile = existing.first {
                 outcome.toUpdate.append((existing: existingProfile, apply: apply))

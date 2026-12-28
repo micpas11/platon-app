@@ -41,6 +41,28 @@ private func mesocycleDaysBetween(_ from: Date, _ to: Date) -> Int {
     return mesocycleCalendar.dateComponents([.day], from: start, to: end).day ?? 0
 }
 
+/// Patch 574: a mesocycle week is a training week, so its
+/// boundaries land on the profile's week-start day — the
+/// same day the Schedule week begins. Michael, Dec 27,
+/// 2026: cycle anchored Sunday Dec 20 with a Monday week
+/// start, so Sunday rest day already read "Week 2 of 5 ·
+/// reps 77%" while Mon Dec 21–Sat Dec 26 were complete
+/// and Week 2 had not begun. The aligned anchor is the
+/// first week-start day on or after `date` (Sunday Dec 20
+/// → Monday Dec 21; an already-aligned date is itself),
+/// so Week 1 runs Mon Dec 21–Sun Dec 27 and Week 2 starts
+/// Mon Dec 28. Forward, never back: snapping back would
+/// put Dec 27 in Week 3. Every cycle boundary after the
+/// anchor is a whole number of weeks later, so aligning
+/// the anchor aligns the whole repeating cycle.
+public func mesocycleAlignedStartDate(_ date: Date, weekStart: WeekStart) -> Date {
+    let start = mesocycleCalendar.startOfDay(for: date)
+    let targetWeekday = weekStart == .sunday ? 1 : 2
+    let weekday = mesocycleCalendar.component(.weekday, from: start)
+    let daysForward = (targetWeekday - weekday + 7) % 7
+    return mesocycleCalendar.date(byAdding: .day, value: daysForward, to: start) ?? start
+}
+
 /// Where `today` sits in the repeating mesocycle (Patch 357):
 /// the 1-based cycle number, the 0-based week inside that
 /// cycle, and how many fatigue-extension deload weeks the
