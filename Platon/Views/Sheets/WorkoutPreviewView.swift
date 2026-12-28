@@ -1156,8 +1156,10 @@ struct WorkoutPreviewView: View {
         // Patch 570 (#16): long-press the row for the same
         // menu its kebab opens — second entrance, same
         // items, no new actions. Hold-and-move still
-        // reorders: the hold lifts at 0.45s (Patch 575)
-        // and moving cancels the menu before it presents;
+        // reorders: the hold lifts on the system
+        // long-press timing (Patch 576.1: Apple's own
+        // 0.5s within 10pt, same as this menu) and
+        // moving cancels the menu before it presents;
         // holding still lets the menu present and the
         // lift settles back uncommitted. Rows with no
         // menu target (decorative kebab) get no menu.

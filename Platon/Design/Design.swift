@@ -9211,16 +9211,19 @@ where Item.ID: Hashable {
         // slowly on a food/drink row lifted it (haptic,
         // scroll freeze) instead of scrolling (Michael,
         // Dec 27: "when I try to scroll it gives me
-        // haptic feedback as if I was holding"). The lift
-        // now needs a stationary hold of 0.45s within 8pt
-        // — deliberate, yet still ahead of the context
-        // menu on Preview/Edit rows — so a
-        // finger that lands and moves, even slowly, is a
-        // scroll, and only a held press is a reorder.
+        // haptic feedback as if I was holding").
+        // Patch 576.1 (Michael, Dec 27: "if apple does
+        // it, then do it exactly how they do it"): no
+        // custom numbers at all — the system long-press
+        // recognizer at its own defaults, 0.5s within
+        // 10pt, the same timing Apple's context menus
+        // and drag lifts use. A finger that lands and
+        // moves, even slowly, is a scroll; only a held
+        // press is a reorder.
         // The drag reads `.global` so edge auto-scroll
         // knows where the finger sits in the window; its
         // translation is the same travel either way.
-        LongPressGesture(minimumDuration: 0.45, maximumDistance: 8)
+        LongPressGesture()
             .sequenced(before: DragGesture(
                 minimumDistance: 0, coordinateSpace: .global))
             .updating($holdGestureActive) { _, state, _ in
@@ -9287,7 +9290,10 @@ where Item.ID: Hashable {
                     // Patch 576: travel means reorder —
                     // the select stage is off for this
                     // touch, however long it then holds.
-                    if hypot(drag.translation.width, rebased) > 12 {
+                    // Patch 576.1: the travel that decides
+                    // is Apple's own 10pt allowable
+                    // movement, same as the recognizer.
+                    if hypot(drag.translation.width, rebased) > 10 {
                         selectHoldTask?.cancel()
                         selectHoldTask = nil
                     }
@@ -9322,20 +9328,27 @@ where Item.ID: Hashable {
     }
 
     /// Patch 576: second stage of the hold. The row
-    /// lifted at 0.45s ready to drag; holding still
-    /// about half a second more (no travel past 12pt,
-    /// enforced in the drag handler) settles it back
-    /// and opens multi-select with this row checked.
-    /// One gesture, two jobs, told apart by movement
-    /// — drag is reorder, stillness is select.
+    /// lifted ready to drag; holding still settles it
+    /// back and opens multi-select with this row
+    /// checked. One gesture, two jobs, told apart by
+    /// movement — drag is reorder, stillness is
+    /// select. Patch 576.1: Apple's timing exactly —
+    /// the lift is the system long press (0.5s within
+    /// 10pt, see holdDragGesture) and the second stage
+    /// is one more system long-press interval, 0.5s
+    /// more with no travel past Apple's 10pt
+    /// (enforced in the drag handler), so select
+    /// opens at 1.0s total, the same two-beat hold
+    /// Apple uses where one press carries two jobs
+    /// (hold an app icon: menu, keep holding: edit).
     private func armSelectHold(item: Item, session: Int) {
         guard onLongHoldSelect != nil else { return }
         selectHoldTask?.cancel()
         selectHoldTask = Task { @MainActor in
-            try? await Task.sleep(for: .milliseconds(550))
+            try? await Task.sleep(for: .milliseconds(500))
             guard !Task.isCancelled, dragSession == session,
                   draggingID == item.id, !isSettling,
-                  abs(translationY) < 12,
+                  abs(translationY) <= 10,
                   let onLongHoldSelect else { return }
             // Clear first: scroll freeze releases and
             // the row un-lifts before select renders
