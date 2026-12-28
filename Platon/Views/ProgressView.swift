@@ -35,6 +35,7 @@ private enum ProgressPage: Hashable {
     case goal
     case progressEntries
     case bodyMeasurements
+    case measurementHistory
     case progressEntryForm(PersistentIdentifier?)
     case microSettings
     case checkIns
@@ -675,9 +676,22 @@ struct ProgressView: View {
                     // AnyView boundary keeps the destination
                     // switch shallow (Patch 100.8).
                     AnyView(BodyMeasurementsSection(
-                        photoSets: photoSets, profile: profile))
+                        photoSets: photoSets, profile: profile,
+                        onOpenHistory: { path.append(.measurementHistory) }))
                         .platonPushedPage()
                         .platonSheetTopChrome(title: "Body measurements")
+                case .measurementHistory:
+                    // Patch 596 (user pick B, Dec 28, 2026):
+                    // History pill on Body measurements opens
+                    // the dated measurement entries that
+                    // already exist — newest first, change
+                    // vs the entry before, tap Edit for the
+                    // existing progress-entry form.
+                    AnyView(MeasurementHistoryView(
+                        photoSets: photoSets, profile: profile,
+                        onOpenForm: { id in path.append(.progressEntryForm(id)) }))
+                        .platonPushedPage()
+                        .platonSheetTopChrome(title: "Measurement history")
                 case .progressEntryForm(let id):
                     // Look the set up by persistent id: nil means a
                     // fresh entry; a missing set (deleted since the
@@ -5692,6 +5706,9 @@ private final class ProgressPreviewView: UIView {
 private struct BodyMeasurementsSection: View {
     var photoSets: [ProgressPhotoSet]
     var profile: Profile?
+    /// Patch 596: History pill (top-right, mockup B)
+    /// pushes the dated entries list.
+    var onOpenHistory: () -> Void = {}
 
     @Environment(\.modelContext) private var modelContext
     @State private var editingSite: String?
@@ -5739,9 +5756,123 @@ private struct BodyMeasurementsSection: View {
         return String(format: "%.2f", shown)
     }
 
+    /// Patch 596 (user pick B, Dec 28, 2026): inline
+    /// change vs the previous entry, right of the value.
+    /// Entries are the dated sets carrying at least one
+    /// body-measurement site, newest first (photoSets
+    /// arrive that way). A site missing from the latest
+    /// or the previous entry gets no chip — never a
+    /// quiet comparison against an older date than the
+    /// caption names. Neutral colour always: waist down
+    /// and bicep down mean opposite things, so the sign
+    /// carries the meaning, never red/green.
+    private var measurementEntries: [ProgressPhotoSet] {
+        photoSets.filter { set in
+            set.tapeMeasurements.contains {
+                Self.allSites.contains($0.site) && ($0.first + $0.second) / 2 > 0
+            }
+        }
+    }
+
+    private func readingInches(in set: ProgressPhotoSet, site: String) -> Double? {
+        guard let tape = set.tapeMeasurements.first(where: { $0.site == site }) else { return nil }
+        let average = (tape.first + tape.second) / 2
+        let inches = tape.unit == "cm" ? cmToInches(average) : average
+        return inches > 0 ? inches : nil
+    }
+
+    /// Signed two-decimal change in display units:
+    /// "+0.01", "-0.01", plain "0.00" for no change
+    /// (a change that rounds to zero shows no sign).
+    static func deltaText(_ delta: Double) -> String {
+        if abs(delta) < 0.005 { return "0.00" }
+        return String(format: "%+.2f", delta)
+    }
+
+    private func deltaText(for site: String) -> String? {
+        let entries = measurementEntries
+        guard entries.count >= 2,
+              let current = readingInches(in: entries[0], site: site),
+              let previous = readingInches(in: entries[1], site: site)
+        else { return nil }
+        let deltaInches = current - previous
+        let shown = useMetricLength ? inchesToCm(deltaInches) : deltaInches
+        return Self.deltaText(shown)
+    }
+
+    /// Waist-Hip change, only when both entries carry
+    /// both Waist and Hip (same no-chip rule).
+    private var waistHipDeltaText: String? {
+        let entries = measurementEntries
+        guard entries.count >= 2,
+              let waist = readingInches(in: entries[0], site: "Waist"),
+              let hip = readingInches(in: entries[0], site: "Hip"), hip > 0,
+              let prevWaist = readingInches(in: entries[1], site: "Waist"),
+              let prevHip = readingInches(in: entries[1], site: "Hip"), prevHip > 0
+        else { return nil }
+        return Self.deltaText(waist / hip - prevWaist / prevHip)
+    }
+
+    /// Caption naming the comparison date — never
+    /// assumed to be "last week". First entry says so;
+    /// no entry, no caption.
+    private var comparisonCaption: String? {
+        let entries = measurementEntries
+        guard let latestEntry = entries.first else { return nil }
+        let latestDate = latestEntry.date.formatted(date: .abbreviated, time: .omitted)
+        guard entries.count >= 2 else {
+            return "First entry · \(latestDate) — changes appear after your next entry"
+        }
+        let previousDate = entries[1].date.formatted(date: .abbreviated, time: .omitted)
+        return "\(latestDate) · changes vs \(previousDate)"
+    }
+
+    /// The neutral inline chip (mockup B).
+    private func deltaChip(_ text: String) -> some View {
+        Text(text)
+            .platonFont(PlatonType.caption, weight: .semibold)
+            .foregroundStyle(PlatonColor.muted)
+            .monospacedDigit()
+            .lineLimit(1)
+            .fixedSize(horizontal: true, vertical: false)
+            .padding(.horizontal, PlatonLayout.space6)
+            .padding(.vertical, PlatonLayout.space2)
+            .background(PlatonColor.surface)
+            .clipShape(Capsule())
+            .overlay(Capsule().stroke(PlatonColor.glassLine, lineWidth: 1))
+    }
+
     var body: some View {
         PlatonCard {
             VStack(spacing: PlatonLayout.gap) {
+                // Patch 596: caption left (comparison date
+                // named), History pill top-right — visible
+                // the second the page opens, no scrolling.
+                HStack(alignment: .center, spacing: PlatonLayout.space10) {
+                    if let comparisonCaption {
+                        Text(comparisonCaption)
+                            .platonFont(PlatonType.sub, weight: .medium)
+                            .foregroundStyle(PlatonColor.muted)
+                            .lineLimit(2)
+                    }
+                    Spacer(minLength: 0)
+                    Button { onOpenHistory() } label: {
+                        HStack(spacing: PlatonLayout.space4) {
+                            Image(systemName: "clock.arrow.circlepath")
+                            Text("History")
+                        }
+                        .platonFont(PlatonType.sub, weight: .semibold)
+                        .foregroundStyle(PlatonColor.text)
+                        .padding(.horizontal, PlatonLayout.space10)
+                        .frame(minHeight: 44)
+                        .background(PlatonColor.surfaceSecondary)
+                        .clipShape(Capsule())
+                        .overlay(Capsule().stroke(PlatonColor.glassLine, lineWidth: 1))
+                        .contentShape(Capsule())
+                    }
+                    .buttonStyle(PlatonPressOpacityStyle())
+                    .accessibilityLabel("Measurement history")
+                }
                 measurementsLayout
                 waistHipCard
             }
@@ -5821,6 +5952,13 @@ private struct BodyMeasurementsSection: View {
                     Text(unitLabel)
                         .platonFont(PlatonType.sub, weight: .medium)
                         .foregroundStyle(PlatonColor.muted)
+                        .lineLimit(1)
+                        .fixedSize(horizontal: true, vertical: false)
+                    // Patch 596 (mockup B): change inline,
+                    // right of the value.
+                    if let delta = deltaText(for: site) {
+                        deltaChip(delta)
+                    }
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -5835,7 +5973,7 @@ private struct BodyMeasurementsSection: View {
             )
         }
         .buttonStyle(PlatonPressOpacityStyle())
-        .accessibilityLabel("\(site), \(displayText(site)) \(unitLabel). Tap to change.")
+        .accessibilityLabel("\(site), \(displayText(site)) \(unitLabel)\(deltaText(for: site).map { ", change \($0) vs previous entry" } ?? ""). Tap to change.")
     }
 
     /// Waist ÷ hip from the latest readings, with the
@@ -5855,11 +5993,18 @@ private struct BodyMeasurementsSection: View {
             if let waist, let hip, hip > 0 {
                 let ratio = waist / hip
                 let threshold = profile?.sex == .female ? 0.85 : 0.90
-                Text(String(format: "%.2f", ratio))
-                    .platonFont(PlatonType.hero, weight: .bold)
-                    .foregroundStyle(PlatonColor.accent)
-                    .monospacedDigit()
-                    .platonRollingNumber(value: ratio)
+                HStack(alignment: .firstTextBaseline, spacing: PlatonLayout.space6) {
+                    Text(String(format: "%.2f", ratio))
+                        .platonFont(PlatonType.hero, weight: .bold)
+                        .foregroundStyle(PlatonColor.accent)
+                        .monospacedDigit()
+                        .platonRollingNumber(value: ratio)
+                    // Patch 596 (mockup B): ratio change
+                    // inline too, same neutral chip.
+                    if let waistHipDeltaText {
+                        deltaChip(waistHipDeltaText)
+                    }
+                }
                 ratioBar(ratio: ratio, threshold: threshold)
                 Text(ratio < threshold
                      ? "Under \(String(format: "%.2f", threshold)) is the lower-risk range"
@@ -5950,6 +6095,156 @@ private struct BodyMeasurementsSection: View {
             modelContext.delete(set)
         }
         return modelContext.platonSaveChecked()
+    }
+}
+
+
+/// Patch 596 (user pick B, Dec 28, 2026): measurement
+/// history — the dated entries that already exist,
+/// newest first, each site's value with its inline
+/// change vs the entry before it (mockup panel C).
+/// Latest is marked; Edit opens the existing
+/// progress-entry form for that entry, so editing an
+/// old entry recomputes every chip and deleting the
+/// latest falls back to the one before it. Display
+/// only: no entry is created, moved, or rewritten.
+/// A separate struct, never inline in the destination
+/// switch: view-type depth (Patch 100.8).
+private struct MeasurementHistoryView: View {
+    var photoSets: [ProgressPhotoSet]
+    var profile: Profile?
+    var onOpenForm: (PersistentIdentifier?) -> Void
+
+    private var useMetricLength: Bool { profile?.unitsLength == .centimeters }
+    private var unitLabel: String { useMetricLength ? "cm" : "inch" }
+
+    /// Dated sets carrying at least one body-measurement
+    /// site, newest first (photoSets arrive that way).
+    private var entries: [ProgressPhotoSet] {
+        photoSets.filter { set in
+            set.tapeMeasurements.contains {
+                BodyMeasurementsSection.allSites.contains($0.site)
+                    && ($0.first + $0.second) / 2 > 0
+            }
+        }
+    }
+
+    private func readingInches(in set: ProgressPhotoSet, site: String) -> Double? {
+        guard let tape = set.tapeMeasurements.first(where: { $0.site == site }) else { return nil }
+        let average = (tape.first + tape.second) / 2
+        let inches = tape.unit == "cm" ? cmToInches(average) : average
+        return inches > 0 ? inches : nil
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: PlatonLayout.gap) {
+            if entries.isEmpty {
+                PlatonEmptyState(
+                    icon: "ruler",
+                    title: "No measurements yet",
+                    message: "Your dated measurement entries will show up here once you add one."
+                )
+                .padding(.top, PlatonLayout.space8)
+            } else {
+                ForEach(Array(entries.enumerated()), id: \.element.persistentModelID) { index, set in
+                    entryCard(set, previous: index + 1 < entries.count ? entries[index + 1] : nil,
+                              isLatest: index == 0)
+                }
+            }
+        }
+    }
+
+    private func entryCard(_ set: ProgressPhotoSet, previous: ProgressPhotoSet?,
+                           isLatest: Bool) -> some View {
+        PlatonCard(density: .flat, flatFill: PlatonColor.surface,
+                   verticalPadding: 16, horizontalPadding: 16) {
+            VStack(alignment: .leading, spacing: PlatonLayout.space2) {
+                HStack(spacing: PlatonLayout.space10) {
+                    Text(set.date.formatted(date: .abbreviated, time: .omitted))
+                        .platonFont(PlatonType.body, weight: .bold)
+                        .foregroundStyle(PlatonColor.text)
+                        .lineLimit(1)
+                    if isLatest {
+                        Text("Latest")
+                            .platonFont(PlatonType.caption, weight: .semibold)
+                            .foregroundStyle(PlatonColor.muted)
+                            .padding(.horizontal, PlatonLayout.space6)
+                            .padding(.vertical, PlatonLayout.space2)
+                            .background(PlatonColor.surfaceSecondary)
+                            .clipShape(Capsule())
+                            .overlay(Capsule().stroke(PlatonColor.glassLine, lineWidth: 1))
+                    }
+                    Spacer(minLength: 0)
+                    Button { onOpenForm(set.persistentModelID) } label: {
+                        HStack(spacing: PlatonLayout.space3) {
+                            Text("Edit")
+                            Image(systemName: "chevron.right")
+                        }
+                        .platonFont(PlatonType.sub, weight: .semibold)
+                        .foregroundStyle(PlatonColor.muted)
+                        .frame(minWidth: 44, minHeight: 44)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(PlatonPressOpacityStyle())
+                    .accessibilityLabel("Edit entry from \(set.date.formatted(date: .abbreviated, time: .omitted))")
+                }
+                if let previous {
+                    Text("Changes vs \(previous.date.formatted(date: .abbreviated, time: .omitted))")
+                        .platonFont(PlatonType.sub, weight: .medium)
+                        .foregroundStyle(PlatonColor.muted)
+                }
+                ForEach(BodyMeasurementsSection.allSites, id: \.self) { site in
+                    if let inches = readingInches(in: set, site: site) {
+                        siteRow(site: site, inches: inches,
+                                previousInches: previous.flatMap {
+                                    readingInches(in: $0, site: site)
+                                })
+                    }
+                }
+            }
+        }
+    }
+
+    private func siteRow(site: String, inches: Double,
+                         previousInches: Double?) -> some View {
+        let shown = useMetricLength ? inchesToCm(inches) : inches
+        return HStack(spacing: PlatonLayout.space10) {
+            Text(site)
+                .platonFont(PlatonType.body, weight: .semibold)
+                .foregroundStyle(PlatonColor.accent)
+                .lineLimit(1)
+            Spacer(minLength: 0)
+            HStack(alignment: .firstTextBaseline, spacing: PlatonLayout.space6) {
+                Text(String(format: "%.2f", shown))
+                    .platonFont(PlatonType.body, weight: .semibold)
+                    .foregroundStyle(PlatonColor.text)
+                    .monospacedDigit()
+                    .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
+                Text(unitLabel)
+                    .platonFont(PlatonType.sub, weight: .medium)
+                    .foregroundStyle(PlatonColor.muted)
+                    .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
+                if let previousInches {
+                    let deltaInches = inches - previousInches
+                    let deltaShown = useMetricLength
+                        ? inchesToCm(deltaInches) : deltaInches
+                    Text(BodyMeasurementsSection.deltaText(deltaShown))
+                        .platonFont(PlatonType.caption, weight: .semibold)
+                        .foregroundStyle(PlatonColor.muted)
+                        .monospacedDigit()
+                        .lineLimit(1)
+                        .fixedSize(horizontal: true, vertical: false)
+                        .padding(.horizontal, PlatonLayout.space6)
+                        .padding(.vertical, PlatonLayout.space2)
+                        .background(PlatonColor.surfaceSecondary)
+                        .clipShape(Capsule())
+                        .overlay(Capsule().stroke(PlatonColor.glassLine, lineWidth: 1))
+                }
+            }
+        }
+        .padding(.top, PlatonLayout.space10)
     }
 }
 
