@@ -48,14 +48,21 @@ struct MainTabView: View {
         tabPushed.indices.contains(selection) && tabPushed[selection]
     }
 
-    /// Patch 570 (#10) clearance math, stated once. The
-    /// floating bar's top edge sits 74.5pt above the
-    /// safe-area bottom (65pt bar + its bottom `gap`).
-    /// At a tab ROOT nothing is reserved: content floats
+    /// Patch 570 (#10) clearance math, stated once.
+    /// Patch 615: the floating bar's top edge sits
+    /// 108.5pt above the SCREEN bottom (34 home-
+    /// indicator inset in the overlay + `gap` + 65pt
+    /// bar) — the 570 math measured from the safe-area
+    /// bottom and missed the 34, so its 84pt reserve
+    /// was 34 short from birth (Patch 613.1 proved it
+    /// on the Preview / Edit-day footers). At a tab
+    /// ROOT nothing is reserved: content floats
     /// under the glass bar and roots carry `bottomClearance`
     /// in their scroll content (Patches 435/439, settled).
-    /// On a PUSHED page the reserve is 84pt (74.5 + one
-    /// `gap`), so a fixed footer that reads it ends one
+    /// On a PUSHED page the reserve is 118pt
+    /// (`bottomClearance` 106 + `margin` 12, the same
+    /// total roots carry; 108.5 + one `gap`), so a
+    /// fixed footer that reads it ends one
     /// `gap` above the bar. Scroll-only pushed pages do
     /// not read it yet (deferred to a separate gate,
     /// Patch 600); they keep their own bottom clearance.
@@ -91,7 +98,7 @@ struct MainTabView: View {
     /// back lands already clear. While the keyboard
     /// is up the reserve stands down immediately: the
     /// bar pins under the keyboard (Patch 557), so
-    /// the footer rides the keyboard top with no 84pt
+    /// the footer rides the keyboard top with no 118pt
     /// blank strip stacked above the keys — the
     /// change animates on `keyboardVisible` only (see
     /// `tabPages`), never on a push/pop. Pop timing
@@ -99,7 +106,11 @@ struct MainTabView: View {
     private func pushedBottomReserve(for tag: Int) -> CGFloat {
         guard !keyboardVisible,
               reservePushed.indices.contains(tag), reservePushed[tag] else { return 0 }
-        var reserve: CGFloat = 65 + PlatonLayout.gap + PlatonLayout.gap
+        // Patch 615: 118, not 84 — see the math above.
+        // The return-pill extra (48 + `gap` = 57.5) is
+        // unchanged, so with the pill up the reserve
+        // totals 175.5, one `gap` above the pill.
+        var reserve: CGFloat = PlatonLayout.bottomClearance + PlatonLayout.margin
         if returnBarInfo != nil {
             reserve += 48 + PlatonLayout.gap
         }
