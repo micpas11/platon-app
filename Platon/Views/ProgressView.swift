@@ -6061,9 +6061,30 @@ private struct BodyMeasurementsSection: View {
             // Patch 604: the last two steps of his order
             // (R-Forearm, R-Bicep — the whole right arm)
             // keep the bottom row under the character.
+            // Patch 606 (user, Dec 28, 2026 screenshot):
+            // "Right forearm bicep and right bicep should
+            // look like the other ones. (The size of
+            // their boxes)" — the two-card row stretched
+            // each card to half the page while every
+            // other card is one of three columns beside
+            // the character. The bottom row now mirrors
+            // that same three-column structure — card,
+            // character-width clear column, card — so
+            // R-Forearm sits under the left column and
+            // R-Bicep under the right column at exactly
+            // the same box size as the other twelve.
+            // Width only: card height, row spacing and
+            // the Patch 605 fill above the tab pill are
+            // untouched.
             HStack(spacing: PlatonLayout.space8) {
-                ForEach(Self.bottomSites, id: \.self) { site in
-                    measurementCard(site)
+                VStack(spacing: PlatonLayout.space8) {
+                    measurementCard(Self.bottomSites[0])
+                }
+                Color.clear
+                    .frame(maxWidth: .infinity)
+                    .accessibilityHidden(true)
+                VStack(spacing: PlatonLayout.space8) {
+                    measurementCard(Self.bottomSites[1])
                 }
             }
         }
