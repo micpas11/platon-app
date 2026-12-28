@@ -183,29 +183,101 @@ extension View {
     /// the callout follows the finger 1:1 and disappears the
     /// instant the finger lifts, with no travel or bounce.
     func platonChartScrub(selection: Binding<Date?>, tick: Date?) -> some View {
-        chartXSelection(value: selection)
+        modifier(PlatonChartScrubModifier(selection: selection, tick: tick))
+    }
+}
+
+/// Patch 571 (Apple handling #22): direction lock for
+/// the shared scrub. A vertical scroll that starts on a
+/// chart used to keep selecting and ticking as it went —
+/// `chartXSelection` follows the finger's x no matter
+/// which way the touch is travelling. Now the first
+/// ~10pt of travel decides, Stocks/Health style: mostly
+/// horizontal locks the scrub for the whole touch;
+/// mostly vertical hands the touch to the page scroll —
+/// the selection clears, ticks stop, and the pager post
+/// never fires. A tap (no travel) still flashes the
+/// callout and clears on release, as Patch 532 shipped.
+private struct PlatonChartScrubModifier: ViewModifier {
+    var selection: Binding<Date?>
+    var tick: Date?
+
+    private enum Lock {
+        case undecided
+        case scrubbing
+        case scrolling
+    }
+    @State private var lock: Lock = .undecided
+    /// Resets even when the system cancels the touch
+    /// (onEnded alone does not arrive then), so a
+    /// cancelled scroll can never leave the next scrub
+    /// locked out.
+    @GestureState private var touchActive = false
+
+    func body(content: Content) -> some View {
+        content
+            .chartXSelection(value: selection)
             .simultaneousGesture(
                 DragGesture(minimumDistance: 0)
+                    .updating($touchActive) { _, state, _ in
+                        state = true
+                    }
                     .onChanged { value in
-                        // Patch 569 (#6): a horizontal scrub
-                        // owns the touch — an enclosing
-                        // week/day pager (macro chart card,
-                        // step-goal page) stands down, so
-                        // scrubbing never also turns the
-                        // week. Posted past 4pt, before the
-                        // pager's 12pt start; a vertical
-                        // scroll starting on the chart posts
-                        // nothing and scrolls as before.
                         let dx = abs(value.translation.width)
                         let dy = abs(value.translation.height)
-                        if dx > 4, dx > dy {
-                            NotificationCenter.default.post(
-                                name: .platonInnerHorizontalDragged, object: nil)
+                        switch lock {
+                        case .undecided:
+                            if max(dx, dy) > 10 {
+                                if dy > dx {
+                                    // Vertical wins: page
+                                    // scroll owns this
+                                    // touch from here.
+                                    lock = .scrolling
+                                    selection.wrappedValue = nil
+                                } else {
+                                    lock = .scrubbing
+                                }
+                            } else if dx > 4, dx > dy {
+                                // Patch 569 (#6): a
+                                // horizontal scrub owns
+                                // the touch — an enclosing
+                                // week/day pager stands
+                                // down. Posted past 4pt,
+                                // before the pager's 12pt
+                                // start.
+                                NotificationCenter.default.post(
+                                    name: .platonInnerHorizontalDragged,
+                                    object: nil)
+                            }
+                        case .scrubbing:
+                            break
+                        case .scrolling:
+                            // chartXSelection keeps
+                            // re-selecting under the
+                            // scrolling finger; keep
+                            // clearing so no callout
+                            // rides the scroll.
+                            if selection.wrappedValue != nil {
+                                selection.wrappedValue = nil
+                            }
                         }
                     }
-                    .onEnded { _ in selection.wrappedValue = nil }
+                    .onEnded { _ in
+                        selection.wrappedValue = nil
+                        lock = .undecided
+                    }
             )
-            .sensoryFeedback(.selection, trigger: tick) { oldTick, newTick in
+            .onChange(of: touchActive) { _, active in
+                if !active {
+                    lock = .undecided
+                    selection.wrappedValue = nil
+                }
+            }
+            // No ticks once the scroll has won the touch.
+            .sensoryFeedback(
+                .selection,
+                trigger: lock == .scrolling ? nil : tick
+            ) { oldTick, newTick in
                 newTick != nil && oldTick != newTick
             }
     }

@@ -358,6 +358,9 @@ struct ProfileSetupView: View {
         // the field/sheet background; both span the ScrollView.
         .background(KeyboardOverlapReader(overlap: $setupKeyboardHeight, isKeyboardUp: $isSetupKeyboardUp))
         .scrollDismissesKeyboard(.interactively)
+        // Patch 571 (#17): Return chains First name -> Age
+        // and Height -> Current weight.
+        .platonReturnAdvances()
         // Patch 206 (F239) VETO-FLAG chrome only: shared sheet
         // top chrome (back circle + title) replaces the system
         // toolbar. First-run step 1 keeps the bare page title —

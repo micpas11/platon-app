@@ -2234,8 +2234,11 @@ struct FoodSearchView: View {
             // clipped at the right edge with its remove x
             // off-screen (Dec 22 video), reading as a glitch.
             ScrollViewReader { proxy in
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: PlatonLayout.gapRow) {
+            // Patch 571 (#23): the one horizontal rail —
+            // edge fade, peek, view-aligned snap. It
+            // bleeds trailing only: the leading edge sits
+            // beside the list icon, not the screen edge.
+            PlatonHorizontalRail(bleedLeading: 0) {
                     ForEach(queuedItems) { queued in
                         HStack(spacing: PlatonLayout.space6) {
                             Text(queued.item.name)
@@ -2263,11 +2266,18 @@ struct FoodSearchView: View {
                         .clipShape(Capsule())
                         .id(queued.id)
                     }
-                }
             }
-            .onChange(of: queuedItems.count) { _, _ in
-                if let last = queuedItems.last {
-                    proxy.scrollTo(last.id, anchor: .trailing)
+            .onChange(of: queuedItems.count) { oldCount, newCount in
+                // Patch 571 (#23): scroll-to-newest
+                // animates on the shared spring instead of
+                // cutting (Reduce Motion cuts via
+                // PlatonMotion), and only when a pill was
+                // added — removing one no longer yanks the
+                // strip to the end.
+                if newCount > oldCount, let last = queuedItems.last {
+                    withAnimation(PlatonMotion.spring) {
+                        proxy.scrollTo(last.id, anchor: .trailing)
+                    }
                 }
             }
             }
@@ -3800,6 +3810,8 @@ private struct QuickLogPage: View {
             .padding(.bottom, PlatonLayout.bottomClearance)
         }
         .scrollDismissesKeyboard(.interactively)
+        // Patch 571 (#17): Return chains Name -> Calories.
+        .platonReturnAdvances()
         .platonSheetTopChrome(title: "Quick Log", paintsField: false)
         // Patch 150 (F103): the keyboard's overlap with this
         // page and whether the keyboard is up at all, reported
@@ -4197,6 +4209,9 @@ struct CustomFoodPage: View {
             .padding(.bottom, PlatonLayout.bottomClearance)
         }
         .scrollDismissesKeyboard(.interactively)
+        // Patch 571 (#17): Return chains Name -> Brand ->
+        // serving amount.
+        .platonReturnAdvances()
         // Patch 233 (user, Dec 14, 2026): trash circle in the
         // chrome's trailing slot, top-right of the title like
         // the pencil beside the star — edit mode with a saved

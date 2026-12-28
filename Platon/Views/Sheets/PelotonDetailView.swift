@@ -34,6 +34,14 @@ struct PelotonDetailView: View {
     /// tokens are still stored (expired sign-in). Shown on
     /// demand and automatically after an auth sync failure.
     @State private var showReauthForm = false
+    /// Patch 571 (#17): Return chains Email -> Password
+    /// (Continue) and Go on the password signs in — both
+    /// used to just dismiss the keyboard.
+    @FocusState private var signInField: SignInField?
+    private enum SignInField {
+        case email
+        case password
+    }
     /// Patch 206 (F208): the in-flight connect/sync, so
     /// toggle-off and sign-out can cancel it.
     @State private var activeTask: Task<Void, Never>?
@@ -258,10 +266,23 @@ struct PelotonDetailView: View {
                     .textInputAutocapitalization(.never)
                     .disableAutocorrection(true)
                     .textContentType(.emailAddress)
+                    .focused($signInField, equals: .email)
+                    .onSubmit { signInField = .password }
                 SecureField("Password", text: $passwordText)
                     .submitLabel(.go)
                     .platonField()
                     .textContentType(.password)
+                    .focused($signInField, equals: .password)
+                    .onSubmit {
+                        // Go signs in, exactly like Connect —
+                        // including its disabled rule.
+                        guard !isBusy,
+                              !emailText.trimmingCharacters(
+                                  in: .whitespacesAndNewlines).isEmpty,
+                              !passwordText.isEmpty else { return }
+                        signInField = nil
+                        startWork { await connect() }
+                    }
                 if let errorMessage {
                     PlatonInlineError(message: errorMessage)
                 }

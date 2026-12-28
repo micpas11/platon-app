@@ -602,6 +602,10 @@ struct AddFoodView: View {
                     .padding(.vertical, PlatonLayout.cardPadV)
                     .background(PlatonColor.surface)
                     .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS, style: .continuous))
+                    // Patch 571 (#17): Return chains unit
+                    // name -> grams. Scoped to this card so
+                    // the portion field above keeps Done.
+                    .platonReturnAdvances()
                 } else {
                     HStack(spacing: PlatonLayout.gapRow) {
                         if let suggestion = householdSuggestion {

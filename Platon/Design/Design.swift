@@ -566,6 +566,112 @@ extension View {
     }
 }
 
+/// Patch 571 (Apple handling #17): Return advances to the
+/// next field in a multi-field form, the way Apple's forms
+/// chain Name -> Brand -> Amount. A form opts in once with
+/// `platonReturnAdvances()` on its container: the shared
+/// inputs inside read the environment and label Return
+/// "Next" (an explicit label — Peloton Continue/Go, the
+/// barcode Go — always wins), and the container's submit
+/// handler moves first responder to the next field in
+/// reading order inside the same view controller, or
+/// resigns on the last field. Numeric pads have no Return,
+/// so they are only ever the field Return lands ON (the
+/// Patch 567 select-all then applies); single-field forms
+/// never opt in and keep "Done".
+private struct PlatonReturnAdvancesKey: EnvironmentKey {
+    static let defaultValue = false
+}
+
+extension EnvironmentValues {
+    var platonReturnAdvances: Bool {
+        get { self[PlatonReturnAdvancesKey.self] }
+        set { self[PlatonReturnAdvancesKey.self] = newValue }
+    }
+}
+
+enum PlatonReturnAdvance {
+    /// Move focus from the current field to the next one
+    /// below it (same row: the next one right), scoped to
+    /// the current field's view controller so a sheet's
+    /// form never jumps into the page behind it.
+    static func advance() {
+        guard let current = firstResponder() else { return }
+        let scope = viewController(of: current)?.view ?? current.window
+        guard let scope else { return }
+        var fields: [UIView] = []
+        collectFields(in: scope, into: &fields)
+        let ordered = fields.sorted { a, b in
+            let fa = a.convert(a.bounds, to: nil)
+            let fb = b.convert(b.bounds, to: nil)
+            // Same visual row (midY within half a field
+            // height) reads left to right; otherwise top
+            // to bottom.
+            if abs(fa.midY - fb.midY) > 22 { return fa.midY < fb.midY }
+            return fa.minX < fb.minX
+        }
+        guard let index = ordered.firstIndex(where: { $0 === current }),
+              index + 1 < ordered.count else {
+            current.resignFirstResponder()
+            return
+        }
+        ordered[index + 1].becomeFirstResponder()
+    }
+
+    private static func firstResponder() -> UIView? {
+        let scenes = UIApplication.shared.connectedScenes
+            .compactMap { $0 as? UIWindowScene }
+            .filter { $0.activationState == .foregroundActive }
+        for window in scenes.flatMap(\.windows) {
+            if let found = firstResponder(in: window) { return found }
+        }
+        return nil
+    }
+
+    private static func firstResponder(in view: UIView) -> UIView? {
+        if view.isFirstResponder { return view }
+        for subview in view.subviews {
+            if let found = firstResponder(in: subview) { return found }
+        }
+        return nil
+    }
+
+    private static func viewController(of view: UIView) -> UIViewController? {
+        var responder: UIResponder? = view
+        while let current = responder {
+            if let controller = current as? UIViewController {
+                return controller
+            }
+            responder = current.next
+        }
+        return nil
+    }
+
+    private static func collectFields(in view: UIView, into fields: inout [UIView]) {
+        if !view.isHidden, view.alpha > 0.01 {
+            if let field = view as? UITextField, field.isEnabled {
+                fields.append(field)
+            } else if let textView = view as? UITextView, textView.isEditable {
+                fields.append(textView)
+            }
+        }
+        for subview in view.subviews {
+            collectFields(in: subview, into: &fields)
+        }
+    }
+}
+
+extension View {
+    /// Patch 571 (#17): mark a multi-field form container
+    /// so Return reads "Next" and advances field to field
+    /// (see `PlatonReturnAdvance`). Attach once, to the
+    /// form's stack — never to a single-field surface.
+    func platonReturnAdvances() -> some View {
+        environment(\.platonReturnAdvances, true)
+            .onSubmit { PlatonReturnAdvance.advance() }
+    }
+}
+
 /// Patch 567 (Apple handling #1): the Button twin of
 /// `platonPressHighlight` for rows that ARE buttons
 /// (library/picker/food-search rows). Those rows kept
@@ -680,6 +786,131 @@ struct PlatonRepeatButton<Label: View>: View {
     private func stopRepeating() {
         repeatTask?.cancel()
         repeatTask = nil
+    }
+}
+
+/// Patch 571 (Apple handling #23): the ONE horizontal
+/// rail. The four sideways rows (philosopher topic chips,
+/// queued-food pills, target-muscle cards, exercise-detail
+/// muscle tiles) each clipped hard at the margin with
+/// their own snap rule — one snapped, three free-scrolled.
+/// Now every rail bleeds to the container's edge, keeps
+/// its first item on the margin via scroll-content
+/// margins, lets the next item peek into the margin zone,
+/// fades whichever edge still has content beyond it
+/// (Apple's scroll-edge fade — no fade at rest on the
+/// leading edge, none once the end is reached), and snaps
+/// view-aligned, the one rule. At rest the first item sits
+/// exactly where it sat before; only the travelling edge
+/// treatment changes. `bleedLeading`/`bleedTrailing` are
+/// how far the rail extends past its container's padding
+/// on each side (the queued strip bleeds trailing only —
+/// its leading edge sits beside the list icon, not the
+/// screen edge).
+struct PlatonHorizontalRail<Content: View>: View {
+    var spacing: CGFloat = PlatonLayout.gapRow
+    var bleedLeading: CGFloat = PlatonLayout.margin
+    var bleedTrailing: CGFloat = PlatonLayout.margin
+    var verticalPadding: CGFloat = 0
+    @ViewBuilder var content: Content
+
+    @State private var viewportWidth: CGFloat = 0
+    @State private var contentFrame: CGRect = .zero
+    @State private var hasMeasuredContent = false
+
+    private static var coordinateSpace: String { "platonHorizontalRail" }
+
+    /// Content hides beyond the leading edge only once the
+    /// rail has actually scrolled.
+    private var fadesLeading: Bool {
+        hasMeasuredContent && contentFrame.minX < bleedLeading - 0.5
+    }
+    /// Content hides beyond the trailing edge until the
+    /// last item is fully in.
+    private var fadesTrailing: Bool {
+        // `viewportWidth` is measured inside the negative
+        // bleed padding, so the true viewport is wider by
+        // both bleeds; the trailing rest edge sits one
+        // trailing bleed inside it.
+        hasMeasuredContent && viewportWidth > 0
+            && contentFrame.maxX
+                > viewportWidth + bleedLeading + 0.5
+    }
+
+    /// State writes only when a fade actually flips —
+    /// the frame reports every scroll frame, and writing
+    /// it through would re-render the rail's content for
+    /// the whole scroll.
+    private func updateContentFrame(_ frame: CGRect) {
+        let leading = frame.minX < bleedLeading - 0.5
+        let trailing = viewportWidth > 0
+            && frame.maxX > viewportWidth + bleedLeading + 0.5
+        if !hasMeasuredContent
+            || leading != fadesLeading
+            || trailing != fadesTrailing {
+            contentFrame = frame
+            hasMeasuredContent = true
+        }
+    }
+
+    var body: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: spacing) {
+                content
+            }
+            .scrollTargetLayout()
+            .padding(.vertical, verticalPadding)
+            .background {
+                GeometryReader { proxy in
+                    Color.clear
+                        .onAppear {
+                            updateContentFrame(proxy.frame(
+                                in: .named(Self.coordinateSpace)))
+                        }
+                        .onChange(of: proxy.frame(
+                            in: .named(Self.coordinateSpace))) { _, frame in
+                            updateContentFrame(frame)
+                        }
+                }
+            }
+        }
+        .scrollTargetBehavior(.viewAligned)
+        .contentMargins(.leading, bleedLeading, for: .scrollContent)
+        .contentMargins(.trailing, bleedTrailing, for: .scrollContent)
+        .coordinateSpace(name: Self.coordinateSpace)
+        .background {
+            GeometryReader { proxy in
+                Color.clear
+                    .onAppear { viewportWidth = proxy.size.width }
+                    .onChange(of: proxy.size.width) { _, width in
+                        viewportWidth = width
+                    }
+            }
+        }
+        .padding(.leading, -bleedLeading)
+        .padding(.trailing, -bleedTrailing)
+        .mask {
+            GeometryReader { proxy in
+                let fade: CGFloat = 28
+                let width = max(proxy.size.width, 1)
+                LinearGradient(
+                    stops: [
+                        .init(color: fadesLeading ? .clear : .black,
+                              location: 0),
+                        .init(color: .black,
+                              location: min(fade / width, 0.5)),
+                        .init(color: .black,
+                              location: max(1 - fade / width, 0.5)),
+                        .init(color: fadesTrailing ? .clear : .black,
+                              location: 1),
+                    ],
+                    startPoint: .leading,
+                    endPoint: .trailing
+                )
+            }
+        }
+        .animation(PlatonMotion.spring, value: fadesLeading)
+        .animation(PlatonMotion.spring, value: fadesTrailing)
     }
 }
 
@@ -3047,6 +3278,19 @@ enum PlatonFeedback {
     /// were zero announcements in the app before this.
     static func announce(_ message: String) {
         UIAccessibility.post(notification: .announcement, argument: message)
+    }
+
+    /// Patch 571 (#20): a VoiceOver reorder move says
+    /// where the row landed (1-based position of count),
+    /// or that it stayed — the row-level step actions on
+    /// the exercise surfaces share this wording with the
+    /// hold-drag list's own move.
+    static func announceReorder(
+        name: String, position: Int, count: Int, moved: Bool
+    ) {
+        announce(moved
+            ? "\(name) moved to position \(position) of \(count)."
+            : "\(name) stayed at position \(position) of \(count).")
     }
 
     /// Patch 565: the checked-save failure banner for
@@ -6183,11 +6427,13 @@ struct PlatonTextInput: View {
     var placeholder: String
     @Binding var text: String
     var keyboardType: UIKeyboardType = .default
-    /// Patch 557: the return key's label. Done by default;
-    /// lookup/sign-in callers pass `.go` / `.continue`.
-    /// Declared before `fitsContent` so existing call sites
-    /// (which never pass either) are unchanged.
-    var submitLabel: SubmitLabel = .done
+    /// Patch 557: the return key's label. Lookup/sign-in
+    /// callers pass `.go` / `.continue`. Patch 571 (#17):
+    /// nil (the default) means Done, or Next inside a
+    /// `platonReturnAdvances()` form. Declared before
+    /// `fitsContent` so existing call sites (which never
+    /// pass either) are unchanged.
+    var submitLabel: SubmitLabel? = nil
     /// Patch 325 (user, Dec 19, 2026): box width follows the
     /// typed text — a long name gets a wider box, a short
     /// name a narrower one — with the text centred. Empty
@@ -6208,12 +6454,16 @@ struct PlatonTextInput: View {
     @ScaledMetric(relativeTo: .body)
     private var scaledBodySize: CGFloat = PlatonType.body
 
+    /// Patch 571 (#17): Next inside a multi-field form,
+    /// Done everywhere else, explicit label always wins.
+    @Environment(\.platonReturnAdvances) private var returnAdvances
+
     private var field: some View {
         TextField("", text: $text, prompt: Text(placeholder).foregroundStyle(PlatonColor.muted))
             .platonFont(PlatonType.body, weight: .semibold)
             .foregroundStyle(PlatonColor.text)
             .keyboardType(keyboardType)
-            .submitLabel(submitLabel)
+            .submitLabel(submitLabel ?? (returnAdvances ? .next : .done))
     }
 
     /// Patch 325.1: exact fitted width — measured text at
@@ -6271,6 +6521,14 @@ struct PlatonPInput: View {
     var keyboardType: UIKeyboardType = .decimalPad
     /// Patch 325: see PlatonOptionRow.labelWeight.
     var fontWeight: Font.Weight = .semibold
+    /// Patch 571 (#17): explicit Return label; nil means
+    /// Done, or Next inside a `platonReturnAdvances()`
+    /// form (only the numbers-and-punctuation form has a
+    /// Return key to label). Last and defaulted, so every
+    /// existing call site is unchanged.
+    var submitLabel: SubmitLabel? = nil
+
+    @Environment(\.platonReturnAdvances) private var returnAdvances
 
     var body: some View {
         TextField("", text: $text, prompt: Text(placeholder).foregroundStyle(PlatonColor.muted))
@@ -6280,9 +6538,10 @@ struct PlatonPInput: View {
             .multilineTextAlignment(.center)
             .keyboardType(keyboardType)
             // Patch 557: pads have no return key; the
-            // numbers-and-punctuation form does, and it
-            // says Done like every other field.
-            .submitLabel(.done)
+            // numbers-and-punctuation form does. Patch 571
+            // (#17): it says Next inside a multi-field
+            // form and advances, Done everywhere else.
+            .submitLabel(submitLabel ?? (returnAdvances ? .next : .done))
             .padding(.vertical, PlatonLayout.space10)
             .padding(.horizontal, PlatonLayout.space4)
             // Patch 206 (F227): 44pt floor, matching
@@ -7927,6 +8186,56 @@ enum HoldDragReorderMath {
         return min(max(translation, minTranslation), maxTranslation)
     }
 
+    /// Patch 571 (Apple handling #20): the list ends
+    /// rubber-band instead of stopping dead. Inside the
+    /// bounds the row follows the finger 1:1; past either
+    /// end the overshoot is damped on Apple's diminishing
+    /// curve (asymptote 56pt), so the row strains against
+    /// the end and springs back on release — the slot
+    /// maths still reads the end slot, never past it.
+    static func rubberBandedTranslation(
+        origin: Int, translation: CGFloat,
+        heights: [CGFloat], spacing: CGFloat
+    ) -> CGFloat {
+        guard heights.indices.contains(origin) else { return 0 }
+        let tops = tops(heights: heights, spacing: spacing)
+        let total = (tops.last ?? 0) + (heights.last ?? 0)
+        let minTranslation = -tops[origin]
+        let maxTranslation = total - (tops[origin] + heights[origin])
+        if translation < minTranslation {
+            let excess = minTranslation - translation
+            return minTranslation - 56 * excess / (excess + 90)
+        }
+        if translation > maxTranslation {
+            let excess = translation - maxTranslation
+            return maxTranslation + 56 * excess / (excess + 90)
+        }
+        return translation
+    }
+
+    /// Patch 571 (#20): a flick on release carries the row
+    /// toward where the finger was heading, like Apple's
+    /// list reorder — velocity was ignored and the row
+    /// landed wherever the finger happened to lift. Half
+    /// the system's predicted overshoot counts, capped at
+    /// 180pt, so a flick gains a slot or two and a slow
+    /// release (predicted ~= actual) lands exactly as
+    /// before.
+    static func releaseTargetIndex(
+        origin: Int, translation: CGFloat,
+        predictedTranslation: CGFloat,
+        heights: [CGFloat], spacing: CGFloat
+    ) -> Int {
+        let extra = min(max(
+            (predictedTranslation - translation) * 0.5, -180), 180)
+        let effective = clampedTranslation(
+            origin: origin, translation: translation + extra,
+            heights: heights, spacing: spacing)
+        return targetIndex(
+            origin: origin, translation: effective,
+            heights: heights, spacing: spacing)
+    }
+
     /// Patch 553.2: finger travel measured from the
     /// lift, not from touch-down. The sequenced drag
     /// reports translation from the original touch, so
@@ -8250,11 +8559,25 @@ where Item.ID: Hashable {
         // Patch 553.1: if the touch is cancelled under
         // us, GestureState still resets — finish the
         // drag from here so the scroll freeze always
-        // releases. Normal release also lands here;
-        // endDrag's isSettling guard runs it once.
+        // releases. Patch 571 (#20): a system-cancelled
+        // drag (interruption, scroll view taking the pan)
+        // must slide home WITHOUT committing, where a
+        // normal release commits — and only onEnded tells
+        // them apart. The reset and onEnded arrive in the
+        // same touch dispatch on a normal release, in
+        // either order, so the cancel decision waits one
+        // beat: if onEnded has not claimed the drag by
+        // then, it was cancelled.
         .onChange(of: holdGestureActive) { _, active in
             if !active, draggingID != nil, !isSettling {
-                endDrag()
+                let session = dragSession
+                Task { @MainActor in
+                    try? await Task.sleep(for: .milliseconds(60))
+                    if dragSession == session,
+                       draggingID != nil, !isSettling {
+                        cancelDrag()
+                    }
+                }
             }
         }
         .background {
@@ -8425,7 +8748,9 @@ where Item.ID: Hashable {
                         baseline: dragBaselineY ?? drag.translation.height)
                     lastRebasedY = rebased
                     fingerGlobalY = drag.location.y
-                    translationY = HoldDragReorderMath.clampedTranslation(
+                    // Patch 571 (#20): rubber-band at the
+                    // list ends, never a hard stop.
+                    translationY = HoldDragReorderMath.rubberBandedTranslation(
                         origin: originIndex,
                         translation: rebased + autoScrollDeltaY,
                         heights: activeHeights, spacing: spacing)
@@ -8435,9 +8760,20 @@ where Item.ID: Hashable {
                     break
                 }
             }
-            .onEnded { _ in
+            .onEnded { value in
                 guard draggingID == item.id else { return }
-                endDrag()
+                // Patch 571 (#20): hand the flick's
+                // predicted end to the release, rebased
+                // like the drag itself (553.2), so momentum
+                // can carry the row a slot further.
+                if case .second(true, let drag) = value, let drag {
+                    let predicted = HoldDragReorderMath.rebasedTranslation(
+                        raw: drag.predictedEndTranslation.height,
+                        baseline: dragBaselineY ?? drag.translation.height)
+                    endDrag(projectedTranslation: predicted + autoScrollDeltaY)
+                } else {
+                    endDrag()
+                }
             }
     }
 
@@ -8513,7 +8849,7 @@ where Item.ID: Hashable {
                 guard abs(delta) > 0.01 else { break }
                 scrollView.contentOffset.y = proposed
                 autoScrollDeltaY += delta
-                translationY = HoldDragReorderMath.clampedTranslation(
+                translationY = HoldDragReorderMath.rubberBandedTranslation(
                     origin: originIndex,
                     translation: lastRebasedY + autoScrollDeltaY,
                     heights: activeHeights, spacing: spacing)
@@ -8547,15 +8883,40 @@ where Item.ID: Hashable {
     /// settle; clearDrag's repeat call is idempotent
     /// for every caller (a bool write, tips only on
     /// the true edge).
-    private func endDrag() {
-        // Runs once per drag: onEnded and the
-        // GestureState reset both arrive on a normal
-        // release, and only one may finish the drag.
+    /// Patch 571 (#20): the system cancelled the touch —
+    /// slide home, commit nothing, neighbours unshift.
+    /// The scroll freeze still releases immediately.
+    private func cancelDrag() {
         guard !isSettling else { return }
         stopAutoScroll()
-        guard let originIndex, let targetIndex else {
+        isSettling = true
+        onDraggingChanged(false)
+        slideHome(session: dragSession)
+    }
+
+    private func endDrag(projectedTranslation: CGFloat? = nil) {
+        // Runs once per drag: onEnded claims a normal
+        // release; the GestureState reset only reaches
+        // cancelDrag when onEnded never came (Patch 571).
+        guard !isSettling else { return }
+        stopAutoScroll()
+        guard let originIndex, let hoverTarget = targetIndex else {
             clearDrag()
             return
+        }
+        // Patch 571 (#20): flick velocity picks the
+        // landing slot; a slow release predicts itself
+        // and lands on the hovered slot as before.
+        let targetIndex = projectedTranslation.map {
+            HoldDragReorderMath.releaseTargetIndex(
+                origin: originIndex, translation: translationY,
+                predictedTranslation: $0,
+                heights: activeHeights, spacing: spacing)
+        } ?? hoverTarget
+        if targetIndex != hoverTarget {
+            // The flick gained a slot the finger never
+            // hovered: tick the landing like a crossing.
+            PlatonHaptics.selection()
         }
         isSettling = true
         let session = dragSession
@@ -8700,17 +9061,30 @@ where Item.ID: Hashable {
     }
 
     /// VoiceOver path: one slot at a time through the
-    /// same commit the drag uses.
+    /// same commit the drag uses. Patch 571 (#20): the
+    /// move announces its landing position — before, a
+    /// VoiceOver user moved a row and heard nothing about
+    /// where it went, and at either end the action was
+    /// silently inert.
     private func step(item: Item, direction: Int) {
         guard let index = items.firstIndex(where: { $0.id == item.id }) else { return }
+        let name = accessibilityName(item)
         let target = index + direction
-        guard items.indices.contains(target) else { return }
+        guard items.indices.contains(target) else {
+            PlatonFeedback.announce(
+                "\(name) is already \(direction < 0 ? "first" : "last"), position \(index + 1) of \(items.count).")
+            return
+        }
         var reordered = items
         let moved = reordered.remove(at: index)
         reordered.insert(moved, at: target)
+        var committed = false
         withAnimation(PlatonMotion.spring(reduceMotion: reduceMotion)) {
-            _ = onCommit(index, target, reordered)
+            committed = onCommit(index, target, reordered)
         }
+        PlatonFeedback.announce(committed
+            ? "\(name) moved to position \(target + 1) of \(items.count)."
+            : "\(name) stayed at position \(index + 1) of \(items.count).")
     }
 }
 

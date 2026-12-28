@@ -81,16 +81,16 @@ struct PhilosopherStubView: View {
                     .platonFont(PlatonType.sub, weight: .medium)
                     .foregroundStyle(PlatonColor.muted)
 
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: PlatonLayout.gapRow) {
-                        ForEach(topicChips, id: \.label) { chip in
-                            Button { question = chip.question; answerQuestion() } label: {
-                                PlatonChip(text: chip.label)
-                                    .frame(minHeight: 44)
-                                    .contentShape(Rectangle())
-                            }
-                            .buttonStyle(PlatonPressOpacityStyle())
+                // Patch 571 (#23): the one horizontal rail
+                // — edge fade, peek, view-aligned snap.
+                PlatonHorizontalRail {
+                    ForEach(topicChips, id: \.label) { chip in
+                        Button { question = chip.question; answerQuestion() } label: {
+                            PlatonChip(text: chip.label)
+                                .frame(minHeight: 44)
+                                .contentShape(Rectangle())
                         }
+                        .buttonStyle(PlatonPressOpacityStyle())
                     }
                 }
 

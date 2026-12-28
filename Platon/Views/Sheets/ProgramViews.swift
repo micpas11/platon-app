@@ -3095,10 +3095,20 @@ struct ProgramDayEditorView: View {
     }
 
     /// Patch 269: accessibility move, one step.
+    /// Patch 571 (#20): announces the landing position.
     private func stepEditorExercise(at index: Int, direction: Int) -> Bool {
-        applyEditorReorder(ExerciseReorder.stepped(
+        guard exercises.indices.contains(index) else { return false }
+        let id = exercises[index].id
+        let name = ExerciseLibrary.entry(
+            forId: exercises[index].exerciseId)?.name ?? "Exercise"
+        let moved = applyEditorReorder(ExerciseReorder.stepped(
             linkedWithNext: exercises.map(\.isSupersetWithNext),
             index: index, direction: direction))
+        let position = exercises.firstIndex(where: { $0.id == id }) ?? index
+        PlatonFeedback.announceReorder(
+            name: name, position: position + 1,
+            count: exercises.count, moved: moved)
+        return moved
     }
 
     /// Immediate save (reference `renderPgmEditor`, L43214–43216:
@@ -4419,20 +4429,33 @@ struct AddWorkoutBuilderView: View {
     /// move as hold-and-drag. Draft only.
     @discardableResult
     private func stepBuilderExercise(at index: Int, direction: Int) -> Bool {
+        // Patch 571 (#20): every outcome announces the
+        // position, including already-first/last.
+        guard exercises.indices.contains(index) else { return false }
+        let id = exercises[index].id
+        let name = ExerciseLibrary.entry(
+            forId: exercises[index].exerciseId)?.name ?? "Exercise"
+        func announce(moved: Bool) {
+            let position = exercises.firstIndex(where: { $0.id == id }) ?? index
+            PlatonFeedback.announceReorder(
+                name: name, position: position + 1,
+                count: exercises.count, moved: moved)
+        }
         let units = programExerciseUnits(exercises)
         guard let unit = units.firstIndex(where: { $0.indices.contains(index) })
-        else { return false }
+        else { announce(moved: false); return false }
         let target = unit + direction
         guard units.indices.contains(target),
               let result = programUnitMove(
                 exercises: exercises, fromUnit: unit, toUnit: target)
-        else { return false }
+        else { announce(moved: false); return false }
         let before = exercises
         exercises = result.order.enumerated().map { position, source in
             var exercise = before[source]
             exercise.isSupersetWithNext = result.linked[position]
             return exercise
         }
+        announce(moved: true)
         return true
     }
 
@@ -5755,12 +5778,26 @@ struct AccessoryRoutineEditorView: View {
     @discardableResult
     private func stepAccessoryItem(at index: Int, direction: Int) -> Bool {
         guard items.indices.contains(index) else { return false }
+        // Patch 571 (#20): announce the landing position.
+        let id = items[index].id
+        let name = ExerciseLibrary.entry(
+            forId: items[index].exerciseId)?.name ?? "Exercise"
         let units = accessoryUnits(items)
         guard let unit = units.firstIndex(where: {
             $0.itemIds.contains(items[index].id)
-        }) else { return false }
-        return commitAccessoryUnitMove(
+        }) else {
+            PlatonFeedback.announceReorder(
+                name: name, position: index + 1,
+                count: items.count, moved: false)
+            return false
+        }
+        let moved = commitAccessoryUnitMove(
             fromUnit: unit, toUnit: unit + direction)
+        let position = items.firstIndex(where: { $0.id == id }) ?? index
+        PlatonFeedback.announceReorder(
+            name: name, position: position + 1,
+            count: items.count, moved: moved)
+        return moved
     }
 
     /// Patch 546/563: the accessory row menu — Create/Remove

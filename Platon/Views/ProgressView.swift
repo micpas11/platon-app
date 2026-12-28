@@ -5952,6 +5952,13 @@ private struct MeasurementEditSheet: View {
     /// re-seed below, so picking a date can never
     /// reset a tape he has already slid.
     @State private var seededFromLastReading = false
+    /// Patch 571 (#24): tapping the big number types the
+    /// reading instead of sliding for it. While editing,
+    /// the tape and nudges stand down so two inputs never
+    /// fight over the value.
+    @State private var isTypingValue = false
+    @State private var typedValueText = ""
+    @FocusState private var typedValueFocused: Bool
 
     init(startSite: String, sites: [String],
          readings: [String: Double],
@@ -6008,6 +6015,22 @@ private struct MeasurementEditSheet: View {
                    displayRange.upperBound)
     }
 
+    /// Patch 571 (#24): commit a typed reading — snapped
+    /// and clamped exactly like the tape. Blank or
+    /// unparseable text reverts to the tape's value;
+    /// nothing is saved by typing alone.
+    private func commitTypedValue() {
+        guard isTypingValue else { return }
+        isTypingValue = false
+        typedValueFocused = false
+        if let typed = Double(typedValueText.trimmingCharacters(
+            in: .whitespaces)) {
+            let snapped = (typed * 100).rounded() / 100
+            value = min(max(snapped, displayRange.lowerBound),
+                        displayRange.upperBound)
+        }
+    }
+
     /// Save the current step and remember it in this
     /// sheet at once (Patch 483): the readings the
     /// tape starts from include what he just
@@ -6015,6 +6038,11 @@ private struct MeasurementEditSheet: View {
     /// the sheet opened.
     @discardableResult
     private func saveCurrent() -> Bool {
+        commitTypedValue()
+        // Patch 571 (#24): a rubber-band overshoot is a
+        // feel, never a saved reading past the range.
+        value = min(max(value, displayRange.lowerBound),
+                    displayRange.upperBound)
         let inches = useMetricLength ? cmToInches(value) : value
         // Patch 516: an untouched tape whose starting
         // position was CLAMPED into the site range (a
@@ -6120,6 +6148,18 @@ private struct MeasurementEditSheet: View {
     /// the next site's latest reading. Patch 513: Next on
     /// an untouched never-measured site acts as Skip.
     private func advance(saving: Bool) {
+        // Patch 571 (#24): Skip discards a typed-but-
+        // uncommitted reading; Next commits it via
+        // saveCurrent.
+        if !saving {
+            isTypingValue = false
+            typedValueFocused = false
+        } else {
+            // Commit before the untouched check below, or
+            // a typed reading on a never-measured site
+            // would read as untouched and be skipped.
+            commitTypedValue()
+        }
         // Patch 516: a failed save stays on this site.
         if saving, !isUntouchedNeverMeasured, !saveCurrent() { return }
         guard nextSite != nil else {
@@ -6127,6 +6167,8 @@ private struct MeasurementEditSheet: View {
             return
         }
         index += 1
+        isTypingValue = false
+        typedValueFocused = false
         value = Self.startValue(site: site, readings: readings,
                                 useMetricLength: useMetricLength)
     }
@@ -6172,24 +6214,67 @@ private struct MeasurementEditSheet: View {
             HStack(alignment: .center, spacing: PlatonLayout.space4) {
                 nudgeButton(symbol: "minus", step: -0.01,
                             label: "Decrease by 0.01 \(unitLabel)")
+                    .disabled(isTypingValue)
                 Spacer()
-                HStack(alignment: .firstTextBaseline, spacing: PlatonLayout.space4) {
-                    Text(String(format: "%.2f", value))
-                        .platonFont(PlatonType.hero, weight: .bold)
-                        .monospacedDigit()
-                    Text(unitLabel)
-                        .platonFont(PlatonType.body, weight: .medium)
-                        .foregroundStyle(PlatonColor.muted)
+                // Patch 571 (#24): the number is tappable
+                // to type — same hero type, same spot;
+                // the field only exists while editing.
+                // Return/Done commits (snap + clamp like
+                // the tape); tapping away commits too.
+                if isTypingValue {
+                    HStack(alignment: .firstTextBaseline, spacing: PlatonLayout.space4) {
+                        TextField("", text: $typedValueText)
+                            .platonFont(PlatonType.hero, weight: .bold)
+                            .monospacedDigit()
+                            .multilineTextAlignment(.center)
+                            .keyboardType(.decimalPad)
+                            .submitLabel(.done)
+                            .focused($typedValueFocused)
+                            .frame(width: 150)
+                            .onAppear { typedValueFocused = true }
+                            .onSubmit { commitTypedValue() }
+                            .onChange(of: typedValueFocused) { _, focused in
+                                if !focused { commitTypedValue() }
+                            }
+                            .accessibilityLabel("\(site) measurement in \(unitLabel)")
+                        Text(unitLabel)
+                            .platonFont(PlatonType.body, weight: .medium)
+                            .foregroundStyle(PlatonColor.muted)
+                    }
+                } else {
+                    Button {
+                        typedValueText = String(format: "%.2f", value)
+                        isTypingValue = true
+                        typedValueFocused = true
+                    } label: {
+                        HStack(alignment: .firstTextBaseline, spacing: PlatonLayout.space4) {
+                            Text(String(format: "%.2f", value))
+                                .platonFont(PlatonType.hero, weight: .bold)
+                                .monospacedDigit()
+                                .foregroundStyle(PlatonColor.text)
+                            Text(unitLabel)
+                                .platonFont(PlatonType.body, weight: .medium)
+                                .foregroundStyle(PlatonColor.muted)
+                        }
+                        .frame(minHeight: PlatonLayout.hitTarget)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(PlatonPressOpacityStyle())
+                    .accessibilityLabel(
+                        "\(site) measurement, \(String(format: "%.2f", value)) \(unitLabel)")
+                    .accessibilityHint("Tap to type the measurement")
                 }
                 Spacer()
                 nudgeButton(symbol: "plus", step: 0.01,
                             label: "Increase by 0.01 \(unitLabel)")
+                    .disabled(isTypingValue)
             }
             MeasurementTapeRuler(
                 value: $value,
                 range: displayRange,
                 useMetricLength: useMetricLength,
                 site: site)
+                .allowsHitTesting(!isTypingValue)
             HStack(spacing: PlatonLayout.gap) {
                 PlatonDateField(date: $date, range: Date.distantPast...Date())
                 if nextSite != nil {
@@ -6246,6 +6331,16 @@ private struct MeasurementEditSheet: View {
         // shows — the one rule for every partial sheet.
         .presentationDragIndicator(.visible)
         .background(PlatonField())
+        // Patch 571 (#24): the decimal pad has no Return,
+        // so typing gets the shared floating Done pill —
+        // it commits the typed reading and drops the
+        // keyboard; Confirm/Next below also commit first.
+        .overlay(alignment: .bottomTrailing) {
+            if isTypingValue {
+                PlatonDonePill { commitTypedValue() }
+                    .padding(PlatonLayout.margin)
+            }
+        }
         // Patch 483: re-seed once on first appearance
         // from the latest reading, so the tape opens
         // on last time's number even if SwiftUI kept
@@ -6281,6 +6376,17 @@ private struct MeasurementTapeRuler: View {
     /// Reading when the current drag began, so the
     /// tape tracks the finger from where it grabbed.
     @State private var dragStartValue: Double?
+    /// Patch 571 (#24): direction lock for the current
+    /// touch — nil undecided, true the tape owns it
+    /// (horizontal), false the sheet owns it (vertical
+    /// drag dismisses; the tape restores its start value
+    /// and stands down for the rest of the touch).
+    @State private var dragIsHorizontal: Bool?
+    /// Resets even when the system cancels the touch
+    /// (sheet dismissal), so a cancelled drag can never
+    /// leave the tape locked or tracking from a stale
+    /// start value.
+    @GestureState private var tapeTouchActive = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     /// Points per display unit. Centimetres scale by
@@ -6304,6 +6410,28 @@ private struct MeasurementTapeRuler: View {
         return min(max(snapped, range.lowerBound), range.upperBound)
     }
 
+    /// Patch 571 (#24): past either end the tape
+    /// rubber-bands instead of stopping dead — the
+    /// reading strains ~24pt past the bound on Apple's
+    /// diminishing curve and springs back to the bound
+    /// on release (the momentum projection still clamps
+    /// hard, so a flick into the end lands on it).
+    private func rubberClamped(_ raw: Double) -> Double {
+        let snapped = (raw * 100).rounded() / 100
+        let asymptote = 24 / pointsPerUnit
+        if snapped < range.lowerBound {
+            let excess = range.lowerBound - snapped
+            return range.lowerBound
+                - asymptote * excess / (excess + asymptote)
+        }
+        if snapped > range.upperBound {
+            let excess = snapped - range.upperBound
+            return range.upperBound
+                + asymptote * excess / (excess + asymptote)
+        }
+        return snapped
+    }
+
     var body: some View {
         GeometryReader { geometry in
             let width = geometry.size.width
@@ -6325,11 +6453,32 @@ private struct MeasurementTapeRuler: View {
                 .stroke(PlatonColor.glassLine, lineWidth: 1)
         )
         .contentShape(Rectangle())
-        .gesture(
+        // Patch 571 (#24): simultaneous, never exclusive —
+        // the old exclusive drag trapped vertical touches,
+        // so the sheet could not be dismissed from the
+        // tape. Direction lock decides by 12pt: vertical
+        // hands the touch to the sheet's own drag (the
+        // tape restores its start value), horizontal
+        // keeps the tape for the whole touch.
+        .simultaneousGesture(
             DragGesture(minimumDistance: 0)
+                .updating($tapeTouchActive) { _, state, _ in
+                    state = true
+                }
                 .onChanged { drag in
                     if dragStartValue == nil { dragStartValue = value }
                     let start = dragStartValue ?? value
+                    if dragIsHorizontal == nil {
+                        let dx = abs(drag.translation.width)
+                        let dy = abs(drag.translation.height)
+                        if max(dx, dy) > 12 {
+                            dragIsHorizontal = dx >= dy
+                            if dragIsHorizontal == false {
+                                value = start
+                            }
+                        }
+                    }
+                    guard dragIsHorizontal != false else { return }
                     // Patch 566 (Apple-feel #12): grabbing
                     // the tape mid-glide takes it over
                     // instantly — no animation fights the
@@ -6337,12 +6486,32 @@ private struct MeasurementTapeRuler: View {
                     var transaction = Transaction()
                     transaction.animation = nil
                     withTransaction(transaction) {
-                        value = clamped(
+                        value = rubberClamped(
                             start - Double(drag.translation.width) / pointsPerUnit)
                     }
                 }
                 .onEnded { drag in
+                    let wasVertical = dragIsHorizontal == false
                     dragStartValue = nil
+                    dragIsHorizontal = nil
+                    // A sheet-dismiss drag never glides the
+                    // tape on its way out.
+                    guard !wasVertical else { return }
+                    // Patch 571 (#24): released in the
+                    // rubber zone — spring back to the
+                    // bound (cut under Reduce Motion).
+                    if value < range.lowerBound
+                        || value > range.upperBound {
+                        let bound = clamped(value)
+                        if reduceMotion {
+                            value = bound
+                        } else {
+                            withAnimation(PlatonMotion.spring) {
+                                value = bound
+                            }
+                        }
+                        return
+                    }
                     // Patch 566 (#12): the tape has momentum.
                     // A flick glides to where the finger's
                     // velocity was heading (the system's
@@ -6364,6 +6533,21 @@ private struct MeasurementTapeRuler: View {
                     }
                 }
         )
+        .onChange(of: tapeTouchActive) { _, active in
+            // Deferred one beat: on a normal release
+            // onEnded owns the cleanup (it needs the lock
+            // state); this only rescues a cancelled touch
+            // whose onEnded never came.
+            if !active {
+                Task { @MainActor in
+                    try? await Task.sleep(for: .milliseconds(60))
+                    if !tapeTouchActive {
+                        dragStartValue = nil
+                        dragIsHorizontal = nil
+                    }
+                }
+            }
+        }
         .sensoryFeedback(.selection, trigger: tickIndex)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(site) measurement")

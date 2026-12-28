@@ -4574,6 +4574,9 @@ private struct NewDrinkPage: View {
             .padding(.bottom, PlatonLayout.bottomClearance)
         }
         .scrollDismissesKeyboard(.interactively)
+        // Patch 571 (#17): Return chains Name -> Brand ->
+        // Amount.
+        .platonReturnAdvances()
         }
         .platonSheetTopChrome(title: isEditing ? "Edit drink" : "Custom drink", onBack: { dismiss() }) { EmptyView() }
         // Patch 105: the keyboard's overlap with this page and

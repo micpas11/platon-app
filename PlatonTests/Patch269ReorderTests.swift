@@ -489,6 +489,55 @@ final class Patch553HoldDragMathTests: XCTestCase {
             -170, accuracy: 0.001)
     }
 
+    func testRubberBandedTranslationStrainsPastEnds() {
+        // Patch 571 (#20): inside the bounds 1:1; past an
+        // end the overshoot is damped (56pt asymptote),
+        // never a hard stop and never past the asymptote.
+        // Heights [50,100,50] spacing 10: row 0 bounds
+        // 0...170, row 2 bounds -170...0.
+        XCTAssertEqual(HoldDragReorderMath.rubberBandedTranslation(
+            origin: 0, translation: 80, heights: heights, spacing: spacing),
+            80, accuracy: 0.001)
+        // 90pt past the top: 56 * 90/180 = 28 of strain.
+        XCTAssertEqual(HoldDragReorderMath.rubberBandedTranslation(
+            origin: 0, translation: -90, heights: heights, spacing: spacing),
+            -28, accuracy: 0.001)
+        // 90pt past the bottom of row 2 mirrors it.
+        XCTAssertEqual(HoldDragReorderMath.rubberBandedTranslation(
+            origin: 2, translation: 90, heights: heights, spacing: spacing),
+            28, accuracy: 0.001)
+        // A huge pull still strains less than 56pt.
+        let strained = HoldDragReorderMath.rubberBandedTranslation(
+            origin: 0, translation: -10000, heights: heights, spacing: spacing)
+        XCTAssertTrue(strained < 0 && strained > -56)
+    }
+
+    func testReleaseTargetIndexFlickCarriesFurther() {
+        // Patch 571 (#20): equal rows [50,50,50] spacing
+        // 10, centres 25/85/145. Released at translation
+        // 40 (centre 65, still slot 0) with a flick
+        // predicting 160: half the 120 overshoot counts,
+        // effective 100, centre 125 — slot 1.
+        let equal: [CGFloat] = [50, 50, 50]
+        XCTAssertEqual(HoldDragReorderMath.releaseTargetIndex(
+            origin: 0, translation: 40, predictedTranslation: 160,
+            heights: equal, spacing: spacing), 1)
+        // A slow release predicts itself: same slot as
+        // the hover.
+        XCTAssertEqual(HoldDragReorderMath.releaseTargetIndex(
+            origin: 0, translation: 40, predictedTranslation: 40,
+            heights: equal, spacing: spacing), 0)
+        // A backward flick from slot 2 lands at slot 1.
+        XCTAssertEqual(HoldDragReorderMath.releaseTargetIndex(
+            origin: 2, translation: -40, predictedTranslation: -160,
+            heights: equal, spacing: spacing), 1)
+        // The cap: a wild flick gains at most the capped
+        // travel and never flies past the last slot.
+        XCTAssertEqual(HoldDragReorderMath.releaseTargetIndex(
+            origin: 0, translation: 0, predictedTranslation: 10000,
+            heights: equal, spacing: spacing), 1)
+    }
+
     func testRebasedTranslationStartsAtLift() {
         // Patch 553.2: finger drifted 8pt during the
         // hold, so the first drag event reports raw 8.

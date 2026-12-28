@@ -530,10 +530,33 @@ struct WorkoutPreviewView: View {
         guard let key = reorderKey(for: row) else { return }
         let parts = key.split(separator: ":", maxSplits: 1)
         guard parts.count == 2, let index = Int(parts[1]) else { return }
+        let moved: Bool
         if parts[0] == "session" {
-            _ = onStepSessionExercise?(index, direction)
+            moved = onStepSessionExercise?(index, direction) ?? false
         } else {
-            _ = onStepPlanExercise?(index, direction)
+            moved = onStepPlanExercise?(index, direction) ?? false
+        }
+        // Patch 571 (#20): announce the landing position
+        // within the row's own segment (recorded or plan),
+        // computed with the same stepped rule the parent
+        // applied; a refused/end step says it stayed.
+        let segmentRows = rows.filter { candidate in
+            hasRecordedExercises
+                ? (candidate.sessionIndex != nil) == (parts[0] == "session")
+                : parts[0] != "session"
+        }
+        if let segmentIndex = segmentRows.firstIndex(where: { $0.id == row.id }) {
+            var position = segmentIndex
+            if moved,
+               let result = ExerciseReorder.stepped(
+                   linkedWithNext: segmentRows.map(\.isSupersetWithNext),
+                   index: segmentIndex, direction: direction),
+               let landed = result.order.firstIndex(of: segmentIndex) {
+                position = landed
+            }
+            PlatonFeedback.announceReorder(
+                name: row.name, position: position + 1,
+                count: segmentRows.count, moved: moved)
         }
     }
 

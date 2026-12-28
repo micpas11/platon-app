@@ -5276,6 +5276,10 @@ struct AddActivityView: View {
                     }
                     .padding(PlatonLayout.margin)
                     .padding(.bottom, PlatonLayout.bottomClearance)
+                    // Patch 571 (#17): Return chains the
+                    // name / "What was it?" field into
+                    // Duration and on through the form.
+                    .platonReturnAdvances()
                 }
                 .safeAreaInset(edge: .bottom) {
                     // Sticky footer: padding-top 18,
@@ -5397,7 +5401,7 @@ struct AddActivityView: View {
     /// `PlatonPInput` is the centred 84pt form and does not
     /// fit, so the grow form is built inline here. `maxLength`
     /// 0 means no cap; the reference caps name fields at 60.
-    private func growRow(label: String, placeholder: String, text: Binding<String>, maxLength: Int = 0, focus: ActivityFocus? = nil) -> some View {
+    private func growRow(label: String, placeholder: String, text: Binding<String>, maxLength: Int = 0, focus: ActivityFocus? = nil, isLastField: Bool = false) -> some View {
         HStack {
             Text(label)
                 .platonFont(PlatonType.body, weight: .semibold)
@@ -5413,7 +5417,10 @@ struct AddActivityView: View {
                 .platonFont(PlatonType.body, weight: .bold)
                 .foregroundStyle(PlatonColor.accent)
                 .multilineTextAlignment(.leading)
-                .submitLabel(.done)
+                // Patch 571 (#17): Next into the next
+                // field; the note is the form's last
+                // field and keeps Done.
+                .submitLabel(isLastField ? .done : .next)
                 .padding(.vertical, PlatonLayout.space10)
                 .padding(.horizontal, PlatonLayout.margin)
                 .frame(maxWidth: .infinity)
@@ -5438,7 +5445,7 @@ struct AddActivityView: View {
     /// the current kind's note field, `.pinput.grow` with the
     /// "Optional note" placeholder.
     private func noteRow() -> some View {
-        growRow(label: "Note", placeholder: "Optional note", text: activeNote)
+        growRow(label: "Note", placeholder: "Optional note", text: activeNote, isLastField: true)
     }
 
     /// `ACC_MUSCLES` (reference L35058), in reference order.
@@ -7816,10 +7823,19 @@ struct LiveWorkoutView: View {
     }
 
     /// Patch 269: accessibility move up/down, one step.
+    /// Patch 571 (#20): announces the landing position.
     private func stepLiveExercise(at index: Int, direction: Int) -> Bool {
-        applyLiveReorder(ExerciseReorder.stepped(
+        guard exercises.indices.contains(index) else { return false }
+        let id = exercises[index].id
+        let name = exercises[index].exerciseName
+        let moved = applyLiveReorder(ExerciseReorder.stepped(
             linkedWithNext: exercises.map(\.isSupersetWithNext),
             index: index, direction: direction))
+        let position = exercises.firstIndex(where: { $0.id == id }) ?? index
+        PlatonFeedback.announceReorder(
+            name: name, position: position + 1,
+            count: exercises.count, moved: moved)
+        return moved
     }
 
     // MARK: - Patch 553 exercise hold-and-drag
@@ -12279,6 +12295,9 @@ private struct CreateCustomExerciseView: View {
             .padding(.bottom, PlatonLayout.bottomClearance)
         }
         .scrollDismissesKeyboard(.interactively)
+        // Patch 571 (#17): Return chains Name -> standard
+        // reps (the menus between are not fields).
+        .platonReturnAdvances()
     }
 
     private func fieldLabel(_ text: String) -> some View {
@@ -13626,21 +13645,23 @@ struct DayTargetMusclesRow: View {
                     .platonFont(PlatonType.title3, weight: .bold)
                     .tracking(PlatonType.trackingSection)
                     .padding(.top, PlatonLayout.space13)
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: PlatonLayout.space10) {
-                        ForEach(targets, id: \.name) { target in
-                            DayTargetMuscleChip(name: target.name, percent: target.percent)
-                        }
+                // Patch 571 (#23): the one horizontal rail
+                // — edge fade, peek, and the view-aligned
+                // snap this row already had is now the
+                // shared rule. Patch 132.1's equal 8/8
+                // vertical padding rides as the rail's
+                // verticalPadding; the old -2 horizontal
+                // fudge is the rail's margin bleed now, so
+                // the first card rests on the margin.
+                PlatonHorizontalRail(
+                    spacing: PlatonLayout.space10,
+                    verticalPadding: 8
+                ) {
+                    ForEach(targets, id: \.name) { target in
+                        DayTargetMuscleChip(name: target.name, percent: target.percent)
                     }
-                    .scrollTargetLayout()
-                    // Patch 132.1 (F64): equal 8/8 vertical scroll-content
-                    // padding so the pills sit centered in the row band
-                    // (was 4/12 — the pills sat high, more space below).
-                    .padding(EdgeInsets(top: 8, leading: 2, bottom: 8, trailing: 2))
                 }
-                .scrollTargetBehavior(.viewAligned)
                 .padding(.top, PlatonLayout.space11)
-                .padding(.horizontal, -2)
             }
         }
     }
@@ -13908,11 +13929,11 @@ struct TargetMusclesView: View {
             // row per canonical muscle, so names are unique; the
             // list below keeps its existing offset ids.
             if !shares.isEmpty {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: PlatonLayout.space10) {
-                        ForEach(Array(shares.enumerated()), id: \.offset) { _, row in
-                            MuscleArtTile(muscleName: row.name, size: 66)
-                        }
+                // Patch 571 (#23): the one horizontal rail
+                // — edge fade, peek, view-aligned snap.
+                PlatonHorizontalRail(spacing: PlatonLayout.space10) {
+                    ForEach(Array(shares.enumerated()), id: \.offset) { _, row in
+                        MuscleArtTile(muscleName: row.name, size: 66)
                     }
                 }
             }
@@ -14298,6 +14319,19 @@ struct ExerciseBrowserView: View {
     /// the letter under the finger while rail-dragging,
     /// driving the big bubble; nil at rest.
     @State private var scrubLetter: String? = nil
+    /// Patch 571 (#21): the letter whose section sits at
+    /// the top of the list right now — the rail highlights
+    /// it at rest, Contacts-style, not only under the
+    /// scrubbing finger. Derived from the letter headers'
+    /// frames in the scroll coordinate space.
+    @State private var currentLetter: String? = nil
+    /// Patch 571 (#21): rail letters cached off the scroll
+    /// path — the header-frame handler runs per scroll
+    /// frame and must not re-derive the 749-entry list.
+    @State private var railLetters: [String] = []
+    /// Patch 571 (#21): the lazy-landing correction (see
+    /// the rail's onScrub) — one at a time, latest wins.
+    @State private var railLandingTask: Task<Void, Never>? = nil
 
     /// Declaration order is the call-site label order (see the
     /// init-order skill): mode, onSelect, addedIds,
@@ -14590,6 +14624,33 @@ struct ExerciseBrowserView: View {
         return map
     }
 
+    /// Patch 571 (#21): which letter's section is at the
+    /// top, from the realized headers' frames. The last
+    /// header at or above the top edge owns the position;
+    /// before the first header reaches it (the create row
+    /// still showing), the first letter does. Only writes
+    /// state on an actual change, so scrolling inside one
+    /// section never re-renders the list.
+    private func updateCurrentLetter(frames: [String: CGFloat]) {
+        guard showsLetterRail else { return }
+        let letters = railLetters.isEmpty ? browseAllLetters : railLetters
+        guard !letters.isEmpty else { return }
+        let passed = letters.filter { (frames[$0] ?? .infinity) <= 12 }
+        let candidate: String
+        if let last = passed.last {
+            candidate = last
+        } else if let firstVisible = letters.first(where: { frames[$0] != nil }),
+                  let index = letters.firstIndex(of: firstVisible),
+                  index > 0 {
+            candidate = letters[index - 1]
+        } else {
+            candidate = letters[0]
+        }
+        if candidate != currentLetter {
+            currentLetter = candidate
+        }
+    }
+
     // MARK: - Body
 
     /// Patch 206 (F147): typed destination binding.
@@ -14664,6 +14725,13 @@ struct ExerciseBrowserView: View {
                 .padding(.bottom, bottomPadding)
             }
             .scrollDismissesKeyboard(.interactively)
+            // Patch 571 (#21): letter headers report their
+            // position in this space so the rail can
+            // highlight the section at the top.
+            .coordinateSpace(name: "platonLibraryScroll")
+            .onPreferenceChange(LetterHeaderFrameKey.self) { frames in
+                updateCurrentLetter(frames: frames)
+            }
             // Patch 527: list content swaps are instant cuts
             // (Patch 479 precedent) — an animated swap
             // cross-fades the empty note over incoming
@@ -14680,9 +14748,11 @@ struct ExerciseBrowserView: View {
             // offset, never clamped-jumping.
             .onChange(of: segment) { _, _ in
                 scrollProxy.scrollTo("platonLibraryTop", anchor: .top)
+                if showsLetterRail { railLetters = browseAllLetters }
             }
             .onChange(of: drillBucket) { _, _ in
                 scrollProxy.scrollTo("platonLibraryTop", anchor: .top)
+                if showsLetterRail { railLetters = browseAllLetters }
             }
             // Patch 541: Contacts-style A-Z rail, browse-All
             // ONLY (749 alphabetical). Never pick/swap (ranked
@@ -14692,20 +14762,35 @@ struct ExerciseBrowserView: View {
             // 44pt invisible drag strip.
             if showsLetterRail {
                 ExerciseLetterRail(
-                    letters: browseAllLetters,
-                    scrubLetter: $scrubLetter
+                    letters: railLetters.isEmpty
+                        ? browseAllLetters : railLetters,
+                    scrubLetter: $scrubLetter,
+                    currentLetter: currentLetter
                 ) { letter in
-                    // Patch 566 (Apple-feel #12): ONE jump.
-                    // The old second scrollTo 0.3s later
-                    // re-jumped under the scrubbing finger —
-                    // the rail felt like it double-stepped
-                    // past the letter. A single unanimated
-                    // scrollTo lands on the letter anchor;
-                    // scrubbing to the next letter is the
-                    // next jump, exactly like Contacts.
+                    // Patch 566 (Apple-feel #12): ONE jump
+                    // per letter, unanimated, like Contacts.
+                    // Patch 571 (#21): a lazy list can miss
+                    // that landing — the target header is
+                    // not realized yet and row heights are
+                    // estimates, so the first jump lands
+                    // near the letter, not on it. One
+                    // correction 90ms later, only if this
+                    // letter is still the scrub target (the
+                    // guard Patch 566's removed 0.3s
+                    // re-jump lacked — it fired under a
+                    // finger that had already moved on and
+                    // read as a double-step).
                     scrollProxy.scrollTo(
                         ExerciseLetterRail.anchorID(for: letter),
                         anchor: .top)
+                    railLandingTask?.cancel()
+                    railLandingTask = Task { @MainActor in
+                        try? await Task.sleep(for: .milliseconds(90))
+                        guard !Task.isCancelled else { return }
+                        scrollProxy.scrollTo(
+                            ExerciseLetterRail.anchorID(for: letter),
+                            anchor: .top)
+                    }
                 }
                 .padding(.trailing, 0)
             }
@@ -14724,8 +14809,16 @@ struct ExerciseBrowserView: View {
                     .padding(.trailing, 56)
                     .allowsHitTesting(false)
                     .accessibilityHidden(true)
+                    // Patch 571 (#21): the bubble springs
+                    // in and out on the shared spring
+                    // instead of popping; the letter inside
+                    // still swaps instantly per tick.
+                    // Reduce Motion cuts via PlatonMotion.
+                    .transition(.scale(scale: 0.8)
+                        .combined(with: .opacity))
             }
             }
+            .animation(PlatonMotion.spring, value: scrubLetter == nil)
             }
         }
         .navigationDestination(isPresented: selectedEntryBinding) {
@@ -14768,7 +14861,13 @@ struct ExerciseBrowserView: View {
                 onSelect?(entry)
             }
         }
-        .onAppear { computeSwapSuggestions() }
+        .onAppear {
+            computeSwapSuggestions()
+            // Patch 571 (#21): refresh the cached rail
+            // letters (a just-created custom exercise can
+            // add a letter) off the scroll path.
+            if showsLetterRail { railLetters = browseAllLetters }
+        }
         // Patch 453: search Done pill (was missing here —
         // swap/library search keyboard had no way down).
         .platonSearchDonePill()
@@ -15031,21 +15130,32 @@ struct ExerciseBrowserView: View {
                     ? firstEntryIDByLetter(in: entries) : [:]
                 LazyVStack(spacing: PlatonLayout.gapRow) {
                     ForEach(entries, id: \.id) { entry in
-                        // Patch 541: first row of each letter
-                        // carries that letter's scroll anchor
-                        // (browse-All only; other lists pass
-                        // letterAnchors: false and get plain
-                        // rows exactly as before).
+                        // Patch 571 (#21): Contacts
+                        // furniture — a letter header opens
+                        // each section (browse-All only;
+                        // other lists pass letterAnchors:
+                        // false and get plain rows exactly
+                        // as before). The header carries the
+                        // rail's scroll anchor and reports
+                        // its frame for the rail's current-
+                        // letter highlight.
                         if letterAnchors,
                            let letter = ExerciseLetterRail.firstLetter(of: entry.name),
                            entry.id == anchorMap[letter] {
-                            entryRow(entry, swapReasonsById: reasonsById,
-                                     isTipAnchor: entry.id == entries.first?.id)
+                            PlatonSectionHeader(title: letter)
+                                .accessibilityAddTraits(.isHeader)
+                                .background {
+                                    GeometryReader { proxy in
+                                        Color.clear.preference(
+                                            key: LetterHeaderFrameKey.self,
+                                            value: [letter: proxy.frame(
+                                                in: .named("platonLibraryScroll")).minY])
+                                    }
+                                }
                                 .id(ExerciseLetterRail.anchorID(for: letter))
-                        } else {
-                            entryRow(entry, swapReasonsById: reasonsById,
-                                     isTipAnchor: entry.id == entries.first?.id)
                         }
+                        entryRow(entry, swapReasonsById: reasonsById,
+                                 isTipAnchor: entry.id == entries.first?.id)
                     }
                 }
                 .padding(.horizontal, horizontalPadding)
@@ -15162,6 +15272,19 @@ struct ExerciseBrowserView: View {
     }
 }
 
+/// Patch 571 (#21): letter-header top positions in the
+/// library scroll space, for the rail's current-letter
+/// highlight. Only realized (lazy) headers report.
+private struct LetterHeaderFrameKey: PreferenceKey {
+    static var defaultValue: [String: CGFloat] { [:] }
+    static func reduce(
+        value: inout [String: CGFloat],
+        nextValue: () -> [String: CGFloat]
+    ) {
+        value.merge(nextValue()) { _, new in new }
+    }
+}
+
 /// Patch 541: the Contacts-style A-Z scrubber rail.
 /// Letters present in the list only (a letter with no
 /// exercises would jump nowhere — the rail never lies).
@@ -15173,6 +15296,9 @@ struct ExerciseBrowserView: View {
 struct ExerciseLetterRail: View {
     var letters: [String]
     @Binding var scrubLetter: String?
+    /// Patch 571 (#21): the section at the top of the
+    /// list, highlighted at rest like Contacts.
+    var currentLetter: String? = nil
     var onScrub: (String) -> Void
 
     /// First letter of a name, uppercased; "#" for names
@@ -15211,7 +15337,11 @@ struct ExerciseLetterRail: View {
                     Text(letter)
                         .platonFont(PlatonType.caption, weight: .bold)
                         .foregroundStyle(
-                            scrubLetter == letter
+                            // Patch 571 (#21): the scrubbed
+                            // letter wins while dragging;
+                            // at rest the current section's
+                            // letter stays lit.
+                            (scrubLetter ?? currentLetter) == letter
                                 ? PlatonColor.accent : PlatonColor.muted
                         )
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -15239,7 +15369,32 @@ struct ExerciseLetterRail: View {
             )
             .accessibilityElement(children: .ignore)
             .accessibilityLabel("Exercise index")
-            .accessibilityHint("Drag to jump to a letter")
+            // Patch 571 (#21): VoiceOver can use the rail
+            // — it is an adjustable control (Contacts'
+            // index): swipe up/down steps letter to
+            // letter, the list jumps, and the letter is
+            // announced. Before, it was a drag-only
+            // element with a hint VoiceOver cannot act on.
+            .accessibilityValue(scrubLetter ?? currentLetter ?? letters.first ?? "")
+            .accessibilityHint("Swipe up or down to jump to a letter")
+            .accessibilityAdjustableAction { direction in
+                let base = scrubLetter ?? currentLetter ?? letters.first
+                guard let base,
+                      let index = letters.firstIndex(of: base) else { return }
+                let target: Int
+                switch direction {
+                case .increment:
+                    target = min(index + 1, letters.count - 1)
+                case .decrement:
+                    target = max(index - 1, 0)
+                @unknown default:
+                    return
+                }
+                let letter = letters[target]
+                PlatonHaptics.selection()
+                onScrub(letter)
+                PlatonFeedback.announce(letter)
+            }
         }
         .frame(width: PlatonLayout.hitTarget)
     }
