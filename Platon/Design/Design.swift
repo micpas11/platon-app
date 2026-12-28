@@ -233,7 +233,11 @@ enum PlatonLayout {
     /// the selection bar + tab bar stack; the extra
     /// 15pt is one more `gap` and a half of scroll
     /// room, so the last row can rest fully clear.
-    static let selectionBarClearance: CGFloat = 119
+    // Patch 587: 119 -> 145. The selection bar gained a
+    // 44pt Done row (Done lives in the bar now, always
+    // visible), so the last row needs the extra room to
+    // scroll clear of it.
+    static let selectionBarClearance: CGFloat = 145
     /// `--row-pad-v: 9px` (row-card vertical padding).
     static let rowPadV: CGFloat = 6.5
     /// `--gap-row: 8px` (row-card stack gap).
@@ -1606,20 +1610,24 @@ struct PlatonTabHeader: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         // Patch 573: report title + top edge to the
-        // pinned bar. The named space is the bar
-        // modifier's container, so the edge is measured
-        // against the same origin the bar is laid out
-        // from; the value updates as the root scrolls.
+        // pinned bar. Patch 587: measured in GLOBAL
+        // space. The old named space was defined on the
+        // ScrollView itself, whose coordinate origin
+        // travels with the content, so minY never changed
+        // as the root scrolled: the fade stayed at 0, the
+        // small title never appeared, and the pager
+        // floated over scrolled rows (Dec 27 11:27 PM
+        // video: blank ghost block across the top, no
+        // title on any tab). Global minY falls 1:1 with
+        // the scroll, which is what the bar compares
+        // against its own global bottom edge.
         .background {
             GeometryReader { geo in
                 Color.clear.preference(
                     key: PlatonLargeTitleKey.self,
                     value: PlatonLargeTitleReport(
                         title: title,
-                        minY: geo.frame(
-                            in: .named(
-                                PlatonLargeTitleKey.coordinateSpace)
-                        ).minY
+                        minY: geo.frame(in: .global).minY
                     )
                 )
             }
@@ -1630,18 +1638,13 @@ struct PlatonTabHeader: View {
 /// Patch 573: what a tab root's large title reports to
 /// its pinned bar — the title text (the Dashboard
 /// greeting changes with the clock) and the title's top
-/// edge in the bar container's coordinates.
+/// edge in global coordinates (Patch 587).
 struct PlatonLargeTitleReport: Equatable {
     var title: String = ""
     var minY: CGFloat = .greatestFiniteMagnitude
 }
 
 private struct PlatonLargeTitleKey: PreferenceKey {
-    /// The named space the header measures its top edge
-    /// in and the bar container defines. It lives on the
-    /// key (not the generic bar modifier) so the header
-    /// can name it without a trailing-view type.
-    static let coordinateSpace = "platonLargeTitleBar"
     static let defaultValue = PlatonLargeTitleReport()
     static func reduce(
         value: inout PlatonLargeTitleReport,
@@ -1704,9 +1707,12 @@ private struct PlatonLargeTitleBarModifier<Trailing: View>: ViewModifier {
     /// first scroll movement begins it, like Apple's)
     /// and completes 28pt later, while the large title
     /// is sliding under the frost.
-    private func progress(safeTop: CGFloat) -> CGFloat {
-        let barBottom = safeTop + PlatonLayout.largeTitleBarHeight
-        let travelled = barBottom + PlatonLayout.gap - report.minY
+    private func progress(barBottomGlobal: CGFloat) -> CGFloat {
+        // Patch 587: both edges global. At rest the
+        // header sits one `gap` under the bar's bottom,
+        // so travelled starts at 0 and the first scroll
+        // movement begins the fade, like Apple's.
+        let travelled = barBottomGlobal + PlatonLayout.gap - report.minY
         return min(max(travelled / 28, 0), 1)
     }
 
@@ -1723,16 +1729,21 @@ private struct PlatonLargeTitleBarModifier<Trailing: View>: ViewModifier {
         // status bar — and its empty area passes touches
         // through to the scroll view under it.
         content
-            .coordinateSpace(name: PlatonLargeTitleKey.coordinateSpace)
             .overlay(alignment: .top) {
                 GeometryReader { geo in
                     // No expanding frame: the bar keeps
                     // its own height at the reader's top
                     // edge, so nothing transparent sits
                     // over the scroll view eating its pan.
+                    // Patch 587: the bar's global bottom
+                    // edge — overlay top + safe-area
+                    // padding + bar row — against the
+                    // header's global top edge.
                     bar(
                         fade: progress(
-                            safeTop: geo.safeAreaInsets.top),
+                            barBottomGlobal: geo.frame(in: .global).minY
+                                + geo.safeAreaInsets.top
+                                + PlatonLayout.largeTitleBarHeight),
                         safeTop: geo.safeAreaInsets.top
                     )
                 }
@@ -1807,10 +1818,28 @@ private struct PlatonLargeTitleBarModifier<Trailing: View>: ViewModifier {
                 // background left it floating over
                 // scrolled rows with text ghosting
                 // around it whenever the scroll report
-                // lagged/reset. sheetBg matches the
-                // page, so at rest this is invisible;
-                // only the hairline fades in.
-                PlatonColor.sheetBg
+                // lagged/reset. Only the hairline
+                // fades in. Patch 587: the opaque fill
+                // is the top slice of the SAME
+                // full-window PlatonField the page sits
+                // on (the Patch 414 status-strip
+                // technique), not flat sheetBg —
+                // sheetBg is darker than the field
+                // gradient, so 586's bar read as a
+                // solid ghost card blocking the top of
+                // every tab (Dec 27 11:27 PM video).
+                // The field slice is seamless at rest
+                // and still opaque scrolled, so rows
+                // never ghost around the pager.
+                PlatonField(expandsIntoSafeArea: false)
+                    .frame(
+                        width: UIScreen.main.bounds.width,
+                        height: UIScreen.main.bounds.height)
+                    .frame(
+                        maxWidth: .infinity,
+                        maxHeight: .infinity,
+                        alignment: .top)
+                    .clipped()
                 Rectangle()
                     .fill(PlatonColor.glassLine)
                     .frame(height: 1)
@@ -8730,15 +8759,37 @@ struct PlatonSelectionBarButton: View {
 /// action buttons; selection state stays with the caller.
 struct PlatonSelectionActionBar<Actions: View>: View {
     var selectedCount: Int
+    /// Patch 587: Done lives IN the bar, always visible.
+    /// It used to sit in the Meals/Drinks card header,
+    /// which scrolls away — hold a Dinner food, scroll,
+    /// and there was no way out of selecting (Dec 27
+    /// 11:27 PM video: 0 selected, no Done anywhere).
+    /// The bar is pinned, so the exit is pinned with it,
+    /// enabled even at 0 selected.
+    var onDone: () -> Void
     @ViewBuilder var actions: () -> Actions
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         VStack(spacing: PlatonLayout.space2) {
-            Text(selectedCount == 1 ? "1 selected" : "\(selectedCount) selected")
-                .platonFont(PlatonType.sub, weight: .semibold)
-                .foregroundStyle(PlatonColor.text)
-                .monospacedDigit()
+            ZStack {
+                Text(selectedCount == 1 ? "1 selected" : "\(selectedCount) selected")
+                    .platonFont(PlatonType.sub, weight: .semibold)
+                    .foregroundStyle(PlatonColor.text)
+                    .monospacedDigit()
+                HStack {
+                    Spacer()
+                    Button("Done") { onDone() }
+                        .platonFont(PlatonType.body, weight: .semibold)
+                        .foregroundStyle(PlatonColor.accent)
+                        .frame(
+                            minWidth: PlatonLayout.hitTarget,
+                            minHeight: PlatonLayout.hitTarget)
+                        .contentShape(Rectangle())
+                        .buttonStyle(PlatonPressOpacityStyle())
+                        .accessibilityLabel("Done selecting")
+                }
+            }
             HStack(spacing: PlatonLayout.gapRow) {
                 actions()
             }

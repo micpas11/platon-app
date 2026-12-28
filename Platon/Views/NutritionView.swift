@@ -530,7 +530,7 @@ struct NutritionView: View {
             // stack.
             .overlay(alignment: .bottom) {
                 if selectionMode {
-                    PlatonSelectionActionBar(selectedCount: selectedEntryIDs.count) {
+                    PlatonSelectionActionBar(selectedCount: selectedEntryIDs.count, onDone: { endSelection() }) {
                         PlatonSelectionBarButton(
                             title: "Move", systemImage: "arrow.right.circle",
                             isEnabled: !selectedEntryIDs.isEmpty
@@ -1116,17 +1116,11 @@ struct NutritionView: View {
                     Spacer()
                     // Patch 576 (mockup B): no "Select"
                     // word — holding a food row still
-                    // opens multi-select checked. Done
-                    // stays while selecting, Mail-style.
-                    if selectionMode {
-                        Button("Done") { endSelection() }
-                            .platonFont(PlatonType.body, weight: .semibold)
-                            .foregroundStyle(PlatonColor.accent)
-                            .frame(minHeight: PlatonLayout.hitTarget)
-                            .contentShape(Rectangle())
-                            .buttonStyle(PlatonPressOpacityStyle())
-                            .accessibilityLabel("Done selecting")
-                    }
+                    // opens multi-select checked.
+                    // Patch 587: Done moved into the
+                    // pinned selection bar — this header
+                    // scrolls away, and with it went the
+                    // only exit from selecting.
                     Button {
                         path.append(.displaySettings)
                     } label: {

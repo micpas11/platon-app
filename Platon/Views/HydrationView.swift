@@ -926,7 +926,7 @@ struct HydrationView: View {
         // never stacks with the Patch 533 undo pill.
         .overlay(alignment: .bottom) {
             if selectionMode {
-                PlatonSelectionActionBar(selectedCount: selectedEntryIDs.count) {
+                PlatonSelectionActionBar(selectedCount: selectedEntryIDs.count, onDone: { endSelection() }) {
                     PlatonSelectionBarButton(
                         title: "Copy", systemImage: "plus.square.on.square",
                         isEnabled: !selectedEntryIDs.isEmpty
@@ -1321,18 +1321,12 @@ struct HydrationView: View {
                         // Patch 576 (mockup B): no
                         // "Select" word — holding a
                         // drink row still opens
-                        // multi-select checked. Done
-                        // stays while selecting; the +
+                        // multi-select checked; the +
                         // keeps its exact spot.
-                        if selectionMode {
-                            Button("Done") { endSelection() }
-                                .platonFont(PlatonType.body, weight: .semibold)
-                                .foregroundStyle(PlatonColor.accent)
-                                .frame(minHeight: PlatonLayout.hitTarget)
-                                .contentShape(Rectangle())
-                                .buttonStyle(PlatonPressOpacityStyle())
-                                .accessibilityLabel("Done selecting")
-                        }
+                        // Patch 587: Done moved into the
+                        // pinned selection bar — this
+                        // header scrolls away, and with
+                        // it went the only exit.
                     Button { path.append(.beverages(date: selectedDate)) } label: {
                         ZStack {
                             Circle()
