@@ -680,16 +680,29 @@ extension EnvironmentValues {
 /// sheet-from-root, keyboard up) adds nothing.
 private struct PlatonPushedFooterClearanceModifier: ViewModifier {
     @Environment(\.platonPushedBottomReserve) private var reserve
+    /// Patch 613: a clearance floor true by construction,
+    /// for footers whose host is ALWAYS a pushed page under
+    /// the floating tab bar. The Patch 600 environment
+    /// chain (pushed-ness mirror → per-tab reserve →
+    /// environment) still read 0 at the Preview / Edit-day
+    /// footers on the phone (Dec 28 audit), so those two
+    /// footers no longer depend on it alone: the floor
+    /// holds even when the reserve arrives as 0, and
+    /// `max` keeps the larger reserve (return-pill extra)
+    /// when the environment does deliver it. Default 0:
+    /// every other footer is behaviour-identical.
+    var floor: CGFloat = 0
 
     func body(content: Content) -> some View {
-        content.padding(.bottom, reserve)
+        content.padding(.bottom, max(reserve, floor))
     }
 }
 
 extension View {
     /// Patch 600: see `PlatonPushedBottomReserveKey`.
-    func platonPushedFooterClearance() -> some View {
-        modifier(PlatonPushedFooterClearanceModifier())
+    /// Patch 613: `floor` for always-pushed hosts (above).
+    func platonPushedFooterClearance(floor: CGFloat = 0) -> some View {
+        modifier(PlatonPushedFooterClearanceModifier(floor: floor))
     }
 }
 

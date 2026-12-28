@@ -821,7 +821,11 @@ struct WorkoutView: View {
                                 pendingEditorStartDate = date
                             }
                             editingProgram = nil
-                        }
+                        },
+                        // Patch 613: pushed under the
+                        // floating tab bar — the footer
+                        // pills get their 84pt floor.
+                        footerClearsTabBar: true
                     ) {
                         // Patch 100 (day-update bug): the editor
                         // saved into the program — rebuild the

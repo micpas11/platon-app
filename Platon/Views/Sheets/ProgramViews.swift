@@ -2467,6 +2467,16 @@ struct ProgramDayEditorView: View {
     /// the caller cannot start a workout; the Start pill is
     /// then disabled (see `showFooterPills`).
     var onStartWorkout: (() -> Void)? = nil
+    /// Patch 613: true ONLY when the host is the Workout
+    /// tab's pushed destination, where the footer pills
+    /// sit under the floating tab bar and need their
+    /// 84pt clearance floor. The Programs-sheet hosts
+    /// leave it false (tab bar covered by the sheet; the
+    /// pills don't even show there — no originating
+    /// date), so no blank strip appears in a sheet.
+    /// Declared before `onSaved` for the same
+    /// memberwise-init reason as `originatingDate`.
+    var footerClearsTabBar: Bool = false
     var onSaved: () -> Void
 
     @Environment(\.modelContext) private var modelContext
@@ -2690,7 +2700,10 @@ struct ProgramDayEditorView: View {
                         // draft that failed to save.
                         if persist() { onStartWorkout?() }
                     },
-                    startDisabled: onStartWorkout == nil
+                    startDisabled: onStartWorkout == nil,
+                    // Patch 613: 84pt floor only from the
+                    // Workout-tab host (see the flag).
+                    clearanceFloor: footerClearsTabBar ? 84 : 0
                 )
                 .animation(PlatonMotion.spring, value: exercises.count)
             }
@@ -3235,6 +3248,12 @@ private struct DayOnlyFooterPills: View {
     var onWarmup: () -> Void
     var onStart: () -> Void
     var startDisabled: Bool = false
+    /// Patch 613: clearance floor passed by the host.
+    /// The day editor passes 84 only from the Workout
+    /// tab (under the floating tab bar); the +New
+    /// builder sheet keeps the default 0, so no blank
+    /// strip under its pills.
+    var clearanceFloor: CGFloat = 0
 
     var body: some View {
         HStack(spacing: PlatonLayout.space10) {
@@ -3251,13 +3270,14 @@ private struct DayOnlyFooterPills: View {
         }
         .padding(EdgeInsets(top: 14, leading: PlatonLayout.margin, bottom: 4, trailing: PlatonLayout.margin))
         // Patch 600: the footer pads ITSELF clear of
-        // the floating tab bar. The environment
-        // discriminates the hosts: pushed day editor
-        // reserves, sheet builder (from the schedule
-        // root) reads 0 and shows no blank strip.
-        // Before the background, so sheetBg paints
-        // the reserved strip.
-        .platonPushedFooterClearance()
+        // the floating tab bar. Patch 613: the
+        // environment reserve still read 0 here on the
+        // phone (Dec 28 audit), so the host passes an
+        // explicit floor instead — 84 from the Workout
+        // tab's Edit day, 0 in the builder sheet (no
+        // blank strip). Before the background, so
+        // sheetBg paints the reserved strip.
+        .platonPushedFooterClearance(floor: clearanceFloor)
         .background(PlatonColor.sheetBg)
         .overlay(alignment: .top) {
             Rectangle().fill(PlatonColor.line).frame(height: 1)

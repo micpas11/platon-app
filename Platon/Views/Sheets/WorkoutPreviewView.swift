@@ -1316,10 +1316,17 @@ struct WorkoutPreviewView: View {
         .padding(EdgeInsets(top: 14, leading: PlatonLayout.margin, bottom: 4, trailing: PlatonLayout.margin))
         // Patch 600: the footer pads ITSELF clear of
         // the floating tab bar (reserve read from the
-        // environment; 0 in sheet/root contexts).
-        // Before the background, so sheetBg paints
-        // the reserved strip.
-        .platonPushedFooterClearance()
+        // environment). Patch 613: this view has exactly
+        // one call site (WorkoutView's pushed preview
+        // destination), always under the floating tab
+        // bar and never a sheet, so the clearance gets
+        // an 84pt floor (65 bar + gap + gap, the
+        // MainTabView reserve) that holds even when the
+        // environment reserve reads 0 — which it still
+        // did on the phone (Dec 28 audit: Start
+        // half-covered). Before the background, so
+        // sheetBg paints the reserved strip.
+        .platonPushedFooterClearance(floor: 84)
         .background(PlatonColor.sheetBg)
         .overlay(alignment: .top) {
             Rectangle().fill(PlatonColor.line).frame(height: 1)
