@@ -761,20 +761,21 @@ struct AddFoodView: View {
         // added scroll room at the very end — the facts
         // under the pill at the current position stayed
         // covered (Dec 27 11:48 PM video: Save changes
-        // over Total fat / Protein). A bottom safe-area
-        // inset while the keyboard is up shrinks the
-        // scroll viewport to the pill's top edge (the
-        // Patch 589 technique), so the focused field and
-        // the facts scroll fully clear of the pill and
-        // the keyboard. Transparent, hit-test-free; the
-        // pill itself is unchanged.
-        .safeAreaInset(edge: .bottom, spacing: 0) {
-            if isKeyboardUp {
-                Color.clear
-                    .frame(height: 56)
-                    .allowsHitTesting(false)
-            }
-        }
+        // over Total fat / Protein). Patch 590's clear
+        // bottom safe-area inset only became a
+        // scroll-content inset, so the viewport still ran
+        // under the pill. Patch 599: the same 56 as real
+        // bottom frame padding on the ScrollView, so its
+        // frame ends at the pill's top edge and the facts
+        // rest clear; keyboard-down padding is 0, layout
+        // identical, pill placement unchanged. Animates
+        // on the keyboard-up flip only; Reduce Motion
+        // cuts it (read at access time, `PlatonMotion`
+        // precedent).
+        .padding(.bottom, isKeyboardUp ? 56 : 0)
+        .animation(UIAccessibility.isReduceMotionEnabled
+            ? nil
+            : .easeInOut(duration: 0.25), value: isKeyboardUp)
         .scrollDismissesKeyboard(.interactively)
         // PATCH28: the pushed edit flow names this screen
         // "Edit food" (the same title NutritionView uses for
@@ -1747,8 +1748,19 @@ extension View {
     /// fields expose no focus binding). `footerClearance`
     /// lifts it over a bottom action footer when one shows.
     /// Search surfaces get Done only (Patch 91.7 pill rule).
-    func platonSearchDonePill(footerClearance: CGFloat = 0) -> some View {
-        modifier(PlatonSearchDonePillModifier(footerClearance: footerClearance))
+    /// Patch 599: `footerOutside` marks a call site that
+    /// sits INSIDE its page's footer `safeAreaInset` (the
+    /// footer is outside this modifier), so the reserve
+    /// padding below cannot lift the footer itself.
+    /// `reservesScrollRoom: false` keeps the pill but
+    /// reserves no room (exercise progress, deferred —
+    /// see that call site).
+    func platonSearchDonePill(footerClearance: CGFloat = 0,
+                              footerOutside: Bool = false,
+                              reservesScrollRoom: Bool = true) -> some View {
+        modifier(PlatonSearchDonePillModifier(footerClearance: footerClearance,
+                                              footerOutside: footerOutside,
+                                              reservesScrollRoom: reservesScrollRoom))
     }
 }
 
@@ -1757,11 +1769,27 @@ extension View {
 /// animation (Patch 257) and no cross-fade (Patch 364).
 struct PlatonSearchDonePillModifier: ViewModifier {
     var footerClearance: CGFloat = 0
+    /// Patch 599: true when this modifier is applied
+    /// inside the page's footer `safeAreaInset`. The
+    /// reserve/offset maths deliberately does NOT branch
+    /// on it: a `safeAreaInset` expands the safe area
+    /// without shrinking the content frame or the
+    /// overlay's alignment (that is exactly why the
+    /// Patch 595 clear inset failed on scroll content),
+    /// so the pill still sits `footerClearance` above
+    /// the frame's bottom edge and the reserve must
+    /// still span footer + pill. The flag records the
+    /// placement contract at the call site; moving the
+    /// modifier inside is what stops the reserve
+    /// padding from lifting the footer.
+    var footerOutside: Bool = false
+    /// Patch 599: false = pill only, no reserve padding.
+    var reservesScrollRoom: Bool = true
     @State private var isKeyboardUp = false
     /// Patch 595: the keyboard's overlap with this
     /// surface, owned here (not only inside
-    /// `keyboardFloating`) so the scroll inset below
-    /// can reserve it. In a host that shrinks to the
+    /// `keyboardFloating`) so the reserve below
+    /// (Patch 599 frame padding) can include it. In a host that shrinks to the
     /// keyboard top the overlap reads ~0 and nothing
     /// changes; in a sheet that ignores the keyboard
     /// safe area to keep its frame (Patch 527: swap /
@@ -1773,24 +1801,39 @@ struct PlatonSearchDonePillModifier: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            // Patch 580: reserve the pill's height in the
-            // scroll viewport while the keyboard is up,
-            // so the last row scrolls clear instead of
-            // sitting untappable under the floating Done
-            // pill. Patch 595: the reserve is the whole
-            // covered stack — keyboard overlap (527
-            // sheets) + any bottom footer the pill
-            // clears + the pill itself (44 + 12 gap) —
-            // shrinking the viewport to the pill's top
-            // edge, the Patch 589/590 technique. The
-            // pill's own placement is unchanged.
-            .safeAreaInset(edge: .bottom, spacing: 0) {
-                Color.clear
-                    .frame(height: isKeyboardUp
-                        ? keyboardOverlap + footerClearance + 56
-                        : 0)
-                    .allowsHitTesting(false)
-            }
+            // Patch 580: reserve the pill's height while
+            // the keyboard is up, so the last row rests
+            // clear instead of sitting untappable under
+            // the floating Done pill. Patch 595 made the
+            // reserve the whole covered stack — keyboard
+            // overlap (527 sheets) + any bottom footer
+            // the pill clears + the pill itself (44 + 12
+            // gap) — but as a clear `safeAreaInset`. On
+            // scroll content that only becomes a
+            // scroll-content inset: the viewport still
+            // runs under the pill and a short list's last
+            // row stays trapped under it (Dec 28 video:
+            // Add beverage / Add to Snacks / Lunch).
+            // Patch 599: the same heights as real bottom
+            // frame padding, so the content frame itself
+            // ends at the pill's top edge. The reader and
+            // pill overlay stay OUTSIDE the padding, so
+            // the pill's placement is unchanged, and
+            // keyboard-down padding is 0 — layout
+            // identical. Reserve is the exact 56
+            // (44 pill + 12 gap); at the largest capped
+            // text size the pill reaches ~48 and the gap
+            // narrows to ~8, still clear. The padding
+            // animates on the keyboard-up flip only
+            // (overlap steps ride the keyboard guide
+            // unanimated, Patch 557); Reduce Motion cuts
+            // it, read at access time like `PlatonMotion`.
+            .padding(.bottom, reservesScrollRoom && isKeyboardUp
+                ? keyboardOverlap + footerClearance + 56
+                : 0)
+            .animation(UIAccessibility.isReduceMotionEnabled
+                ? nil
+                : .easeInOut(duration: 0.25), value: isKeyboardUp)
             .background(KeyboardOverlapReader(
                 overlap: $keyboardOverlap,
                 isKeyboardUp: $isKeyboardUp))

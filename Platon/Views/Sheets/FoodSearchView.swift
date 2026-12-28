@@ -1741,30 +1741,34 @@ struct FoodSearchView: View {
                     // floating mid-screen.
                 }
                 // Patch 595: reserve the floating Done
-                // pill's stack (44pt pill + 12pt gap) in
-                // the scroll viewport while the keyboard
-                // is up — the Patch 589/590 technique.
-                // This root had only scroll-content bottom
-                // padding in three lists (Patch 349/453),
-                // which cannot move a last row that rests
-                // under the pill when the list barely
-                // scrolls, and the Meals/Recipes lists had
-                // none (Dec 28 video: Done + Log item (1)
-                // right on the keyboard, covering the
-                // last row). Applied BEFORE the Log
-                // footer inset below so the pill reserve
-                // stacks above the footer, matching the
-                // pill's lift over it; the lists' old
-                // keyboard padding is removed so the
-                // reserve is not double-counted. Pill and
-                // Log bar placement are unchanged.
-                .safeAreaInset(edge: .bottom, spacing: 0) {
-                    if isSearchKeyboardUp {
-                        Color.clear
-                            .frame(height: 56)
-                            .allowsHitTesting(false)
-                    }
-                }
+                // pill's stack (44pt pill + 12pt gap)
+                // while the keyboard is up. This root had
+                // only scroll-content bottom padding in
+                // three lists (Patch 349/453), which cannot
+                // move a last row that rests under the
+                // pill when the list barely scrolls, and
+                // the Meals/Recipes lists had none (Dec 28
+                // video: Done + Log item (1) right on the
+                // keyboard, covering the last row).
+                // Patch 595's clear safe-area inset only
+                // became a scroll-content inset — viewport
+                // still under the pill, short list trapped.
+                // Patch 599: the same 56 as real bottom
+                // frame padding on the root VStack, applied
+                // BEFORE the Log footer inset below so the
+                // reserve stacks above the footer, matching
+                // the pill's lift over it; the lists' old
+                // keyboard padding stays removed so the
+                // reserve is not double-counted.
+                // Keyboard-down padding is 0 — layout
+                // identical. Pill and Log bar placement are
+                // unchanged. Animates on the keyboard-up
+                // flip only; Reduce Motion cuts it (read
+                // at access time, `PlatonMotion` precedent).
+                .padding(.bottom, isSearchKeyboardUp ? 56 : 0)
+                .animation(UIAccessibility.isReduceMotionEnabled
+                    ? nil
+                    : .easeInOut(duration: 0.25), value: isSearchKeyboardUp)
                 // Patch 92 (C): the floating "Log items (N)" pill.
                 // A bottom safe-area inset (not an overlay): the
                 // lists shrink above it, nothing is covered, and
@@ -3336,6 +3340,15 @@ private struct ItemLogSummaryView: View {
             .padding(.bottom, PlatonLayout.bottomClearance)
         }
         .platonSheetTopChrome(title: pickMode ? "Add foods" : (isDescribeEstimate ? "Review meal" : "Item log"), paintsField: false)
+        // Patch 453: portion fields use the numeric pad (no
+        // Return key) and this page had no Done pill at all —
+        // the keyboard could only be dismissed by logging or
+        // backing out. Same floating pill, clearing the
+        // Log-items footer. Patch 599: applied INSIDE the
+        // footer inset below (footerOutside) so its reserve
+        // padding shrinks this page's frame, not the
+        // footer's position; pill placement unchanged.
+        .platonSearchDonePill(footerClearance: 56, footerOutside: true)
         .safeAreaInset(edge: .bottom) {
             HStack(spacing: PlatonLayout.gap) {
                 // Pick mode has no meal choice: the foods go
@@ -3377,12 +3390,6 @@ private struct ItemLogSummaryView: View {
             .padding(.horizontal, PlatonLayout.margin)
             .padding(.bottom, PlatonLayout.space12)
         }
-        // Patch 453: portion fields use the numeric pad (no
-        // Return key) and this page had no Done pill at all —
-        // the keyboard could only be dismissed by logging or
-        // backing out. Same floating pill, clearing the
-        // Log-items footer.
-        .platonSearchDonePill(footerClearance: 56)
     }
 
     /// One queued food's block: thumbnail, name, brand, live

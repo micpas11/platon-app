@@ -4755,6 +4755,15 @@ struct FatigueCheckInSheet: View {
                 sleepHrs = storedSleepHrs; effort = storedEffort
             }
         }
+        // Patch 557: action + Done (pill rule) — Save rides
+        // the keyboard in the footer below; Done floats over
+        // it (15 + 44 + 2 footer) so the decimal pad can be
+        // dismissed without saving or scroll-dragging.
+        // Patch 599: applied INSIDE the footer inset
+        // (footerOutside) so its reserve padding shrinks
+        // this page's frame, not the footer's position;
+        // pill placement unchanged.
+        .platonSearchDonePill(footerClearance: 61, footerOutside: true)
         .safeAreaInset(edge: .bottom) {
             // Sticky footer: padding-top 18, padding-bottom
             // 2, sheet-bg. The Save button is the shared
@@ -4798,11 +4807,6 @@ struct FatigueCheckInSheet: View {
             .padding(.bottom, PlatonLayout.space2)
             .background(PlatonColor.sheetBg)
         }
-        // Patch 557: action + Done (pill rule) — Save rides
-        // the keyboard in the footer above; Done floats over
-        // it (15 + 44 + 2 footer) so the decimal pad can be
-        // dismissed without saving or scroll-dragging.
-        .platonSearchDonePill(footerClearance: 61)
     }
 
     /// Patch 295: at least one answer, and sleep hours —
