@@ -1587,14 +1587,15 @@ struct NutritionView: View {
 
     // MARK: - Patch 540 multi-select
 
-    /// Enter selection: expand every meal that has food on
-    /// the viewed day so all rows are checkable at once.
+    /// Enter selection (Patch 582): expand nothing.
+    /// The held row's meal is already open — that is
+    /// how the row was reachable — and every other
+    /// meal keeps the state the user left it in.
+    /// Expanding all meals (540) buried the held row
+    /// under sections the user never opened; a meal
+    /// can still be opened by its header mid-select.
     private func beginSelection(checked entry: FoodEntry) {
         guard !selectionMode else { return }
-        let snap = daySnapshot
-        for meal in Meal.allCases where !(snap.byMeal[meal] ?? []).isEmpty {
-            expandMeal(meal, on: selectedDate)
-        }
         selectedEntryIDs = [entry.persistentModelID]
         selectionHoldGuard = entry.persistentModelID
         withAnimation(PlatonMotion.spring) { selectionMode = true }

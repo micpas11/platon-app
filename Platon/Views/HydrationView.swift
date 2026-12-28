@@ -1596,9 +1596,11 @@ struct HydrationView: View {
     /// is offered — there is nothing to undo.
     // MARK: - Patch 540 multi-select
 
+    /// Patch 582: expand nothing on entry, same as
+    /// Nutrition — Drinks is already open, that is
+    /// how the held row was reachable.
     private func beginSelection(checked entry: HydrationEntry) {
         guard !selectionMode else { return }
-        drinksExpanded = true
         selectedEntryIDs = [entry.persistentModelID]
         selectionHoldGuard = entry.persistentModelID
         withAnimation(PlatonMotion.spring) { selectionMode = true }
