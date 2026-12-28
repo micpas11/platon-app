@@ -1359,20 +1359,19 @@ private extension View {
     /// in every branch; border/shadow/pill are untouched.
     @ViewBuilder
     func platonTabBarBackground(reduceTransparency: Bool) -> some View {
+        // Patch 581 (ghost root): opaque always. The
+        // 562 glass / 579 0.88 tint still let scrolling
+        // row text ghost through the bar (Dec 27 10:12 PM
+        // video, third failure of translucency here:
+        // 352/438, 562, 579). The settled opaque
+        // `surfaceSolid` fill keeps shape, border,
+        // shadow, pill and labels identical at rest;
+        // nothing behind the bar can double-draw.
+        // `reduceTransparency` stays in the signature
+        // for the call site; both states are opaque now.
         let shape = RoundedRectangle(
             cornerRadius: PlatonLayout.radiusL, style: .continuous)
-        if reduceTransparency {
-            background(PlatonColor.surfaceSolid, in: shape)
-        } else if #available(iOS 26.0, *) {
-            glassEffect(.regular.tint(PlatonColor.tabbarBg), in: shape)
-        } else {
-            background {
-                ZStack {
-                    shape.fill(.regularMaterial)
-                    shape.fill(PlatonColor.tabbarBg)
-                }
-            }
-        }
+        background(PlatonColor.surfaceSolid, in: shape)
     }
 
     /// Applies `.toolbarVisibility(.hidden, for: .tabBar)` only where it

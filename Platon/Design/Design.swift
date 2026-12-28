@@ -1017,6 +1017,11 @@ private struct PlatonDaySwipeModifier: ViewModifier {
     func body(content: Content) -> some View {
         content
             .offset(x: offset)
+            // Patch 581: cancelled drag strands no offset.
+            .onDisappear {
+                horizontalLock = nil
+                offset = 0
+            }
             .onReceive(
                 NotificationCenter.default.publisher(for: .platonInnerHorizontalDragged)
             ) { note in
@@ -1158,6 +1163,26 @@ private struct PlatonTabSwipeModifier: ViewModifier {
     func body(content: Content) -> some View {
         content
             .offset(x: offset)
+            // Patch 581 (ghost root): a cancelled drag
+            // (push, sheet, system gesture takeover)
+            // never calls onEnded, stranding the page at
+            // its dragged offset with the window showing
+            // beside it. Any selection change, gate
+            // closing, or disappearance zeroes it.
+            .onChange(of: selection) { _, _ in
+                horizontalLock = nil
+                offset = 0
+            }
+            .onChange(of: isEnabled) { _, enabled in
+                if !enabled {
+                    horizontalLock = nil
+                    offset = 0
+                }
+            }
+            .onDisappear {
+                horizontalLock = nil
+                offset = 0
+            }
             .onReceive(
                 NotificationCenter.default.publisher(for: .platonInnerHorizontalDragged)
             ) { _ in innerDragAt = Date() }
@@ -1639,8 +1664,6 @@ private struct PlatonLargeTitleBarModifier<Trailing: View>: ViewModifier {
     private let trailing: () -> Trailing
     @State private var report = PlatonLargeTitleReport()
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.accessibilityReduceTransparency)
-    private var reduceTransparency
 
     init(@ViewBuilder trailing: @escaping () -> Trailing) {
         self.trailing = trailing
@@ -1743,22 +1766,15 @@ private struct PlatonLargeTitleBarModifier<Trailing: View>: ViewModifier {
             // slice) and closed by the hairline, mockup
             // C. Reduce Transparency: solid, no material.
             ZStack(alignment: .bottom) {
-                if reduceTransparency {
-                    PlatonColor.sheetBg
-                } else {
-                    // Patch 579: regular material under a
-                    // 0.94 tint (was ultraThin + 0.72).
-                    // Michael's Dec 27 video: macro-card
-                    // text read straight through the bar
-                    // under the Today pager — garbled
-                    // double text. The scroll-linked fade
-                    // in is unchanged; once faded in, the
-                    // bar is effectively solid frost, like
-                    // Apple's own large-title bars.
-                    Rectangle()
-                        .fill(.regularMaterial)
-                    PlatonColor.sheetBg.opacity(0.94)
-                }
+                // Patch 581 (ghost root): solid, no
+                // material. 579's regular material +
+                // 0.94 tint still let scrolled text
+                // ghost through the bar (Dec 27 10:12 PM
+                // video). Apple's scroll-edge bar is
+                // opaque once content is under it; the
+                // scroll-linked fade-in is unchanged, so
+                // at rest there is still no bar at all.
+                PlatonColor.sheetBg
                 Rectangle()
                     .fill(PlatonColor.glassLine)
                     .frame(height: 1)
@@ -2891,9 +2907,28 @@ struct PlatonField: View {
             GeometryReader { geo in
                 let window = UIScreen.main.bounds.size
                 let origin = geo.frame(in: .global).origin
-                field
-                    .frame(width: window.width, height: window.height)
-                    .offset(x: -origin.x, y: -origin.y)
+                // Patch 581 (ghost root): the window anchor
+                // must never uncover the host. Mid-push the
+                // incoming page's origin.x is positive
+                // (~130pt in Michael's Dec 27 10:12 PM
+                // video); offsetting by -origin.x shifted
+                // the field off the page's right side,
+                // leaving black nav background and the
+                // outgoing page showing beside it — the
+                // ghost. Anchor only against negative
+                // origins (parallax-out / reserve strips);
+                // a page entering from right/below keeps
+                // its field covering it whole, and the
+                // opaque base under it paints any residual
+                // gap `bg`, never black, never see-through.
+                ZStack {
+                    PlatonColor.bg
+                    field
+                        .frame(width: window.width, height: window.height)
+                        .offset(
+                            x: -min(origin.x, 0),
+                            y: -min(origin.y, 0))
+                }
             }
             .ignoresSafeArea()
             .allowsHitTesting(false)
@@ -4394,6 +4429,16 @@ struct PlatonOpaqueNavigationConfigurator: UIViewRepresentable {
     }
     private static func install(from view: UIView) {
         guard let window = view.window else { return }
+        // Patch 581 (ghost root): the window itself is
+        // opaque `sheetBg`, never system black. Any gap a
+        // transition exposes — page edge, offset tab
+        // swipe, sheet corner — paints the app's own
+        // background instead of a black void beside the
+        // outgoing screen (Dec 27 10:12 PM video).
+        let windowBg = UIColor(PlatonColor.sheetBg)
+        if window.backgroundColor != windowBg {
+            window.backgroundColor = windowBg
+        }
         var controllers: [UINavigationController] = []
         func walk(_ vc: UIViewController) {
             if let nav = vc as? UINavigationController { controllers.append(nav) }
