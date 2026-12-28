@@ -3823,7 +3823,6 @@ struct SavedMealEditorView: View {
                     }
                 }
                 .contentShape(Rectangle())
-                .platonPressHighlight()
                 .onTapGesture {
                     if !editingItems { editingItems = true }
                 }
@@ -4689,7 +4688,6 @@ private struct RecipeInstructionRow: View {
             // corners showed (Dec 20 video).
             .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS, style: .continuous))
             .contentShape(Rectangle())
-            .platonPressHighlight() // Patch 567 (#1)
             .onTapGesture {
                 if isOpen || isLeadingOpen {
                     withAnimation(PlatonMotion.spring) {
@@ -5106,7 +5104,6 @@ private struct FoodRow: View {
             onFullSwipeTrailing: onDelete
         ) {
             content
-                .platonPressHighlight() // Patch 567 (#1): logged rows highlight like Apple's
                 .onTapGesture {
                     if isOpen || isLeadingOpen {
                         withAnimation(PlatonMotion.spring) {

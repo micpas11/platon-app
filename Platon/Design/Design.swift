@@ -9114,6 +9114,12 @@ where Item.ID: Hashable {
     /// scroll then pauses. Reset when the touch ends
     /// or the hold gesture falls.
     @State private var liftSuppressed = false
+    /// Patch 580: scroll offset at touch-down (observer
+    /// first event). A slow-creep scroll moves the page
+    /// before finger travel passes 10pt or the pan
+    /// reports dragging; offset delta is the signal
+    /// that distinguishes it from a deliberate hold.
+    @State private var touchScrollOffsetY: CGFloat?
     /// Monotonic drag session, so a late watchdog or
     /// animation completion from an earlier drag can
     /// never commit or clear a later one.
@@ -9173,7 +9179,7 @@ where Item.ID: Hashable {
         .onChange(of: holdGestureActive) { _, active in
             // Patch 579: the touch is over (or cancelled)
             // — the next touch starts unsuppressed.
-            if !active { liftSuppressed = false }
+            if !active { liftSuppressed = false; touchScrollOffsetY = nil }
             if !active, draggingID != nil, !isSettling {
                 let session = dragSession
                 Task { @MainActor in
@@ -9292,13 +9298,20 @@ where Item.ID: Hashable {
             .simultaneousGesture(
                 DragGesture(minimumDistance: 0, coordinateSpace: .global)
                     .onChanged { value in
-                        guard draggingID == nil, !liftSuppressed,
+                        guard draggingID == nil else { return }
+                        if touchScrollOffsetY == nil {
+                            touchScrollOffsetY = scrollBox.resolve()?.contentOffset.y
+                        }
+                        guard !liftSuppressed,
                               hypot(value.translation.width,
                                     value.translation.height) > 10
                         else { return }
                         liftSuppressed = true
                     }
-                    .onEnded { _ in liftSuppressed = false },
+                    .onEnded { _ in
+                        liftSuppressed = false
+                        touchScrollOffsetY = nil
+                    },
                 including: canHold ? .all : .none
             )
             .accessibilityActions {
@@ -9339,6 +9352,19 @@ where Item.ID: Hashable {
             dragHeights = snapshot
             dragMeasuredIDs.insert(id)
         }
+    }
+
+    /// Patch 580: true when the enclosing scroll view
+    /// is tracking/dragging/decelerating, or its offset
+    /// moved >2pt since this touch landed — a scroll
+    /// owns the touch, so no lift and no lift haptic.
+    private var scrollMovedSinceTouchDown: Bool {
+        guard let scrollView = scrollBox.resolve() else { return false }
+        // Not isTracking: that is true for any finger
+        // down, deliberate hold included.
+        if scrollView.isDragging || scrollView.isDecelerating { return true }
+        guard let start = touchScrollOffsetY else { return false }
+        return abs(scrollView.contentOffset.y - start) > 2
     }
 
     private func holdDragGesture(item: Item) -> some Gesture {
@@ -9385,7 +9411,7 @@ where Item.ID: Hashable {
                     // as before (0.5s, Apple's timing).
                     guard draggingID == nil, isEnabled, isDraggable(item),
                           !liftSuppressed,
-                          scrollBox.resolve()?.isDragging != true,
+                          !scrollMovedSinceTouchDown,
                           items.count > 1 || onLongHoldSelect != nil else { return }
                     dragSession += 1
                     draggingID = item.id

@@ -1971,7 +1971,6 @@ private struct HydrationRow: View {
             // It is gone; all `isDeleteOpen` changes already run
             // inside `withAnimation`, which is now the only path.
             .contentShape(Rectangle())
-            .platonPressHighlight() // Patch 567 (#1): logged rows highlight like Apple's
             .onTapGesture {
                 if isDeleteOpen || isLeadingOpen {
                     withAnimation(PlatonMotion.spring) {
@@ -3230,6 +3229,7 @@ private struct BeverageSearchView: View {
                 .map { $0.foldedName.isEmpty ? $0.name.lowercased() : $0.foldedName }
         )
         var seenCustomNames: Set<String> = []
+        var seenFoldedNames: Set<String> = []
         var idle: [ResolvedDrinkRow] = []
         idle.reserveCapacity(DrinkPickerLimits.idleRows)
         for entry in ordered {
@@ -3241,12 +3241,17 @@ private struct BeverageSearchView: View {
                     let key = row.foldedName.isEmpty ? row.name.lowercased() : row.foldedName
                     guard seenCustomNames.insert(key).inserted else { continue }
                 }
+                // Patch 580: one idle row per folded name
+                // (Diet soda x2 in Dec 27 video).
+                let foldedKey = row.foldedName.isEmpty ? row.name.lowercased() : row.foldedName
+                guard seenFoldedNames.insert(foldedKey).inserted else { continue }
                 idle.append(row)
             } else {
                 let row = catalogue.rows[entry.offset]
                 guard filter.passesDrink(name: row.name, isCustom: false, favorites: favoriteSet) else { continue }
                 let key = row.foldedName.isEmpty ? row.name.lowercased() : row.foldedName
                 if !customNames.isEmpty, customNames.contains(key) { continue }
+                guard seenFoldedNames.insert(key).inserted else { continue }
                 idle.append(resolvedBundledDrink(
                     rowid: row.rowid,
                     name: row.name,
@@ -4198,7 +4203,6 @@ private struct DrinkRowView: View {
                 // must live on the content.
                 .background(PlatonColor.surface)
                 .contentShape(Rectangle())
-                .platonPressHighlight() // Patch 567 (#1)
                 .onTapGesture {
                     // Tap-when-open closes the reveal instead of
                     // opening the detail page (mirrors HydrationRow):

@@ -1739,7 +1739,15 @@ struct PlatonSearchDonePillModifier: ViewModifier {
     @State private var isKeyboardUp = false
 
     func body(content: Content) -> some View {
-        content.keyboardFloating(isKeyboardUp: $isKeyboardUp) { lift in
+        content
+            // Patch 580: reserve the pill's height in the
+            // scroll content while keyboard is up, so the
+            // last row scrolls clear instead of sitting
+            // untappable under the floating Done pill.
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                Color.clear.frame(height: isKeyboardUp ? 56 : 0)
+            }
+            .keyboardFloating(isKeyboardUp: $isKeyboardUp) { lift in
             if isKeyboardUp {
                 PlatonDonePill {
                     UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
