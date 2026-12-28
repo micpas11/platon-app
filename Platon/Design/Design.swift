@@ -228,7 +228,12 @@ enum PlatonLayout {
     /// ~79pt height at the default text size, plus one
     /// `gap`, plus slack for larger text) instead of
     /// sitting trapped under it and the tab bar.
-    static let selectionBarClearance: CGFloat = 104
+    /// Patch 579: 104 -> 119. Michael's Dec 27 9:05 PM
+    /// video still showed the last row clipped under
+    /// the selection bar + tab bar stack; the extra
+    /// 15pt is one more `gap` and a half of scroll
+    /// room, so the last row can rest fully clear.
+    static let selectionBarClearance: CGFloat = 119
     /// `--row-pad-v: 9px` (row-card vertical padding).
     static let rowPadV: CGFloat = 6.5
     /// `--gap-row: 8px` (row-card stack gap).
@@ -1166,13 +1171,43 @@ private struct PlatonTabSwipeModifier: ViewModifier {
                         }
                         let dx = value.translation.width
                         let dy = value.translation.height
+                        // Patch 579: a swipe that locked
+                        // horizontal early, then turned
+                        // mostly vertical, is a scroll
+                        // reclaiming the touch — unlock,
+                        // spring the page back to rest,
+                        // and stand down for this touch.
+                        // Before, the lock held and the
+                        // page stayed offset fighting the
+                        // scroll (Dec 27 video).
+                        if horizontalLock == true, abs(dy) > abs(dx) {
+                            horizontalLock = false
+                            withAnimation(PlatonMotion.spring(reduceMotion: reduceMotion)) {
+                                offset = 0
+                            }
+                            return
+                        }
                         if horizontalLock == nil {
                             if let innerDragAt,
                                Date().timeIntervalSince(innerDragAt) < 0.6 {
                                 horizontalLock = false
                                 return
                             }
-                            if abs(dx) > abs(dy) * 1.4 {
+                            // Patch 579: lock ratio
+                            // 1.4 -> 2.0. A diagonal scroll
+                            // (dx barely ahead of dy) must
+                            // not claim the page; a real tab
+                            // swipe is decisively sideways
+                            // and still locks within the
+                            // first 16-32pt. 2.5 was
+                            // considered and rejected: at
+                            // the 16pt start a natural swipe
+                            // often carries ~8pt of vertical
+                            // drift, and 2.5 would leave it
+                            // undecided long enough to feel
+                            // dead. Commit thresholds below
+                            // are unchanged.
+                            if abs(dx) > abs(dy) * 2.0 {
                                 horizontalLock = true
                             } else if abs(dy) > abs(dx) {
                                 horizontalLock = false
@@ -1201,11 +1236,23 @@ private struct PlatonTabSwipeModifier: ViewModifier {
                                 // (Patch 272/556); the bar's
                                 // pill and tick ride the
                                 // selection change itself.
+                                // Patch 579: the offset zeroes
+                                // in the SAME nil-animation
+                                // transaction. Before, the new
+                                // tab rendered at the old
+                                // page's dragged offset and
+                                // sprang back — a ghost slide
+                                // on every committed swipe
+                                // (Dec 27 video). The spring
+                                // below is now only for a
+                                // swipe that did not commit.
                                 var transaction = Transaction()
                                 transaction.animation = nil
                                 withTransaction(transaction) {
                                     selection = selection + direction
+                                    offset = 0
                                 }
+                                return
                             }
                         }
                         withAnimation(PlatonMotion.spring(reduceMotion: reduceMotion)) {
@@ -1640,8 +1687,18 @@ private struct PlatonLargeTitleBarModifier<Trailing: View>: ViewModifier {
                     )
                 }
             }
-            .onPreferenceChange(PlatonLargeTitleKey.self) {
-                report = $0
+            .onPreferenceChange(PlatonLargeTitleKey.self) { newReport in
+                // Patch 579: quantize the scroll-linked
+                // report. The preference fires on every
+                // sub-pixel scroll movement; re-rendering
+                // the bar for a <0.5pt change is invisible
+                // work on the scroll path (Dec 27 video:
+                // scrolling was the main complaint). A
+                // title change always lands.
+                guard newReport.title != report.title
+                    || abs(newReport.minY - report.minY) >= 0.5
+                else { return }
+                report = newReport
             }
     }
 
@@ -1689,9 +1746,18 @@ private struct PlatonLargeTitleBarModifier<Trailing: View>: ViewModifier {
                 if reduceTransparency {
                     PlatonColor.sheetBg
                 } else {
+                    // Patch 579: regular material under a
+                    // 0.94 tint (was ultraThin + 0.72).
+                    // Michael's Dec 27 video: macro-card
+                    // text read straight through the bar
+                    // under the Today pager — garbled
+                    // double text. The scroll-linked fade
+                    // in is unchanged; once faded in, the
+                    // bar is effectively solid frost, like
+                    // Apple's own large-title bars.
                     Rectangle()
-                        .fill(.ultraThinMaterial)
-                    PlatonColor.sheetBg.opacity(0.72)
+                        .fill(.regularMaterial)
+                    PlatonColor.sheetBg.opacity(0.94)
                 }
                 Rectangle()
                     .fill(PlatonColor.glassLine)
@@ -2045,7 +2111,7 @@ enum PlatonColor {
         darkHC: UIColor(white: 1.0, alpha: 0.38)
     )
     /// Floating tab bar tint (`--tabbar-bg`, Patch 73, SH-01):
-    /// white 0.55 Light, `rgba(13,30,52,0.55)` Dark (L196/L267).
+    /// white Light, `rgba(13,30,52)` Dark (L196/L267).
     /// Patch 562 (Apple-feel #7): translucent again — it tints
     /// the tab bar's glass/material (see `PlatonFloatingTabBar`),
     /// the way Apple's own bar tints its material. Patches
@@ -2054,11 +2120,18 @@ enum PlatonColor {
     /// 562 uses the system glass (regular material below
     /// iOS 26) under this same tint, and Reduce Transparency
     /// restores the exact opaque `surfaceSolid` bar of 438.
-    /// Phone check owed (Release): rows scrolling under the
-    /// bar must read as blurred field, never doubled text.
+    /// Patch 579: alpha 0.55 -> 0.88. Michael's Dec 27
+    /// 9:05 PM video showed row text garbling through
+    /// the bar as it scrolled under — the 562 phone
+    /// check failing exactly as named. The glass edge,
+    /// border, shadow and pill stay; the tint is now
+    /// strong enough that scrolling text cannot read
+    /// through it, short of the fully opaque 438 bar.
+    /// Phone check owed (Release): rows scrolling under
+    /// the bar must read as blurred field, never text.
     static let tabbarBg = dynamic(
-        light: UIColor(white: 1.0, alpha: 0.55),
-        dark: UIColor(red: 13 / 255, green: 30 / 255, blue: 52 / 255, alpha: 0.55)
+        light: UIColor(white: 1.0, alpha: 0.88),
+        dark: UIColor(red: 13 / 255, green: 30 / 255, blue: 52 / 255, alpha: 0.88)
     )
     /// Volt ink (`--volt-ink`): white Light, #06230f Dark.
     static let voltInk = dynamic(
@@ -4219,6 +4292,16 @@ struct PlatonDayPager: View {
         // bar's trailing fixedSize) — one line each,
         // never truncated to fit beside the small title.
         .fixedSize(horizontal: true, vertical: false)
+        // Patch 579: the centre sits on the same
+        // `surface` as the chevron circles, as a
+        // capsule — at rest (bar background faded out)
+        // the bare weekday/date text floated over
+        // scrolling card text and garbled (Dec 27
+        // video); now the whole pager reads as one
+        // control family, chevrons and centre alike.
+        .padding(.horizontal, PlatonLayout.pillPadH)
+        .padding(.vertical, PlatonLayout.space3)
+        .background(PlatonColor.surface, in: Capsule())
     }
 
     private func chevronButton(
@@ -8592,6 +8675,26 @@ func platonToggledSelection<ID: Hashable>(_ selection: Set<ID>, toggling id: ID)
     return next
 }
 
+/// Patch 579: the one-shot hold-release guard, stated
+/// once for both tabs. Entering multi-select by
+/// long-hold checks the held row while the finger is
+/// still down; that finger's release can land as a tap
+/// on the same row and uncheck it (1 selected -> 0,
+/// Dec 27 video). Patch 576 guarded by time (0.4s),
+/// but a slow release outlived the window. Now the
+/// FIRST toggle aimed at the held row is swallowed
+/// whenever it arrives, and the guard is spent; the
+/// next tap toggles normally. Callers clear the guard
+/// when selection ends, so it can never eat a tap in
+/// a later selection session.
+func platonHoldGuardConsumes<ID: Equatable>(
+    _ guardID: inout ID?, toggling id: ID
+) -> Bool {
+    guard guardID == id else { return false }
+    guardID = nil
+    return true
+}
+
 // MARK: - Simple hold-and-drag reorder (Patch 553)
 //
 // Michael, Dec 27, 2026, on Patch 545's reorder mode:
@@ -9003,6 +9106,14 @@ where Item.ID: Hashable {
     /// lift when `onLongHoldSelect` exists; any real
     /// travel, release, or cancellation disarms it.
     @State private var selectHoldTask: Task<Void, Never>?
+    /// Patch 579: set by the scroll-travel observer
+    /// (see rowView) once this touch has travelled
+    /// past Apple's 10pt while nothing is lifted —
+    /// the touch is a scroll, and the long-press must
+    /// not lift the row under it however long the
+    /// scroll then pauses. Reset when the touch ends
+    /// or the hold gesture falls.
+    @State private var liftSuppressed = false
     /// Monotonic drag session, so a late watchdog or
     /// animation completion from an earlier drag can
     /// never commit or clear a later one.
@@ -9060,6 +9171,9 @@ where Item.ID: Hashable {
         // beat: if onEnded has not claimed the drag by
         // then, it was cancelled.
         .onChange(of: holdGestureActive) { _, active in
+            // Patch 579: the touch is over (or cancelled)
+            // — the next touch starts unsuppressed.
+            if !active { liftSuppressed = false }
             if !active, draggingID != nil, !isSettling {
                 let session = dragSession
                 Task { @MainActor in
@@ -9162,6 +9276,31 @@ where Item.ID: Hashable {
                 gesture: gestureOnWholeRow && canHold
                     ? AnyGesture(holdDragGesture(item: item).map { _ in () })
                     : nil))
+            // Patch 579 (belt to the isDragging guard in
+            // holdDragGesture): a simultaneous observer
+            // that only watches travel. If the finger
+            // moves past 10pt while no row is lifted,
+            // this touch is a scroll — suppress the lift
+            // for the rest of the touch, even if the
+            // scroll pauses on the row past 0.5s (the
+            // Dec 27 video scroll-stick: the scroll pan
+            // never failed the long-press, the row
+            // lifted, and scrollDisabled froze the
+            // page). State writes once, on the crossing;
+            // reset on touch end. Masked off entirely
+            // when the row cannot hold.
+            .simultaneousGesture(
+                DragGesture(minimumDistance: 0, coordinateSpace: .global)
+                    .onChanged { value in
+                        guard draggingID == nil, !liftSuppressed,
+                              hypot(value.translation.width,
+                                    value.translation.height) > 10
+                        else { return }
+                        liftSuppressed = true
+                    }
+                    .onEnded { _ in liftSuppressed = false },
+                including: canHold ? .all : .none
+            )
             .accessibilityActions {
                 // Patch 576: the hidden long-hold gets a
                 // named VoiceOver entrance, checked.
@@ -9232,7 +9371,21 @@ where Item.ID: Hashable {
             .onChanged { value in
                 switch value {
                 case .first(true):
+                    // Patch 579 (primary scroll-stick fix):
+                    // never lift while the enclosing scroll
+                    // view is being dragged, and never
+                    // after this touch already travelled
+                    // (liftSuppressed). A slow or pausing
+                    // scroll keeps the pan recognizer
+                    // engaged the whole time the finger is
+                    // down, so isDragging is the exact
+                    // signal that this touch belongs to
+                    // the scroll, not the row. A deliberate
+                    // hold on a still page lifts exactly
+                    // as before (0.5s, Apple's timing).
                     guard draggingID == nil, isEnabled, isDraggable(item),
+                          !liftSuppressed,
+                          scrollBox.resolve()?.isDragging != true,
                           items.count > 1 || onLongHoldSelect != nil else { return }
                     dragSession += 1
                     draggingID = item.id

@@ -138,9 +138,15 @@ struct NutritionView: View {
     /// drag/drop modifiers are not attached).
     @State private var selectionMode = false
     @State private var selectedEntryIDs: Set<PersistentIdentifier> = []
-    /// Patch 576: held row + entry time, so the
-    /// long-hold release cannot uncheck it.
-    @State private var selectionHoldGuard: (id: PersistentIdentifier, at: Date)?
+    /// Patch 576/579: the held row, so the long-hold
+    /// release cannot uncheck it (one-shot, no clock —
+    /// see `platonHoldGuardConsumes`).
+    @State private var selectionHoldGuard: PersistentIdentifier?
+    /// Patch 579: the root scroll view's proxy, kept so
+    /// entering selection can scroll the held row clear
+    /// of the floating bars if it was trapped under
+    /// them. Assigned on appear; never read in body.
+    @State private var rootScrollProxy: ScrollViewProxy?
     /// Patch 540: which bulk meal dialog is up, if any.
     @State private var bulkMealAction: BulkMealAction?
 
@@ -413,6 +419,12 @@ struct NutritionView: View {
                 // (MainTabView); dates change by the day
                 // pager chevrons / day-jump calendar only.
             }
+            // Patch 579: the scroll freeze sits on the
+            // ScrollView itself, not the whole stack —
+            // it can only ever freeze this root's scroll,
+            // never a pushed page's.
+            .scrollDisabled(reorderDragging)
+            .onAppear { rootScrollProxy = scrollProxy }
             // Patch 573: pinned large-title bar; the day
             // pager rides it (see `PlatonTabHeader`).
             .platonLargeTitleBar { dayPager }
@@ -432,9 +444,6 @@ struct NutritionView: View {
             }
             }
             .background(PlatonField())
-            // Patch 553: page scroll freezes only while
-            // a food row is lifted for hold-and-drag.
-            .scrollDisabled(reorderDragging)
             .onChange(of: selectedDate) {
                 // Patch 450: browsing to a past day stops
                 // following today; landing back on today
@@ -1450,6 +1459,10 @@ struct NutritionView: View {
                             isSelected: selectedEntryIDs.contains(entry.persistentModelID),
                             onToggleSelect: { toggleSelection(entry) }
                         ) {} onCopy: {} onDelete: {}
+                        // Patch 579: scroll target so
+                        // entering selection can bring the
+                        // held row clear of the bars.
+                        .id(entry.persistentModelID)
                     } else {
                         FoodRow(entry: entry) {
                             path.append(.editEntry(entry.persistentModelID))
@@ -1583,12 +1596,31 @@ struct NutritionView: View {
             expandMeal(meal, on: selectedDate)
         }
         selectedEntryIDs = [entry.persistentModelID]
-        selectionHoldGuard = (entry.persistentModelID, Date())
+        selectionHoldGuard = entry.persistentModelID
         withAnimation(PlatonMotion.spring) { selectionMode = true }
+        scrollHeldRowClear(entry.persistentModelID)
+    }
+
+    /// Patch 579: if the held row was trapped under
+    /// the selection/tab bar stack, scroll it into the
+    /// clear once the extra clearance has landed. A
+    /// nil anchor scrolls the minimum amount, so a row
+    /// already visible does not move at all. Delayed
+    /// past the hold finger's release so the page
+    /// never slides under a still-down finger.
+    private func scrollHeldRowClear(_ id: PersistentIdentifier) {
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(350))
+            guard selectionMode, let rootScrollProxy else { return }
+            withAnimation(PlatonMotion.spring) {
+                rootScrollProxy.scrollTo(id)
+            }
+        }
     }
 
     private func endSelection() {
         selectedEntryIDs = []
+        selectionHoldGuard = nil
         bulkMealAction = nil
         if selectionMode {
             withAnimation(PlatonMotion.spring) { selectionMode = false }
@@ -1596,12 +1628,13 @@ struct NutritionView: View {
     }
 
     private func toggleSelection(_ entry: FoodEntry) {
-        // Patch 576: the finger that long-held into
-        // select is still down when checks render;
-        // its release must not uncheck the held row.
-        if let holdGuard = selectionHoldGuard,
-           holdGuard.id == entry.persistentModelID,
-           Date().timeIntervalSince(holdGuard.at) < 0.4 {
+        // Patch 576/579: the finger that long-held
+        // into select is still down when checks
+        // render; its release must not uncheck the
+        // held row, however slow the release. One
+        // swallowed toggle, then the guard is spent.
+        if platonHoldGuardConsumes(
+            &selectionHoldGuard, toggling: entry.persistentModelID) {
             return
         }
         selectedEntryIDs = platonToggledSelection(

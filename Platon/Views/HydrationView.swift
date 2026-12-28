@@ -492,9 +492,15 @@ struct HydrationView: View {
     /// and Delete; swipe is off while selecting.
     @State private var selectionMode = false
     @State private var selectedEntryIDs: Set<PersistentIdentifier> = []
-    /// Patch 576: held row + entry time, so the
-    /// long-hold release cannot uncheck it.
-    @State private var selectionHoldGuard: (id: PersistentIdentifier, at: Date)?
+    /// Patch 576/579: the held row, so the long-hold
+    /// release cannot uncheck it (one-shot, no clock —
+    /// see `platonHoldGuardConsumes`).
+    @State private var selectionHoldGuard: PersistentIdentifier?
+    /// Patch 579: the root scroll view's proxy, kept so
+    /// entering selection can scroll the held row clear
+    /// of the floating bars if it was trapped under
+    /// them. Assigned on appear; never read in body.
+    @State private var rootScrollProxy: ScrollViewProxy?
     /// Patch 553: simple hold-and-drag reorder over the
     /// viewed day's drinks — hold a drink, drag the same
     /// row, let go and it commits. No mode, no Done.
@@ -814,6 +820,12 @@ struct HydrationView: View {
                 // (MainTabView); dates change by the day
                 // pager chevrons / day-jump calendar only.
             }
+            // Patch 579: the scroll freeze sits on the
+            // ScrollView itself, not the whole stack —
+            // it can only ever freeze this root's scroll,
+            // never a pushed page's.
+            .scrollDisabled(reorderDragging)
+            .onAppear { rootScrollProxy = scrollProxy }
             // Patch 573: pinned large-title bar; the day
             // pager rides it (see `PlatonTabHeader`).
             .platonLargeTitleBar { dayPager }
@@ -833,9 +845,6 @@ struct HydrationView: View {
             }
             }
             .background(PlatonField())
-            // Patch 553: scroll freezes only while a
-            // drink row is lifted for hold-and-drag.
-            .scrollDisabled(reorderDragging)
             // Patch 450: NO reset on foreground return —
             // leaving the app is not closing it, so the
             // viewed day survives the trip (Dec 22 video,
@@ -1460,6 +1469,10 @@ struct HydrationView: View {
                             deleteDrinkEntry(entry)
                         }
                     )
+                    // Patch 579: scroll target so entering
+                    // selection can bring the held row
+                    // clear of the bars.
+                    .id(entry.persistentModelID)
                     .platonTipAnchor(
                         entryReorderTip,
                         isActive: !selectionMode
@@ -1587,23 +1600,42 @@ struct HydrationView: View {
         guard !selectionMode else { return }
         drinksExpanded = true
         selectedEntryIDs = [entry.persistentModelID]
-        selectionHoldGuard = (entry.persistentModelID, Date())
+        selectionHoldGuard = entry.persistentModelID
         withAnimation(PlatonMotion.spring) { selectionMode = true }
+        scrollHeldRowClear(entry.persistentModelID)
+    }
+
+    /// Patch 579: if the held row was trapped under
+    /// the selection/tab bar stack, scroll it into the
+    /// clear once the extra clearance has landed. A
+    /// nil anchor scrolls the minimum amount, so a row
+    /// already visible does not move at all. Delayed
+    /// past the hold finger's release so the page
+    /// never slides under a still-down finger.
+    private func scrollHeldRowClear(_ id: PersistentIdentifier) {
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(350))
+            guard selectionMode, let rootScrollProxy else { return }
+            withAnimation(PlatonMotion.spring) {
+                rootScrollProxy.scrollTo(id)
+            }
+        }
     }
 
     private func endSelection() {
         selectedEntryIDs = []
+        selectionHoldGuard = nil
         if selectionMode {
             withAnimation(PlatonMotion.spring) { selectionMode = false }
         }
     }
 
     private func toggleSelection(_ entry: HydrationEntry) {
-        // Patch 576: release of the long-hold finger
-        // must not uncheck the held row (see Nutrition).
-        if let holdGuard = selectionHoldGuard,
-           holdGuard.id == entry.persistentModelID,
-           Date().timeIntervalSince(holdGuard.at) < 0.4 {
+        // Patch 576/579: release of the long-hold
+        // finger must not uncheck the held row,
+        // however slow the release (see Nutrition).
+        if platonHoldGuardConsumes(
+            &selectionHoldGuard, toggling: entry.persistentModelID) {
             return
         }
         selectedEntryIDs = platonToggledSelection(

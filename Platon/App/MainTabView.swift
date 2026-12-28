@@ -1136,7 +1136,8 @@ private struct PlatonFloatingTabBar: View {
         // applies; rendered glass read is device-only). The
         // tint sits directly behind the content with the
         // material behind it, so the field blurs through the
-        // 0.55 tint as in the reference.
+        // tint (0.88 since Patch 579 — at 0.55 scrolling row
+        // text garbled through the bar, Dec 27 video).
         // Patch 562 (Apple-feel #7): system glass under the
         // settled `tabbarBg` tint (regular material below
         // iOS 26), like Apple's own tab bar — same shape,
@@ -1146,8 +1147,11 @@ private struct PlatonFloatingTabBar: View {
         // ghosted scrolling rows through it (Dec 22 video);
         // the system glass/regular material is the stronger
         // blur Apple ships, and Reduce Transparency restores
-        // the exact opaque 438 bar. Phone check owed
-        // (Release): scroll the schedule so rows pass under
+        // the exact opaque 438 bar. Patch 579: the Dec 27
+        // video showed row text garbling through at the
+        // 0.55 tint, so the tint is 0.88 now — glass edge
+        // kept, text no longer readable through it. Phone
+        // check owed (Release): scroll so rows pass under
         // the bar — blurred field is right, doubled/dimmed
         // text is the 438 ghost and the named revert.
         .platonTabBarBackground(reduceTransparency: reduceTransparency)
