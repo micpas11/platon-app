@@ -698,8 +698,13 @@ struct ProgressView: View {
                     // row was drawn) falls back to a fresh form
                     // rather than a dead page.
                     let editingSet = id.flatMap { wanted in photoSets.first { $0.persistentModelID == wanted } }
+                    // Patch 601: identity follows the entry
+                    // being edited, so the form's seeded
+                    // state can never be reused from a
+                    // different entry's form.
                     ProgressEntryFormView(profile: profile, editingSet: editingSet,
                                          photoSets: photoSets)
+                        .id(id)
                         .platonSheetTopChrome(title: editingSet == nil ? "Add progress" : "Edit progress entry")
                 case .microSettings:
                     MicroSettingsPage(selected: selectedMicrosBinding)
@@ -4861,6 +4866,26 @@ private struct ProgressEntryFormView: View {
     }
 
     private func save() {
+        // Patch 601: one entry per day. Creating an entry,
+        // or re-dating an edited entry onto a day another
+        // entry already occupies, is blocked before any
+        // photo or record write — the form stays exactly
+        // as typed and nothing is merged or overwritten.
+        // Editing values on the entry's own day is never
+        // blocked, so a legacy same-day duplicate stays
+        // value-editable. (Dec 28, 2026: re-dating the
+        // Dec 23 entry onto Dec 28 left one Dec 23-labelled
+        // entry holding Dec 28 values, chips gone.)
+        let targetDay = entryDate.dayStart
+        let isCreatingOrRedating = editingSet.map { $0.date.dayStart != targetDay } ?? true
+        if isCreatingOrRedating,
+           photoSets.contains(where: {
+               $0.persistentModelID != editingSet?.persistentModelID
+                   && $0.date.dayStart == targetDay
+           }) {
+            saveError = "There's already an entry on \(targetDay.formatted(date: .abbreviated, time: .omitted)). Pick a different date, or go back and edit that entry instead. Nothing was changed."
+            return
+        }
         // Patch 295: a typed-but-invalid measurement used to
         // be silently dropped at save (the entry saved
         // without it). Validate BEFORE writing any photo
@@ -5796,11 +5821,22 @@ private struct BodyMeasurementsSection: View {
         return String(format: "%+.2f", delta)
     }
 
+    /// Patch 601 (display defence only): the comparison
+    /// entry is the first entry on a strictly earlier
+    /// day than the latest — never a same-day duplicate,
+    /// so chips can never read Dec 28 vs Dec 28. Normal
+    /// distinct days compare exactly as before.
+    private func distinctPreviousEntry(in entries: [ProgressPhotoSet]) -> ProgressPhotoSet? {
+        guard let current = entries.first else { return nil }
+        return entries.first { $0.date.dayStart < current.date.dayStart }
+    }
+
     private func deltaText(for site: String) -> String? {
         let entries = measurementEntries
-        guard entries.count >= 2,
-              let current = readingInches(in: entries[0], site: site),
-              let previous = readingInches(in: entries[1], site: site)
+        guard let currentEntry = entries.first,
+              let previousEntry = distinctPreviousEntry(in: entries),
+              let current = readingInches(in: currentEntry, site: site),
+              let previous = readingInches(in: previousEntry, site: site)
         else { return nil }
         let deltaInches = current - previous
         let shown = useMetricLength ? inchesToCm(deltaInches) : deltaInches
@@ -5811,11 +5847,12 @@ private struct BodyMeasurementsSection: View {
     /// both Waist and Hip (same no-chip rule).
     private var waistHipDeltaText: String? {
         let entries = measurementEntries
-        guard entries.count >= 2,
-              let waist = readingInches(in: entries[0], site: "Waist"),
-              let hip = readingInches(in: entries[0], site: "Hip"), hip > 0,
-              let prevWaist = readingInches(in: entries[1], site: "Waist"),
-              let prevHip = readingInches(in: entries[1], site: "Hip"), prevHip > 0
+        guard let currentEntry = entries.first,
+              let previousEntry = distinctPreviousEntry(in: entries),
+              let waist = readingInches(in: currentEntry, site: "Waist"),
+              let hip = readingInches(in: currentEntry, site: "Hip"), hip > 0,
+              let prevWaist = readingInches(in: previousEntry, site: "Waist"),
+              let prevHip = readingInches(in: previousEntry, site: "Hip"), prevHip > 0
         else { return nil }
         return Self.deltaText(waist / hip - prevWaist / prevHip)
     }
@@ -5827,10 +5864,12 @@ private struct BodyMeasurementsSection: View {
         let entries = measurementEntries
         guard let latestEntry = entries.first else { return nil }
         let latestDate = latestEntry.date.formatted(date: .abbreviated, time: .omitted)
-        guard entries.count >= 2 else {
+        // Patch 601: caption names the same distinct-day
+        // previous entry the chips compare against.
+        guard let previousEntry = distinctPreviousEntry(in: entries) else {
             return "First entry · \(latestDate) — changes appear after your next entry"
         }
-        let previousDate = entries[1].date.formatted(date: .abbreviated, time: .omitted)
+        let previousDate = previousEntry.date.formatted(date: .abbreviated, time: .omitted)
         return "\(latestDate) · changes vs \(previousDate)"
     }
 
@@ -6155,6 +6194,15 @@ private struct MeasurementHistoryView: View {
         return inches > 0 ? inches : nil
     }
 
+    /// Patch 601 (display defence only): an entry
+    /// compares against the first entry on a strictly
+    /// earlier day — never a same-day duplicate, so a
+    /// card can never read "Changes vs" its own date.
+    /// Normal distinct days compare exactly as before.
+    private func distinctPreviousEntry(before set: ProgressPhotoSet) -> ProgressPhotoSet? {
+        entries.first { $0.date.dayStart < set.date.dayStart }
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: PlatonLayout.gap) {
             if entries.isEmpty {
@@ -6166,7 +6214,7 @@ private struct MeasurementHistoryView: View {
                 .padding(.top, PlatonLayout.space8)
             } else {
                 ForEach(Array(entries.enumerated()), id: \.element.persistentModelID) { index, set in
-                    entryCard(set, previous: index + 1 < entries.count ? entries[index + 1] : nil,
+                    entryCard(set, previous: distinctPreviousEntry(before: set),
                               isLatest: index == 0)
                 }
             }
