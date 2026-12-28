@@ -4818,7 +4818,9 @@ private struct NutMealAddButtonStyle: ButtonStyle {
 /// looks almost done. Remaining mode flips to the mockup's
 /// room/needed reading: protein hit reads "0g / ✓ hit", carbs
 /// in range read "0–33g / of room", fat below its floor reads
-/// "7–29g / still needed", and over a hard top reads the over
+/// just "7–29g" (Patch 598: the "still needed" caption is
+/// gone — the numeral already says it), and over a hard top
+/// reads the over
 /// amount in amber. With no range (user-picked own tops) the
 /// column keeps the pre-526 point-target reading exactly.
 private struct MacroColumn: View {
@@ -4858,7 +4860,7 @@ private struct MacroColumn: View {
     /// Consumed mode / no range (the point reading applies).
     /// `numeral` is the big value text, `unit` the small text
     /// after it, `caption` the line under the bar.
-    private var remainingRangeReading: (numeral: String, unit: String, caption: String, isOver: Bool)? {
+    private var remainingRangeReading: (numeral: String, unit: String, caption: String?, isOver: Bool)? {
         guard showsRemaining, let range else { return nil }
         let low = Double(range.lowerBound)
         let high = Double(range.upperBound)
@@ -4867,8 +4869,9 @@ private struct MacroColumn: View {
             if value >= low {
                 return ("0", "g", "✓ hit", false)
             }
+            // Patch 598: no caption below the floor.
             return ("\(Int((low - value).rounded()))–\(Int((high - value).rounded()))",
-                    "g", "still needed", false)
+                    "g", nil, false)
         }
         if value > high {
             return (Int((value - high).rounded()).description,
@@ -4878,8 +4881,9 @@ private struct MacroColumn: View {
             return ("0–\(Int((high - value).rounded()))",
                     "g", "of room", false)
         }
+        // Patch 598: no caption below the floor.
         return ("\(Int((low - value).rounded()))–\(Int((high - value).rounded()))",
-                "g", "still needed", false)
+                "g", nil, false)
     }
 
     /// The displayed value: remaining/over in Remaining mode
@@ -4898,8 +4902,9 @@ private struct MacroColumn: View {
 
     /// Patch 526: the line under the bar. Consumed mode shows
     /// the range itself ("98–166g+"); Remaining mode shows the
-    /// reading's caption ("✓ hit" / "of room" / "still
-    /// needed" / "over range"). Nil with no range.
+    /// reading's caption ("✓ hit" / "of room" / "over
+    /// range"; below the floor, Patch 598 removed the
+    /// caption). Nil with no range or below the floor.
     private var rangeCaption: String? {
         guard let range else { return nil }
         if let reading = remainingRangeReading { return reading.caption }
@@ -4949,8 +4954,12 @@ private struct MacroColumn: View {
                 // under the bar, muted sub size like the
                 // mockup. Patch 526.1: shown with
                 // user-picked tops too.
-                if let rangeCaption {
-                    Text(rangeCaption)
+                if range != nil {
+                    // Patch 598: below the floor the caption
+                    // is gone; a blank line keeps the card
+                    // height steady across states/modes.
+                    Text(rangeCaption ?? " ")
+                        .accessibilityHidden(rangeCaption == nil)
                         .platonFont(PlatonType.sub, weight: .medium)
                         .foregroundStyle(PlatonColor.muted)
                         .lineLimit(1)
