@@ -4049,7 +4049,20 @@ struct CustomFoodPage: View {
     /// no numeric keyboard).
     @State private var barcode = ""
     /// Focus for the Add Food keyboard pattern (UM-9).
+    /// Patch 583: this shared Bool is a REPORT, never a
+    /// field binding. Every `FoodFormProw` owns its focus
+    /// and sets this true; the Done pill clearing it
+    /// resigns whichever row is focused (Patch 567).
     @FocusState private var fieldFocused: Bool
+    /// Patch 583 (user video, Dec 27, 2026): the Serving
+    /// amount's OWN focus, like every prow row. It was
+    /// bound straight to the shared `fieldFocused`, so
+    /// once Serving was tapped the shared Bool stayed
+    /// true and SwiftUI kept re-asserting Serving as the
+    /// focused field — tapping Name, Calories, or any
+    /// other box did nothing, focus snapped back to
+    /// Serving (green selection handles on the "1").
+    @FocusState private var servingFocused: Bool
     /// Patch 233: delete confirmation for the trash button.
     @State private var showingDeleteConfirmation = false
 
@@ -4161,14 +4174,27 @@ struct CustomFoodPage: View {
                 // Patch 349: inter-box gap = card padding, so
                 // the spacing around the boxes reads even.
                 HStack(spacing: PlatonLayout.cardPadH) {
-                    Text("Serving")
-                        .platonFont(PlatonType.body, weight: .semibold)
-                        .foregroundStyle(PlatonColor.text)
-                    Spacer()
+                    // Patch 583: label side focuses the
+                    // amount, like every prow row (Patch
+                    // 567 #3) and Add Food's Portion row.
+                    Button {
+                        servingFocused = true
+                    } label: {
+                        Text("Serving")
+                            .platonFont(PlatonType.body, weight: .semibold)
+                            .foregroundStyle(PlatonColor.text)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityHidden(true)
                     // Patch 206 (F227): shared numeric
                     // field, paired with the unit pill.
+                    // Patch 583: its own focus (see
+                    // `servingFocused`), never the shared
+                    // report Bool.
                     PlatonPInput(text: $servingAmount, accessibilityName: "Serving amount")
-                        .focused($fieldFocused)
+                        .focused($servingFocused)
                     Menu {
                         Picker("Unit", selection: $servingUnit) {
                             ForEach(unitOptions, id: \.self) { unit in
@@ -4189,6 +4215,18 @@ struct CustomFoodPage: View {
                 .padding(.vertical, PlatonLayout.cardPadV)
                 .background(PlatonColor.surface)
                 .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS, style: .continuous))
+                // Patch 583: same report/resign wiring as
+                // `FoodFormProw` — taking focus reports up,
+                // the Done pill clearing the shared Bool
+                // resigns this field too. Losing focus to
+                // another box reports nothing, so the new
+                // field keeps it.
+                .onChange(of: servingFocused) { _, focused in
+                    if focused { fieldFocused = true }
+                }
+                .onChange(of: fieldFocused) { _, shared in
+                    if !shared { servingFocused = false }
+                }
                 FoodFormProw(label: "1 serving =", text: $servingWeight, placeholder: "100", unitSuffix: "g", focus: $fieldFocused)
                 Text("Set what one serving weighs — then you can log portions in grams (150 g of a 100 g serving scales the macros). Leave blank if not listed; it is never guessed.")
                     .platonFont(PlatonType.sub, weight: .medium).foregroundStyle(PlatonColor.muted)

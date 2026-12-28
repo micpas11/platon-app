@@ -96,7 +96,12 @@ struct AddFoodView: View {
     @State private var showingCustomUnitEditor: Bool = false
     @State private var customUnitName: String = ""
     @State private var customUnitGramsText: String = ""
-    @FocusState private var customUnitFieldFocused: Bool
+    /// Patch 583: one focus Bool PER field. Name and
+    /// grams shared a single Bool, the Custom food
+    /// Serving trap: once one field held it true,
+    /// tapping the other box could not take focus.
+    @FocusState private var customUnitNameFocused: Bool
+    @FocusState private var customUnitGramsFocused: Bool
 
     // Patch 104.1: keyboard tracking for the floating Add/Save
     // button + Done pill (regen: the pill rides beside the
@@ -556,17 +561,18 @@ struct AddFoodView: View {
                             Spacer()
                             Button("Cancel") {
                                 showingCustomUnitEditor = false
-                                customUnitFieldFocused = false
+                                customUnitNameFocused = false
+                                customUnitGramsFocused = false
                             }
                             .platonFont(PlatonType.body, weight: .semibold)
                             .foregroundStyle(PlatonColor.muted)
                             .buttonStyle(PlatonPressOpacityStyle())
                         }
                         PlatonTextInput(placeholder: "Unit name, e.g. slice", text: $customUnitName)
-                            .focused($customUnitFieldFocused)
+                            .focused($customUnitNameFocused)
                         HStack(spacing: PlatonLayout.space7) {
                             PlatonPInput(text: $customUnitGramsText, accessibilityName: "Grams in one unit")
-                                .focused($customUnitFieldFocused)
+                                .focused($customUnitGramsFocused)
                             Text("g")
                                 .platonFont(PlatonType.body, weight: .medium)
                                 .foregroundStyle(PlatonColor.muted)
@@ -1268,7 +1274,8 @@ struct AddFoodView: View {
             selectUnit(trimmed.lowercased(), unitWeightsGrams: freshMap)
         }
         showingCustomUnitEditor = false
-        customUnitFieldFocused = false
+        customUnitNameFocused = false
+        customUnitGramsFocused = false
     }
 
     /// Writes this session's pending custom units to
