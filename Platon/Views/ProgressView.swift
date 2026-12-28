@@ -5717,6 +5717,10 @@ private struct BodyMeasurementsSection: View {
 
     @Environment(\.modelContext) private var modelContext
     @State private var editingSite: String?
+    /// Patch 605 (user, Dec 28, 2026): the info circle
+    /// on the Waist-Hip card — he did not know what
+    /// "lower-risk" meant, so the card explains itself.
+    @State private var showWaistHipInfo = false
 
     /// Patch 604 (user, Dec 28, 2026, voice): his exact
     /// measuring order, dictated step by step — Neck,
@@ -5985,6 +5989,18 @@ private struct BodyMeasurementsSection: View {
                 waistHipCard
             }
         }
+        // Patch 605: same native info pattern as the
+        // Progress tiles / check-in confidence info
+        // (Patch 568) — alert, Done, no custom chrome.
+        .overlay {
+            Color.clear.platonDialogHost()
+                .platonNativeInfo(
+                    isPresented: $showWaistHipInfo,
+                    title: "About these numbers",
+                    message: waistHipInfoText,
+                    buttonLabel: "Done",
+                    clear: { showWaistHipInfo = false })
+        }
         .sheet(item: Binding(
             get: { editingSite.map { MeasurementSiteChoice(site: $0) } },
             set: { editingSite = $0?.site }
@@ -6008,11 +6024,16 @@ private struct BodyMeasurementsSection: View {
     }
 
     private var measurementsLayout: some View {
-        // Patch 603 (mockup B): tighter row gaps so the
-        // two-row cards + Waist-Hip card fit one window
-        // with the tab bar clear — spacing only, locked
-        // type scale untouched.
-        VStack(spacing: PlatonLayout.space6) {
+        // Patch 605 (mockup B, user pick Dec 28, 2026):
+        // Patch 603 over-tightened — the cards squeezed
+        // while a big dead gap sat above the tab pill.
+        // The gap is redistributed: row gaps space6 ->
+        // space8 and cards 52 -> 57pt (below), so the
+        // page fills the screen and ends right above
+        // the tab pill, never clipped by it, with
+        // worst-case change chips present. Spacing
+        // only, locked type scale untouched.
+        VStack(spacing: PlatonLayout.space8) {
             // Patch 476: center alignment, not top — the
             // character is shorter than the six card rows,
             // so top alignment pinned his head to the first
@@ -6020,8 +6041,8 @@ private struct BodyMeasurementsSection: View {
             // ("looks weird at the top"). Centered, the
             // space splits evenly above and below him, and
             // the frame centers him in his column too.
-            HStack(alignment: .center, spacing: PlatonLayout.space6) {
-                VStack(spacing: PlatonLayout.space6) {
+            HStack(alignment: .center, spacing: PlatonLayout.space8) {
+                VStack(spacing: PlatonLayout.space8) {
                     ForEach(Self.leftSites, id: \.self) { site in
                         measurementCard(site)
                     }
@@ -6031,7 +6052,7 @@ private struct BodyMeasurementsSection: View {
                     .scaledToFit()
                     .frame(maxWidth: .infinity, alignment: .center)
                     .accessibilityHidden(true)
-                VStack(spacing: PlatonLayout.space6) {
+                VStack(spacing: PlatonLayout.space8) {
                     ForEach(Self.rightSites, id: \.self) { site in
                         measurementCard(site)
                     }
@@ -6040,7 +6061,7 @@ private struct BodyMeasurementsSection: View {
             // Patch 604: the last two steps of his order
             // (R-Forearm, R-Bicep — the whole right arm)
             // keep the bottom row under the character.
-            HStack(spacing: PlatonLayout.space6) {
+            HStack(spacing: PlatonLayout.space8) {
                 ForEach(Self.bottomSites, id: \.self) { site in
                     measurementCard(site)
                 }
@@ -6092,7 +6113,9 @@ private struct BodyMeasurementsSection: View {
             // cards; bicep row shares the card, same
             // padding, so the grid stays uniform.
             .padding(.horizontal, PlatonLayout.space8)
-            .frame(minHeight: 52)
+            // Patch 605: 52 -> 57, part of spreading
+            // the dead bottom gap through the page.
+            .frame(minHeight: 57)
             .background(PlatonColor.surfaceSecondary)
             .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusM, style: .continuous))
             .overlay(
@@ -6115,7 +6138,7 @@ private struct BodyMeasurementsSection: View {
         let waist = latest("Waist")?.inches
         let hip = latest("Hip")?.inches
         let shoulder = latest("Shoulder")?.inches
-        VStack(spacing: PlatonLayout.space4) {
+        VStack(spacing: PlatonLayout.space6) {
             Text("Waist-Hip Ratio")
                 .platonFont(PlatonType.body, weight: .bold)
             if let waist, let hip, hip > 0 {
@@ -6145,50 +6168,136 @@ private struct BodyMeasurementsSection: View {
                     .platonFont(PlatonType.sub, weight: .medium)
                     .foregroundStyle(PlatonColor.muted)
             }
-            // Patch 603 (mockup B): lower-risk, V-taper
-            // and estimated body fat share ONE line
-            // under the bar — three stacked lines were
-            // what pushed the card under the tab bar.
-            // Patch 474: the Navy estimate is shown as
-            // an estimate only; it never overwrites a
-            // DEXA or a saved entry percent. Parts with
-            // no readings are simply left out.
-            if let summary = waistHipSummary(waist: waist, hip: hip, shoulder: shoulder) {
-                Text(summary)
-                    .platonFont(PlatonType.sub, weight: .semibold)
-                    .foregroundStyle(PlatonColor.muted)
-                    .multilineTextAlignment(.center)
-            }
+            // Patch 605 (mockup B, user pick Dec 28,
+            // 2026): the cramped one-line summary becomes
+            // three mini-stat columns under the bar —
+            // Lower-risk | V-taper | Est. body fat —
+            // each label over its value, hairline
+            // dividers between. Patch 474: the Navy
+            // estimate is shown as an estimate only; it
+            // never overwrites a DEXA or a saved entry
+            // percent. A stat with no readings shows an
+            // honest dash, never a confident zero.
+            waistHipMiniStats(waist: waist, hip: hip, shoulder: shoulder)
         }
         .frame(maxWidth: .infinity)
-        .padding(.vertical, PlatonLayout.space8)
+        .padding(.vertical, PlatonLayout.space10)
         .background(PlatonColor.surfaceSecondary)
         .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusM, style: .continuous))
+        // Patch 605 (user, Dec 28, 2026): a little
+        // information circle, top-right of the whole
+        // card, because "lower-risk" meant nothing to
+        // him. Top-right (not next to "Lower-risk")
+        // because it explains every number on the
+        // card — ratio, lower-risk, V-taper and
+        // estimated body fat. Caption-size glyph
+        // (his pick from the side-by-side mockup:
+        // left placement, right size), muted ink,
+        // invisible 44pt hit target; it overlays the
+        // title row's empty corner so it adds no
+        // height to the page.
+        .overlay(alignment: .topTrailing) {
+            Button {
+                showWaistHipInfo = true
+            } label: {
+                Image(systemName: "info.circle")
+                    .platonFont(PlatonType.caption, weight: .semibold)
+                    .foregroundStyle(PlatonColor.muted)
+                    .frame(width: PlatonLayout.hitTarget,
+                           height: PlatonLayout.hitTarget)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(PlatonPressOpacityStyle())
+            .accessibilityLabel("About Waist-Hip Ratio, lower-risk, V-taper and estimated body fat")
+        }
     }
 
-    /// Patch 603: the one-line Waist-Hip summary, e.g.
-    /// "Under 0.90 lower-risk · V-taper 1.48 · Est.
-    /// body fat ~9%". Nil when nothing can be said.
-    private func waistHipSummary(waist: Double?, hip: Double?, shoulder: Double?) -> String? {
-        var parts: [String] = []
-        if let waist, let hip, hip > 0 {
-            let threshold = profile?.sex == .female ? 0.85 : 0.90
-            parts.append(waist / hip < threshold
-                ? "Under \(String(format: "%.2f", threshold)) lower-risk"
-                : "Lower-risk under \(String(format: "%.2f", threshold))")
+    /// Patch 605 (mockup B): the three mini-stats under
+    /// the ratio bar. Threshold logic is the card's
+    /// existing one (under 0.90 men, under 0.85
+    /// women) — no new thresholds. V-taper is
+    /// shoulder divided by waist; estimated body fat
+    /// is the Navy tape estimate (Patch 474).
+    private func waistHipMiniStats(waist: Double?, hip: Double?, shoulder: Double?) -> some View {
+        let threshold = profile?.sex == .female ? 0.85 : 0.90
+        let vTaperText: String = {
+            guard let waist, let shoulder, waist > 0 else { return "—" }
+            return String(format: "%.2f", shoulder / waist)
+        }()
+        let bodyFatText: String = {
+            guard let waist, let neck = latest("Neck")?.inches,
+                  let height = profile?.heightInches,
+                  let estimate = navyBodyFatPercent(
+                      waist: waist, neck: neck, height: height,
+                      hip: hip,
+                      isFemale: profile?.sex == .female)
+            else { return "—" }
+            return "~\(Int(estimate))%"
+        }()
+        return HStack(alignment: .top, spacing: PlatonLayout.space8) {
+            waistHipMiniStat(
+                label: "Lower-risk",
+                value: "under \(String(format: "%.2f", threshold))")
+            waistHipMiniStatDivider
+            waistHipMiniStat(label: "V-taper", value: vTaperText)
+            waistHipMiniStatDivider
+            waistHipMiniStat(label: "Est. body fat", value: bodyFatText)
         }
-        if let waist, let shoulder, waist > 0 {
-            parts.append("V-taper \(String(format: "%.2f", shoulder / waist))")
+        .frame(maxWidth: .infinity)
+    }
+
+    private func waistHipMiniStat(label: String, value: String) -> some View {
+        VStack(spacing: PlatonLayout.space2) {
+            Text(label)
+                .platonFont(PlatonType.sub, weight: .medium)
+                .foregroundStyle(PlatonColor.muted)
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
+            Text(value)
+                .platonFont(PlatonType.body, weight: .bold)
+                .foregroundStyle(PlatonColor.text)
+                .monospacedDigit()
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
         }
-        if let waist, let neck = latest("Neck")?.inches,
-           let height = profile?.heightInches,
-           let estimate = navyBodyFatPercent(
-               waist: waist, neck: neck, height: height,
-               hip: hip,
-               isFemale: profile?.sex == .female) {
-            parts.append("Est. body fat ~\(Int(estimate))%")
+        .frame(maxWidth: .infinity)
+        .accessibilityElement(children: .combine)
+    }
+
+    private var waistHipMiniStatDivider: some View {
+        Rectangle()
+            .fill(PlatonColor.glassLine)
+            .frame(width: 1)
+            .frame(maxHeight: .infinity)
+            .accessibilityHidden(true)
+    }
+
+    /// Patch 605: plain-English explanation behind the
+    /// info circle. Thresholds are the card's existing
+    /// ones; when a ratio exists the text names where
+    /// it sits against the line, honestly — above the
+    /// line is never called lower-risk.
+    private var waistHipInfoText: String {
+        let isFemale = profile?.sex == .female
+        let threshold = isFemale ? 0.85 : 0.90
+        let thresholdText = String(format: "%.2f", threshold)
+        var lines: [String] = []
+        var ratioLine = "Waist-Hip Ratio is your waist measurement divided by your hip measurement. "
+        ratioLine += "Under \(thresholdText) for \(isFemale ? "women" : "men") is the lower-risk range — it means less of your size is carried around the middle, which is the pattern linked with lower health risk. "
+        if let waist = latest("Waist")?.inches,
+           let hip = latest("Hip")?.inches, hip > 0 {
+            let ratio = waist / hip
+            let ratioText = String(format: "%.2f", ratio)
+            ratioLine += ratio < threshold
+                ? "Yours is currently \(ratioText), inside that range."
+                : "Yours is currently \(ratioText), above the \(thresholdText) line — a smaller waist or bigger hips brings it down. It is a guide, not a diagnosis."
+        } else {
+            ratioLine += "Add Waist and Hip measurements to see yours."
         }
-        return parts.isEmpty ? nil : parts.joined(separator: " · ")
+        lines.append(ratioLine)
+        lines.append("V-taper is your shoulder measurement divided by your waist. Higher means your shoulders are wider compared with your waist.")
+        lines.append("Estimated body fat is the Navy tape estimate from your waist, neck and height\(isFemale ? ", plus hip," : ""). It is a rough estimate from measurements, not a scan — a DEXA measures it directly.")
+        return lines.joined(separator: "\n\n")
     }
 
     /// Bar spanning 0.70–1.10: volt under the threshold,
