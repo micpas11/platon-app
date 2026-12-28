@@ -1197,20 +1197,31 @@ struct WeightChartView: View {
         return (start, today)
     }
 
-    private func dexaMarkers(points: [ChartPoint]) -> [(date: Date, weight: Double, pctText: String?)] {
+    private func dexaMarkers(points: [ChartPoint]) -> [(date: Date, weight: Double, pctText: String?, alignment: Alignment)] {
         guard let window = annotationWindow(points: points) else { return [] }
         return dexaResults.compactMap { result in
             guard result.date.dayStart >= window.start,
                   result.date.dayStart <= window.end,
                   result.weightLbs > 0, result.weightLbs.isFinite
             else { return nil }
+            // Patch 610: name the scan in the label — a bare
+            // "10.1%" over the lbs axis read as a weight.
             let pctText = result.bodyFatPct.flatMap { pct -> String? in
                 guard pct.isFinite, pct > 0 else { return nil }
-                return String(format: "%.1f%%", pct)
+                return String(format: "DEXA %.1f%%", pct)
             }
+            // Patch 610: a scan near either plot edge aligns
+            // its label inward so the wider text never clips.
+            let span = window.end.timeIntervalSince(window.start)
+            let fraction = span > 0
+                ? result.date.dayStart.timeIntervalSince(window.start) / span
+                : 0.5
+            let alignment: Alignment = fraction > 0.85 ? .trailing
+                : fraction < 0.15 ? .leading : .center
             return (date: result.date,
                     weight: displayWeight(result.weightLbs, isMetric: isMetric),
-                    pctText: pctText)
+                    pctText: pctText,
+                    alignment: alignment)
         }
     }
 
@@ -1432,7 +1443,7 @@ struct WeightChartView: View {
                                 )
                                 .symbolSize(90)
                                 .foregroundStyle(PlatonColor.amber)
-                                .annotation(position: .top, alignment: .center) {
+                                .annotation(position: .top, alignment: mark.alignment) {
                                     // Patch 575: a scan with no
                                     // recorded % still names
                                     // itself, so the dot is
