@@ -2552,6 +2552,10 @@ private struct CopyMealsPage: View {
                 .padding(.horizontal, PlatonLayout.margin)
                 .padding(.top, PlatonLayout.space15)
                 .padding(.bottom, PlatonLayout.space12)
+                // Patch 600: this pushed page's footer
+                // pads itself clear of the floating
+                // tab bar (reserve from environment).
+                .platonPushedFooterClearance()
         }
     }
 

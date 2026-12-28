@@ -640,6 +640,59 @@ extension EnvironmentValues {
     }
 }
 
+/// Patch 600: bottom clearance a pushed page's fixed
+/// footer must reserve so it rests one `gap` above the
+/// floating tab bar (plus the return pill stack when
+/// up). MainTabView sets the value per tab from its
+/// pushed-ness; the FOOTER reads it and pads itself.
+/// The reserve used to be frame padding on an ancestor
+/// of the tab's NavigationStack (Patch 436's
+/// `.safeAreaPadding` on the TabView, Patch 570's
+/// padding there, Patch 595's padding on each tab's
+/// root view) — three falsifications of the same
+/// shape: an ancestor's padding never shrinks the
+/// pushed destination inside the stack, so the
+/// preview's Start button stayed half-covered by the
+/// bar. Padding the footer itself is true by
+/// construction, wherever the footer sits. Default 0:
+/// tab roots, sheets and covers presented from a root,
+/// and standalone construction reserve nothing and
+/// show no blank strip. Internal (not private, unlike
+/// the key above) because MainTabView and the footer
+/// surfaces live in other files.
+struct PlatonPushedBottomReserveKey: EnvironmentKey {
+    static let defaultValue: CGFloat = 0
+}
+
+extension EnvironmentValues {
+    var platonPushedBottomReserve: CGFloat {
+        get { self[PlatonPushedBottomReserveKey.self] }
+        set { self[PlatonPushedBottomReserveKey.self] = newValue }
+    }
+}
+
+/// Patch 600: apply the pushed-page bottom reserve
+/// (above) as the footer's own bottom padding. Call
+/// it after the footer's existing padding and before
+/// its background, so the background paints the
+/// reserved strip and the footer content rests one
+/// `gap` above the floating bar. Reserve 0 (root,
+/// sheet-from-root, keyboard up) adds nothing.
+private struct PlatonPushedFooterClearanceModifier: ViewModifier {
+    @Environment(\.platonPushedBottomReserve) private var reserve
+
+    func body(content: Content) -> some View {
+        content.padding(.bottom, reserve)
+    }
+}
+
+extension View {
+    /// Patch 600: see `PlatonPushedBottomReserveKey`.
+    func platonPushedFooterClearance() -> some View {
+        modifier(PlatonPushedFooterClearanceModifier())
+    }
+}
+
 enum PlatonReturnAdvance {
     /// Move focus from the current field to the next one
     /// below it (same row: the next one right), scoped to

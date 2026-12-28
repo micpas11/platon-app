@@ -3250,6 +3250,14 @@ private struct DayOnlyFooterPills: View {
                 .disabled(startDisabled)
         }
         .padding(EdgeInsets(top: 14, leading: PlatonLayout.margin, bottom: 4, trailing: PlatonLayout.margin))
+        // Patch 600: the footer pads ITSELF clear of
+        // the floating tab bar. The environment
+        // discriminates the hosts: pushed day editor
+        // reserves, sheet builder (from the schedule
+        // root) reads 0 and shows no blank strip.
+        // Before the background, so sheetBg paints
+        // the reserved strip.
+        .platonPushedFooterClearance()
         .background(PlatonColor.sheetBg)
         .overlay(alignment: .top) {
             Rectangle().fill(PlatonColor.line).frame(height: 1)

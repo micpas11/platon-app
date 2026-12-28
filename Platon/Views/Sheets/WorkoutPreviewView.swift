@@ -1314,6 +1314,12 @@ struct WorkoutPreviewView: View {
             .platonPrimary()
         }
         .padding(EdgeInsets(top: 14, leading: PlatonLayout.margin, bottom: 4, trailing: PlatonLayout.margin))
+        // Patch 600: the footer pads ITSELF clear of
+        // the floating tab bar (reserve read from the
+        // environment; 0 in sheet/root contexts).
+        // Before the background, so sheetBg paints
+        // the reserved strip.
+        .platonPushedFooterClearance()
         .background(PlatonColor.sheetBg)
         .overlay(alignment: .top) {
             Rectangle().fill(PlatonColor.line).frame(height: 1)

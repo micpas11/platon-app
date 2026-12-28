@@ -5441,6 +5441,13 @@ struct AddActivityView: View {
                     .padding(.top, PlatonLayout.space15)
                     .padding(.horizontal, PlatonLayout.margin)
                     .padding(.bottom, PlatonLayout.space2)
+                    // Patch 600: the footer pads ITSELF
+                    // clear of the floating tab bar;
+                    // before the background so sheetBg
+                    // paints the strip. Keyboard up, the
+                    // reserve is 0 and the footer rides
+                    // the keyboard as before.
+                    .platonPushedFooterClearance()
                     .background(PlatonColor.sheetBg)
                 }
                 .platonSheetTopChrome(title: editing == nil ? "Add activity" : "Edit activity")

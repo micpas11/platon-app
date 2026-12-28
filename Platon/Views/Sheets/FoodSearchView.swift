@@ -1783,6 +1783,11 @@ struct FoodSearchView: View {
                         .platonPrimary()
                         .padding(.horizontal, PlatonLayout.margin)
                         .padding(.bottom, PlatonLayout.space12)
+                        // Patch 600: pad clear of the
+                        // floating tab bar when this page
+                        // is pushed (pick mode); 0 in the
+                        // sheet host, no blank strip.
+                        .platonPushedFooterClearance()
                     }
                 }
                 .padding(PlatonLayout.margin)
@@ -3389,6 +3394,11 @@ private struct ItemLogSummaryView: View {
             }
             .padding(.horizontal, PlatonLayout.margin)
             .padding(.bottom, PlatonLayout.space12)
+            // Patch 600: pad clear of the floating tab
+            // bar when pushed; 0 in the sheet host.
+            // (Patch 599's Done-pill modifier above the
+            // inset is untouched.)
+            .platonPushedFooterClearance()
         }
     }
 
@@ -3647,6 +3657,9 @@ private struct AddSavedMealView: View {
             .platonPrimary()
             .padding(.horizontal, PlatonLayout.margin)
             .padding(.bottom, PlatonLayout.space12)
+            // Patch 600: pad clear of the floating tab
+            // bar when pushed; 0 in the sheet host.
+            .platonPushedFooterClearance()
         }
     }
 }

@@ -18,6 +18,25 @@ struct MainTabView: View {
     /// re-appearing the other roots (Patch 304.2) writes
     /// only its own slot, never the visible tab's.
     @State private var tabPushed: [Bool] = [false, false, false, false, false]
+    /// Patch 600: the reserve-driving mirror of
+    /// `tabPushed`. It turns ON the moment a tab pushes,
+    /// but turns OFF only ~0.4s after the pop reports
+    /// in, and only if the tab is still at its root
+    /// then. Pushed-ness clears at pop INITIATION (the
+    /// preview binding setter nils `previewDate` as the
+    /// pop starts), so collapsing the reserve in the
+    /// same update would drop the outgoing footer's
+    /// clearance mid-pop and it would slide under the
+    /// bar. The generation counter invalidates a
+    /// pending collapse whenever the slot flips again,
+    /// so a re-push inside the window (or a second pop
+    /// right after it) never collapses early. The
+    /// keyboard stand-down is NOT delayed: it reads
+    /// `keyboardVisible` directly in
+    /// `pushedBottomReserve(for:)`, so a footer still
+    /// rides the keyboard top the moment it rises.
+    @State private var reservePushed: [Bool] = [false, false, false, false, false]
+    @State private var reserveClearGeneration: [Int] = [0, 0, 0, 0, 0]
     /// Patch 575: tabs currently multi-selecting (Nutrition
     /// foods / Hydration drinks report in) and whether the
     /// keyboard is up — both stand the tab swipe down.
@@ -35,38 +54,51 @@ struct MainTabView: View {
     /// At a tab ROOT nothing is reserved: content floats
     /// under the glass bar and roots carry `bottomClearance`
     /// in their scroll content (Patches 435/439, settled).
-    /// On a PUSHED page the frame reserves 84pt under the
-    /// page (74.5 + one `gap`), so fixed footers, safe-area
-    /// insets, and scroll viewports all end one `gap` above
-    /// the bar — no pushed page can hide content under it,
-    /// whatever its own layout. The 48pt return pill, when
+    /// On a PUSHED page the reserve is 84pt (74.5 + one
+    /// `gap`), so a fixed footer that reads it ends one
+    /// `gap` above the bar. Scroll-only pushed pages do
+    /// not read it yet (deferred to a separate gate,
+    /// Patch 600); they keep their own bottom clearance.
+    /// The 48pt return pill, when
     /// up, stacks one `gap` above the bar and adds its
     /// 57.5 to the reserve. The keyboard needs no special
     /// case: the reserve sits under the keyboard, so a
     /// pushed footer rides the keyboard top exactly as
     /// before (Patch 557), and the bar pins under it.
-    /// Patch 595: the reserve is applied INSIDE the
-    /// TabView, as bottom padding on each tab's own
-    /// view — Patch 570 put it on the TabView itself,
-    /// and like Patch 436's `.safeAreaPadding` there,
-    /// it never reached the pushed page's frame inside
-    /// the tab's NavigationStack (Dec 28 video: the
-    /// workout preview's Start button half-hidden
-    /// behind the bar on every preview). Padding a
-    /// tab's root view shrinks the frame its stack
-    /// proposes to the pushed page, footer included.
-    /// Per-tab, not selected-only: a tab switched away
-    /// from mid-push keeps its own reserve, so
-    /// switching back lands already clear. While the
-    /// keyboard is up the reserve stands down: the bar
-    /// pins under the keyboard (Patch 557), so the
-    /// page bottom rides the keyboard top with no
-    /// 84pt blank strip stacked above the keys — the
-    /// padding change animates on `keyboardVisible`
-    /// only (see `tabPages`), never on a push/pop.
+    /// Patch 595 put the reserve INSIDE the TabView,
+    /// as bottom padding on each tab's own view, on
+    /// the theory that padding a tab's root view
+    /// shrinks the frame its stack proposes to the
+    /// pushed page. FALSIFIED on the phone (Dec 28:
+    /// the preview's Start button still half-covered
+    /// by the bar despite 595) — the third failure of
+    /// the same shape (Patch 436 `.safeAreaPadding` on
+    /// the TabView, Patch 570 padding there, Patch 595
+    /// padding on the tab root): reserve padding on an
+    /// ANCESTOR of a NavigationStack does not shrink
+    /// the pushed destination inside it, and the
+    /// footer's own bottom padding is only 4pt.
+    /// Patch 600: the reserve travels as an
+    /// environment value (`platonPushedBottomReserve`,
+    /// Design.swift) set per tab in `tabPages`, and
+    /// each pushed fixed footer pads ITSELF by it
+    /// (`platonPushedFooterClearance()`) — true by
+    /// construction wherever the footer sits. The
+    /// ancestor padding is removed, not kept, so the
+    /// reserve is never double-counted. Per-tab, not
+    /// selected-only: a tab switched away from
+    /// mid-push keeps its own reserve, so switching
+    /// back lands already clear. While the keyboard
+    /// is up the reserve stands down immediately: the
+    /// bar pins under the keyboard (Patch 557), so
+    /// the footer rides the keyboard top with no 84pt
+    /// blank strip stacked above the keys — the
+    /// change animates on `keyboardVisible` only (see
+    /// `tabPages`), never on a push/pop. Pop timing
+    /// is the `reservePushed` mirror above.
     private func pushedBottomReserve(for tag: Int) -> CGFloat {
         guard !keyboardVisible,
-              tabPushed.indices.contains(tag), tabPushed[tag] else { return 0 }
+              reservePushed.indices.contains(tag), reservePushed[tag] else { return 0 }
         var reserve: CGFloat = 65 + PlatonLayout.gap + PlatonLayout.gap
         if returnBarInfo != nil {
             reserve += 48 + PlatonLayout.gap
@@ -143,7 +175,31 @@ struct MainTabView: View {
     private func tabPushedBinding(for tag: Int) -> Binding<Bool> {
         Binding(
             get: { tabPushed.indices.contains(tag) && tabPushed[tag] },
-            set: { if tabPushed.indices.contains(tag) { tabPushed[tag] = $0 } }
+            set: { newValue in
+                guard tabPushed.indices.contains(tag) else { return }
+                tabPushed[tag] = newValue
+                // Patch 600: mirror into the reserve
+                // state — on immediately, off only after
+                // the pop has had ~0.4s to finish and
+                // the tab is still at its root (see
+                // `reservePushed`). `tag` and
+                // `generation` are captured by value;
+                // the state arrays are read fresh when
+                // the delayed check runs.
+                reserveClearGeneration[tag] += 1
+                if newValue {
+                    reservePushed[tag] = true
+                } else {
+                    let generation = reserveClearGeneration[tag]
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
+                        guard reserveClearGeneration.indices.contains(tag),
+                              reserveClearGeneration[tag] == generation,
+                              tabPushed.indices.contains(tag),
+                              !tabPushed[tag] else { return }
+                        reservePushed[tag] = false
+                    }
+                }
+            }
         )
     }
 
@@ -188,46 +244,61 @@ struct MainTabView: View {
         // via `app.buttons[...]` on the custom buttons.
         TabView(selection: $selection) {
             HydrationView(pushedPage: tabPushedBinding(for: 0))
-                // Patch 595: pushed-page bottom reserve
-                // inside the TabView (see
-                // `pushedBottomReserve(for:)`).
-                .padding(.bottom, pushedBottomReserve(for: 0))
+                // Patch 600: pushed-page bottom reserve
+                // as an environment value the pushed
+                // footer itself reads (see
+                // `pushedBottomReserve(for:)`); Patch
+                // 595's ancestor padding never reached
+                // the pushed destination.
+                .environment(\.platonPushedBottomReserve, pushedBottomReserve(for: 0))
                 .animation(.easeInOut(duration: 0.25), value: keyboardVisible)
                 .toolbar(.hidden, for: .tabBar)
                 .tag(0)
 
             NutritionView(pushedPage: tabPushedBinding(for: 1))
-                // Patch 595: pushed-page bottom reserve
-                // inside the TabView (see
-                // `pushedBottomReserve(for:)`).
-                .padding(.bottom, pushedBottomReserve(for: 1))
+                // Patch 600: pushed-page bottom reserve
+                // as an environment value the pushed
+                // footer itself reads (see
+                // `pushedBottomReserve(for:)`); Patch
+                // 595's ancestor padding never reached
+                // the pushed destination.
+                .environment(\.platonPushedBottomReserve, pushedBottomReserve(for: 1))
                 .animation(.easeInOut(duration: 0.25), value: keyboardVisible)
                 .toolbar(.hidden, for: .tabBar)
                 .tag(1)
 
             DashboardView(tabSelection: $selection, pushedPage: tabPushedBinding(for: 2))
-                // Patch 595: pushed-page bottom reserve
-                // inside the TabView (see
-                // `pushedBottomReserve(for:)`).
-                .padding(.bottom, pushedBottomReserve(for: 2))
+                // Patch 600: pushed-page bottom reserve
+                // as an environment value the pushed
+                // footer itself reads (see
+                // `pushedBottomReserve(for:)`); Patch
+                // 595's ancestor padding never reached
+                // the pushed destination.
+                .environment(\.platonPushedBottomReserve, pushedBottomReserve(for: 2))
                 .animation(.easeInOut(duration: 0.25), value: keyboardVisible)
                 .toolbar(.hidden, for: .tabBar)
                 .tag(2)
 
             WorkoutView(pushedPage: tabPushedBinding(for: 3))
-                // Patch 595: pushed-page bottom reserve
-                // inside the TabView (see
-                // `pushedBottomReserve(for:)`).
-                .padding(.bottom, pushedBottomReserve(for: 3))
+                // Patch 600: pushed-page bottom reserve
+                // as an environment value the pushed
+                // footer itself reads (see
+                // `pushedBottomReserve(for:)`); Patch
+                // 595's ancestor padding never reached
+                // the pushed destination.
+                .environment(\.platonPushedBottomReserve, pushedBottomReserve(for: 3))
                 .animation(.easeInOut(duration: 0.25), value: keyboardVisible)
                 .toolbar(.hidden, for: .tabBar)
                 .tag(3)
 
             ProgressView(pushedPage: tabPushedBinding(for: 4))
-                // Patch 595: pushed-page bottom reserve
-                // inside the TabView (see
-                // `pushedBottomReserve(for:)`).
-                .padding(.bottom, pushedBottomReserve(for: 4))
+                // Patch 600: pushed-page bottom reserve
+                // as an environment value the pushed
+                // footer itself reads (see
+                // `pushedBottomReserve(for:)`); Patch
+                // 595's ancestor padding never reached
+                // the pushed destination.
+                .environment(\.platonPushedBottomReserve, pushedBottomReserve(for: 4))
                 .animation(.easeInOut(duration: 0.25), value: keyboardVisible)
                 .toolbar(.hidden, for: .tabBar)
                 .tag(4)
@@ -320,11 +391,13 @@ struct MainTabView: View {
         // 437 mechanism, generalized. Roots reserve
         // nothing and keep floating under the glass.
         .contentMargins(.bottom, (returnBarInfo == nil || selectedTabPushed) ? 0 : 57.5, for: .scrollContent)
-        // Patch 595: NO bottom padding on the TabView
-        // itself — it never reached the pushed page
-        // inside a tab's stack (the Patch 436 lesson,
-        // Dec 28 Start-button clip). The reserve now
-        // pads each tab's own view in `tabPages`.
+        // Patch 595/600: NO bottom padding on the
+        // TabView or on a tab root — ancestor padding
+        // never reached the pushed page inside a tab's
+        // stack (the Patch 436/570/595 lesson, Dec 28
+        // Start-button clip). The reserve is an
+        // environment value set in `tabPages`; each
+        // pushed fixed footer pads itself by it.
         // Patch 575: horizontal swipe switches tabs at a
         // tab ROOT (Michael: swipe for tabs, not dates —
         // the Nutrition/Hydration day swipe is removed;
@@ -582,9 +655,11 @@ struct MainTabView: View {
             // pushed pages, the way Apple's does — tabs
             // switch from anywhere and re-tapping the
             // selected tab pops it to its root (Patch 562,
-            // now reachable). Clearance is the frame reserve
-            // above (`pushedBottomReserve`), not the bar
-            // leaving. Sheets and full-screen covers present
+            // now reachable). Clearance is the footer
+            // reserve above (`pushedBottomReserve`, read
+            // by each pushed footer itself since Patch
+            // 600), not the bar leaving. Sheets and
+            // full-screen covers present
             // above this overlay, so they are unaffected.
             // Patch 370: return bar sits one uniform `gap`
             // above the tab bar (reserve above matches).
