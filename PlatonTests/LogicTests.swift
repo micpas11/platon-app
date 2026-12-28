@@ -2875,6 +2875,13 @@ final class Patch542DeloadIntervalTests: XCTestCase {
         XCTAssertEqual(muscleDisplayName("quadriceps"), "Quadriceps")
         XCTAssertEqual(muscleDisplayName("rhomboids"), "Rhomboids")
         XCTAssertEqual(muscleDisplayName("— (recovery/mobility, not a strength exercise)"), "Recovery")
+        // Patch 597: thumbnail-chip Title Case + group codes.
+        XCTAssertEqual(muscleDisplayName("Pec Major"), "Chest")
+        XCTAssertEqual(muscleDisplayName("Anterior Deltoid"), "Front delts")
+        XCTAssertEqual(muscleDisplayName("Recovery / Mobility"), "Recovery")
+        XCTAssertEqual(muscleDisplayName("Forearm Flexors"), "Forearms")
+        XCTAssertEqual(muscleDisplayName("ABS / CORE"), "Abs / Core")
+        XCTAssertEqual(muscleDisplayName("SHOULDERS"), "Shoulders")
     }
 
     func testSameDayWorkoutLabel() {

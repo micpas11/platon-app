@@ -1433,7 +1433,7 @@ private struct EditPlanSetsSheet: View {
     /// "Muscle · equipment", the day editor's meta line.
     private var meta: String {
         guard let entry = ExerciseLibrary.entry(forId: exerciseId) else { return "" }
-        let muscle = entry.group.capitalized
+        let muscle = exerciseMuscleLabel(entry)
         return entry.equipment.isEmpty ? muscle : "\(muscle) · \(entry.equipment)"
     }
 
@@ -1547,7 +1547,7 @@ private struct EditSessionSetsSheet: View {
     /// "Muscle · equipment", the day editor's meta line.
     private var meta: String {
         guard let entry = ExerciseLibrary.entry(forId: exerciseId) else { return "" }
-        let muscle = entry.group.capitalized
+        let muscle = exerciseMuscleLabel(entry)
         return entry.equipment.isEmpty ? muscle : "\(muscle) · \(entry.equipment)"
     }
 

@@ -5735,6 +5735,13 @@ private struct BodyMeasurementsSection: View {
 
     private var useMetricLength: Bool { profile?.unitsLength == .centimeters }
     private var unitLabel: String { useMetricLength ? "cm" : "inch" }
+    /// Patch 597 (fit): beside a change chip the unit
+    /// shortens to "in" — value + "inch" + chip is wider
+    /// than a side card at the widest readings (Shoulder
+    /// 42.16), so the value was shrinking to make room.
+    /// No chip, full "inch" as before; accessibility
+    /// always speaks the full unit.
+    private var shortUnitLabel: String { useMetricLength ? "cm" : "in" }
 
     /// Latest reading for a site, in inches, with its date.
     /// photoSets arrive newest-first; a stored "cm" value
@@ -5835,7 +5842,10 @@ private struct BodyMeasurementsSection: View {
             .monospacedDigit()
             .lineLimit(1)
             .fixedSize(horizontal: true, vertical: false)
-            .padding(.horizontal, PlatonLayout.space6)
+            // Patch 597 (fit): tighter chip padding so
+            // value + unit + chip fit the side cards
+            // without the value shrinking first.
+            .padding(.horizontal, PlatonLayout.space4)
             .padding(.vertical, PlatonLayout.space2)
             .background(PlatonColor.surface)
             .clipShape(Capsule())
@@ -5948,8 +5958,13 @@ private struct BodyMeasurementsSection: View {
                         .foregroundStyle(PlatonColor.text)
                         .monospacedDigit()
                         .lineLimit(1)
-                        .minimumScaleFactor(0.8)
-                    Text(unitLabel)
+                        // Patch 597 (fit): chip and unit
+                        // never squeeze; the value is the
+                        // only flexible piece, and only
+                        // past the widest real readings.
+                        .minimumScaleFactor(0.7)
+                        .layoutPriority(0)
+                    Text(deltaText(for: site) == nil ? unitLabel : shortUnitLabel)
                         .platonFont(PlatonType.sub, weight: .medium)
                         .foregroundStyle(PlatonColor.muted)
                         .lineLimit(1)
@@ -5963,7 +5978,11 @@ private struct BodyMeasurementsSection: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.vertical, PlatonLayout.cardPadV)
-            .padding(.horizontal, PlatonLayout.space11)
+            // Patch 597 (fit): space11 -> space8 buys
+            // 6pt of content width in the narrow side
+            // cards; bicep row shares the card, same
+            // padding, so the grid stays uniform.
+            .padding(.horizontal, PlatonLayout.space8)
             .frame(minHeight: 58)
             .background(PlatonColor.surfaceSecondary)
             .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusM, style: .continuous))

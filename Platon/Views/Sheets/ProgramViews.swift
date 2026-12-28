@@ -2834,7 +2834,7 @@ struct ProgramDayEditorView: View {
         let name = ExerciseLibrary.entry(forId: exercise.exerciseId)?.name ?? exercise.exerciseId
         let meta: String = {
             guard let entry = ExerciseLibrary.entry(forId: exercise.exerciseId) else { return "" }
-            let muscle = entry.group.capitalized
+            let muscle = exerciseMuscleLabel(entry)
             return entry.equipment.isEmpty ? muscle : "\(muscle) · \(entry.equipment)"
         }()
         return PlatonCard(density: .row, minHeight: PlatonLayout.rowCardHeight) {
@@ -4343,7 +4343,7 @@ struct AddWorkoutBuilderView: View {
         let name = ExerciseLibrary.entry(forId: exercise.exerciseId)?.name ?? exercise.exerciseId
         let meta: String = {
             guard let entry = ExerciseLibrary.entry(forId: exercise.exerciseId) else { return "" }
-            let muscle = entry.group.capitalized
+            let muscle = exerciseMuscleLabel(entry)
             return entry.equipment.isEmpty ? muscle : "\(muscle) · \(entry.equipment)"
         }()
         // Patch 546: grouped rows carry the SUPERSET
@@ -5855,7 +5855,7 @@ struct AccessoryRoutineEditorView: View {
     /// old note line is dropped (no reference counterpart).
     private func accessoryItemRow(item: Binding<AccessoryItemDraft>, dragHandle: HoldDragHandle? = nil) -> some View {
         let entry = ExerciseLibrary.entry(forId: item.wrappedValue.exerciseId)
-        let meta = entry.map { "\($0.group.capitalized) · \($0.equipment)" } ?? ""
+        let meta = entry.map { "\(exerciseMuscleLabel($0)) · \($0.equipment)" } ?? ""
         // Patch 546: this row's index/link state for the
         // ⋮ superset menu, badge and connector (mockup A).
         let rowIndex = items.firstIndex(where: { $0.id == item.wrappedValue.id })

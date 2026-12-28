@@ -13756,11 +13756,40 @@ func muscleDisplayName(_ muscle: String) -> String {
         return "Traps"
     case "serratus anterior":
         return "Serratus"
+    // Patch 597: the remaining label vocabularies — the
+    // thumbnail map's Title-Case chip strings and the raw
+    // group codes used as fallbacks.
+    case "recovery / mobility", "recovery/mobility":
+        return "Recovery"
+    case "forearm flexors", "wrist flexors", "wrist extensors":
+        return "Forearms"
+    case "abs / core":
+        return "Abs / Core"
     case "— (recovery/mobility, not a strength exercise)":
         return "Recovery"
     default:
+        // Patch 597: raw group codes arrive all-caps
+        // ("SHOULDERS", "BICEPS") — sentence-case those
+        // whole, never "SHOULDERS" with a capital S.
+        if muscle == muscle.uppercased(), muscle != muscle.lowercased() {
+            return muscle.capitalized
+        }
         return muscle.prefix(1).uppercased() + muscle.dropFirst()
     }
+}
+
+/// Patch 597: the one muscle label for an exercise row —
+/// first primary through the plain display map, group as
+/// fallback only. Edit day, the +New builder, accessory
+/// rows and the Edit sets & reps sheets still showed the
+/// raw group ("Shoulders", "Abs / Core") while every other
+/// row showed the primary ("Front delts", "Abs"); one
+/// helper so the registers cannot drift apart again.
+func exerciseMuscleLabel(_ entry: ExerciseEntry) -> String {
+    if let muscle = entry.primaryMuscles.first, !muscle.isEmpty {
+        return muscleDisplayName(muscle)
+    }
+    return muscleDisplayName(entry.group)
 }
 
 /// Day-level target-muscle shares (N-09, delegated counting
@@ -14732,7 +14761,7 @@ struct ExerciseBrowserView: View {
     /// ("Chest"), for the empty copy.
     private var swapGroupName: String {
         guard case .swap(let currentId, _) = mode else { return "" }
-        return ExerciseLibrary.entry(forId: currentId)?.group.capitalized ?? ""
+        return ExerciseLibrary.entry(forId: currentId).map { muscleDisplayName($0.group) } ?? ""
     }
 
     /// Patch 260: ranked suggestions (muscle tier +
@@ -15644,7 +15673,7 @@ private struct ExerciseLongPressPreview: View {
         let muscle = entry.primaryMuscles.first ?? ""
         let label = muscle.contains("recovery/mobility")
             ? "Recovery"
-            : (muscle.isEmpty ? entry.group.capitalized
+            : (muscle.isEmpty ? muscleDisplayName(entry.group)
                : muscleDisplayName(muscle))
         let equipment = entry.equipment.split(separator: ",")
             .map { $0.trimmingCharacters(in: .whitespaces) }
@@ -16193,7 +16222,7 @@ private struct ExercisePhotoView: View {
                     HStack(spacing: PlatonLayout.space6) {
                         // E: primary-muscle chip (Platón UI
                         // over the art, character untouched).
-                        Text(artwork.muscle)
+                        Text(muscleDisplayName(artwork.muscle))
                             .platonFont(PlatonType.micro, weight: .semibold)
                             .foregroundStyle(PlatonColor.voltInk)
                             .padding(.horizontal, PlatonLayout.space8)
@@ -16590,7 +16619,7 @@ struct ExerciseDetailView: View {
                         VStack(spacing: 0) {
                             factRow(label: "Equipment", value: displayEntry.equipment)
                             Rectangle().fill(PlatonColor.line).frame(height: 1)
-                            factRow(label: "Muscle group", value: displayEntry.group.capitalized)
+                            factRow(label: "Muscle group", value: muscleDisplayName(displayEntry.group))
                             // Patch 406: Free Exercise DB facts,
                             // only where a confident match exists.
                             if let level = displayEntry.level {
@@ -17343,7 +17372,7 @@ private struct ExRowView: View {
         let muscle = entry.primaryMuscles.first ?? ""
         let label = muscle.contains("recovery/mobility")
             ? "Recovery"
-            : (muscle.isEmpty ? entry.group.capitalized
+            : (muscle.isEmpty ? muscleDisplayName(entry.group)
                : muscleDisplayName(muscle))
         let tags = entry.equipment.split(separator: ",")
             .map { $0.trimmingCharacters(in: .whitespaces) }
