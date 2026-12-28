@@ -149,7 +149,15 @@ struct MainTabView: View {
         return offset
     }
 
-    var body: some View {
+    // Patch 574.3: the root body was one ~450-line modifier
+    // chain and the compiler timed out type-checking it
+    // ("unable to type-check this expression in reasonable
+    // time", MainTabView, Dec 27). The chain is split into
+    // staged builders below — tabPages, tabContent, lifecycleContent,
+    // presentationContent, body — each type-checking
+    // separately behind `some View`. Modifier order and
+    // every value are unchanged; look/behaviour identical.
+    private var tabPages: some View {
         // Patch 49: the TabView carries CONTENT only. The system
         // tab bar is hidden and the custom floating tab bar
         // below owns the reference look (white active pill,
@@ -179,6 +187,10 @@ struct MainTabView: View {
                 .toolbar(.hidden, for: .tabBar)
                 .tag(4)
         }
+    }
+
+    private var tabContent: some View {
+        tabPages
         // Patch 355: while the return bar floats at the
         // bottom, reserve its height in the content frame.
         // The safe-area inset below does NOT shrink pushed
@@ -343,6 +355,10 @@ struct MainTabView: View {
         .platonSelectAllNumericOnFocus()
         .hideTabBarVisibilityIfAvailable()
         .toolbarBackground(.hidden, for: .tabBar)
+    }
+
+    private var lifecycleContent: some View {
+        tabContent
         .onAppear {
             _ = ensureProfile(in: modelContext, existing: profiles)
             alignMesocycleAnchors()
@@ -422,6 +438,10 @@ struct MainTabView: View {
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in
             keyboardVisible = false
         }
+    }
+
+    private var presentationContent: some View {
+        lifecycleContent
         // Patch 304.3: CSV import lives at the root. The
         // cover is outside the Settings navigation stack;
         // closing it returns to Export exactly as left.
@@ -503,6 +523,10 @@ struct MainTabView: View {
         } message: {
             Text("Any progress you've made will be permanently erased.")
         }
+    }
+
+    var body: some View {
+        presentationContent
         .overlay(alignment: .bottom) {
             GeometryReader { geo in
             // Patch 570 (#10): the floating bar persists on
