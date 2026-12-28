@@ -5740,13 +5740,13 @@ private struct BodyMeasurementsSection: View {
 
     private var useMetricLength: Bool { profile?.unitsLength == .centimeters }
     private var unitLabel: String { useMetricLength ? "cm" : "inch" }
-    /// Patch 597 (fit): beside a change chip the unit
-    /// shortens to "in" — value + "inch" + chip is wider
-    /// than a side card at the widest readings (Shoulder
-    /// 42.16), so the value was shrinking to make room.
-    /// No chip, full "inch" as before; accessibility
-    /// always speaks the full unit.
-    private var shortUnitLabel: String { useMetricLength ? "cm" : "in" }
+    /// Patch 603 (mockup B, user pick Dec 28, 2026):
+    /// two-row cards — label + delta chip on the top
+    /// row, value below with the full unit. The chip
+    /// no longer shares the value's row, so Patch 597's
+    /// shortened "in" beside a chip is retired; the
+    /// widest reading (Shoulder 42.16 inch) gets the
+    /// full card width and never shrinks.
 
     /// Latest reading for a site, in inches, with its date.
     /// photoSets arrive newest-first; a stored "cm" value
@@ -5929,7 +5929,11 @@ private struct BodyMeasurementsSection: View {
     }
 
     private var measurementsLayout: some View {
-        VStack(spacing: PlatonLayout.gapRow) {
+        // Patch 603 (mockup B): tighter row gaps so the
+        // two-row cards + Waist-Hip card fit one window
+        // with the tab bar clear — spacing only, locked
+        // type scale untouched.
+        VStack(spacing: PlatonLayout.space6) {
             // Patch 476: center alignment, not top — the
             // character is shorter than the six card rows,
             // so top alignment pinned his head to the first
@@ -5937,8 +5941,8 @@ private struct BodyMeasurementsSection: View {
             // ("looks weird at the top"). Centered, the
             // space splits evenly above and below him, and
             // the frame centers him in his column too.
-            HStack(alignment: .center, spacing: PlatonLayout.gapRow) {
-                VStack(spacing: PlatonLayout.gapRow) {
+            HStack(alignment: .center, spacing: PlatonLayout.space6) {
+                VStack(spacing: PlatonLayout.space6) {
                     ForEach(Self.leftSites, id: \.self) { site in
                         measurementCard(site)
                     }
@@ -5948,7 +5952,7 @@ private struct BodyMeasurementsSection: View {
                     .scaledToFit()
                     .frame(maxWidth: .infinity, alignment: .center)
                     .accessibilityHidden(true)
-                VStack(spacing: PlatonLayout.gapRow) {
+                VStack(spacing: PlatonLayout.space6) {
                     ForEach(Self.rightSites, id: \.self) { site in
                         measurementCard(site)
                     }
@@ -5956,7 +5960,7 @@ private struct BodyMeasurementsSection: View {
             }
             // Biceps last (Patch 472): their own row under
             // the character, measured after the forearms.
-            HStack(spacing: PlatonLayout.gapRow) {
+            HStack(spacing: PlatonLayout.space6) {
                 ForEach(Self.bicepSites, id: \.self) { site in
                     measurementCard(site)
                 }
@@ -5967,42 +5971,42 @@ private struct BodyMeasurementsSection: View {
     private func measurementCard(_ site: String) -> some View {
         Button { editingSite = site } label: {
             VStack(alignment: .leading, spacing: PlatonLayout.space2) {
-                Text(site)
-                    .platonFont(PlatonType.sub, weight: .semibold)
-                    .foregroundStyle(PlatonColor.muted)
-                    .lineLimit(1)
+                // Patch 603 (mockup B, user pick Dec 28,
+                // 2026): top row is label + delta chip,
+                // value below — the chip never crowds or
+                // shrinks the number, at any reading.
+                HStack(alignment: .center, spacing: PlatonLayout.space4) {
+                    Text(site)
+                        .platonFont(PlatonType.sub, weight: .semibold)
+                        .foregroundStyle(PlatonColor.muted)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
+                    Spacer(minLength: 0)
+                    if let delta = deltaText(for: site) {
+                        deltaChip(delta)
+                    }
+                }
                 HStack(alignment: .firstTextBaseline, spacing: PlatonLayout.space3) {
                     Text(displayText(site))
                         .platonFont(PlatonType.title3, weight: .bold)
                         .foregroundStyle(PlatonColor.text)
                         .monospacedDigit()
                         .lineLimit(1)
-                        // Patch 597 (fit): chip and unit
-                        // never squeeze; the value is the
-                        // only flexible piece, and only
-                        // past the widest real readings.
-                        .minimumScaleFactor(0.7)
-                        .layoutPriority(0)
-                    Text(deltaText(for: site) == nil ? unitLabel : shortUnitLabel)
+                    Text(unitLabel)
                         .platonFont(PlatonType.sub, weight: .medium)
                         .foregroundStyle(PlatonColor.muted)
                         .lineLimit(1)
                         .fixedSize(horizontal: true, vertical: false)
-                    // Patch 596 (mockup B): change inline,
-                    // right of the value.
-                    if let delta = deltaText(for: site) {
-                        deltaChip(delta)
-                    }
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.vertical, PlatonLayout.cardPadV)
+            .padding(.vertical, PlatonLayout.space6)
             // Patch 597 (fit): space11 -> space8 buys
             // 6pt of content width in the narrow side
             // cards; bicep row shares the card, same
             // padding, so the grid stays uniform.
             .padding(.horizontal, PlatonLayout.space8)
-            .frame(minHeight: 58)
+            .frame(minHeight: 52)
             .background(PlatonColor.surfaceSecondary)
             .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusM, style: .continuous))
             .overlay(
@@ -6025,7 +6029,7 @@ private struct BodyMeasurementsSection: View {
         let waist = latest("Waist")?.inches
         let hip = latest("Hip")?.inches
         let shoulder = latest("Shoulder")?.inches
-        VStack(spacing: PlatonLayout.space6) {
+        VStack(spacing: PlatonLayout.space4) {
             Text("Waist-Hip Ratio")
                 .platonFont(PlatonType.body, weight: .bold)
             if let waist, let hip, hip > 0 {
@@ -6037,48 +6041,62 @@ private struct BodyMeasurementsSection: View {
                         .foregroundStyle(PlatonColor.accent)
                         .monospacedDigit()
                         .platonRollingNumber(value: ratio)
-                    // Patch 596 (mockup B): ratio change
-                    // inline too, same neutral chip.
+                    // Patch 596: ratio change inline too,
+                    // same neutral chip.
                     if let waistHipDeltaText {
                         deltaChip(waistHipDeltaText)
                     }
                 }
                 ratioBar(ratio: ratio, threshold: threshold)
-                Text(ratio < threshold
-                     ? "Under \(String(format: "%.2f", threshold)) is the lower-risk range"
-                     : "Lower-risk range is under \(String(format: "%.2f", threshold))")
-                    .platonFont(PlatonType.sub, weight: .medium)
-                    .foregroundStyle(PlatonColor.muted)
             } else {
                 Text("Add Waist and Hip to see your ratio")
                     .platonFont(PlatonType.sub, weight: .medium)
                     .foregroundStyle(PlatonColor.muted)
             }
-            if let waist, let shoulder, waist > 0 {
-                Text("V-taper \(String(format: "%.2f", shoulder / waist))")
-                    .platonFont(PlatonType.sub, weight: .semibold)
-                    .foregroundStyle(PlatonColor.muted)
-            }
-            // Patch 474: the measurements feed the same
-            // Navy body-fat estimate Add progress uses —
-            // shown here as an estimate only; it never
-            // overwrites a DEXA or a saved entry percent.
-            if let waist, let neck = latest("Neck")?.inches,
-               let height = profile?.heightInches,
-               let estimate = navyBodyFatPercent(
-                   waist: waist, neck: neck, height: height,
-                   hip: latest("Hip")?.inches,
-                   isFemale: profile?.sex == .female) {
-                Text("Estimated body fat about \(Int(estimate))% from your measurements")
+            // Patch 603 (mockup B): lower-risk, V-taper
+            // and estimated body fat share ONE line
+            // under the bar — three stacked lines were
+            // what pushed the card under the tab bar.
+            // Patch 474: the Navy estimate is shown as
+            // an estimate only; it never overwrites a
+            // DEXA or a saved entry percent. Parts with
+            // no readings are simply left out.
+            if let summary = waistHipSummary(waist: waist, hip: hip, shoulder: shoulder) {
+                Text(summary)
                     .platonFont(PlatonType.sub, weight: .semibold)
                     .foregroundStyle(PlatonColor.muted)
                     .multilineTextAlignment(.center)
             }
         }
         .frame(maxWidth: .infinity)
-        .padding(.vertical, PlatonLayout.cardPadV)
+        .padding(.vertical, PlatonLayout.space8)
         .background(PlatonColor.surfaceSecondary)
         .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusM, style: .continuous))
+    }
+
+    /// Patch 603: the one-line Waist-Hip summary, e.g.
+    /// "Under 0.90 lower-risk · V-taper 1.48 · Est.
+    /// body fat ~9%". Nil when nothing can be said.
+    private func waistHipSummary(waist: Double?, hip: Double?, shoulder: Double?) -> String? {
+        var parts: [String] = []
+        if let waist, let hip, hip > 0 {
+            let threshold = profile?.sex == .female ? 0.85 : 0.90
+            parts.append(waist / hip < threshold
+                ? "Under \(String(format: "%.2f", threshold)) lower-risk"
+                : "Lower-risk under \(String(format: "%.2f", threshold))")
+        }
+        if let waist, let shoulder, waist > 0 {
+            parts.append("V-taper \(String(format: "%.2f", shoulder / waist))")
+        }
+        if let waist, let neck = latest("Neck")?.inches,
+           let height = profile?.heightInches,
+           let estimate = navyBodyFatPercent(
+               waist: waist, neck: neck, height: height,
+               hip: hip,
+               isFemale: profile?.sex == .female) {
+            parts.append("Est. body fat ~\(Int(estimate))%")
+        }
+        return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
 
     /// Bar spanning 0.70–1.10: volt under the threshold,
