@@ -778,9 +778,11 @@ struct HydrationView: View {
                     // the swipe resists toward tomorrow and
                     // never commits there. At rest nothing
                     // moves: same stack, same `gap`.
-                    PlatonTabHeader(title: "Hydration") {
-                        dayPager
-                    }
+                    // Patch 573: large title in the
+                    // content; the day pager moved to the
+                    // pinned bar (below), where it stays
+                    // live scrolled, mockups B/C.
+                    PlatonTabHeader(title: "Hydration")
                     heroCard(snap)
                     drinksCard(snap)
 
@@ -792,7 +794,11 @@ struct HydrationView: View {
                     // (create + swipe-to-reveal two-tap delete in the
                     // single list there), not as a section on this tab.
                 }
-                .padding(PlatonLayout.margin)
+                .padding(.horizontal, PlatonLayout.margin)
+                // Patch 573: large title rests under the
+                // pinned bar (see `tabRootTopInset`).
+                .padding(.top, PlatonLayout.tabRootTopInset)
+                .padding(.bottom, PlatonLayout.margin)
                 // Patch 211 (user video, Dec 13, 2026): full
                 // bottom clearance, like Workout (Patch 209).
                 // Patch 206 (F170) cut every tab root to the
@@ -816,6 +822,9 @@ struct HydrationView: View {
                     onMove: { moveDay(by: $0) }
                 )
             }
+            // Patch 573: pinned large-title bar; the day
+            // pager rides it (see `PlatonTabHeader`).
+            .platonLargeTitleBar { dayPager }
             // Patch 562 (Apple-feel #7): re-tapping the
             // Hydration tab pops this stack to the root, or
             // scrolls the root to the top.

@@ -41,6 +41,13 @@ enum PlatonType {
     // (type/padding/gaps/icons/thumbnails; body 14→14.7,
     // title 20→21, hero 25→26.5). Margin 12, hitTarget 44,
     // and the 293.3 continuous radii deliberately unchanged.
+    /// Patch 573: the tab-root large title (Apple Mail /
+    /// Settings scale, one step under Apple's 34 so it
+    /// sits in Platón's locked scale; the ONLY new size —
+    /// every other role is untouched). Dynamic Type caps
+    /// it through `maxScale` like every role (Patch 560):
+    /// 32 falls in the 1.32 band, topping out near 42.
+    static let largeTitle: CGFloat = 32
     static let timer: CGFloat = 29.5
     static let hero: CGFloat = 26.5
     static let title: CGFloat = 21
@@ -64,6 +71,9 @@ enum PlatonType {
     static let trackingCardTitle: CGFloat = -0.38
     static let trackingValue: CGFloat = -0.42
     static let trackingPageTitle: CGFloat = -0.60
+    /// Patch 573: large-title tracking (−0.025em at 32,
+    /// Apple's large-title tightness at Platón's size).
+    static let trackingLargeTitle: CGFloat = -0.80
     static let trackingHero: CGFloat = -0.71
     static let trackingCaption: CGFloat = 0.46
 
@@ -174,22 +184,26 @@ enum PlatonLayout {
     /// Side margin stays 12 (locked, Patch 235).
     static let sheetHeaderTop: CGFloat = 20
     static let gap: CGFloat = 9.5
-    /// Patch 300 (user, Dec 17, 2026): ONE tab-top line.
-    /// Flipping tabs, the first card/section started at a
-    /// different height on every tab (extra control rows,
-    /// taller/shorter headers, cards above the Workout
-    /// header), so the app read as three different menus.
-    /// Every tab root now opens with the same fixed-height
-    /// header zone (`PlatonTabHeader`, bottom-aligned so
-    /// titles share one baseline line), then `gap`, then
-    /// the first card — its top edge lands at
-    /// margin + tabHeaderHeight + gap on all five tabs.
-    /// 46 is the Dashboard header's existing height (44pt
-    /// trailing buttons + their 2pt top offset, eyebrow +
-    /// title stack inside it); no tab's chrome grows past
-    /// what Dashboard already used. Scale (+5%, Patch 296),
-    /// radii, margin 12, and hitTarget 44 are untouched.
-    static let tabHeaderHeight: CGFloat = 46
+    /// Patch 573 (large titles, mockups B/C approved):
+    /// the pinned bar zone above every tab root's large
+    /// title — trailing controls live here at rest (the
+    /// mockup's kebab row), and the small title + blurred
+    /// background fade in here as the large title scrolls
+    /// under it, Mail/Settings style. One 44pt row (the
+    /// hit target every trailing control already uses) on
+    /// all five tabs. This replaces Patch 300's fixed
+    /// 46pt header zone: the large title is in the scroll
+    /// content now, so the first card starts lower than
+    /// the old shared line by the bar + title height —
+    /// the approved trade-off, stated in the fix log.
+    static let largeTitleBarHeight: CGFloat = 44
+    /// Patch 573: scroll-content top inset on a tab root,
+    /// so the large title rests one `gap` under the
+    /// pinned bar. The safe-area inset is the scroll
+    /// view's own; this is only bar + gap.
+    static var tabRootTopInset: CGFloat {
+        largeTitleBarHeight + gap
+    }
     /// Patch 439: 82 → 106. Patch 435 floated the tab bar
     /// over full-height content (no reserved strip, no
     /// card), but this token was sized for the old layout
@@ -1258,71 +1272,272 @@ extension View {
     }
 }
 
-/// ONE tab header (Patch 91.12): every tab root renders its page
-/// title through this component, so position, font, and size are
-/// identical by construction. The values start from the
-/// reference's single `h1.greeting` rule (v.126 L383–389: 26/700,
-/// tracking −0.022em, line-height 1.12, margin-top 5px) — the
-/// reference uses that ONE rule for all five tab titles
-/// (Dashboard L3077, Nutrition L3167, Hydration L3403, Workout
-/// L3477, Progress L3497) — and the `.date-line` eyebrow rule
-/// (L376–382: 12/600, tracking 0.06em, uppercase).
+/// ONE tab header (Patch 91.12; Patch 573 large titles):
+/// every tab root renders its page title through this
+/// component, so position, font, and size are identical
+/// by construction. Patch 573 (mockups B/C, approved):
+/// the title is a LARGE title in the scroll content,
+/// Apple Mail / Settings style — big at the top, it
+/// scrolls away under the pinned bar
+/// (`platonLargeTitleBar` below), where the same title
+/// fades in small over a blurred background. The
+/// trailing controls (day pager, Dashboard buttons,
+/// Workout kebab) moved OUT of this header into that
+/// bar, exactly as mockup B draws the kebab in the row
+/// above the title; they are rendered once, pinned, so
+/// they stay reachable scrolled (mockup C) and
+/// VoiceOver never meets a duplicate.
 ///
-/// Per the Dec 2, 2026 redirect, cross-tab consistency is the
-/// requirement and the reference is the starting point, not
-/// gospel: where the reference's own per-tab treatments
-/// disagreed, ONE treatment was picked here and unified (see the
-/// Patch 91.12 fix log for the choices). The lineSpacing −2 is
-/// the Dashboard derivation (26 × 1.12 = 29.1pt target line box
-/// vs ~31.2pt natural leading); the Workout title's +3.12
-/// derivation was removed. The eyebrow is rendered verbatim —
-/// callers own the casing (Dashboard's date string is already
-/// uppercased). The trailing slot carries each tab's header
-/// controls (Dashboard buttons, Workout kebab); tabs without
-/// controls use the no-trailing init.
-struct PlatonTabHeader<Trailing: View>: View {
+/// Why not the system large title: the day pager is a
+/// wide two-line control that a toolbar slot squeezes,
+/// the Dashboard title carries its date eyebrow, the
+/// bar must tint to the field (not system white/black),
+/// and the title must keep the Patch 560 Dynamic Type
+/// caps. The behavior copied is Apple's; the chrome
+/// stays Platón's tokens. Pushed pages are untouched:
+/// they keep their small `PlatonSheetTopBar` title and
+/// cover this bar on push, like a pushed Mail message.
+///
+/// The header reports its title and top edge through
+/// `PlatonLargeTitleKey`; the bar modifier reads that
+/// one preference to drive the small-title crossfade,
+/// so the Dashboard greeting (computed in its own
+/// child, Patch 265) needs no second channel. The
+/// eyebrow is rendered verbatim — callers own the
+/// casing (Dashboard's date string is already
+/// uppercased). Long titles wrap to a second line
+/// (mockup B) instead of truncating.
+struct PlatonTabHeader: View {
     let title: String
     let eyebrow: String?
-    private let trailing: () -> Trailing
 
-    init(title: String, eyebrow: String? = nil, @ViewBuilder trailing: @escaping () -> Trailing) {
+    init(title: String, eyebrow: String? = nil) {
         self.title = title
         self.eyebrow = eyebrow
-        self.trailing = trailing
     }
 
     var body: some View {
-        // Patch 300: fixed-height, bottom-aligned header
-        // zone (see `PlatonLayout.tabHeaderHeight`). Titles
-        // share one baseline line on every tab — Dashboard's
-        // eyebrow sits above its title inside the same zone,
-        // the Hydration/Nutrition day pager rides the
-        // trailing slot — and the first card below starts
-        // at the same Y everywhere.
-        HStack(alignment: .bottom, spacing: PlatonLayout.gap) {
-            VStack(alignment: .leading, spacing: PlatonLayout.space5) {
-                if let eyebrow = eyebrow {
-                    Text(eyebrow)
-                        .platonEyebrow()
-                }
-                Text(title)
-                    .platonFont(PlatonType.title, weight: .bold)
-                    .tracking(PlatonType.trackingPageTitle)
-                    .foregroundStyle(PlatonColor.text)
-                    .lineSpacing(-2)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.85)
+        VStack(alignment: .leading, spacing: PlatonLayout.space5) {
+            if let eyebrow = eyebrow {
+                Text(eyebrow)
+                    .platonEyebrow()
             }
-            Spacer()
-            trailing()
+            Text(title)
+                .platonFont(PlatonType.largeTitle, weight: .bold)
+                .tracking(PlatonType.trackingLargeTitle)
+                .foregroundStyle(PlatonColor.text)
+                .lineSpacing(-2)
+                .lineLimit(2)
+                .minimumScaleFactor(0.85)
+                .fixedSize(horizontal: false, vertical: true)
+                // VoiceOver: the page title is the heading;
+                // the bar's small copy is hidden from it
+                // (see the bar modifier), so the title is
+                // announced once, here.
+                .accessibilityAddTraits(.isHeader)
         }
-        .frame(minHeight: PlatonLayout.tabHeaderHeight, alignment: .bottom)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        // Patch 573: report title + top edge to the
+        // pinned bar. The named space is the bar
+        // modifier's container, so the edge is measured
+        // against the same origin the bar is laid out
+        // from; the value updates as the root scrolls.
+        .background {
+            GeometryReader { geo in
+                Color.clear.preference(
+                    key: PlatonLargeTitleKey.self,
+                    value: PlatonLargeTitleReport(
+                        title: title,
+                        minY: geo.frame(
+                            in: .named(
+                                PlatonLargeTitleKey.coordinateSpace)
+                        ).minY
+                    )
+                )
+            }
+        }
     }
 }
 
-extension PlatonTabHeader where Trailing == EmptyView {
-    init(title: String, eyebrow: String? = nil) {
-        self.init(title: title, eyebrow: eyebrow) { EmptyView() }
+/// Patch 573: what a tab root's large title reports to
+/// its pinned bar — the title text (the Dashboard
+/// greeting changes with the clock) and the title's top
+/// edge in the bar container's coordinates.
+struct PlatonLargeTitleReport: Equatable {
+    var title: String = ""
+    var minY: CGFloat = .greatestFiniteMagnitude
+}
+
+private struct PlatonLargeTitleKey: PreferenceKey {
+    /// The named space the header measures its top edge
+    /// in and the bar container defines. It lives on the
+    /// key (not the generic bar modifier) so the header
+    /// can name it without a trailing-view type.
+    static let coordinateSpace = "platonLargeTitleBar"
+    static let defaultValue = PlatonLargeTitleReport()
+    static func reduce(
+        value: inout PlatonLargeTitleReport,
+        nextValue: () -> PlatonLargeTitleReport
+    ) {
+        // One header per tab root; the last report wins
+        // (there is never a second header in the same
+        // container to merge with).
+        value = nextValue()
+    }
+}
+
+/// Patch 573: the pinned large-title bar over a tab
+/// root's scroll view (mockups B/C). At rest it is only
+/// the trailing controls floating over the field — no
+/// background, no small title, exactly mockup B. As
+/// the large title scrolls up under it, the small title
+/// and the blurred background fade in together,
+/// scroll-linked 1:1 (no spring to fight the finger,
+/// and nothing travels under Reduce Motion beyond the
+/// fade the scroll itself drives), landing at mockup C:
+/// small title, blurred bar, hairline under it,
+/// trailing controls still live.
+///
+/// The small title is leading-aligned, not centred as
+/// mockup C draws the kebab-only Workout bar: the
+/// Hydration/Nutrition day pager is ~180pt wide, so a
+/// centred title would run under it. One alignment on
+/// all five tabs (gold rule) — flagged in the fix log.
+///
+/// Ghost guards (Patches 352/364/412): the bar
+/// background is the one deliberate translucency —
+/// material blur under a `sheetBg` tint, so scrolled
+/// cards read as colour through frost, never as a
+/// doubled image; Reduce Transparency makes it solid
+/// `sheetBg`. The status-bar strip (Patch 412,
+/// MainTabView) still paints the field slice over the
+/// status area, so the clock never sits on scrolling
+/// text; the blur starts under it. The bar is inside
+/// the tab root only — pushed pages and sheets cover
+/// it, the floating tab bar and its Patch 570 clearance
+/// are untouched, and scroll position/place-keeping
+/// are the scroll view's own (the preference is
+/// read-only; nothing writes back into the content).
+private struct PlatonLargeTitleBarModifier<Trailing: View>: ViewModifier {
+
+    private let trailing: () -> Trailing
+    @State private var report = PlatonLargeTitleReport()
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityReduceTransparency)
+    private var reduceTransparency
+
+    init(@ViewBuilder trailing: @escaping () -> Trailing) {
+        self.trailing = trailing
+    }
+
+    /// 0 at rest (mockup B), 1 scrolled (mockup C). The
+    /// fade runs over the last stretch of the large
+    /// title's travel into the bar: it starts when the
+    /// title's top edge reaches one `gap` under the
+    /// bar's bottom edge (its resting place, so the
+    /// first scroll movement begins it, like Apple's)
+    /// and completes 28pt later, while the large title
+    /// is sliding under the frost.
+    private func progress(safeTop: CGFloat) -> CGFloat {
+        let barBottom = safeTop + PlatonLayout.largeTitleBarHeight
+        let travelled = barBottom + PlatonLayout.gap - report.minY
+        return min(max(travelled / 28, 0), 1)
+    }
+
+    func body(content: Content) -> some View {
+        // Overlay, never a wrapper that resizes the
+        // scroll view: the root keeps its exact frame,
+        // safe-area insets, and scroll position
+        // (place-keeping), and the bar floats over its
+        // top edge. The geometry reader lives inside
+        // the overlay only to read the safe-area top
+        // inset from the container's own top edge —
+        // correct whether the scroll view's frame
+        // reaches the screen top or starts under the
+        // status bar — and its empty area passes touches
+        // through to the scroll view under it.
+        content
+            .coordinateSpace(name: PlatonLargeTitleKey.coordinateSpace)
+            .overlay(alignment: .top) {
+                GeometryReader { geo in
+                    // No expanding frame: the bar keeps
+                    // its own height at the reader's top
+                    // edge, so nothing transparent sits
+                    // over the scroll view eating its pan.
+                    bar(
+                        fade: progress(
+                            safeTop: geo.safeAreaInsets.top),
+                        safeTop: geo.safeAreaInsets.top
+                    )
+                }
+            }
+            .onPreferenceChange(PlatonLargeTitleKey.self) {
+                report = $0
+            }
+    }
+
+    private func bar(fade: CGFloat, safeTop: CGFloat) -> some View {
+        HStack(spacing: PlatonLayout.gap) {
+            Text(report.title)
+                .platonFont(PlatonType.title2, weight: .semibold)
+                .tracking(PlatonType.trackingCardTitle)
+                .foregroundStyle(PlatonColor.text)
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
+                .opacity(fade)
+                // Apple rises the small title into place;
+                // Reduce Motion keeps the scroll-driven
+                // fade only, no travel.
+                .offset(y: reduceMotion ? 0 : (1 - fade) * 6)
+                // The large title in the content is the
+                // VoiceOver heading; this copy is visual.
+                .accessibilityHidden(true)
+            Spacer()
+            trailing()
+        }
+        .padding(.horizontal, PlatonLayout.margin)
+        .frame(height: PlatonLayout.largeTitleBarHeight)
+        .padding(.top, safeTop)
+        .background(alignment: .top) {
+            // Frost + tint, extended through the status
+            // area (the Patch 412 strip paints over that
+            // slice) and closed by the hairline, mockup
+            // C. Reduce Transparency: solid, no material.
+            ZStack(alignment: .bottom) {
+                if reduceTransparency {
+                    PlatonColor.sheetBg
+                } else {
+                    Rectangle()
+                        .fill(.ultraThinMaterial)
+                    PlatonColor.sheetBg.opacity(0.72)
+                }
+                Rectangle()
+                    .fill(PlatonColor.glassLine)
+                    .frame(height: 1)
+            }
+            .frame(height: safeTop + PlatonLayout.largeTitleBarHeight)
+            .opacity(fade)
+            .allowsHitTesting(false)
+        }
+    }
+}
+
+extension View {
+    /// Patch 573: pin the large-title bar (small title +
+    /// blurred background on scroll, trailing controls
+    /// always live) over a tab root's scroll view. The
+    /// root's content carries `PlatonTabHeader` and the
+    /// `tabRootTopInset` top padding.
+    func platonLargeTitleBar<Trailing: View>(
+        @ViewBuilder trailing: @escaping () -> Trailing
+    ) -> some View {
+        modifier(PlatonLargeTitleBarModifier(trailing: trailing))
+    }
+
+    /// Patch 573: the bar with no trailing controls
+    /// (Progress).
+    func platonLargeTitleBar() -> some View {
+        modifier(PlatonLargeTitleBarModifier { EmptyView() })
     }
 }
 

@@ -373,6 +373,9 @@ struct ProgressView: View {
                     // deliberate deviation), and the inline
                     // `.navigationTitle("Progress")` below
                     // is gone (it rendered "Progress" twice).
+                    // Patch 573: large title in the
+                    // content, small title + blur in the
+                    // pinned bar on scroll (below).
                     PlatonTabHeader(title: "Progress")
 
                     // Goal card (reference structure). The goal
@@ -578,7 +581,11 @@ struct ProgressView: View {
                         }
                     }
                 }
-                .padding(PlatonLayout.margin)
+                .padding(.horizontal, PlatonLayout.margin)
+                // Patch 573: large title rests under the
+                // pinned bar (see `tabRootTopInset`).
+                .padding(.top, PlatonLayout.tabRootTopInset)
+                .padding(.bottom, PlatonLayout.margin)
                 // Patch 211 (user video, Dec 13, 2026): full
                 // bottom clearance, like Workout (Patch 209).
                 // Patch 206 (F170) cut every tab root to the
@@ -591,6 +598,9 @@ struct ProgressView: View {
                 // Patch 562: re-tap scroll-to-top anchor.
                 .id(PlatonTabRetap.topAnchorID)
             }
+            // Patch 573: pinned large-title bar, no
+            // trailing controls on this tab.
+            .platonLargeTitleBar()
             // Patch 562 (Apple-feel #7): re-tapping the
             // Progress tab pops this stack to the root, or
             // scrolls the root to the top. Scrolling does

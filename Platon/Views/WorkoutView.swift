@@ -464,6 +464,30 @@ struct WorkoutView: View {
         }
     }
 
+    /// Patch 573: the schedule kebab, moved verbatim
+    /// from the old header row into the pinned
+    /// large-title bar (mockups B/C) — same Menu, same
+    /// glyph, same label; only its home changed, so it
+    /// stays reachable while the schedule is scrolled.
+    private var scheduleHeaderMenu: some View {
+        // Patch 563 (Apple-feel #8): a native Menu on
+        // the kebab — system morph and drag-through,
+        // descriptions as item subtitles. (Patch 100
+        // avoided Menu because it never presented from
+        // pushed pages; Patch 556 removed the
+        // presentation swizzle behind that.)
+        Menu {
+            headerMenuItems
+        } label: {
+            // Patch 206 (F224/F235): the shared kebab
+            // glyph at its own 36pt hit frame — no
+            // outer 44pt frame.
+            PlatonKebabGlyph()
+        }
+        .buttonStyle(PlatonPressOpacityStyle())
+        .accessibilityLabel("Schedule options")
+    }
+
     // Patch 549: scroll content + background + first
     // onAppear, verbatim from `body` (see above).
     private var scheduleScrollContent: some View {
@@ -482,28 +506,12 @@ struct WorkoutView: View {
                     // tab-top line. They now follow the
                     // header, so whichever card is first
                     // starts at the same Y as the other tabs.
-                    PlatonTabHeader(title: "This Week's Schedule") {
-                        // Patch 563 (Apple-feel #8): a native
-                        // Menu on the kebab — system morph and
-                        // drag-through, descriptions as item
-                        // subtitles. (Patch 100 avoided Menu
-                        // because it never presented from
-                        // pushed pages; Patch 556 removed the
-                        // presentation swizzle behind that.)
-                        Menu {
-                            headerMenuItems
-                        } label: {
-                            // Patch 206 (F224/F235): the shared
-                            // kebab glyph at its own 36pt hit
-                            // frame — no outer 44pt frame.
-                            // Patch 300: the fixed-height
-                            // header zone bottom-aligns it with
-                            // the title.
-                            PlatonKebabGlyph()
-                        }
-                        .buttonStyle(PlatonPressOpacityStyle())
-                        .accessibilityLabel("Schedule options")
-                    }
+                    // Patch 573: large title in the
+                    // content (mockup B); the kebab moved
+                    // to the pinned bar above it and stays
+                    // there scrolled (mockup C) — see
+                    // `scheduleHeaderMenu` below.
+                    PlatonTabHeader(title: "This Week's Schedule")
 
                     if profile?.mesocycleEnabled == true, let profile {
                         mesocycleBlock(profile: profile)
@@ -512,7 +520,11 @@ struct WorkoutView: View {
                     scheduleSetupCard
                     scheduleWeekList
                 }
-                .padding(PlatonLayout.margin)
+                .padding(.horizontal, PlatonLayout.margin)
+                // Patch 573: large title rests under the
+                // pinned bar (see `tabRootTopInset`).
+                .padding(.top, PlatonLayout.tabRootTopInset)
+                .padding(.bottom, PlatonLayout.margin)
                 // Patch 209 (user video, Dec 13, 2026): the
                 // Workout root keeps the full bottom clearance.
                 // Patch 206 (F170) cut it to the page margin on
@@ -532,6 +544,9 @@ struct WorkoutView: View {
                 // Patch 562: re-tap scroll-to-top anchor.
                 .id(PlatonTabRetap.topAnchorID)
             }
+            // Patch 573: pinned large-title bar; the
+            // schedule kebab rides it.
+            .platonLargeTitleBar { scheduleHeaderMenu }
             // Patch 562 (Apple-feel #7): re-tapping the
             // Workout tab pops this stack to the schedule,
             // or scrolls the schedule to the top. This tab's

@@ -383,13 +383,19 @@ struct NutritionView: View {
                     // the pager down (Design.swift). At
                     // rest nothing moves: same stack, same
                     // `gap`, same margin.
-                    PlatonTabHeader(title: "Nutrition") {
-                        dayPager
-                    }
+                    // Patch 573: large title in the
+                    // content; the day pager moved to the
+                    // pinned bar (below), where it stays
+                    // live scrolled, mockups B/C.
+                    PlatonTabHeader(title: "Nutrition")
                     calorieHeroCard(snap)
                     mealsCard(snap)
                 }
-                .padding(PlatonLayout.margin)
+                .padding(.horizontal, PlatonLayout.margin)
+                // Patch 573: large title rests under the
+                // pinned bar (see `tabRootTopInset`).
+                .padding(.top, PlatonLayout.tabRootTopInset)
+                .padding(.bottom, PlatonLayout.margin)
                 // Patch 211 (user video, Dec 13, 2026): full
                 // bottom clearance, like Workout (Patch 209).
                 // Patch 206 (F170) cut every tab root to the
@@ -410,6 +416,9 @@ struct NutritionView: View {
                     onMove: { moveDay(by: $0) }
                 )
             }
+            // Patch 573: pinned large-title bar; the day
+            // pager rides it (see `PlatonTabHeader`).
+            .platonLargeTitleBar { dayPager }
             // Patch 562 (Apple-feel #7): re-tapping the
             // Nutrition tab pops this stack to the root, or
             // scrolls the root to the top.

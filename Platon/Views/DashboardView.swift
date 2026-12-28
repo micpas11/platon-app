@@ -15,9 +15,8 @@ import UIKit
 /// eyebrow, and refresh cadence are unchanged (Patch 78,
 /// D-13: the reference re-checks every 60s and on
 /// visibility change).
-private struct DashboardGreetingHeader<Trailing: View>: View {
+private struct DashboardGreetingHeader: View {
     var firstName: String?
-    @ViewBuilder var trailing: () -> Trailing
 
     @State private var greetingTick = Date()
     @State private var greetingTimer = Timer.publish(every: 60, on: .main, in: .common).autoconnect()
@@ -42,9 +41,12 @@ private struct DashboardGreetingHeader<Trailing: View>: View {
     }
 
     var body: some View {
-        PlatonTabHeader(title: greeting, eyebrow: dateEyebrow) {
-            trailing()
-        }
+        // Patch 573: the greeting is the large title
+        // (date eyebrow above it, as before); the
+        // philosopher/Settings buttons moved to the
+        // pinned bar, and the bar's small title is this
+        // same greeting, reported through the header.
+        PlatonTabHeader(title: greeting, eyebrow: dateEyebrow)
         // Greeting refresh (D-13): 60s tick + foreground
         // re-check, per the reference `setInterval`. The
         // appear bump mirrors the root's old onAppear
@@ -927,18 +929,27 @@ struct DashboardView: View {
     // above stay intact and are referenced from streakAndDexaRow.
     @ViewBuilder
     private var headerRow: some View {
-        // Tab header (Patch 91.12): the shared `PlatonTabHeader`
-        // carries the title/eyebrow type + placement (D-16's
-        // 12pt title↔buttons gap lives in the component; the
-        // buttons keep their own 10pt `.head-btns` gap). D-17:
-        // the philosopher button keeps the shared `.gear-btn`
-        // chrome (1px glass-line ring, card shadow, 2pt top
-        // offset) — the image fill/scale/origin are unchanged.
-        // The greeting wording + time-awareness are unchanged.
-        // Patch 265: the header is the `DashboardGreetingHeader`
-        // child, which owns the 60s greeting tick.
-        DashboardGreetingHeader(firstName: profile?.firstName) {
-            HStack(spacing: PlatonLayout.space10) {
+        // Tab header (Patch 91.12; Patch 573 large
+        // title): the shared `PlatonTabHeader` carries
+        // the greeting/eyebrow. The greeting wording +
+        // time-awareness are unchanged; Patch 265: the
+        // header is the `DashboardGreetingHeader` child,
+        // which owns the 60s greeting tick. The buttons
+        // that used to sit in this row are in the pinned
+        // bar now (`headerButtons` below, D-17 chrome
+        // unchanged).
+        DashboardGreetingHeader(firstName: profile?.firstName)
+    }
+
+    /// Patch 573: the philosopher + Settings buttons,
+    /// moved verbatim from the old header row into the
+    /// pinned large-title bar (mockups B/C), so they
+    /// stay reachable while the Dashboard is scrolled.
+    /// The old 2pt top offset is gone — the bar row is
+    /// exactly their 44pt height.
+    @ViewBuilder
+    private var headerButtons: some View {
+        HStack(spacing: PlatonLayout.space10) {
                 // Pushed (one pattern): PhilosopherStubView is a
                 // pushed page (Worker E converted it in Patch 24).
                 NavigationLink(value: DashboardPage.philosopher) {
@@ -999,8 +1010,6 @@ struct DashboardView: View {
                 .frame(minWidth: 44, minHeight: 44)
                 .contentShape(Rectangle())
             }
-            .padding(.top, PlatonLayout.space2)
-        }
     }
 
     @ViewBuilder
@@ -1618,7 +1627,12 @@ struct DashboardView: View {
                 ScrollViewReader { scrollProxy in
                 ScrollView {
                     dashboardContent
-                        .padding(PlatonLayout.margin)
+                        .padding(.horizontal, PlatonLayout.margin)
+                        // Patch 573: large title rests
+                        // under the pinned bar (see
+                        // `tabRootTopInset`).
+                        .padding(.top, PlatonLayout.tabRootTopInset)
+                        .padding(.bottom, PlatonLayout.margin)
                         // Patch 211 (user video, Dec 13, 2026): full
                         // bottom clearance, like Workout (Patch 209).
                         // Patch 206 (F170) cut every tab root to the
@@ -1633,6 +1647,9 @@ struct DashboardView: View {
                         // tab roots, so the top margin is kept).
                         .id(PlatonTabRetap.topAnchorID)
                 }
+                // Patch 573: pinned large-title bar; the
+                // philosopher/Settings buttons ride it.
+                .platonLargeTitleBar { headerButtons }
                 // Patch 562 (Apple-feel #7): re-tapping the
                 // Dashboard tab pops this stack to the root,
                 // or scrolls the root to the top.
