@@ -455,6 +455,16 @@ enum PlatonMotion {
     /// so a tap answers instantly and release settles fast.
     /// Patch 565: Reduce Motion cuts it too — the pressed
     /// dim/scale still shows, it just does not spring.
+    /// Patch 593: disclosure height is critically damped.
+    /// The shared 0.8 spring overshot card height, dragging
+    /// rows below past final then back; scrolling during
+    /// that settle doubled text (Dec 27 video). Apple
+    /// disclosures settle once, no bounce on height.
+    static var disclosure: Animation? {
+        UIAccessibility.isReduceMotionEnabled
+            ? nil
+            : .spring(response: 0.32, dampingFraction: 1.0, blendDuration: 0)
+    }
     static var press: Animation? {
         UIAccessibility.isReduceMotionEnabled
             ? nil
@@ -1175,7 +1185,11 @@ private struct PlatonTabSwipeModifier: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .offset(x: offset)
+            // Patch 592: no offset travel. Sliding the old
+            // page over a stationary field then cutting
+            // read as ghost; swipe now cuts on release,
+            // like Apple's tab bar (was Reduce Motion path).
+
             // Patch 581 (ghost root): a cancelled drag
             // (push, sheet, system gesture takeover)
             // never calls onEnded, stranding the page at
@@ -1351,7 +1365,7 @@ enum PlatonDisclosure {
     static func toggle(animated: Bool = true, _ mutate: () -> Void) {
         PlatonHaptics.selection()
         if animated {
-            withAnimation(PlatonMotion.spring) { mutate() }
+            withAnimation(PlatonMotion.disclosure) { mutate() }
         } else {
             mutate()
         }
@@ -1373,7 +1387,7 @@ extension View {
     ) -> some View {
         rotationEffect(.degrees(
             expanded ? (pointsRightWhenCollapsed ? 90 : 180) : 0))
-            .animation(PlatonMotion.spring, value: expanded)
+            .animation(PlatonMotion.disclosure, value: expanded)
     }
 }
 
@@ -1767,8 +1781,11 @@ private struct PlatonLargeTitleBarModifier<Trailing: View>: ViewModifier {
                 // work on the scroll path (Dec 27 video:
                 // scrolling was the main complaint). A
                 // title change always lands.
+                // Patch 593: 2pt gate (was 0.5). Fade runs
+                // over 28pt; finer writes re-rendered the
+                // bar + field slice every scroll frame.
                 guard newReport.title != report.title
-                    || abs(newReport.minY - report.minY) >= 0.5
+                    || abs(newReport.minY - report.minY) >= 2
                 else { return }
                 report = newReport
             }
@@ -3017,9 +3034,13 @@ struct PlatonField: View {
                     PlatonColor.bg
                     field
                         .frame(width: window.width, height: window.height)
-                        .offset(
-                            x: -min(origin.x, 0),
-                            y: -min(origin.y, 0))
+                        // Patch 591: x travels WITH the page.
+                        // Window-pinning x made the outgoing
+                        // background stand still while its
+                        // content parallaxed, decoupling seam
+                        // from content (Dec 27 11:54 PM video).
+                        // Window-width frame still covers host.
+                        .offset(x: 0, y: -min(origin.y, 0))
                 }
             }
             .ignoresSafeArea()
@@ -4500,6 +4521,14 @@ extension View {
 struct PlatonOpaqueNavigationConfigurator: UIViewRepresentable {
     private static var installQueued = false
 
+    // Patch 591: walk only when this probe lands in a new
+    // window. updateUIView fires on transition turns; a
+    // full VC-tree walk there steals frames from the slide.
+    final class Coordinator {
+        weak var installedWindow: UIWindow?
+    }
+    func makeCoordinator() -> Coordinator { Coordinator() }
+
     private static func queueInstall(from view: UIView) {
         guard !installQueued else { return }
         installQueued = true
@@ -4517,6 +4546,10 @@ struct PlatonOpaqueNavigationConfigurator: UIViewRepresentable {
         return view
     }
     func updateUIView(_ uiView: UIView, context: Context) {
+        guard let window = uiView.window,
+              context.coordinator.installedWindow !== window
+        else { return }
+        context.coordinator.installedWindow = window
         Self.queueInstall(from: uiView)
     }
     private static func install(from view: UIView) {
@@ -4966,6 +4999,22 @@ private struct PlatonSheetTopChromeModifier<Trailing: View>: ViewModifier {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .ignoresSafeArea()
             }
+        }
+        // Patch 591: Apple's leading-edge depth cue. A
+        // 12pt gradient just off the page's leading edge
+        // shades the outgoing page at the seam during
+        // push, and travels over the revealed page on
+        // pop. At rest it is off-screen: look unchanged.
+        .overlay(alignment: .leading) {
+            LinearGradient(
+                colors: [.clear, Color.black.opacity(0.18)],
+                startPoint: .leading,
+                endPoint: .trailing
+            )
+            .frame(width: 12)
+            .offset(x: -12)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
         }
         .navigationBarBackButtonHidden(true)
         .toolbar(.hidden, for: .navigationBar)

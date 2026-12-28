@@ -1271,6 +1271,9 @@ struct HydrationView: View {
                 // Patch 485.1: extracted so the huge body
                 // type-checks (line 718 timeout).
                 hydrationBottleStats(snap)
+                    // Patch 592: bottle/numbers cut on day
+                    // change; same-day logging still rolls.
+                    .id(Calendar.current.startOfDay(for: selectedDate))
             }
         }
         }
@@ -1401,6 +1404,10 @@ struct HydrationView: View {
                 }
 
                 drinksList(snap)
+                    // Patch 593: Nutrition parity — no
+                    // opacity cross-fade on expand.
+                    .transition(.identity)
+                    .clipped()
             }
         }
     }

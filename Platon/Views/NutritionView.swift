@@ -948,6 +948,9 @@ struct NutritionView: View {
                             // the shared spring as foods are
                             // logged/removed.
                             .platonRollingNumber(value: snap.calories)
+                            // Patch 592: day identity — a day
+                            // change cuts, same-day logging rolls.
+                            .id(Calendar.current.startOfDay(for: selectedDate))
                         // Patch 526 (Card A): the target range
                         // beside the number, muted sub size.
                         // Only for a usable positive range;
@@ -991,6 +994,7 @@ struct NutritionView: View {
                                     ? snap.calories - top
                                     : top - snap.calories
                             )
+                            .id(Calendar.current.startOfDay(for: selectedDate))
                         // Patch 526 (Card A): Remaining reads
                         // "13 Cal left in range" (mockup);
                         // over the top it reads "Cal over
@@ -1039,6 +1043,7 @@ struct NutritionView: View {
                         topOfRange: top,
                         fillColor: (snap.isOverRange || snap.isUnderRange) ? PlatonColor.amber : PlatonColor.calories
                     )
+                    .id(Calendar.current.startOfDay(for: selectedDate))
                     // Patch 337 (user, Dec 19, 2026): no
                     // "N Cal remaining" line under the bar in
                     // Consumed mode — that is what the
@@ -1063,6 +1068,8 @@ struct NutritionView: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 .padding(.top, snap.heroCalorieTop == nil ? 0 : 4)
+                // Patch 592: macro columns cut on day change.
+                .id(Calendar.current.startOfDay(for: selectedDate))
                 // Patch 300: Full Breakdown centred at the
                 // bottom of the macro section, below Fat
                 // (user, Dec 17, 2026) — same pill, same

@@ -1783,7 +1783,20 @@ private struct DeferredSettingsDestination: View {
             if appeared {
                 SettingsView()
             } else {
-                Color.clear
+                // Patch 591: opaque placeholder with the
+                // same chrome Settings arrives with, so
+                // the push reads as the page arriving,
+                // not a blank slab (Dec 27 video).
+                VStack(spacing: 0) {
+                    PlatonSheetTopBar(title: "Settings", onBack: {}) {
+                        EmptyView()
+                    }
+                    Spacer()
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                .background(PlatonField())
+                .toolbar(.hidden, for: .navigationBar)
+                .navigationBarBackButtonHidden(true)
             }
         }
         .onAppear { appeared = true }
