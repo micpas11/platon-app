@@ -1028,6 +1028,15 @@ private struct PlatonDaySwipeModifier: ViewModifier {
                 // Patch 575: ignore this pager's own post.
                 if (note.object as? UUID) != instanceID {
                     innerDragAt = Date()
+                    // Patch 585: an inner owner posting
+                    // after this pager already locked
+                    // (a fast row swipe whose first
+                    // sample jumps past both starts)
+                    // still wins — unlock and rest.
+                    if horizontalLock == true {
+                        horizontalLock = false
+                        offset = 0
+                    }
                 }
             }
             .simultaneousGesture(
@@ -1185,7 +1194,25 @@ private struct PlatonTabSwipeModifier: ViewModifier {
             }
             .onReceive(
                 NotificationCenter.default.publisher(for: .platonInnerHorizontalDragged)
-            ) { _ in innerDragAt = Date() }
+            ) { _ in
+                innerDragAt = Date()
+                // Patch 585 (row swipe moved the tab):
+                // the stand-down was only checked
+                // before this gesture locked, so a
+                // fast row swipe — first sample past
+                // the row's 6pt lock and this
+                // gesture's 16pt start in one event —
+                // locked the tab swipe first and the
+                // row's post arrived too late to
+                // matter. An inner owner posting at
+                // any point in the touch now unlocks
+                // the tab swipe and rests the page;
+                // the row keeps the touch (Mail).
+                if horizontalLock == true {
+                    horizontalLock = false
+                    offset = 0
+                }
+            }
             .simultaneousGesture(
                 DragGesture(minimumDistance: 16)
                     .onChanged { value in
@@ -5999,6 +6026,11 @@ final class SwipeRowHostCoordinator: NSObject, UIGestureRecognizerDelegate, Swip
     /// (-1 trailing, +1 leading, 0 none) — the haptic tick
     /// fires only on the crossing into armed.
     private var armedSide = 0
+    /// Patch 585: last stand-down post to an enclosing
+    /// pager/tab swipe, throttled — a slow row swipe
+    /// can take over 0.6s to reach the tab swipe's
+    /// 16pt start, outliving the one post at lock.
+    private var lastInnerPostAt: Date?
     private let tickFeedback = UISelectionFeedbackGenerator()
 
     /// Patch 266 (F21): the enclosing scroll view, found lazily
@@ -6578,6 +6610,7 @@ final class SwipeRowHostCoordinator: NSObject, UIGestureRecognizerDelegate, Swip
                 // the 6pt lock, before the pager's 12pt start.
                 NotificationCenter.default.post(
                     name: .platonInnerHorizontalDragged, object: nil)
+                lastInnerPostAt = Date()
                 // Patch 266: the swipe owns this touch now —
                 // freeze the scroll view so simultaneous
                 // recognition cannot drift the content offset
@@ -6587,6 +6620,17 @@ final class SwipeRowHostCoordinator: NSObject, UIGestureRecognizerDelegate, Swip
                 // other open row (Mail), at the lock — not
                 // after it settles.
                 Self.closeOtherRows(except: self)
+            }
+            // Patch 585: keep the enclosing tab swipe
+            // stood down for the whole row swipe, not
+            // just its first 0.6s (the hold-drag rule,
+            // Patch 575). Throttled to 4/s.
+            if lastInnerPostAt.map({
+                Date().timeIntervalSince($0) > 0.25
+            }) ?? true {
+                lastInnerPostAt = Date()
+                NotificationCenter.default.post(
+                    name: .platonInnerHorizontalDragged, object: nil)
             }
             // One signed offset from the settled base, so
             // dragging an open row back across centre hands
@@ -8759,13 +8803,17 @@ func platonHoldGuardConsumes<ID: Equatable>(
 // Schedule days, exercises (live / Preview / Edit day),
 // foods and drinks, so every surface feels identical.
 //
-// Patch 584: the gesture is one drag attached
-// simultaneously, reading global travel from
-// finger-down — a quick tap, a horizontal swipe and
-// a scroll all keep working exactly as before, and
-// only a finger held still 0.5s within 10pt lifts
-// the row (see holdDragGesture for why the old
-// LongPressGesture shape lifted mid-scroll). While lifted
+// Patch 585: the hold is UIKit's own long-press
+// recogniser (see HoldDragRecognizerView) — the
+// system arbitrates it against the scroll pan, the
+// swipe-row pan and taps, exactly as Apple's lists
+// do, and only a finger held still 0.5s within 10pt
+// lifts the row. Patch 584's SwiftUI drag claimed
+// the touch in the row area instead: scrolling died
+// in the middle of the page and the hold never
+// fired (Michael's Dec 27 23:14 video, "major step
+// back"), so that mechanism is reverted whole.
+// While lifted
 // the row's own hit testing is off (so releasing cannot
 // also fire its tap-to-edit) and the caller disables
 // scrolling via `onDraggingChanged`.
@@ -9032,14 +9080,302 @@ private struct HoldDragScrollProbe: UIViewRepresentable {
 /// Patch 553: drag handle a row attaches to just its
 /// header (live/Edit-day exercises, accessory rows), so
 /// holding a set field, stepper or text input never
-/// starts a drag. Whole-row surfaces ignore it.
+/// starts a drag. Whole-row surfaces attach it to the
+/// whole row instead. Patch 585: the handle carries
+/// the UIKit recogniser's callbacks, not a SwiftUI
+/// gesture — see HoldDragRecognizerView for why.
 struct HoldDragHandle: ViewModifier {
-    var gesture: AnyGesture<Void>?
+    var isEnabled = false
+    var onBegan: (() -> Void)?
+    var onChanged: ((CGSize, CGPoint) -> Void)?
+    var onEnded: ((CGFloat) -> Void)?
+    var onCancelled: (() -> Void)?
+
+    /// Disabled handle for rows with no hold job
+    /// (the pre-585 `gesture: nil` call sites).
+    init(gesture: AnyGesture<Void>? = nil) {}
+
+    init(
+        onBegan: @escaping () -> Void,
+        onChanged: @escaping (CGSize, CGPoint) -> Void,
+        onEnded: @escaping (CGFloat) -> Void,
+        onCancelled: @escaping () -> Void
+    ) {
+        isEnabled = true
+        self.onBegan = onBegan
+        self.onChanged = onChanged
+        self.onEnded = onEnded
+        self.onCancelled = onCancelled
+    }
+
     func body(content: Content) -> some View {
-        if let gesture {
-            content.simultaneousGesture(gesture)
+        if isEnabled, let onBegan, let onChanged,
+           let onEnded, let onCancelled {
+            content.overlay {
+                HoldDragRecognizerView(
+                    onBegan: onBegan,
+                    onChanged: onChanged,
+                    onEnded: onEnded,
+                    onCancelled: onCancelled)
+            }
         } else {
             content
+        }
+    }
+}
+
+/// Patch 585: invisible probe marking the hold area
+/// (whole row, or just a header). Never hit-tests,
+/// never draws; it exists so the recogniser below
+/// can tell whether a touch landed inside this row.
+private final class HoldDragProbeView: UIView {
+    var onMoveToSuperview: (() -> Void)?
+
+    override func didMoveToSuperview() {
+        super.didMoveToSuperview()
+        onMoveToSuperview?()
+    }
+
+    override func hitTest(
+        _ point: CGPoint, with event: UIEvent?
+    ) -> UIView? {
+        nil
+    }
+}
+
+/// Patch 585 (Michael, Dec 27 23:14 video: "major
+/// step back... tap and hold doesn't work anymore...
+/// we can no longer scroll in the middle of the
+/// page, only on the sides"): 584's mechanism — a
+/// SwiftUI DragGesture(minimumDistance: 0) attached
+/// simultaneously — claimed every touch that landed
+/// on a row, so the scroll pan never won in the
+/// middle of the page, and its lift timer never
+/// fired either. Reverted whole.
+///
+/// The hold is now UIKit's UILongPressGestureRecognizer
+/// at Apple's numbers (0.5s, 10pt allowable movement,
+/// Patch 576.1), attached to the probe's superview —
+/// an ancestor of the row content, so it sees the
+/// touch without ever hit-testing or claiming it.
+/// Arbitration is the system's, the way Apple's own
+/// lists do it: the scroll pan or the swipe-row pan
+/// beginning fails the long press before it can lift,
+/// a tap releases before it begins, and only a
+/// finger held still lifts. That is the arbitration
+/// SwiftUI's LongPressGesture never gave us (it
+/// measured movement in the row's local space and
+/// lifted mid-scroll, the pre-584 bug) and the one
+/// 584's drag destroyed. delaysTouchesBegan/Ended
+/// stay off so taps and button highlights are never
+/// held back waiting on the recogniser;
+/// cancelsTouchesInView stays on so the release
+/// after a lift cannot also fire the row's tap.
+/// Translation and location are read in window
+/// coordinates, so the lifted row follows the finger
+/// 1:1 however the content moves under it, and the
+/// release reports a velocity-projected end travel
+/// for the flick rule (Patch 571).
+private struct HoldDragRecognizerView: UIViewRepresentable {
+    var onBegan: () -> Void
+    var onChanged: (CGSize, CGPoint) -> Void
+    var onEnded: (CGFloat) -> Void
+    var onCancelled: () -> Void
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator()
+    }
+
+    func makeUIView(context: Context) -> HoldDragProbeView {
+        let view = HoldDragProbeView()
+        view.backgroundColor = .clear
+        view.isUserInteractionEnabled = false
+        context.coordinator.attach(probe: view)
+        updateUIView(view, context: context)
+        return view
+    }
+
+    func updateUIView(
+        _ uiView: HoldDragProbeView, context: Context
+    ) {
+        context.coordinator.update(
+            probe: uiView,
+            onBegan: onBegan,
+            onChanged: onChanged,
+            onEnded: onEnded,
+            onCancelled: onCancelled)
+    }
+
+    static func dismantleUIView(
+        _ uiView: HoldDragProbeView, coordinator: Coordinator
+    ) {
+        coordinator.teardown()
+    }
+
+    final class Coordinator: NSObject, UIGestureRecognizerDelegate {
+        private weak var probe: HoldDragProbeView?
+        private let recognizer = UILongPressGestureRecognizer()
+        private var onBegan: (() -> Void)?
+        private var onChanged: ((CGSize, CGPoint) -> Void)?
+        private var onEnded: ((CGFloat) -> Void)?
+        private var onCancelled: (() -> Void)?
+        private var startLocation: CGPoint?
+        private var didBegin = false
+        /// Recent finger samples for the release
+        /// velocity (the flick rule, Patch 571) —
+        /// UILongPressGestureRecognizer reports no
+        /// velocity of its own.
+        private var samples: [(time: TimeInterval, y: CGFloat)] = []
+
+        override init() {
+            super.init()
+            recognizer.minimumPressDuration = 0.5
+            recognizer.allowableMovement = 10
+            recognizer.cancelsTouchesInView = true
+            recognizer.delaysTouchesBegan = false
+            recognizer.delaysTouchesEnded = false
+            recognizer.delegate = self
+            recognizer.addTarget(
+                self, action: #selector(handle(_:)))
+        }
+
+        func attach(probe: HoldDragProbeView) {
+            self.probe = probe
+            probe.onMoveToSuperview = { [weak self] in
+                self?.attachRecognizer()
+            }
+            attachRecognizer()
+        }
+
+        func update(
+            probe: HoldDragProbeView,
+            onBegan: @escaping () -> Void,
+            onChanged: @escaping (CGSize, CGPoint) -> Void,
+            onEnded: @escaping (CGFloat) -> Void,
+            onCancelled: @escaping () -> Void
+        ) {
+            self.probe = probe
+            self.onBegan = onBegan
+            self.onChanged = onChanged
+            self.onEnded = onEnded
+            self.onCancelled = onCancelled
+            probe.onMoveToSuperview = { [weak self] in
+                self?.attachRecognizer()
+            }
+            attachRecognizer()
+        }
+
+        /// The recogniser lives on the probe's
+        /// superview, an ancestor of the row content:
+        /// it receives touches that hit the row
+        /// without the probe ever hit-testing, and
+        /// the delegate below refuses touches outside
+        /// this row's bounds, so neighbouring rows'
+        /// recognisers (often on the same ancestor)
+        /// never see each other's touches.
+        private func attachRecognizer() {
+            guard let probe, let superview = probe.superview
+            else { return }
+            if recognizer.view !== superview {
+                recognizer.view?.removeGestureRecognizer(recognizer)
+                superview.addGestureRecognizer(recognizer)
+            }
+        }
+
+        func teardown() {
+            recognizer.view?.removeGestureRecognizer(recognizer)
+            probe?.onMoveToSuperview = nil
+            onBegan = nil
+            onChanged = nil
+            onEnded = nil
+            onCancelled = nil
+            reset()
+        }
+
+        private func reset() {
+            startLocation = nil
+            didBegin = false
+            samples = []
+        }
+
+        /// Only touches inside this row's hold area
+        /// are this recogniser's business.
+        func gestureRecognizer(
+            _ gestureRecognizer: UIGestureRecognizer,
+            shouldReceive touch: UITouch
+        ) -> Bool {
+            guard let probe, probe.window != nil else {
+                return false
+            }
+            return probe.bounds.contains(touch.location(in: probe))
+        }
+
+        /// No simultaneous recognition: the scroll
+        /// pan, the swipe-row pan and taps arbitrate
+        /// against the long press under UIKit's
+        /// default exclusive rule — whichever begins
+        /// first wins, the rest fail for that touch.
+        /// That exclusivity is the whole fix.
+        func gestureRecognizer(
+            _ gestureRecognizer: UIGestureRecognizer,
+            shouldRecognizeSimultaneouslyWith
+                otherGestureRecognizer: UIGestureRecognizer
+        ) -> Bool {
+            false
+        }
+
+        @objc private func handle(
+            _ recognizer: UILongPressGestureRecognizer
+        ) {
+            guard let window = probe?.window else {
+                if didBegin { onCancelled?() }
+                reset()
+                return
+            }
+            let location = recognizer.location(in: window)
+            let now = ProcessInfo.processInfo.systemUptime
+            switch recognizer.state {
+            case .began:
+                didBegin = true
+                startLocation = location
+                samples = [(time: now, y: location.y)]
+                onBegan?()
+            case .changed:
+                guard didBegin, let startLocation else { return }
+                samples.append((time: now, y: location.y))
+                samples.removeAll { now - $0.time > 0.15 }
+                onChanged?(
+                    CGSize(
+                        width: location.x - startLocation.x,
+                        height: location.y - startLocation.y),
+                    location)
+            case .ended:
+                guard didBegin, let startLocation else {
+                    reset()
+                    return
+                }
+                let translationY = location.y - startLocation.y
+                // Project the flick: velocity over the
+                // last ~0.1s, carried 0.25s past the
+                // release, the overshoot the release
+                // rule then halves and caps (571).
+                var predicted = translationY
+                if let sample = samples.first(
+                    where: { now - $0.time <= 0.12 }),
+                   now > sample.time {
+                    let velocity = (location.y - sample.y)
+                        / CGFloat(now - sample.time)
+                    predicted = translationY + velocity * 0.25
+                }
+                reset()
+                onEnded?(predicted)
+            case .cancelled, .failed:
+                let wasDragging = didBegin
+                reset()
+                if wasDragging { onCancelled?() }
+            default:
+                break
+            }
         }
     }
 }
@@ -9089,12 +9425,6 @@ where Item.ID: Hashable {
 
     @State private var draggingID: Item.ID?
     @State private var translationY: CGFloat = 0
-    /// Patch 553.2: raw drag translation captured on
-    /// the first drag event after lift; every later
-    /// event is rebased against it (see
-    /// `HoldDragReorderMath.rebasedTranslation`), so
-    /// holding a row can never jump it.
-    @State private var dragBaselineY: CGFloat?
     /// Patch 553.2: row heights frozen at lift. Live
     /// re-measurement mid-drag (a timer tick, a rolling
     /// number, a lazy row realizing) changed the slot
@@ -9116,7 +9446,8 @@ where Item.ID: Hashable {
     /// goes away, while the lifted row finishes settling.
     @State private var settleCommitted = false
     /// Patch 564: finger position in window coordinates
-    /// (the drag reads `.global`), for edge auto-scroll.
+    /// (the recogniser reads the window), for edge
+    /// auto-scroll.
     @State private var fingerGlobalY: CGFloat?
     /// Patch 564: last finger-only (rebased) travel, so
     /// an auto-scroll tick can recompute the row offset
@@ -9136,15 +9467,11 @@ where Item.ID: Hashable {
     @State private var dragMeasuredIDs: Set<Item.ID> = []
     @State private var heights: [Item.ID: CGFloat] = [:]
     @State private var lastTargetIndex: Int?
-    /// Patch 553.1: GestureState resets itself when the
-    /// touch ends OR the system cancels it (scroll view
-    /// taking the pan, tab switch, interruption) — the
-    /// one signal that always arrives. onEnded alone
-    /// does not: Michael's video showed the page scroll
-    /// frozen forever after a hold, because neither
-    /// onEnded nor the settle animation's completion
-    /// fired, so `onDraggingChanged(false)` never ran.
-    @GestureState private var holdGestureActive = false
+    /// Patch 553.1/585: a cancelled touch must always
+    /// finish the drag so the scroll freeze releases.
+    /// The UIKit recogniser reports cancellation
+    /// directly (.cancelled), which is the signal
+    /// GestureState used to approximate.
     /// Patch 575: last stand-down post to an enclosing
     /// tab swipe (see the drag handler) — throttled, so a
     /// long reorder drag keeps the tab swipe stood down
@@ -9154,32 +9481,6 @@ where Item.ID: Hashable {
     /// lift when `onLongHoldSelect` exists; any real
     /// travel, release, or cancellation disarms it.
     @State private var selectHoldTask: Task<Void, Never>?
-    /// Patch 579, mechanism replaced 584: set once
-    /// this touch has travelled past Apple's 10pt
-    /// while nothing is lifted — the touch is a
-    /// scroll/swipe, and no lift may fire under it
-    /// however long it then pauses. Reset when the
-    /// touch ends or the hold gesture falls.
-    @State private var liftSuppressed = false
-    /// Patch 580: scroll offset at touch-down (first
-    /// drag event, captured by the owning gesture
-    /// since 584). A slow-creep scroll moves the page
-    /// before finger travel passes 10pt or the pan
-    /// reports dragging; offset delta is the signal
-    /// that distinguishes it from a deliberate hold.
-    @State private var touchScrollOffsetY: CGFloat?
-    /// Patch 584: the pending lift. One drag gesture
-    /// owns the touch from finger-down (see
-    /// holdDragGesture); this timer is the 0.5s still
-    /// hold, cancelled by travel past 10pt, by the
-    /// scroll pan cancelling the gesture, or by
-    /// release — whichever comes first.
-    @State private var pendingLiftTask: Task<Void, Never>?
-    @State private var pendingLiftItemID: Item.ID?
-    /// Patch 584: finger travel at the last pre-lift
-    /// event, so the drag baseline starts exactly
-    /// where the row lifted (553.2, no jump).
-    @State private var lastTouchTranslationY: CGFloat = 0
     /// Monotonic drag session, so a late watchdog or
     /// animation completion from an earlier drag can
     /// never commit or clear a later one.
@@ -9224,50 +9525,12 @@ where Item.ID: Hashable {
                 rowView(item: item, index: index)
             }
         }
-        // Patch 553.1: if the touch is cancelled under
-        // us, GestureState still resets — finish the
-        // drag from here so the scroll freeze always
-        // releases. Patch 571 (#20): a system-cancelled
-        // drag (interruption, scroll view taking the pan)
-        // must slide home WITHOUT committing, where a
-        // normal release commits — and only onEnded tells
-        // them apart. The reset and onEnded arrive in the
-        // same touch dispatch on a normal release, in
-        // either order, so the cancel decision waits one
-        // beat: if onEnded has not claimed the drag by
-        // then, it was cancelled.
-        .onChange(of: holdGestureActive) { _, active in
-            // Patch 579: the touch is over (or cancelled)
-            // — the next touch starts unsuppressed.
-            if !active {
-                liftSuppressed = false
-                touchScrollOffsetY = nil
-                // Patch 584: touch ended or the scroll
-                // pan cancelled the gesture — a pending
-                // lift dies with the touch.
-                pendingLiftTask?.cancel()
-                pendingLiftTask = nil
-                pendingLiftItemID = nil
-            }
-            if !active, draggingID != nil, !isSettling {
-                let session = dragSession
-                Task { @MainActor in
-                    try? await Task.sleep(for: .milliseconds(60))
-                    if dragSession == session,
-                       draggingID != nil, !isSettling {
-                        cancelDrag()
-                    }
-                }
-            }
-        }
         .background {
             // Patch 564: edge auto-scroll's foothold in
             // the view hierarchy (see HoldDragScrollBox).
             HoldDragScrollProbe(box: scrollBox)
         }
         .onDisappear {
-            pendingLiftTask?.cancel()
-            pendingLiftTask = nil
             selectHoldTask?.cancel()
             selectHoldTask = nil
             if draggingID != nil { clearDrag() }
@@ -9296,10 +9559,9 @@ where Item.ID: Hashable {
         // gesture attaches for either job.
         let canHold = isEnabled && isDraggable(item)
             && (items.count > 1 || onLongHoldSelect != nil)
-        row(item, index, HoldDragHandle(
-            gesture: gestureOnWholeRow || !canHold
-                ? nil
-                : AnyGesture(holdDragGesture(item: item).map { _ in () })))
+        row(item, index, gestureOnWholeRow || !canHold
+            ? HoldDragHandle()
+            : makeHandle(item: item))
             // While a row is lifted its own tap/swipe must
             // not fire on release. Whole-row surfaces: the
             // drag gesture lives on this wrapper, outside
@@ -9349,10 +9611,9 @@ where Item.ID: Hashable {
                     ? nil
                     : PlatonMotion.spring(reduceMotion: reduceMotion),
                 value: isDragging ? translationY - settleCompensation : shift)
-            .modifier(HoldDragHandle(
-                gesture: gestureOnWholeRow && canHold
-                    ? AnyGesture(holdDragGesture(item: item).map { _ in () })
-                    : nil))
+            .modifier(gestureOnWholeRow && canHold
+                ? makeHandle(item: item)
+                : HoldDragHandle())
             .accessibilityActions {
                 // Patch 576: the hidden long-hold gets a
                 // named VoiceOver entrance, checked.
@@ -9393,127 +9654,55 @@ where Item.ID: Hashable {
         }
     }
 
-    /// Patch 580: true when the enclosing scroll view
-    /// is tracking/dragging/decelerating, or its offset
-    /// moved >2pt since this touch landed — a scroll
-    /// owns the touch, so no lift and no lift haptic.
-    private var scrollMovedSinceTouchDown: Bool {
-        guard let scrollView = scrollBox.resolve() else { return false }
-        // Not isTracking: that is true for any finger
-        // down, deliberate hold included.
-        if scrollView.isDragging || scrollView.isDecelerating { return true }
-        guard let start = touchScrollOffsetY else { return false }
-        return abs(scrollView.contentOffset.y - start) > 2
-    }
-
-    /// Patch 584 (scroll-hold root kill, Michael
-    /// Dec 27, two videos: "it continues to think
-    /// I'm trying to hold and move"): ONE drag
-    /// gesture owns the touch from finger-down.
-    /// The old shape — SwiftUI LongPressGesture
-    /// sequenced before a drag — is the root flaw:
-    /// LongPressGesture measures its 10pt allowance
-    /// in the ROW's local space, and the row
-    /// scrolls WITH the finger, so local movement
-    /// stays near zero however far the page moves
-    /// and the press succeeds mid-scroll at 0.5s
-    /// (lift, haptic, scroll freeze). Patches
-    /// 579/580 guarded the lift with a separate
-    /// travel observer and scroll-state checks,
-    /// but the scroll pan cancels that observer
-    /// before it can report travel, so the guards
-    /// never saw the scroll. No more guards on a
-    /// flawed recognizer: this gesture reads
-    /// GLOBAL travel, so a scroll is visible as
-    /// travel however the row moves under it.
-    /// Arbitration, Apple's numbers (576.1):
-    /// finger down starts a 0.5s timer; travel
-    /// past 10pt in any direction, the scroll pan
-    /// cancelling the gesture, or release kills
-    /// the pending lift for this touch — a scroll,
-    /// a swipe, and a tap can never lift. Only a
-    /// finger still within 10pt at 0.5s lifts,
-    /// then the same gesture drags 1:1, and
-    /// holding still 0.5s more selects (576).
-    private func holdDragGesture(item: Item) -> some Gesture {
-        DragGesture(minimumDistance: 0, coordinateSpace: .global)
-            .updating($holdGestureActive) { _, state, _ in
-                state = true
-            }
-            .onChanged { value in
-                if draggingID == item.id {
-                    dragChanged(item: item, value: value)
-                } else if draggingID == nil {
-                    touchChanged(item: item, value: value)
-                }
-            }
-            .onEnded { value in
-                pendingLiftTask?.cancel()
-                pendingLiftTask = nil
-                pendingLiftItemID = nil
-                liftSuppressed = false
-                touchScrollOffsetY = nil
-                guard draggingID == item.id else { return }
-                // Patch 571 (#20): hand the flick's
-                // predicted end to the release, rebased
-                // like the drag itself (553.2), so
-                // momentum can carry the row a slot
-                // further.
-                let predicted = HoldDragReorderMath.rebasedTranslation(
-                    raw: value.predictedEndTranslation.height,
-                    baseline: dragBaselineY ?? value.translation.height)
-                endDrag(projectedTranslation: predicted + autoScrollDeltaY)
-            }
-    }
-
-    /// Patch 584: pre-lift finger events. First
-    /// event arms the 0.5s lift timer and captures
-    /// the scroll offset (580's belt, now captured
-    /// by the owning gesture, so it always lands);
-    /// travel past Apple's 10pt suppresses the
-    /// lift for the rest of the touch.
-    private func touchChanged(item: Item, value: DragGesture.Value) {
-        if pendingLiftItemID != item.id {
-            guard !liftSuppressed else { return }
-            pendingLiftItemID = item.id
-            lastTouchTranslationY = value.translation.height
-            touchScrollOffsetY = scrollBox.resolve()?.contentOffset.y
-            pendingLiftTask?.cancel()
-            pendingLiftTask = Task { @MainActor in
-                try? await Task.sleep(for: .milliseconds(500))
-                guard !Task.isCancelled,
-                      pendingLiftItemID == item.id,
-                      draggingID == nil, isEnabled, isDraggable(item),
-                      !liftSuppressed,
-                      !scrollMovedSinceTouchDown,
+    /// Patch 585: the row's hold handle — callbacks
+    /// for the UIKit long-press recogniser (see
+    /// HoldDragRecognizerView). The recogniser only
+    /// begins on a still 0.5s hold; scroll, swipe and
+    /// tap never reach these callbacks.
+    private func makeHandle(item: Item) -> HoldDragHandle {
+        HoldDragHandle(
+            onBegan: {
+                guard draggingID == nil, !isSettling,
+                      isEnabled, isDraggable(item),
                       items.count > 1 || onLongHoldSelect != nil
                 else { return }
-                pendingLiftItemID = nil
                 lift(item: item)
-            }
-        }
-        lastTouchTranslationY = value.translation.height
-        if hypot(value.translation.width,
-                 value.translation.height) > 10,
-           !liftSuppressed {
-            liftSuppressed = true
-            pendingLiftTask?.cancel()
-            pendingLiftTask = nil
-            pendingLiftItemID = nil
-        }
+            },
+            onChanged: { translation, location in
+                guard draggingID == item.id else { return }
+                dragChanged(
+                    item: item,
+                    translation: translation,
+                    location: location)
+            },
+            onEnded: { predicted in
+                guard draggingID == item.id else { return }
+                // Patch 571 (#20): the flick's projected
+                // end travel picks the landing slot.
+                endDrag(
+                    projectedTranslation: predicted
+                        + autoScrollDeltaY)
+            },
+            onCancelled: {
+                // Patch 571 (#20): the system cancelled
+                // the touch — slide home, commit
+                // nothing, release the scroll freeze.
+                guard draggingID == item.id, !isSettling
+                else { return }
+                cancelDrag()
+            })
     }
 
-    /// Patch 584: the lift itself, unchanged from
+    /// Patch 585: the lift itself, unchanged from
     /// the long-press era — same session, frozen
     /// heights, haptic, and select arming. The
-    /// drag baseline is the finger travel at lift,
-    /// so the row starts exactly where it sits
-    /// (553.2, holding can never jump it).
+    /// recogniser's translation starts at zero on
+    /// lift, so the row starts exactly where it
+    /// sits (553.2, holding can never jump it).
     private func lift(item: Item) {
         dragSession += 1
         draggingID = item.id
         translationY = 0
-        dragBaselineY = lastTouchTranslationY
         dragHeights = measuredHeights
         dragMeasuredIDs = Set(items.compactMap {
             heights[$0.id] != nil ? $0.id : nil
@@ -9538,9 +9727,12 @@ where Item.ID: Hashable {
         armSelectHold(item: item, session: dragSession)
     }
 
-    /// Patch 584: post-lift drag events, the old
-    /// sequenced-drag handler verbatim.
-    private func dragChanged(item: Item, value: DragGesture.Value) {
+    /// Patch 585: post-lift drag events from the
+    /// recogniser — translation from the lift point
+    /// in window coordinates, location likewise.
+    private func dragChanged(
+        item: Item, translation: CGSize, location: CGPoint
+    ) {
         guard let originIndex else { return }
         // Patch 575: keep an enclosing tab swipe
         // stood down for the whole reorder, not
@@ -9554,20 +9746,18 @@ where Item.ID: Hashable {
             NotificationCenter.default.post(
                 name: .platonInnerHorizontalDragged, object: nil)
         }
-        let rebased = HoldDragReorderMath.rebasedTranslation(
-            raw: value.translation.height,
-            baseline: dragBaselineY ?? value.translation.height)
+        let rebased = translation.height
         lastRebasedY = rebased
         // Patch 576: travel means reorder — the
         // select stage is off for this touch,
         // however long it then holds. Patch 576.1:
         // the travel that decides is Apple's own
         // 10pt allowable movement.
-        if hypot(value.translation.width, rebased) > 10 {
+        if hypot(translation.width, rebased) > 10 {
             selectHoldTask?.cancel()
             selectHoldTask = nil
         }
-        fingerGlobalY = value.location.y
+        fingerGlobalY = location.y
         // Patch 571 (#20): rubber-band at the list
         // ends, never a hard stop.
         translationY = HoldDragReorderMath.rubberBandedTranslation(
@@ -9585,7 +9775,7 @@ where Item.ID: Hashable {
     /// movement — drag is reorder, stillness is
     /// select. Patch 576.1: Apple's timing exactly —
     /// the lift is 0.5s within 10pt (see
-    /// holdDragGesture; mechanism replaced 584, the
+    /// the recogniser; mechanism replaced 585, the
     /// numbers unchanged) and the second stage is
     /// one more 0.5s
     /// with no travel past Apple's 10pt
@@ -9887,7 +10077,6 @@ where Item.ID: Hashable {
         dragSession += 1
         draggingID = nil
         translationY = 0
-        dragBaselineY = nil
         dragHeights = nil
         dragMeasuredIDs = []
         isSettling = false
