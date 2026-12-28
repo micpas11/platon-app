@@ -819,74 +819,45 @@ struct WorkoutPreviewView: View {
         .sheet(isPresented: $showWarmup) { warmupSheet }
         .platonInstantTransition(value: showWarmup) // Patch 324
         // Patch 295: unresolved row tap (deleted custom).
+        // Patch 568: native info alert + native destructive
+        // Remove confirms (copy verbatim, mirroring the live
+        // view), modal above the sheets.
         .overlay {
-            if showMissingEntry {
-                PlatonPopDialog(title: "Exercise not in library", onClose: { showMissingEntry = false }) {
-                    VStack(alignment: .leading, spacing: 0) {
-                        Text("This exercise is no longer in your library, so its form guide can't open. The recorded workout is untouched.")
-                            .platonFont(PlatonType.body)
-                            .lineSpacing(16 * 0.55)
-                            .padding(.top, PlatonLayout.space8)
-                        Button("OK") { showMissingEntry = false }
-                            .platonPopStart()
-                            .padding(.top, PlatonLayout.space11)
-                    }
-                }
-            }
-        }
-        // Patch 126 (P10): the two Remove confirms as custom
-        // centered dialogs (title + message verbatim, mirroring
-        // the live view), above the sheets. One grouped overlay:
-        // the plan and session removes are mutually exclusive.
-        .overlay {
-            if let planIndex = removePlanIndex {
-                PlatonPopDialog(title: "Remove this exercise?", onClose: { removePlanIndex = nil }) {
-                    VStack(alignment: .leading, spacing: 0) {
-                        Text("The exercise and all its sets will be removed from your plan for this workout going forward. A finished workout you already recorded stays in your history.")
-                            .platonFont(PlatonType.body)
-                            .lineSpacing(16 * 0.55)
-                            .padding(.top, PlatonLayout.space8)
-                        Button("Remove") {
+            Color.clear.platonDialogHost()
+                .platonNativeInfo(
+                    isPresented: $showMissingEntry,
+                    title: "Exercise not in library",
+                    message: "This exercise is no longer in your library, so its form guide can't open. The recorded workout is untouched.",
+                    clear: { showMissingEntry = false })
+            Color.clear.platonDialogHost()
+                .platonNativeConfirm(
+                    isPresented: platonAlertBinding($removePlanIndex),
+                    title: "Remove this exercise?",
+                    message: "The exercise and all its sets will be removed from your plan for this workout going forward. A finished workout you already recorded stays in your history.",
+                    confirmLabel: "Remove",
+                    destructive: true,
+                    onConfirm: {
+                        if let planIndex = removePlanIndex {
                             onRemovePlanExercise?(planIndex)
-                            removePlanIndex = nil
                         }
-                        .platonDanger()
-                        .padding(.top, PlatonLayout.space11)
-                        Button("Cancel") { removePlanIndex = nil }
-                            .platonFont(PlatonType.sub, weight: .semibold)
-                            .foregroundStyle(PlatonColor.text)
-                            .padding(PlatonLayout.dialogButtonPad)
-                            .frame(maxWidth: .infinity, minHeight: 44)
-                            .overlay(RoundedRectangle(cornerRadius: PlatonLayout.radiusM, style: .continuous).stroke(PlatonColor.line, lineWidth: 1))
-                            .padding(.top, PlatonLayout.space11)
-                    }
-                }
-            } else if let sessionIndex = removeSessionIndex {
-                PlatonPopDialog(title: "Remove this exercise?", onClose: { removeSessionIndex = nil }) {
-                    VStack(alignment: .leading, spacing: 0) {
-                        Text("The recorded exercise and all its sets will be removed from this finished workout.")
-                            .platonFont(PlatonType.body)
-                            .lineSpacing(16 * 0.55)
-                            .padding(.top, PlatonLayout.space8)
-                        Button("Remove") {
+                    },
+                    clear: { removePlanIndex = nil })
+            Color.clear.platonDialogHost()
+                .platonNativeConfirm(
+                    isPresented: platonAlertBinding($removeSessionIndex),
+                    title: "Remove this exercise?",
+                    message: "The recorded exercise and all its sets will be removed from this finished workout.",
+                    confirmLabel: "Remove",
+                    destructive: true,
+                    onConfirm: {
+                        if let sessionIndex = removeSessionIndex {
                             if onRemoveSessionExercise != nil {
                                 tombstoneSessionExercise(at: sessionIndex)
                             }
                             onRemoveSessionExercise?(sessionIndex)
-                            removeSessionIndex = nil
                         }
-                        .platonDanger()
-                        .padding(.top, PlatonLayout.space11)
-                        Button("Cancel") { removeSessionIndex = nil }
-                            .platonFont(PlatonType.sub, weight: .semibold)
-                            .foregroundStyle(PlatonColor.text)
-                            .padding(PlatonLayout.dialogButtonPad)
-                            .frame(maxWidth: .infinity, minHeight: 44)
-                            .overlay(RoundedRectangle(cornerRadius: PlatonLayout.radiusM, style: .continuous).stroke(PlatonColor.line, lineWidth: 1))
-                            .padding(.top, PlatonLayout.space11)
-                    }
-                }
-            }
+                    },
+                    clear: { removeSessionIndex = nil })
         }
     }
 
@@ -1582,29 +1553,16 @@ private struct EditSessionSetsSheet: View {
             .padding(.top, PlatonLayout.space15)
         }
         .overlay {
-            if showHistoryConfirm {
-                PlatonPopDialog(title: "Change recorded history?", onClose: { showHistoryConfirm = false }) {
-                    VStack(alignment: .leading, spacing: 0) {
-                        Text(historyConfirmText)
-                            .platonFont(PlatonType.body)
-                            .lineSpacing(16 * 0.55)
-                            .padding(.top, PlatonLayout.space8)
-                        Button("Change history") {
-                            showHistoryConfirm = false
-                            onSave(sets, reps)
-                        }
-                        .platonDanger()
-                        .padding(.top, PlatonLayout.space11)
-                        Button("Cancel") { showHistoryConfirm = false }
-                            .platonFont(PlatonType.sub, weight: .semibold)
-                            .foregroundStyle(PlatonColor.text)
-                            .padding(PlatonLayout.dialogButtonPad)
-                            .frame(maxWidth: .infinity, minHeight: 44)
-                            .overlay(RoundedRectangle(cornerRadius: PlatonLayout.radiusM, style: .continuous).stroke(PlatonColor.line, lineWidth: 1))
-                            .padding(.top, PlatonLayout.space11)
-                    }
-                }
-            }
+            // Patch 568: native destructive confirm.
+            Color.clear.platonDialogHost()
+                .platonNativeConfirm(
+                    isPresented: $showHistoryConfirm,
+                    title: "Change recorded history?",
+                    message: historyConfirmText,
+                    confirmLabel: "Change history",
+                    destructive: true,
+                    onConfirm: { onSave(sets, reps) },
+                    clear: { showHistoryConfirm = false })
         }
     }
 }

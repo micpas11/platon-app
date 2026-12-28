@@ -1442,53 +1442,35 @@ struct ProgramsView: View {
                         .foregroundStyle(PlatonColor.accent)
                         .frame(minHeight: PlatonLayout.hitTarget)
                 }
-                // Patch 126 (P10): the delete confirm is a custom
-                // centered dialog, not a system alert.
+                // Patch 568: native destructive confirm. A
+                // failed save still deletes nothing and says
+                // so (checked save); the alert itself
+                // dismisses, as Apple's does.
                 .overlay {
-                    if showDeleteConfirm {
-                        PlatonPopDialog(title: "Delete this program?", onClose: {
-                            programToDelete = nil
-                            showDeleteConfirm = false
-                        }) {
-                            VStack(alignment: .leading, spacing: 0) {
-                                // Patch 295: name everything
-                                // that goes with the program.
-                                Text(deleteProgramWarning)
-                                    .platonFont(PlatonType.body)
-                                    .lineSpacing(16 * 0.55)
-                                    .padding(.top, PlatonLayout.space8)
-                                Button("Delete") {
-                                    if let program = programToDelete {
-                                        let wasActive = program.isActive
-                                        let next = wasActive
-                                            ? programs.first(where: { $0.id != program.id })
-                                            : nil
-                                        modelContext.delete(program)
-                                        next?.isActive = true
-                                        // Patch 295: one checked
-                                        // save; on failure the
-                                        // dialog stays and nothing
-                                        // reads as deleted.
-                                        guard modelContext.platonSaveChecked() else { return }
-                                    }
-                                    showDeleteConfirm = false
-                                    programToDelete = nil
+                    Color.clear.platonDialogHost()
+                        .platonNativeConfirm(
+                            isPresented: $showDeleteConfirm,
+                            title: "Delete this program?",
+                            // Patch 295: name everything that
+                            // goes with the program.
+                            message: deleteProgramWarning,
+                            confirmLabel: "Delete",
+                            destructive: true,
+                            onConfirm: {
+                                if let program = programToDelete {
+                                    let wasActive = program.isActive
+                                    let next = wasActive
+                                        ? programs.first(where: { $0.id != program.id })
+                                        : nil
+                                    modelContext.delete(program)
+                                    next?.isActive = true
+                                    modelContext.platonSaveChecked()
                                 }
-                                .platonDanger()
-                                .padding(.top, PlatonLayout.space11)
-                                Button("Cancel") {
-                                    programToDelete = nil
-                                    showDeleteConfirm = false
-                                }
-                                    .platonFont(PlatonType.sub, weight: .semibold)
-                                    .foregroundStyle(PlatonColor.text)
-                                    .padding(PlatonLayout.dialogButtonPad)
-                                    .frame(maxWidth: .infinity, minHeight: 44)
-                                    .overlay(RoundedRectangle(cornerRadius: PlatonLayout.radiusM, style: .continuous).stroke(PlatonColor.line, lineWidth: 1))
-                                    .padding(.top, PlatonLayout.space11)
-                            }
-                        }
-                    }
+                            },
+                            clear: {
+                                programToDelete = nil
+                                showDeleteConfirm = false
+                            })
                 }
             }
         }
@@ -1944,34 +1926,29 @@ struct ProgramWeekEditorView: View {
             }
             .platonInstantTransition(value: pickerWeekdayBinding.wrappedValue) // Patch 324
             // Patch 295: Delete Workout confirmation.
+            // Patch 568: native destructive confirm.
             .overlay {
-                if let weekday = pendingDeleteWeekday,
-                   let day = mondayFirstDays.first(where: { $0.weekday == weekday }) {
-                    let dayLabel = Calendar.current.weekdaySymbols[weekday - 1]
-                    let workoutLabel = day.workoutName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "this workout" : day.workoutName
-                    PlatonPopDialog(title: "Delete \(dayLabel)'s workout?", onClose: { pendingDeleteWeekday = nil }) {
-                        VStack(alignment: .leading, spacing: 0) {
-                            Text("\(workoutLabel) and its \(day.exercises.count) \(day.exercises.count == 1 ? "exercise" : "exercises") will be removed from \(dayLabel) every week, making it a rest day. Workouts you already recorded are kept. This cannot be undone.")
-                                .platonFont(PlatonType.body)
-                                .lineSpacing(16 * 0.55)
-                                .padding(.top, PlatonLayout.space8)
-                            Button("Delete workout") {
-                                if deleteWorkout(weekday: weekday) {
-                                    pendingDeleteWeekday = nil
-                                }
+                Color.clear.platonDialogHost()
+                    .platonNativeConfirm(
+                        isPresented: platonAlertBinding($pendingDeleteWeekday),
+                        title: pendingDeleteWeekday.map {
+                            "Delete \(Calendar.current.weekdaySymbols[$0 - 1])'s workout?"
+                        } ?? "Delete workout?",
+                        message: pendingDeleteWeekday.flatMap { weekday in
+                            mondayFirstDays.first(where: { $0.weekday == weekday }).map { day in
+                                let dayLabel = Calendar.current.weekdaySymbols[weekday - 1]
+                                let workoutLabel = day.workoutName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "this workout" : day.workoutName
+                                return "\(workoutLabel) and its \(day.exercises.count) \(day.exercises.count == 1 ? "exercise" : "exercises") will be removed from \(dayLabel) every week, making it a rest day. Workouts you already recorded are kept. This cannot be undone."
                             }
-                            .platonDanger()
-                            .padding(.top, PlatonLayout.space11)
-                            Button("Cancel") { pendingDeleteWeekday = nil }
-                                .platonFont(PlatonType.sub, weight: .semibold)
-                                .foregroundStyle(PlatonColor.text)
-                                .padding(PlatonLayout.dialogButtonPad)
-                                .frame(maxWidth: .infinity, minHeight: 44)
-                                .overlay(RoundedRectangle(cornerRadius: PlatonLayout.radiusM, style: .continuous).stroke(PlatonColor.line, lineWidth: 1))
-                                .padding(.top, PlatonLayout.space11)
-                        }
-                    }
-                }
+                        } ?? "",
+                        confirmLabel: "Delete workout",
+                        destructive: true,
+                        onConfirm: {
+                            if let weekday = pendingDeleteWeekday {
+                                _ = deleteWorkout(weekday: weekday)
+                            }
+                        },
+                        clear: { pendingDeleteWeekday = nil })
             }
             // Patch 73 (SH-02): shared `.sheet-top` chrome.
             // `paintsField: true` preserves the field background
@@ -2142,35 +2119,27 @@ struct TemplateWorkoutPickerView: View {
                     if dayEditorReturned { dismiss() }
                 }
                 // Patch 295: replace confirmation.
+                // Patch 568: native destructive confirm.
                 .overlay {
-                    if let picked = pendingPick,
-                       let target = program.day(forWeekday: weekday) {
-                        let dayLabel = Calendar.current.weekdaySymbols[weekday - 1]
-                        let currentLabel = target.workoutName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "the current workout" : target.workoutName
-                        PlatonPopDialog(title: "Replace \(dayLabel)'s workout?", onClose: { pendingPick = nil }) {
-                            VStack(alignment: .leading, spacing: 0) {
-                                Text("\(currentLabel) (\(target.exercises.count) \(target.exercises.count == 1 ? "exercise" : "exercises")) will be replaced by \(picked.workoutName) every week. Workouts you already recorded are kept. This cannot be undone.")
-                                    .platonFont(PlatonType.body)
-                                    .lineSpacing(16 * 0.55)
-                                    .padding(.top, PlatonLayout.space8)
-                                Button("Replace workout") {
-                                    if onPick(picked) {
-                                        pendingPick = nil
-                                        dismiss()
-                                    }
+                    Color.clear.platonDialogHost()
+                        .platonNativeConfirm(
+                            isPresented: platonAlertBinding($pendingPick),
+                            title: "Replace \(Calendar.current.weekdaySymbols[weekday - 1])'s workout?",
+                            message: pendingPick.flatMap { picked in
+                                program.day(forWeekday: weekday).map { target in
+                                    let dayLabel = Calendar.current.weekdaySymbols[weekday - 1]
+                                    let currentLabel = target.workoutName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "the current workout" : target.workoutName
+                                    return "\(currentLabel) (\(target.exercises.count) \(target.exercises.count == 1 ? "exercise" : "exercises")) will be replaced by \(picked.workoutName) every week. Workouts you already recorded are kept. This cannot be undone."
                                 }
-                                .platonDanger()
-                                .padding(.top, PlatonLayout.space11)
-                                Button("Cancel") { pendingPick = nil }
-                                    .platonFont(PlatonType.sub, weight: .semibold)
-                                    .foregroundStyle(PlatonColor.text)
-                                    .padding(PlatonLayout.dialogButtonPad)
-                                    .frame(maxWidth: .infinity, minHeight: 44)
-                                    .overlay(RoundedRectangle(cornerRadius: PlatonLayout.radiusM, style: .continuous).stroke(PlatonColor.line, lineWidth: 1))
-                                    .padding(.top, PlatonLayout.space11)
-                            }
-                        }
-                    }
+                            } ?? "",
+                            confirmLabel: "Replace workout",
+                            destructive: true,
+                            onConfirm: {
+                                if let picked = pendingPick, onPick(picked) {
+                                    dismiss()
+                                }
+                            },
+                            clear: { pendingPick = nil })
                 }
             }
         }
@@ -2648,16 +2617,22 @@ struct ProgramDayEditorView: View {
                 }
             }
             // Patch 295: Delete exercise confirmation.
+            // Patch 568: native destructive confirm.
             .overlay {
-                if let index = pendingDeleteExerciseIndex, exercises.indices.contains(index) {
-                    let name = ExerciseLibrary.entry(forId: exercises[index].exerciseId)?.name ?? exercises[index].exerciseId
-                    PlatonPopDialog(title: "Remove this exercise?", onClose: { pendingDeleteExerciseIndex = nil }) {
-                        VStack(alignment: .leading, spacing: 0) {
-                            Text("\(name) will be removed from this workout every week. Workouts you already recorded are kept. This cannot be undone.")
-                                .platonFont(PlatonType.body)
-                                .lineSpacing(16 * 0.55)
-                                .padding(.top, PlatonLayout.space8)
-                            Button("Remove") {
+                Color.clear.platonDialogHost()
+                    .platonNativeConfirm(
+                        isPresented: platonAlertBinding($pendingDeleteExerciseIndex),
+                        title: "Remove this exercise?",
+                        message: pendingDeleteExerciseIndex.flatMap { index in
+                            exercises.indices.contains(index)
+                                ? "\(ExerciseLibrary.entry(forId: exercises[index].exerciseId)?.name ?? exercises[index].exerciseId) will be removed from this workout every week. Workouts you already recorded are kept. This cannot be undone."
+                                : nil
+                        } ?? "",
+                        confirmLabel: "Remove",
+                        destructive: true,
+                        onConfirm: {
+                            if let index = pendingDeleteExerciseIndex,
+                               exercises.indices.contains(index) {
                                 // Patch 144 (F81): delete
                                 // repairs superset links so
                                 // the remaining grouping
@@ -2665,24 +2640,12 @@ struct ProgramDayEditorView: View {
                                 let before = exercises
                                 exercises.remove(at: index)
                                 repairSupersetLinks(afterMutationFrom: before)
-                                if persist() {
-                                    pendingDeleteExerciseIndex = nil
-                                } else {
+                                if !persist() {
                                     exercises = before
                                 }
                             }
-                            .platonDanger()
-                            .padding(.top, PlatonLayout.space11)
-                            Button("Cancel") { pendingDeleteExerciseIndex = nil }
-                                .platonFont(PlatonType.sub, weight: .semibold)
-                                .foregroundStyle(PlatonColor.text)
-                                .padding(PlatonLayout.dialogButtonPad)
-                                .frame(maxWidth: .infinity, minHeight: 44)
-                                .overlay(RoundedRectangle(cornerRadius: PlatonLayout.radiusM, style: .continuous).stroke(PlatonColor.line, lineWidth: 1))
-                                .padding(.top, PlatonLayout.space11)
-                        }
-                    }
-                }
+                        },
+                        clear: { pendingDeleteExerciseIndex = nil })
             }
             if showFooterPills {
                 DayOnlyFooterPills(
@@ -3737,30 +3700,26 @@ struct AddWorkoutMenuView: View {
                     if builderSaved { dismiss() }
                 }
                 // Patch 295: merge/rename confirmation.
+                // Patch 568: native confirm (nothing is
+                // removed, so not destructive red).
                 .overlay {
-                    if let picked = pendingPick, let existing = existingDayDescription {
-                        PlatonPopDialog(title: "Add to this day?", onClose: { pendingPick = nil }) {
-                            VStack(alignment: .leading, spacing: 0) {
-                                Text("This day already has \(existing). Adding \(picked.workoutName) renames the day to \(picked.workoutName) and merges its exercises in — exercises already there are not duplicated, and nothing is removed. Your repeating program is unchanged.")
-                                    .platonFont(PlatonType.body)
-                                    .lineSpacing(16 * 0.55)
-                                    .padding(.top, PlatonLayout.space8)
-                                Button("Add and merge") {
-                                    pendingPick = nil
+                    Color.clear.platonDialogHost()
+                        .platonNativeConfirm(
+                            isPresented: platonAlertBinding($pendingPick),
+                            title: "Add to this day?",
+                            message: pendingPick.flatMap { picked in
+                                existingDayDescription.map { existing in
+                                    "This day already has \(existing). Adding \(picked.workoutName) renames the day to \(picked.workoutName) and merges its exercises in — exercises already there are not duplicated, and nothing is removed. Your repeating program is unchanged."
+                                }
+                            } ?? "",
+                            confirmLabel: "Add and merge",
+                            destructive: false,
+                            onConfirm: {
+                                if let picked = pendingPick {
                                     pickWorkout(picked)
                                 }
-                                .platonPopStart()
-                                .padding(.top, PlatonLayout.space11)
-                                Button("Cancel") { pendingPick = nil }
-                                    .platonFont(PlatonType.sub, weight: .semibold)
-                                    .foregroundStyle(PlatonColor.text)
-                                    .padding(PlatonLayout.dialogButtonPad)
-                                    .frame(maxWidth: .infinity, minHeight: 44)
-                                    .overlay(RoundedRectangle(cornerRadius: PlatonLayout.radiusM, style: .continuous).stroke(PlatonColor.line, lineWidth: 1))
-                                    .padding(.top, PlatonLayout.space11)
-                            }
-                        }
-                    }
+                            },
+                            clear: { pendingPick = nil })
                 }
             }
         }
@@ -4258,30 +4217,23 @@ struct AddWorkoutBuilderView: View {
         }
         .platonInstantTransition(value: showWarmup) // Patch 324
         // Patch 295: overwrite confirmation.
+        // Patch 568: native destructive confirm.
         .overlay {
-            if let action = pendingSaveAction, let existing = existingDayOnlyDescription {
-                PlatonPopDialog(title: "Replace this day's workout?", onClose: { pendingSaveAction = nil }) {
-                    VStack(alignment: .leading, spacing: 0) {
-                        Text("This day already has \(existing) added for this date only. Saving replaces it with this new workout — the old day-only exercises are deleted. Your repeating program and recorded workouts are unchanged. This cannot be undone.")
-                            .platonFont(PlatonType.body)
-                            .lineSpacing(16 * 0.55)
-                            .padding(.top, PlatonLayout.space8)
-                        Button("Replace workout") {
-                            pendingSaveAction = nil
+            Color.clear.platonDialogHost()
+                .platonNativeConfirm(
+                    isPresented: platonAlertBinding($pendingSaveAction),
+                    title: "Replace this day's workout?",
+                    message: existingDayOnlyDescription.map { existing in
+                        "This day already has \(existing) added for this date only. Saving replaces it with this new workout — the old day-only exercises are deleted. Your repeating program and recorded workouts are unchanged. This cannot be undone."
+                    } ?? "",
+                    confirmLabel: "Replace workout",
+                    destructive: true,
+                    onConfirm: {
+                        if let action = pendingSaveAction {
                             performSave(action: action)
                         }
-                        .platonDanger()
-                        .padding(.top, PlatonLayout.space11)
-                        Button("Cancel") { pendingSaveAction = nil }
-                            .platonFont(PlatonType.sub, weight: .semibold)
-                            .foregroundStyle(PlatonColor.text)
-                            .padding(PlatonLayout.dialogButtonPad)
-                            .frame(maxWidth: .infinity, minHeight: 44)
-                            .overlay(RoundedRectangle(cornerRadius: PlatonLayout.radiusM, style: .continuous).stroke(PlatonColor.line, lineWidth: 1))
-                            .padding(.top, PlatonLayout.space11)
-                    }
-                }
-            }
+                    },
+                    clear: { pendingSaveAction = nil })
         }
         .scrollDisabled(reorderDragging)
     }
@@ -5342,47 +5294,29 @@ struct AccessoryWorkoutsView: View {
                         .foregroundStyle(PlatonColor.accent)
                         .frame(minHeight: PlatonLayout.hitTarget)
                 }
-                // Patch 126 (P10): the delete confirm is a custom
-                // centered dialog above the chrome, not a system
-                // alert.
+                // Patch 568: native destructive confirm above
+                // the chrome. A failed save deletes nothing
+                // and says so; the alert dismisses.
                 .overlay {
-                    if showDeleteConfirm {
-                        PlatonPopDialog(title: "Delete this accessory workout?", onClose: {
-                            routineToDelete = nil
-                            showDeleteConfirm = false
-                        }) {
-                            VStack(alignment: .leading, spacing: 0) {
-                                Text("\(routineToDelete?.name ?? "This routine") will be deleted. Workouts you already recorded with it are kept. This cannot be undone.")
-                                    .platonFont(PlatonType.body)
-                                    .lineSpacing(16 * 0.55)
-                                    .padding(.top, PlatonLayout.space8)
-                                Button("Delete") {
-                                    if let routine = routineToDelete, let host = ownerProgram(of: routine) {
-                                        var routines = host.accessoryRoutines
-                                        routines.removeAll { $0.id == routine.id }
-                                        host.accessoryRoutines = routines
-                                        // Patch 295: stay on
-                                        // failure.
-                                        guard modelContext.platonSaveChecked() else { return }
-                                    }
-                                    showDeleteConfirm = false
-                                    routineToDelete = nil
+                    Color.clear.platonDialogHost()
+                        .platonNativeConfirm(
+                            isPresented: $showDeleteConfirm,
+                            title: "Delete this accessory workout?",
+                            message: "\(routineToDelete?.name ?? "This routine") will be deleted. Workouts you already recorded with it are kept. This cannot be undone.",
+                            confirmLabel: "Delete",
+                            destructive: true,
+                            onConfirm: {
+                                if let routine = routineToDelete, let host = ownerProgram(of: routine) {
+                                    var routines = host.accessoryRoutines
+                                    routines.removeAll { $0.id == routine.id }
+                                    host.accessoryRoutines = routines
+                                    modelContext.platonSaveChecked()
                                 }
-                                .platonDanger()
-                                .padding(.top, PlatonLayout.space11)
-                                Button("Cancel") {
-                                    routineToDelete = nil
-                                    showDeleteConfirm = false
-                                }
-                                    .platonFont(PlatonType.sub, weight: .semibold)
-                                    .foregroundStyle(PlatonColor.text)
-                                    .padding(PlatonLayout.dialogButtonPad)
-                                    .frame(maxWidth: .infinity, minHeight: 44)
-                                    .overlay(RoundedRectangle(cornerRadius: PlatonLayout.radiusM, style: .continuous).stroke(PlatonColor.line, lineWidth: 1))
-                                    .padding(.top, PlatonLayout.space11)
-                            }
-                        }
-                    }
+                            },
+                            clear: {
+                                routineToDelete = nil
+                                showDeleteConfirm = false
+                            })
                 }
             }
         }

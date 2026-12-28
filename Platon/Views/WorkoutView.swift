@@ -1037,11 +1037,10 @@ struct WorkoutView: View {
             // tab, above the tab bar); this tab no longer
             // stacks its own.
             // Patch 183.3 (F124): the overwrite warning, on the
-            // fresh-start path only. `PlatonPopDialog`, never
-            // `.alert`, mirroring the resume-trash dialog above.
-            // The scrim/X close (`onClose`) is Cancel: the
-            // pending open is dropped and nothing changes. The
-            // snapshot is read live here, so the dialog always
+            // fresh-start path only. Patch 568: a native
+            // three-way alert; Cancel drops the pending open
+            // and nothing changes. The snapshot is read live
+            // here, so the alert always
             // names the stored workout; Resume calls the
             // resume-bar flow exactly, and Discard clears only
             // the old snapshot (the Finish/trash/183.2 idiom)
@@ -1137,29 +1136,29 @@ struct WorkoutView: View {
         }
     }
 
-    @ViewBuilder
+    /// Patch 568: three-way native alert — Resume /
+    /// Discard & start (red) / Cancel. No scrim tap can
+    /// answer it; the message names the stored workout,
+    /// read live exactly as the pop did.
     private var scheduleOverwriteDialog: some View {
-        if showOverwriteWarning, let pending = pendingOverwriteWorkout, let snapshot = inProgressSnapshot {
-            PlatonPopDialog(
-                title: "Unfinished workout saved",
-                subtitle: "\(snapshot.workoutName) · \(snapshot.date.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day())). Starting this workout will replace it.",
-                onClose: { pendingOverwriteWorkout = nil; showOverwriteWarning = false }
-            ) {
-                VStack(alignment: .leading, spacing: 0) {
-                    Button("Resume saved workout") {
-                        showOverwriteWarning = false
+        Color.clear.platonDialogHost()
+            .alert("Unfinished workout saved", isPresented: $showOverwriteWarning) {
+                Button("Resume saved workout") {
+                    if let snapshot = inProgressSnapshot {
                         pendingOverwriteWorkout = nil
-                        resumeInProgressWorkout(snapshot)
+                        showOverwriteWarning = false
+                        // Patch 568: let the alert finish
+                        // dismissing before the live cover
+                        // presents, or the system drops one.
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+                            resumeInProgressWorkout(snapshot)
+                        }
                     }
-                        .platonFont(PlatonType.sub, weight: .semibold)
-                        .foregroundStyle(PlatonColor.text)
-                        .padding(PlatonLayout.dialogButtonPad)
-                        .frame(maxWidth: .infinity, minHeight: 44)
-                        .overlay(RoundedRectangle(cornerRadius: PlatonLayout.radiusM, style: .continuous).stroke(PlatonColor.line, lineWidth: 1))
-                        .padding(.top, PlatonLayout.space11)
-                    Button("Discard & start this workout") {
-                        showOverwriteWarning = false
+                }
+                Button("Discard & start this workout", role: .destructive) {
+                    if let pending = pendingOverwriteWorkout {
                         pendingOverwriteWorkout = nil
+                        showOverwriteWarning = false
                         liveResumeSnapshot = nil
                         inProgressWorkoutJSON = ""
                         liveWorkoutName = pending.name
@@ -1168,51 +1167,48 @@ struct WorkoutView: View {
                         liveIsAccessory = pending.isAccessory
                         liveProgramWeekday = pending.programWeekday
                         liveSuppressSaveScope = pending.suppressSaveScope
-                        showLiveWorkout = true
+                        // Patch 568: alert-dismissal sequencing
+                        // (see Resume above).
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+                            showLiveWorkout = true
+                        }
                     }
-                    .platonDanger()
-                    .padding(.top, PlatonLayout.space11)
-                    Button("Cancel") { pendingOverwriteWorkout = nil; showOverwriteWarning = false }
-                        .platonFont(PlatonType.sub, weight: .semibold)
-                        .foregroundStyle(PlatonColor.text)
-                        .padding(PlatonLayout.dialogButtonPad)
-                        .frame(maxWidth: .infinity, minHeight: 44)
-                        .overlay(RoundedRectangle(cornerRadius: PlatonLayout.radiusM, style: .continuous).stroke(PlatonColor.line, lineWidth: 1))
-                        .padding(.top, PlatonLayout.space11)
                 }
+                Button("Cancel", role: .cancel) {
+                    pendingOverwriteWorkout = nil
+                    showOverwriteWarning = false
+                }
+            } message: {
+                Text(inProgressSnapshot.map {
+                    "\($0.workoutName) · \($0.date.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day())). Starting this workout will replace it."
+                } ?? "")
             }
-        }
     }
 
-    @ViewBuilder
+    /// Patch 568: native destructive confirm, naming the day.
     private var scheduleDeleteDialog: some View {
-        if let plan = pendingDeletePlan {
-            let dayName = plan.date.formatted(.dateTime.weekday(.wide).month(.abbreviated).day())
-            let workoutLabel = plan.workoutName.isEmpty ? "this workout" : "\(plan.workoutName)"
-            PlatonPopDialog(title: "Delete \(dayName)'s workout?", onClose: { pendingDeletePlan = nil }) {
-                VStack(alignment: .leading, spacing: 0) {
-                    // Patch 295: name everything that
-                    // goes (and what stays).
-                    Text(deleteWorkoutWarning(plan: plan, dayName: dayName, workoutLabel: workoutLabel))
-                        .platonFont(PlatonType.body)
-                        .lineSpacing(16 * 0.55)
-                        .padding(.top, PlatonLayout.space8)
-                    Button("Delete workout") {
-                        pendingDeletePlan = nil
+        Color.clear.platonDialogHost()
+            .platonNativeConfirm(
+                isPresented: platonAlertBinding($pendingDeletePlan),
+                title: pendingDeletePlan.map {
+                    "Delete \($0.date.formatted(.dateTime.weekday(.wide).month(.abbreviated).day()))'s workout?"
+                } ?? "Delete workout?",
+                message: pendingDeletePlan.map { plan in
+                    // Patch 295: name everything that goes
+                    // (and what stays).
+                    deleteWorkoutWarning(
+                        plan: plan,
+                        dayName: plan.date.formatted(.dateTime.weekday(.wide).month(.abbreviated).day()),
+                        workoutLabel: plan.workoutName.isEmpty ? "this workout" : "\(plan.workoutName)")
+                } ?? "",
+                confirmLabel: "Delete workout",
+                destructive: true,
+                onConfirm: {
+                    if let plan = pendingDeletePlan {
                         deleteWorkout(for: plan)
                     }
-                    .platonDanger()
-                    .padding(.top, PlatonLayout.space11)
-                    Button("Cancel") { pendingDeletePlan = nil }
-                        .platonFont(PlatonType.sub, weight: .semibold)
-                        .foregroundStyle(PlatonColor.text)
-                        .padding(PlatonLayout.dialogButtonPad)
-                        .frame(maxWidth: .infinity, minHeight: 44)
-                        .overlay(RoundedRectangle(cornerRadius: PlatonLayout.radiusM, style: .continuous).stroke(PlatonColor.line, lineWidth: 1))
-                        .padding(.top, PlatonLayout.space11)
-                }
-            }
-        }
+                },
+                clear: { pendingDeletePlan = nil })
     }
 
     // Patch 548: schedule sections extracted from `body`
@@ -2323,35 +2319,26 @@ struct WorkoutView: View {
     /// Patch 553: recorded-day confirmation for a
     /// hold-and-drag trade. No floating Done — letting
     /// go already committed, or asked this first.
-    @ViewBuilder
     private var scheduleReorderOverlay: some View {
-        if let draft = pendingScheduleReorderDraft {
-            PlatonPopDialog(title: "Swap these days?", onClose: { pendingScheduleReorderDraft = nil }) {
-                VStack(alignment: .leading, spacing: 0) {
-                    Text("The scheduled workouts swap days, this week only. A workout already recorded stays on the day it was performed — so a completed day will show its recorded workout under the other day's plan. Nothing recorded is deleted.")
-                        .platonFont(PlatonType.body)
-                        .lineSpacing(16 * 0.55)
-                        .padding(.top, PlatonLayout.space8)
-                    Button("Swap days") {
-                        pendingScheduleReorderDraft = nil
+        // Patch 568: native confirm (nothing recorded is
+        // deleted, so not destructive red).
+        Color.clear.platonDialogHost()
+            .platonNativeConfirm(
+                isPresented: platonAlertBinding($pendingScheduleReorderDraft),
+                title: "Swap these days?",
+                message: "The scheduled workouts swap days, this week only. A workout already recorded stays on the day it was performed — so a completed day will show its recorded workout under the other day's plan. Nothing recorded is deleted.",
+                confirmLabel: "Swap days",
+                destructive: false,
+                onConfirm: {
+                    if let draft = pendingScheduleReorderDraft {
                         withAnimation(PlatonMotion.spring) {
                             if commitReorderDraft(draft) {
                                 expandedDay = nil
                             }
                         }
                     }
-                    .platonPopStart()
-                    .padding(.top, PlatonLayout.space11)
-                    Button("Cancel") { pendingScheduleReorderDraft = nil }
-                        .platonFont(PlatonType.sub, weight: .semibold)
-                        .foregroundStyle(PlatonColor.text)
-                        .padding(PlatonLayout.dialogButtonPad)
-                        .frame(maxWidth: .infinity, minHeight: 44)
-                        .overlay(RoundedRectangle(cornerRadius: PlatonLayout.radiusM, style: .continuous).stroke(PlatonColor.line, lineWidth: 1))
-                        .padding(.top, PlatonLayout.space11)
-                }
-            }
-        }
+                },
+                clear: { pendingScheduleReorderDraft = nil })
     }
 
     /// Patch 553: release trades the two days'
@@ -4508,33 +4495,26 @@ private struct SwapDaySheet: View {
         }
         .platonSheetTopChrome(title: "Swap workout")
         // Patch 295: recorded-workout deletion confirmation.
+        // Patch 568: native destructive confirm.
         .overlay {
-            if let name = pendingName {
-                PlatonPopDialog(title: "Replace this day's workout?", onClose: { pendingName = nil }) {
-                    VStack(alignment: .leading, spacing: 0) {
-                        Text(recordedWorkoutCount > 1
-                             ? "This day already has \(recordedWorkoutCount) recorded workouts. Swapping in \(name) deletes those recorded workouts — their exercises belong to the workout being replaced. Accessory workouts and other logged activities that day are kept. This cannot be undone."
-                             : "This day already has a recorded workout. Swapping in \(name) deletes that recorded workout — its exercises belong to the workout being replaced. Accessory workouts and other logged activities that day are kept. This cannot be undone.")
-                            .platonFont(PlatonType.body)
-                            .lineSpacing(16 * 0.55)
-                            .padding(.top, PlatonLayout.space8)
-                        Button("Swap and delete recorded") {
-                            pendingName = nil
+            Color.clear.platonDialogHost()
+                .platonNativeConfirm(
+                    isPresented: platonAlertBinding($pendingName),
+                    title: "Replace this day's workout?",
+                    message: pendingName.map { name in
+                        recordedWorkoutCount > 1
+                            ? "This day already has \(recordedWorkoutCount) recorded workouts. Swapping in \(name) deletes those recorded workouts — their exercises belong to the workout being replaced. Accessory workouts and other logged activities that day are kept. This cannot be undone."
+                            : "This day already has a recorded workout. Swapping in \(name) deletes that recorded workout — its exercises belong to the workout being replaced. Accessory workouts and other logged activities that day are kept. This cannot be undone."
+                    } ?? "",
+                    confirmLabel: "Swap and delete recorded",
+                    destructive: true,
+                    onConfirm: {
+                        if let name = pendingName {
                             onSwap(name)
                             dismiss()
                         }
-                        .platonDanger()
-                        .padding(.top, PlatonLayout.space11)
-                        Button("Cancel") { pendingName = nil }
-                            .platonFont(PlatonType.sub, weight: .semibold)
-                            .foregroundStyle(PlatonColor.text)
-                            .padding(PlatonLayout.dialogButtonPad)
-                            .frame(maxWidth: .infinity, minHeight: 44)
-                            .overlay(RoundedRectangle(cornerRadius: PlatonLayout.radiusM, style: .continuous).stroke(PlatonColor.line, lineWidth: 1))
-                            .padding(.top, PlatonLayout.space11)
-                    }
-                }
-            }
+                    },
+                    clear: { pendingName = nil })
         }
     }
 }
@@ -7373,27 +7353,21 @@ struct LiveWorkoutView: View {
             // Patch 553: no reorder Done — hold a header,
             // drag, let go. The rest countdown keeps
             // running under a drag.
-            // Patch 126 (P10): the three live-workout confirms as
-            // custom centered dialogs, above the rest/effort
-            // pops. One grouped overlay: the three conditions are
-            // mutually exclusive in practice (one user action
-            // raises one), matching the single-alert behavior.
+            // Patch 568: the live-workout confirms as native
+            // alerts, modal above everything. One grouped
+            // overlay host; the conditions are mutually
+            // exclusive in practice (one user action raises
+            // one).
             .overlay { liveConfirmDialogs }
             // Patch 295: missing form-guide dialog.
+            // Patch 568: native info alert.
             .overlay {
-                if showMissingFormGuide {
-                    PlatonPopDialog(title: "Exercise not in library", onClose: { showMissingFormGuide = false }) {
-                        VStack(alignment: .leading, spacing: 0) {
-                            Text("This exercise is no longer in your library, so its form guide can't open. Your workout and its sets are untouched.")
-                                .platonFont(PlatonType.body)
-                                .lineSpacing(16 * 0.55)
-                                .padding(.top, PlatonLayout.space8)
-                            Button("OK") { showMissingFormGuide = false }
-                                .platonPopStart()
-                                .padding(.top, PlatonLayout.space11)
-                        }
-                    }
-                }
+                Color.clear.platonDialogHost()
+                    .platonNativeInfo(
+                        isPresented: $showMissingFormGuide,
+                        title: "Exercise not in library",
+                        message: "This exercise is no longer in your library, so its form guide can't open. Your workout and its sets are untouched.",
+                        clear: { showMissingFormGuide = false })
             }
     }
 
@@ -7432,66 +7406,42 @@ struct LiveWorkoutView: View {
     }
 
 
-    /// Patch 246.2: the three live-workout confirm dialogs,
-    /// extracted from `body` — cumulative body complexity made
-    /// the compiler unable to type-check the grouped overlay
-    /// expression in reasonable time. Conditions, wording, and
-    /// actions unchanged.
-    @ViewBuilder
+    /// Patch 246.2: the live-workout confirms, extracted
+    /// from `body`. Patch 568: native alerts — modal over
+    /// everything, no scrim answer, destructive red. The
+    /// save-scope ask keeps all three choices (Future /
+    /// This workout only / Keep editing as Cancel).
     private var liveConfirmDialogs: some View {
-        if showSaveScopeDialog {
-            // Patch 438: BWS flow — edited structure asks its
-            // scope on leave/finish, never silently rewrites
-            // future sessions and never silently drops the edit.
-            PlatonPopDialog(title: "Save these changes for future sessions too?", onClose: {
-                showSaveScopeDialog = false
-                pendingSaveScopeAction = nil
-            }) {
-                VStack(alignment: .leading, spacing: 0) {
-                    Text("You changed the exercises in this workout. Keep the change for this workout only, or save it so future sessions use it too?")
-                        .platonFont(PlatonType.body)
-                        .lineSpacing(16 * 0.55)
-                        .padding(.top, PlatonLayout.space8)
+        Group {
+            Color.clear.platonDialogHost()
+                .alert("Save these changes for future sessions too?", isPresented: $showSaveScopeDialog) {
+                    // Patch 438: BWS flow — edited structure
+                    // asks its scope on leave/finish, never
+                    // silently rewrites future sessions and
+                    // never silently drops the edit.
                     Button("Future sessions too") { answerSaveScope(future: true) }
-                        .platonPopStart()
-                        .padding(.top, PlatonLayout.space11)
                     Button("This workout only") { answerSaveScope(future: false) }
-                        .platonFont(PlatonType.sub, weight: .semibold)
-                        .foregroundStyle(PlatonColor.text)
-                        .padding(PlatonLayout.dialogButtonPad)
-                        .frame(maxWidth: .infinity, minHeight: 44)
-                        .overlay(RoundedRectangle(cornerRadius: PlatonLayout.radiusM, style: .continuous).stroke(PlatonColor.line, lineWidth: 1))
-                        .padding(.top, PlatonLayout.space11)
-                    Button("Keep editing") {
+                    Button("Keep editing", role: .cancel) {
                         showSaveScopeDialog = false
                         pendingSaveScopeAction = nil
                     }
-                        .platonFont(PlatonType.sub, weight: .semibold)
-                        .foregroundStyle(PlatonColor.muted)
-                        .frame(maxWidth: .infinity, minHeight: 44)
-                        .padding(.top, PlatonLayout.space4)
+                } message: {
+                    Text("You changed the exercises in this workout. Keep the change for this workout only, or save it so future sessions use it too?")
                 }
-            }
-        } else if showDeleteSetAlert {
-            // Patch 382: the same dialog confirms a superset
-            // round removal. Patch 396: the round is the
-            // swiped row's, not only the last.
-            PlatonPopDialog(title: pendingDeleteGroupIndices == nil ? "Delete this set?" : "Delete this round?", onClose: {
-                pendingDeleteExerciseIndex = nil
-                pendingDeleteSetIndex = nil
-                pendingDeleteGroupIndices = nil
-                pendingDeleteGroupSetIndex = nil
-                showDeleteSetAlert = false
-            }) {
-                VStack(alignment: .leading, spacing: 0) {
-                    Text(pendingDeleteGroupIndices == nil
+            Color.clear.platonDialogHost()
+                .platonNativeConfirm(
+                    isPresented: $showDeleteSetAlert,
+                    // Patch 382: the same confirm covers a
+                    // superset round removal. Patch 396: the
+                    // round is the swiped row's, not only
+                    // the last.
+                    title: pendingDeleteGroupIndices == nil ? "Delete this set?" : "Delete this round?",
+                    message: pendingDeleteGroupIndices == nil
                         ? "This set will be removed from the workout."
-                        : "This round — one set from every exercise in this superset — will be removed from the workout.")
-                        .platonFont(PlatonType.body)
-                        .lineSpacing(16 * 0.55)
-                        .padding(.top, PlatonLayout.space8)
-                    Button("Delete") {
-                        showDeleteSetAlert = false
+                        : "This round — one set from every exercise in this superset — will be removed from the workout.",
+                    confirmLabel: "Delete",
+                    destructive: true,
+                    onConfirm: {
                         if let groupIndices = pendingDeleteGroupIndices {
                             let position = pendingDeleteGroupSetIndex
                             for exerciseIndex in groupIndices
@@ -7508,120 +7458,77 @@ struct LiveWorkoutView: View {
                            setIndex < exercises[exerciseIndex].sets.count {
                             removeSet(at: exerciseIndex, setIndex: setIndex)
                         }
-                        pendingDeleteExerciseIndex = nil
-                        pendingDeleteSetIndex = nil
-                        pendingDeleteGroupIndices = nil
-                        pendingDeleteGroupSetIndex = nil
-                    }
-                    .platonDanger()
-                    .padding(.top, PlatonLayout.space11)
-                    Button("Cancel") {
+                    },
+                    clear: {
                         pendingDeleteExerciseIndex = nil
                         pendingDeleteSetIndex = nil
                         pendingDeleteGroupIndices = nil
                         pendingDeleteGroupSetIndex = nil
                         showDeleteSetAlert = false
-                    }
-                        .platonFont(PlatonType.sub, weight: .semibold)
-                        .foregroundStyle(PlatonColor.text)
-                        .padding(PlatonLayout.dialogButtonPad)
-                        .frame(maxWidth: .infinity, minHeight: 44)
-                        .overlay(RoundedRectangle(cornerRadius: PlatonLayout.radiusM, style: .continuous).stroke(PlatonColor.line, lineWidth: 1))
-                        .padding(.top, PlatonLayout.space11)
-                }
-            }
-        } else if showRemoveExerciseAlert {
-            PlatonPopDialog(title: "Remove this exercise?", onClose: { removeExerciseIndex = nil; showRemoveExerciseAlert = false }) {
-                VStack(alignment: .leading, spacing: 0) {
-                    Text("The exercise and all its sets will be removed from this workout.")
-                        .platonFont(PlatonType.body)
-                        .lineSpacing(16 * 0.55)
-                        .padding(.top, PlatonLayout.space8)
-                    Button("Remove") {
-                        showRemoveExerciseAlert = false
+                    })
+            Color.clear.platonDialogHost()
+                .platonNativeConfirm(
+                    isPresented: $showRemoveExerciseAlert,
+                    title: "Remove this exercise?",
+                    message: "The exercise and all its sets will be removed from this workout.",
+                    confirmLabel: "Remove",
+                    destructive: true,
+                    onConfirm: {
                         if let index = removeExerciseIndex, index < exercises.count {
                             // Patch 185: removing the timed
                             // exercise drops its running timer.
                             if holdTimerRun?.exerciseIndex == index {
                                 holdTimerRun = nil
                             }
-                            // Patch 204 + Patch 206 (F151):
-                            // a removal in Review mode is a
-                            // deliberate deletion from the
-                            // recorded session — tombstone
-                            // the id AND remove the recorded
-                            // row at once (`recordReviewRemoval`),
-                            // so neither the template merge
-                            // nor a lost snapshot resurrects
-                            // it. Fresh workouts (no session)
-                            // are untouched. Patch 206
-                            // (F173): stash the removed
-                            // exercise so re-adding it this
-                            // session restores its sets.
+                            // Patch 204 + 206 (F151/F173):
+                            // Review removal tombstones the
+                            // id and removes the recorded
+                            // row at once; the removed
+                            // exercise is stashed so
+                            // re-adding it this session
+                            // restores its sets.
                             removedExerciseStash[exercises[index].exerciseId] = exercises[index]
                             guard recordReviewRemoval(exerciseId: exercises[index].exerciseId) else {
-                                removeExerciseIndex = nil
                                 return
                             }
                             exercises.remove(at: index)
-                            // Repair the superset link: if the previous
-                            // exercise was supersetted with the removed
-                            // one, it must not silently re-point at the
-                            // next exercise. Clearing it is the honest
-                            // fix; removing the last exercise needs no
-                            // fix-up (its flag is meaningless there).
+                            // Repair the superset link: if
+                            // the previous exercise was
+                            // supersetted with the removed
+                            // one, it must not silently
+                            // re-point at the next exercise.
                             if index > 0 {
                                 exercises[index - 1].isSupersetWithNext = false
                             }
                         }
-                        removeExerciseIndex = nil
-                    }
-                    .platonDanger()
-                    .padding(.top, PlatonLayout.space11)
-                    Button("Cancel") {
+                    },
+                    clear: {
                         removeExerciseIndex = nil
                         showRemoveExerciseAlert = false
-                    }
-                        .platonFont(PlatonType.sub, weight: .semibold)
-                        .foregroundStyle(PlatonColor.text)
-                        .padding(PlatonLayout.dialogButtonPad)
-                        .frame(maxWidth: .infinity, minHeight: 44)
-                        .overlay(RoundedRectangle(cornerRadius: PlatonLayout.radiusM, style: .continuous).stroke(PlatonColor.line, lineWidth: 1))
-                        .padding(.top, PlatonLayout.space11)
-                }
-            }
-        } else if showEmptyFinishAlert {
-            PlatonPopDialog(title: "Finish with no completed sets?", onClose: { showEmptyFinishAlert = false }) {
-                VStack(alignment: .leading, spacing: 0) {
-                    Text("No set is ticked complete. Finishing still saves the workout and counts it as a completion.")
-                        .platonFont(PlatonType.body)
-                        .lineSpacing(16 * 0.55)
-                        .padding(.top, PlatonLayout.space8)
-                    Button("Finish anyway") {
-                        showEmptyFinishAlert = false
+                    })
+            Color.clear.platonDialogHost()
+                .platonNativeConfirm(
+                    isPresented: $showEmptyFinishAlert,
+                    title: "Finish with no completed sets?",
+                    message: "No set is ticked complete. Finishing still saves the workout and counts it as a completion.",
+                    confirmLabel: "Finish anyway",
+                    destructive: false,
+                    cancelLabel: "Keep editing",
+                    onConfirm: {
                         confirmedEmptyFinish = true
                         finish()
-                    }
-                    .platonPopStart()
-                    .padding(.top, PlatonLayout.space11)
-                    Button("Keep editing") { showEmptyFinishAlert = false }
-                        .platonFont(PlatonType.sub, weight: .semibold)
-                        .foregroundStyle(PlatonColor.text)
-                        .padding(PlatonLayout.dialogButtonPad)
-                        .frame(maxWidth: .infinity, minHeight: 44)
-                        .overlay(RoundedRectangle(cornerRadius: PlatonLayout.radiusM, style: .continuous).stroke(PlatonColor.line, lineWidth: 1))
-                        .padding(.top, PlatonLayout.space11)
-                }
+                    },
+                    clear: { showEmptyFinishAlert = false })
+            if showFinishSaveFailedAlert {
+                // Patch 565: non-modal banner — the workout
+                // and its saved snapshot are untouched, and
+                // Finish itself is the retry.
+                PlatonFeedbackBanner(
+                    message: "Couldn't save this workout — it is still here, saved as in progress. Tap Finish to try again."
+                ) { showFinishSaveFailedAlert = false }
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                .padding(.top, PlatonLayout.gap)
             }
-        } else if showFinishSaveFailedAlert {
-            // Patch 565: non-modal banner — the workout and
-            // its saved snapshot are untouched, and Finish
-            // itself is the retry (no OK to dismiss first).
-            PlatonFeedbackBanner(
-                message: "Couldn't save this workout — it is still here, saved as in progress. Tap Finish to try again."
-            ) { showFinishSaveFailedAlert = false }
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-            .padding(.top, PlatonLayout.gap)
         }
     }
 
@@ -8815,8 +8722,8 @@ struct LiveWorkoutView: View {
         }
     }
 
-    /// `.pop` rest wheel (W-38): a centered `PlatonPopDialog`
-    /// ("Rest timer" / "Scroll to pick your rest") with the
+    /// Rest wheel (W-38; Patch 568: a detent sheet,
+    /// "Rest timer" / "Scroll to pick your rest") with the
     /// 200px `.rest-wheel` (surface-2, r16, 40px selection
     /// band, 40px items, top/bottom fade mask) and the
     /// `.pop-start` / `.pop-stop` actions. The wheel is a
@@ -8824,10 +8731,17 @@ struct LiveWorkoutView: View {
     /// is not achievable on the native picker (all rows share
     /// one style), so rows render 16/600 faint + tabular and
     /// the selection band carries the state — device check.
-    @ViewBuilder
     private var restPickerOverlay: some View {
-        if showRestPicker, existingSession == nil {
-            PlatonPopDialog(title: "Rest timer", subtitle: "Scroll to pick your rest", onClose: { closeLiveOverlays() }) {
+        // Patch 568: detent sheet (a true picker), modal —
+        // the rest bar no longer paints/taps above it.
+        Color.clear.platonDialogHost()
+            .platonPickerSheet(
+                isPresented: Binding(
+                    get: { showRestPicker && existingSession == nil },
+                    set: { if !$0 { closeLiveOverlays() } }),
+                title: "Rest timer",
+                subtitle: "Scroll to pick your rest",
+                onClose: { closeLiveOverlays() }) {
                 VStack(spacing: 0) {
                     ZStack {
                         Picker("Rest duration", selection: $restSeconds) {
@@ -8862,7 +8776,6 @@ struct LiveWorkoutView: View {
                     .frame(maxWidth: .infinity)
                     .background(PlatonColor.surfaceSecondary)
                     .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusMD, style: .continuous))
-                    .padding(.top, PlatonLayout.space13)
                     Button("Start rest") {
                         closeLiveOverlays()
                         startRestCountdown()
@@ -8879,7 +8792,6 @@ struct LiveWorkoutView: View {
                     }
                 }
             }
-        }
     }
 
     /// `.restbar` (W-38): surface-solid, top glass-line border,
@@ -11030,63 +10942,81 @@ struct LiveWorkoutView: View {
         .disabled(liveReorderDragging)
     }
 
-    /// Set-type picker (Patch 206, F167): the shared centred
-    /// `PlatonPopDialog` (default chrome) with shared picker
-    /// rows — the bespoke bottom sheet is deleted.
-    @ViewBuilder
+    /// Set-type picker (Patch 206, F167; Patch 568: a
+    /// detent sheet — a true picker, modal). Rows, badges,
+    /// Delete set, and the per-set note are unchanged;
+    /// Delete set closes the sheet first and raises the
+    /// native delete confirm after it settles.
     private var setTypePopOverlay: some View {
-        if let exerciseIndex = setTypeExerciseIndex, let setIndex = setTypeSetIndex,
-           exerciseIndex < exercises.count, setIndex < exercises[exerciseIndex].sets.count {
-            setTypePopContent(exerciseIndex: exerciseIndex, setIndex: setIndex)
-        }
+        Color.clear.platonDialogHost()
+            .platonPickerSheet(
+                item: Binding<LiveSetTarget?>(
+                    get: {
+                        guard let exerciseIndex = setTypeExerciseIndex,
+                              let setIndex = setTypeSetIndex,
+                              exerciseIndex < exercises.count,
+                              setIndex < exercises[exerciseIndex].sets.count
+                        else { return nil }
+                        return LiveSetTarget(exerciseIndex: exerciseIndex, setIndex: setIndex)
+                    },
+                    set: { if $0 == nil { closeLiveOverlays() } }),
+                title: "Set type",
+                onClose: { closeLiveOverlays() }) { target in
+                if target.exerciseIndex < exercises.count,
+                   target.setIndex < exercises[target.exerciseIndex].sets.count {
+                    setTypeSheetContent(
+                        exerciseIndex: target.exerciseIndex,
+                        setIndex: target.setIndex)
+                }
+            }
     }
 
-    private func setTypePopContent(exerciseIndex: Int, setIndex: Int) -> some View {
+    private func setTypeSheetContent(exerciseIndex: Int, setIndex: Int) -> some View {
         let currentType = exercises[exerciseIndex].sets[setIndex].type
-        // Patch 206 (F167): the shared pop-dialog chrome
-        // (default parameters) + shared picker rows, keeping
-        // the st-work selected wash and the set-type badges.
-        return PlatonPopDialog(title: "Set type", onClose: { closeLiveOverlays() }) {
-            VStack(spacing: PlatonLayout.space4) {
-                ForEach([SetType.working, SetType.warmup, SetType.drop, SetType.deload], id: \.self) { type in
-                    PlatonPickerOptionRow(
-                        label: setTypeName(type),
-                        description: setTypeDescription(type),
-                        isSelected: type == currentType,
-                        selectedFill: PlatonColor.stWork.opacity(0.14),
-                        action: {
-                            exercises[exerciseIndex].sets[setIndex].type = type
-                            closeLiveOverlays()
-                        }
-                    ) {
-                        setTypeBadge(type)
-                    }
-                }
-                // Patch 293.1: delete set lives here (per-row x removed).
-                if exercises[exerciseIndex].sets.count > 1 {
-                    Button(role: .destructive) {
-                        pendingDeleteExerciseIndex = exerciseIndex
-                        pendingDeleteSetIndex = setIndex
-                        pendingDeleteGroupIndices = nil
-                        pendingDeleteGroupSetIndex = nil
+        return VStack(spacing: PlatonLayout.space4) {
+            ForEach([SetType.working, SetType.warmup, SetType.drop, SetType.deload], id: \.self) { type in
+                PlatonPickerOptionRow(
+                    label: setTypeName(type),
+                    description: setTypeDescription(type),
+                    isSelected: type == currentType,
+                    selectedFill: PlatonColor.stWork.opacity(0.14),
+                    action: {
+                        exercises[exerciseIndex].sets[setIndex].type = type
                         closeLiveOverlays()
-                        showDeleteSetAlert = true
-                    } label: {
-                        Text("Delete set")
-                            .platonFont(PlatonType.body, weight: .semibold)
-                            .foregroundStyle(PlatonColor.danger)
-                            .frame(maxWidth: .infinity, minHeight: 40)
                     }
-                    .buttonStyle(PlatonPressOpacityStyle())
+                ) {
+                    setTypeBadge(type)
                 }
-                // Patch 275: per-set note, editable here.
-                PlatonTextInput(
-                    placeholder: "Set note (optional)",
-                    text: Binding(
-                        get: { exercises[exerciseIndex].sets[setIndex].note ?? "" },
-                        set: { exercises[exerciseIndex].sets[setIndex].note = $0.isEmpty ? nil : $0 }))
-                    .padding(.top, PlatonLayout.space10)
             }
+            // Patch 293.1: delete set lives here (per-row x removed).
+            if exercises[exerciseIndex].sets.count > 1 {
+                Button(role: .destructive) {
+                    pendingDeleteExerciseIndex = exerciseIndex
+                    pendingDeleteSetIndex = setIndex
+                    pendingDeleteGroupIndices = nil
+                    pendingDeleteGroupSetIndex = nil
+                    closeLiveOverlays()
+                    // Patch 568: let the sheet finish
+                    // dismissing before the alert presents,
+                    // or the system drops one of them.
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+                        showDeleteSetAlert = true
+                    }
+                } label: {
+                    Text("Delete set")
+                        .platonFont(PlatonType.body, weight: .semibold)
+                        .foregroundStyle(PlatonColor.danger)
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                }
+                .buttonStyle(PlatonPressOpacityStyle())
+            }
+            // Patch 275: per-set note, editable here.
+            PlatonTextInput(
+                placeholder: "Set note (optional)",
+                text: Binding(
+                    get: { exercises[exerciseIndex].sets[setIndex].note ?? "" },
+                    set: { exercises[exerciseIndex].sets[setIndex].note = $0.isEmpty ? nil : $0 }))
+                .padding(.top, PlatonLayout.space10)
         }
     }
 
@@ -11142,85 +11072,73 @@ struct LiveWorkoutView: View {
         .frame(width: PlatonLayout.tileLarge, height: PlatonLayout.tileLarge)
     }
 
-    /// `.pop` effort sheet (W-36): the shared centred
-    /// `PlatonPopDialog` fits (title "Rate effort level", sub
-    /// "Required to complete the set"). Options carry the
-    /// quoted names/descriptions; the `.pop-clear` button
-    /// ("Mark set not done") shows only when the set is done
-    /// and clears the rating AND the completion (see
-    /// `applyEffort`).
-    @ViewBuilder
+    /// Effort picker (W-36; Patch 568: a detent sheet —
+    /// a true picker, modal; the rest bar no longer paints
+    /// above it). Options, "Mark set not done", and the
+    /// footnote are unchanged.
     private var effortPopOverlay: some View {
-        if let exerciseIndex = effortExerciseIndex, let setIndex = effortSetIndex,
-           exerciseIndex < exercises.count, setIndex < exercises[exerciseIndex].sets.count {
-            effortPopContent(exerciseIndex: exerciseIndex, setIndex: setIndex)
-        }
-    }
-
-    private func effortPopContent(exerciseIndex: Int, setIndex: Int) -> some View {
-        let set = exercises[exerciseIndex].sets[setIndex]
-        // Patch 203: whole-dialog compaction (user-directed
-        // Dec 13, 2026): the effort dialog keeps the wider 358pt
-        // card, with a 22pt title and 15pt subtitle. Both
-        // parameters are defaulted in `PlatonPopDialog`, so the
-        // other 20+ dialogs are unchanged.
-        return PlatonPopDialog(title: "Rate effort level", subtitle: "Required to complete the set", onClose: { closeLiveOverlays() }, titleSize: 22, plainCloseButton: true, cardMaxWidth: 358, subtitleSize: 15) {
-                VStack(spacing: 0) {
-                    // Patch 203.1: row gaps 10 → 8pt and
-                    // top padding 16 → 12pt (rows/circles
-                    // halved from Patch 203, user-directed
-                    // Dec 13, 2026; title/subtitle/footnote
-                    // unchanged).
-                    VStack(spacing: PlatonLayout.space8) {
-                        ForEach([Effort.easy, Effort.ideal, Effort.max], id: \.self) { effort in
-                            EffOptRow(effort: effort, isSelected: set.isComplete && set.effort == effort) {
-                                withAnimation(PlatonMotion.spring) {
-                                    applyEffort(effort, exerciseIndex: exerciseIndex, setIndex: setIndex)
-                                    closeLiveOverlays()
-                                }
-                            }
-                        }
-                    }
-                    .padding(.top, PlatonLayout.space12)
-                    if set.isComplete {
-                        Button("Mark set not done") {
-                            withAnimation(PlatonMotion.spring) {
-                                applyEffort(nil, exerciseIndex: exerciseIndex, setIndex: setIndex)
-                                closeLiveOverlays()
-                            }
-                        }
-                        .platonDanger()
-                        .padding(.top, PlatonLayout.space11)
-                    }
-                    VStack(spacing: 0) {
-                        Rectangle().fill(PlatonColor.line).frame(height: 1)
-                        HStack(alignment: .top, spacing: PlatonLayout.space9) {
-                            Image(systemName: "sparkles")
-                                // Patch 203: sparkle 24 → 18pt
-                                // (whole-dialog compaction,
-                                // user-directed Dec 13, 2026).
-                                .platonFont(PlatonType.title3)
-                                .foregroundStyle(PlatonColor.accent)
-                            // Patch 203: footnote 17 → 15pt
-                            // regular muted, lineSpacing 8 → 4
-                            // (whole-dialog compaction,
-                            // user-directed Dec 13, 2026).
-                            Text("Your effort score is a key factor in determining progressive overload recommendations.")
-                                .platonFont(PlatonType.body)
-                                .foregroundStyle(PlatonColor.muted)
-                                .lineSpacing(4)
-                        }
-                        // Patch 203: divider-to-footnote gap
-                        // 24 → 14pt (whole-dialog compaction,
-                        // user-directed Dec 13, 2026).
-                        .padding(.top, PlatonLayout.space11)
-                    }
-                    // Patch 203: gap above the divider 24 → 14pt
-                    // (whole-dialog compaction, user-directed
-                    // Dec 13, 2026).
-                    .padding(.top, PlatonLayout.space11)
+        Color.clear.platonDialogHost()
+            .platonPickerSheet(
+                item: Binding<LiveSetTarget?>(
+                    get: {
+                        guard let exerciseIndex = effortExerciseIndex,
+                              let setIndex = effortSetIndex,
+                              exerciseIndex < exercises.count,
+                              setIndex < exercises[exerciseIndex].sets.count
+                        else { return nil }
+                        return LiveSetTarget(exerciseIndex: exerciseIndex, setIndex: setIndex)
+                    },
+                    set: { if $0 == nil { closeLiveOverlays() } }),
+                title: "Rate effort level",
+                subtitle: "Required to complete the set",
+                onClose: { closeLiveOverlays() }) { target in
+                if target.exerciseIndex < exercises.count,
+                   target.setIndex < exercises[target.exerciseIndex].sets.count {
+                    effortSheetContent(
+                        exerciseIndex: target.exerciseIndex,
+                        setIndex: target.setIndex)
                 }
             }
+    }
+
+    private func effortSheetContent(exerciseIndex: Int, setIndex: Int) -> some View {
+        let set = exercises[exerciseIndex].sets[setIndex]
+        return VStack(spacing: 0) {
+            VStack(spacing: PlatonLayout.space8) {
+                ForEach([Effort.easy, Effort.ideal, Effort.max], id: \.self) { effort in
+                    EffOptRow(effort: effort, isSelected: set.isComplete && set.effort == effort) {
+                        withAnimation(PlatonMotion.spring) {
+                            applyEffort(effort, exerciseIndex: exerciseIndex, setIndex: setIndex)
+                            closeLiveOverlays()
+                        }
+                    }
+                }
+            }
+            if set.isComplete {
+                Button("Mark set not done") {
+                    withAnimation(PlatonMotion.spring) {
+                        applyEffort(nil, exerciseIndex: exerciseIndex, setIndex: setIndex)
+                        closeLiveOverlays()
+                    }
+                }
+                .platonDanger()
+                .padding(.top, PlatonLayout.space11)
+            }
+            VStack(spacing: 0) {
+                Rectangle().fill(PlatonColor.line).frame(height: 1)
+                HStack(alignment: .top, spacing: PlatonLayout.space9) {
+                    Image(systemName: "sparkles")
+                        .platonFont(PlatonType.title3)
+                        .foregroundStyle(PlatonColor.accent)
+                    Text("Your effort score is a key factor in determining progressive overload recommendations.")
+                        .platonFont(PlatonType.body)
+                        .foregroundStyle(PlatonColor.muted)
+                        .lineSpacing(4)
+                }
+                .padding(.top, PlatonLayout.space11)
+            }
+            .padding(.top, PlatonLayout.space11)
+        }
     }
 
     /// Display text for a set field: the raw typed text while it
@@ -12003,6 +11921,15 @@ private struct ExercisePickerRowView: View {
 /// presentation (ghost-transition fix). Patch 248.1:
 /// Hashable (synthesized from `index`) — required by
 /// `navigationDestination(item:)`.
+/// Patch 568: identifiable set target for the set-type /
+/// effort picker sheets (item presentation keeps the target
+/// through dismissal).
+private struct LiveSetTarget: Identifiable {
+    let exerciseIndex: Int
+    let setIndex: Int
+    var id: String { "\(exerciseIndex)-\(setIndex)" }
+}
+
 private struct SupersetSourceSelection: Identifiable, Hashable {
     let index: Int
     var id: Int { index }
@@ -12581,29 +12508,22 @@ private struct AddExerciseSheet: View {
         .padding([.top, .leading, .trailing], PlatonLayout.margin)
         .platonSheetTopChrome(title: "Add exercise")
         .overlay {
-            if let entry = pendingRemoval {
-                PlatonPopDialog(title: "Remove this exercise?", onClose: { pendingRemoval = nil }) {
-                    VStack(alignment: .leading, spacing: 0) {
-                        Text("\(entry.name) and its sets will be removed from this workout. Re-adding it during this workout restores them.")
-                            .platonFont(PlatonType.body)
-                            .lineSpacing(16 * 0.55)
-                            .padding(.top, PlatonLayout.space8)
-                        Button("Remove") {
-                            pendingRemoval = nil
+            // Patch 568: native destructive confirm.
+            Color.clear.platonDialogHost()
+                .platonNativeConfirm(
+                    isPresented: platonAlertBinding($pendingRemoval),
+                    title: "Remove this exercise?",
+                    message: pendingRemoval.map {
+                        "\($0.name) and its sets will be removed from this workout. Re-adding it during this workout restores them."
+                    } ?? "",
+                    confirmLabel: "Remove",
+                    destructive: true,
+                    onConfirm: {
+                        if let entry = pendingRemoval {
                             performToggleOff(entry)
                         }
-                        .platonDanger()
-                        .padding(.top, PlatonLayout.space11)
-                        Button("Cancel") { pendingRemoval = nil }
-                            .platonFont(PlatonType.sub, weight: .semibold)
-                            .foregroundStyle(PlatonColor.text)
-                            .padding(PlatonLayout.dialogButtonPad)
-                            .frame(maxWidth: .infinity, minHeight: 44)
-                            .overlay(RoundedRectangle(cornerRadius: PlatonLayout.radiusM, style: .continuous).stroke(PlatonColor.line, lineWidth: 1))
-                            .padding(.top, PlatonLayout.space11)
-                    }
-                }
-            }
+                    },
+                    clear: { pendingRemoval = nil })
         }
         .navigationDestination(item: $detailEntry) { entry in
             // Patch 402: back to the exercise list, one level.
@@ -12817,36 +12737,21 @@ private struct NotesHistoryView: View {
         }
         .platonSheetTopChrome(title: "Notes history", onBack: onBack) { EmptyView() } // Patch 402
         .overlay {
-            if showDeleteAlert {
-                PlatonPopDialog(title: "Delete this note?", onClose: {
-                    pendingDeleteIndex = nil
-                    showDeleteAlert = false
-                }) {
-                    VStack(alignment: .leading, spacing: 0) {
-                        Text("The note will be removed. The recorded session and its sets are kept.")
-                            .platonFont(PlatonType.body)
-                            .lineSpacing(16 * 0.55)
-                            .padding(.top, PlatonLayout.space8)
-                        Button("Delete") {
-                            showDeleteAlert = false
-                            if let index = pendingDeleteIndex { deleteNote(at: index) }
-                            pendingDeleteIndex = nil
-                        }
-                        .platonDanger()
-                        .padding(.top, PlatonLayout.space11)
-                        Button("Cancel") {
-                            pendingDeleteIndex = nil
-                            showDeleteAlert = false
-                        }
-                            .platonFont(PlatonType.sub, weight: .semibold)
-                            .foregroundStyle(PlatonColor.text)
-                            .padding(PlatonLayout.dialogButtonPad)
-                            .frame(maxWidth: .infinity, minHeight: 44)
-                            .overlay(RoundedRectangle(cornerRadius: PlatonLayout.radiusM, style: .continuous).stroke(PlatonColor.line, lineWidth: 1))
-                            .padding(.top, PlatonLayout.space11)
-                    }
-                }
-            }
+            // Patch 568: native destructive confirm.
+            Color.clear.platonDialogHost()
+                .platonNativeConfirm(
+                    isPresented: $showDeleteAlert,
+                    title: "Delete this note?",
+                    message: "The note will be removed. The recorded session and its sets are kept.",
+                    confirmLabel: "Delete",
+                    destructive: true,
+                    onConfirm: {
+                        if let index = pendingDeleteIndex { deleteNote(at: index) }
+                    },
+                    clear: {
+                        pendingDeleteIndex = nil
+                        showDeleteAlert = false
+                    })
         }
     }
 
@@ -16357,33 +16262,22 @@ struct ExerciseDetailView: View {
         }
         .platonInstantTransition(value: showEditCustom) // Patch 324
         .overlay {
-            if showDeleteCustomConfirm {
-                PlatonPopDialog(title: "Delete this custom exercise?", onClose: { showDeleteCustomConfirm = false }) {
-                    VStack(alignment: .leading, spacing: 0) {
-                        Text("\(displayEntry.name) will be removed from your library. Workouts you already recorded keep it by name; programs or days still listing it will show it as unavailable until you remove or swap it there. This cannot be undone.")
-                            .platonFont(PlatonType.body)
-                            .lineSpacing(16 * 0.55)
-                            .padding(.top, PlatonLayout.space8)
-                        Button("Delete exercise") {
-                            showDeleteCustomConfirm = false
-                            if ExerciseLibrary.deleteCustomExercise(id: displayEntry.id) {
-                                // Patch 402: one level back, like
-                                // the back circle (see `onBack`).
-                                if let onBack { onBack() } else { dismiss() }
-                            }
+            // Patch 568: native destructive confirm.
+            Color.clear.platonDialogHost()
+                .platonNativeConfirm(
+                    isPresented: $showDeleteCustomConfirm,
+                    title: "Delete this custom exercise?",
+                    message: "\(displayEntry.name) will be removed from your library. Workouts you already recorded keep it by name; programs or days still listing it will show it as unavailable until you remove or swap it there. This cannot be undone.",
+                    confirmLabel: "Delete exercise",
+                    destructive: true,
+                    onConfirm: {
+                        if ExerciseLibrary.deleteCustomExercise(id: displayEntry.id) {
+                            // Patch 402: one level back, like
+                            // the back circle (see `onBack`).
+                            if let onBack { onBack() } else { dismiss() }
                         }
-                        .platonDanger()
-                        .padding(.top, PlatonLayout.space11)
-                        Button("Cancel") { showDeleteCustomConfirm = false }
-                            .platonFont(PlatonType.sub, weight: .semibold)
-                            .foregroundStyle(PlatonColor.text)
-                            .padding(PlatonLayout.dialogButtonPad)
-                            .frame(maxWidth: .infinity, minHeight: 44)
-                            .overlay(RoundedRectangle(cornerRadius: PlatonLayout.radiusM, style: .continuous).stroke(PlatonColor.line, lineWidth: 1))
-                            .padding(.top, PlatonLayout.space11)
-                    }
-                }
-            }
+                    },
+                    clear: { showDeleteCustomConfirm = false })
         }
     }
 

@@ -407,33 +407,22 @@ struct ProfileSetupView: View {
     /// Patch 524 (mockup 3A): backing out dirty asks first,
     /// the shared discard dialog Nutrition targets / DEXA
     /// already use. Discard changes leaves; Keep editing
-    /// (and the X / backdrop) stays with drafts intact.
-    @ViewBuilder
+    /// stays with drafts intact. Patch 568: native
+    /// destructive confirm — no backdrop tap can answer it.
     private var profileDiscardDialog: some View {
-        if showDiscardAlert {
-            PlatonPopDialog(title: "Discard unsaved changes?", onClose: { showDiscardAlert = false }) {
-                VStack(alignment: .leading, spacing: 0) {
-                    Text("Your profile edits have not been saved.")
-                        .platonFont(PlatonType.body)
-                        .lineSpacing(PlatonType.body * 0.55)
-                        .padding(.top, PlatonLayout.space8)
-                    Button("Discard changes") {
-                        showDiscardAlert = false
-                        discardProfileChanges()
-                        dismiss()
-                    }
-                    .platonDanger()
-                    .padding(.top, PlatonLayout.space11)
-                    Button("Keep editing") { showDiscardAlert = false }
-                        .platonFont(PlatonType.sub, weight: .semibold)
-                        .foregroundStyle(PlatonColor.text)
-                        .padding(PlatonLayout.dialogButtonPad)
-                        .frame(maxWidth: .infinity, minHeight: 44)
-                        .overlay(RoundedRectangle(cornerRadius: PlatonLayout.radiusM, style: .continuous).stroke(PlatonColor.line, lineWidth: 1))
-                        .padding(.top, PlatonLayout.space11)
-                }
-            }
-        }
+        Color.clear.platonDialogHost()
+            .platonNativeConfirm(
+                isPresented: $showDiscardAlert,
+                title: "Discard unsaved changes?",
+                message: "Your profile edits have not been saved.",
+                confirmLabel: "Discard changes",
+                destructive: true,
+                cancelLabel: "Keep editing",
+                onConfirm: {
+                    discardProfileChanges()
+                    dismiss()
+                },
+                clear: { showDiscardAlert = false })
     }
 
     /// Patch 524: the Saved pill floats above the bottom

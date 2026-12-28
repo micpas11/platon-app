@@ -1560,50 +1560,39 @@ struct ProgressView: View {
         .buttonStyle(FlatTilePressedButtonStyle())
     }
 
-    /// Tile info dialogs (D16): the shared centered `.pop`
-    /// dialog (`.pop-card` geometry, 330 max width, 22pt radius,
-    /// 22pt padding, surface-solid) instead of the system
-    /// `.popover` sheets. Body text is the `#info-pop .pop-sub`
-    /// form: 16pt, line-height 1.55, 8pt top margin. The Done
-    /// action uses the shared `.pop-start` button style.
+    /// Tile info dialogs (D16). Patch 568: Streak and
+    /// Average calories are native info alerts (Done);
+    /// Estimated TDEE carries a rich breakdown of rows, so
+    /// it is a detent sheet with the same content and Done.
     private var tileInfoDialogs: some View {
         Group {
-            if showStreakPopover {
-                PlatonPopDialog(title: "Streak", onClose: closeTileDialogs) {
-                    VStack(alignment: .leading, spacing: 0) {
-                        // Patch 100: wording follows the Dec 6, 2026 rule change — any Workout-tab activity counts.
-                        Text("Your streak is how many days in a row you've done at least one daily task: log your weight, finish a workout, log food, or log any activity in the Workout tab. If you haven't done one yet today, your streak through yesterday is still going.")
-                            .platonFont(PlatonType.body)
-                            .lineSpacing(16 * 0.55)
-                            .padding(.top, PlatonLayout.space8)
-                        Button("Done", action: closeTileDialogs)
-                            .platonPopStart()
-                            .padding(.top, PlatonLayout.space11)
-                    }
-                }
-            } else if showAvgCalPopover {
-                PlatonPopDialog(title: "Average calories", onClose: closeTileDialogs) {
-                    VStack(alignment: .leading, spacing: 0) {
-                        Text("Average calories per day across days with logged foods only. Days with no logged foods are not counted.")
-                            .platonFont(PlatonType.body)
-                            .lineSpacing(16 * 0.55)
-                            .padding(.top, PlatonLayout.space8)
-                        Button("Done", action: closeTileDialogs)
-                            .platonPopStart()
-                            .padding(.top, PlatonLayout.space11)
-                    }
-                }
-            } else if showTDEEPopover {
-                PlatonPopDialog(title: "Estimated TDEE", onClose: closeTileDialogs) {
+            Color.clear.platonDialogHost()
+                .platonNativeInfo(
+                    isPresented: $showStreakPopover,
+                    title: "Streak",
+                    // Patch 100: wording follows the Dec 6, 2026 rule change — any Workout-tab activity counts.
+                    message: "Your streak is how many days in a row you've done at least one daily task: log your weight, finish a workout, log food, or log any activity in the Workout tab. If you haven't done one yet today, your streak through yesterday is still going.",
+                    buttonLabel: "Done",
+                    clear: closeTileDialogs)
+            Color.clear.platonDialogHost()
+                .platonNativeInfo(
+                    isPresented: $showAvgCalPopover,
+                    title: "Average calories",
+                    message: "Average calories per day across days with logged foods only. Days with no logged foods are not counted.",
+                    buttonLabel: "Done",
+                    clear: closeTileDialogs)
+            Color.clear.platonDialogHost()
+                .platonPickerSheet(
+                    isPresented: $showTDEEPopover,
+                    title: "Estimated TDEE",
+                    onClose: closeTileDialogs) {
                     VStack(alignment: .leading, spacing: 0) {
                         tdeeDialogContent
-                            .padding(.top, PlatonLayout.space8)
                         Button("Done", action: closeTileDialogs)
                             .platonPopStart()
                             .padding(.top, PlatonLayout.space11)
                     }
                 }
-            }
         }
     }
 
@@ -4603,29 +4592,17 @@ private struct ProgressEntryFormView: View {
                 PlatonFeedbackBanner(message: saveError) { self.saveError = nil }
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
                     .padding(.top, PlatonLayout.gap)
-            } else if showDeleteConfirm {
-                PlatonPopDialog(title: "Delete this entry?", onClose: { showDeleteConfirm = false }) {
-                    VStack(alignment: .leading, spacing: 0) {
-                        Text("The saved photos and measurements will be removed.")
-                            .platonFont(PlatonType.body)
-                            .lineSpacing(16 * 0.55)
-                            .padding(.top, PlatonLayout.space8)
-                        Button("Delete") {
-                            showDeleteConfirm = false
-                            deleteEntry()
-                        }
-                        .platonDanger()
-                        .padding(.top, PlatonLayout.space11)
-                        Button("Cancel") { showDeleteConfirm = false }
-                            .platonFont(PlatonType.sub, weight: .semibold)
-                            .foregroundStyle(PlatonColor.text)
-                            .padding(PlatonLayout.dialogButtonPad)
-                            .frame(maxWidth: .infinity, minHeight: 44)
-                            .overlay(RoundedRectangle(cornerRadius: PlatonLayout.radiusM, style: .continuous).stroke(PlatonColor.line, lineWidth: 1))
-                            .padding(.top, PlatonLayout.space11)
-                    }
-                }
             }
+            // Patch 568: native destructive confirm.
+            Color.clear.platonDialogHost()
+                .platonNativeConfirm(
+                    isPresented: $showDeleteConfirm,
+                    title: "Delete this entry?",
+                    message: "The saved photos and measurements will be removed.",
+                    confirmLabel: "Delete",
+                    destructive: true,
+                    onConfirm: { deleteEntry() },
+                    clear: { showDeleteConfirm = false })
         }
     }
 

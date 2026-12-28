@@ -1811,18 +1811,13 @@ struct FoodSearchView: View {
             // stack itself so it shows over the pushed queue
             // summary too, not only the root tabs.
             .overlay {
-                if showEmptyMealAlert {
-                    PlatonPopDialog(title: "Nothing to log", onClose: { showEmptyMealAlert = false }) {
-                        VStack(alignment: .leading, spacing: 0) {
-                            Text("This saved meal has no foods in it, so nothing was logged.")
-                                .platonFont(PlatonType.body)
-                                .padding(.top, PlatonLayout.space8)
-                            Button("OK") { showEmptyMealAlert = false }
-                                .platonPopStart()
-                                .padding(.top, PlatonLayout.space11)
-                        }
-                    }
-                }
+                // Patch 568: native info alert.
+                Color.clear.platonDialogHost()
+                    .platonNativeInfo(
+                        isPresented: $showEmptyMealAlert,
+                        title: "Nothing to log",
+                        message: "This saved meal has no foods in it, so nothing was logged.",
+                        clear: { showEmptyMealAlert = false })
                 if showSaveFailedAlert {
                     // Patch 565: non-modal banner, items stay live.
                     PlatonFeedbackBanner(

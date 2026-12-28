@@ -293,9 +293,6 @@ enum PlatonLayout {
     /// below it, so the title groups with its section:
     /// glyph-to-card ≈22.5 → ≈16.5pt, space above unchanged.
     static let sectionHeaderBottomTuck: CGFloat = -6
-    /// Patch 206 (W7-40): dialog-card padding (`PlatonPopCard`),
-    /// deliberately roomier than card padding.
-    static let dialogPad: CGFloat = 17
     /// Patch 206 (F221): glyph sizes per role — disclosure /
     /// pager chevrons, the glyph inside a 36pt icon-button
     /// circle, and the search magnifier (kept at its measured
@@ -6378,225 +6375,174 @@ private struct PlatonSegmentFrameKey<Value: Hashable>: PreferenceKey {
     }
 }
 
-/// `.pop-card` chrome only (reference §3.5, D-45): surface-solid
-/// fill, 1px glass-line border, `radiusRow`, `dialogPad`
-/// padding, stretches to the available width capped at 330,
-/// `.pop` shadow, `max-height: 84vh` with
-/// vertical scroll for tall content (L1739–1743, Patch 67,
-/// N-03). Use when a dialog needs a custom header; otherwise
-/// use `PlatonPopDialog`, which adds the scrim, centering, and
-/// standard header.
-struct PlatonPopCard<Content: View>: View {
-    let content: Content
-    /// Patch 178.2 (E1): defaulted card width (330, the
-    /// long-standing cap). `PlatonPopDialog` threads its own
-    /// `cardMaxWidth` through; direct `PlatonPopCard` callers
-    /// (none today) keep the default.
-    var maxWidth: CGFloat = 330
-
-    init(maxWidth: CGFloat = 330, @ViewBuilder content: () -> Content) {
-        self.maxWidth = maxWidth
-        self.content = content()
-    }
-
-    var body: some View {
-        // Patch 67 (N-03): `.pop-card` (L1739–1743) —
-        // `max-height: 84vh; overflow-y: auto`. The GeometryReader
-        // measures the dialog container (84% of its height caps
-        // the card); the ScrollView scrolls tall content; the
-        // fixedSize keeps short content shrink-wrapped instead
-        // of stretching the card to the cap. The outer frame
-        // centers the card in the container. DEVICE CHECK: the
-        // rest-timer dialog's wheel Picker now sits inside a
-        // ScrollView — wheel drag feel vs the scroll view, and
-        // short-dialog card heights, are device-only.
-        GeometryReader { proxy in
-            ScrollView {
-                content
-                    .padding(PlatonLayout.dialogPad)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+/// Patch 568 (Apple handling #5): native dialogs. Every
+/// confirm/info that used to be a custom centered pop is now
+/// Apple's own alert: truly modal (the tab bar is neither
+/// painted above it nor tappable), no scrim tap can silently
+/// cancel a destructive confirm, VoiceOver focus moves into
+/// it, and the buttons animate with the dialog. Destructive
+/// confirms are red (`role: .destructive`, the Patch 558
+/// red-or-Undo rule); the cancel side keeps its exact label
+/// ("Cancel" / "Keep editing") with `role: .cancel`.
+/// `clear` runs AFTER the chosen action, so an action that
+/// reads the staged value (a pending index/plan) still sees
+/// it, and the presentation state always ends cleared — a
+/// native alert dismisses on tap even when the action's save
+/// fails, so no site can be left staged-but-invisible.
+/// Attach to an always-present host (a clear 0pt view in the
+/// old overlay slot); one alert per host.
+extension View {
+    func platonNativeConfirm(
+        isPresented: Binding<Bool>,
+        title: String,
+        message: String,
+        confirmLabel: String,
+        destructive: Bool,
+        cancelLabel: String = "Cancel",
+        onConfirm: @escaping () -> Void,
+        onCancel: @escaping () -> Void = {},
+        clear: @escaping () -> Void
+    ) -> some View {
+        alert(title, isPresented: isPresented) {
+            Button(confirmLabel, role: destructive ? .destructive : nil) {
+                onConfirm()
+                clear()
             }
-            .frame(maxWidth: maxWidth)
-            .frame(maxHeight: proxy.size.height * 0.84)
-            .fixedSize(horizontal: false, vertical: true)
-            .background(PlatonColor.surfaceSolid)
-            .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusRow, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: PlatonLayout.radiusRow, style: .continuous)
-                    .stroke(PlatonColor.glassLine, lineWidth: 1)
-            )
-            .platonShadow(.pop)
-            .frame(width: proxy.size.width, height: proxy.size.height)
+            Button(cancelLabel, role: .cancel) {
+                onCancel()
+                clear()
+            }
+        } message: {
+            Text(message)
         }
     }
-}
 
-/// Dialog type scale (Patch 206, W7-34 — the one rule):
-/// dialog title `title3` bold / `trackingCardTitle`, subtitle
-/// `sub` regular muted, card padding `dialogPad`, card
-/// `radiusRow`, max width 330, primary action
-/// `PlatonPopStartButtonStyle` (44pt, matching page
-/// primaries), danger action `PlatonDangerButtonStyle`.
-/// Sheet-top titles stay body bold / `trackingRow` and tab
-/// titles `title` bold / `trackingPageTitle` — the dialog
-/// scale sits between them by design. The effort dialog's
-/// user-directed 358/22/15 sizes are the single documented
-/// exception, passed through the defaulted parameters below.
-///
-/// Centered `.pop` dialog (reference §3.5, D-45): theme-specific
-/// scrim background, 24pt outer padding, centered card
-/// (`PlatonPopCard`), header row with `.pop-title` (18pt/700,
-/// −0.02em tracking, line-height 1.2), `.pop-sub` (muted 14pt,
-/// 2pt top margin), and `.pop-x` (32×32 surface-2 circle, muted
-/// X). Present as a full-screen overlay (e.g. `.overlay { ... }`
-/// at a tab root); the component fills its container.
-/// The X glyph is the reference inline SVG: 16×16, stroke 2.4
-/// (e.g. L5203/5301/5326/5876; the info pop at L5921 uses a
-/// 15×15 SVG — the 16px majority governs). Tapping the scrim
-/// dismisses, per the JS backdrop-tap handlers (stype pop
-/// L37576, effort pop L37602, rest pop L37653, info pop L42368,
-/// weight pop L37489, goal pop L41757): the scrim tap runs the
-/// same `onClose` as the X. Pass `dismissOnScrimTap: false` to
-/// opt a call site out; no current call site does. The
-struct PlatonPopDialog<Content: View>: View {
-    var title: String
-    var subtitle: String? = nil
-    var onClose: () -> Void
-    /// Patch 67 (N-02): scrim-tap dismissal opt-out. Defaults to
-    /// `true` (dismissible); pass `false` only for a call site
-    /// that must not dismiss on scrim tap.
-    var dismissOnScrimTap: Bool = true
-    /// Patch 177: large-title variant (effort dialog only).
-    /// Defaults keep every other dialog at title3 with the
-    /// circled muted X.
-    var titleSize: CGFloat = PlatonType.title3
-    var plainCloseButton: Bool = false
-    /// Patch 178.2 (E1): defaulted card width (330). The
-    /// effort dialog alone passes a wider value; every other
-    /// dialog keeps the 330 cap.
-    var cardMaxWidth: CGFloat = 330
-    /// Patch 178.2 (E2): defaulted subtitle size (14, the
-    /// `.pop-sub` size). The effort dialog alone passes a
-    /// larger value so its subtitle matches its enlarged
-    /// rows/footnote; every other dialog is unchanged.
-    var subtitleSize: CGFloat = PlatonType.sub
-    let content: Content
-    @State private var appeared = false
-    /// Patch 520: exit in flight — scrim/X fade and settle
-    /// out on the shared spring before `onClose` removes the
-    /// dialog, mirroring the Patch 519 entrance. Content
-    /// buttons still close through their own setters (a cut),
-    /// exactly as before.
-    @State private var dismissing = false
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// Patch 568: one-button native info alert (the old
+    /// OK/Done pops). Same modal rules as
+    /// `platonNativeConfirm`; `onDismiss` runs before
+    /// `clear` for sites whose OK also closes a host.
+    func platonNativeInfo(
+        isPresented: Binding<Bool>,
+        title: String,
+        message: String,
+        buttonLabel: String = "OK",
+        onDismiss: @escaping () -> Void = {},
+        clear: @escaping () -> Void
+    ) -> some View {
+        alert(title, isPresented: isPresented) {
+            Button(buttonLabel) {
+                onDismiss()
+                clear()
+            }
+        } message: {
+            Text(message)
+        }
+    }
 
-    init(
+    /// Patch 568: a true picker/editor/rich-content dialog
+    /// becomes a detent sheet — Apple's container for
+    /// choosing or editing, modal over the tab bar, swipe or
+    /// the scaffold back circle to close (the old X/scrim
+    /// `onClose`). Opens at medium, pulls to large (the
+    /// Patch 567 detent rule). Content keeps its exact rows,
+    /// copy, and actions; side margin stays 12.
+    func platonPickerSheet<Content: View>(
+        isPresented: Binding<Bool>,
         title: String,
         subtitle: String? = nil,
         onClose: @escaping () -> Void,
-        dismissOnScrimTap: Bool = true,
-        titleSize: CGFloat = PlatonType.title3,
-        plainCloseButton: Bool = false,
-        cardMaxWidth: CGFloat = 330,
-        subtitleSize: CGFloat = PlatonType.sub,
-        @ViewBuilder content: () -> Content
-    ) {
-        self.title = title
-        self.subtitle = subtitle
-        self.onClose = onClose
-        self.dismissOnScrimTap = dismissOnScrimTap
-        self.titleSize = titleSize
-        self.plainCloseButton = plainCloseButton
-        self.cardMaxWidth = cardMaxWidth
-        self.subtitleSize = subtitleSize
-        self.content = content()
-    }
-
-    var body: some View {
-        ZStack {
-            PlatonColor.scrim.opacity(appeared ? 1 : 0).ignoresSafeArea()
-                .contentShape(Rectangle())
-                .onTapGesture {
-                    if dismissOnScrimTap {
-                        dismissWithExit()
-                    }
-                }
-            PlatonPopCard(maxWidth: cardMaxWidth) {
-                VStack(alignment: .leading, spacing: 0) {
-                    HStack(alignment: .top, spacing: PlatonLayout.gap) {
-                        VStack(alignment: .leading, spacing: PlatonLayout.space2) {
-                            Text(title)
-                                .platonFont(titleSize, weight: .bold)
-                                .tracking(PlatonType.trackingCardTitle)
-                                .foregroundStyle(PlatonColor.text)
-                            if let subtitle {
-                                Text(subtitle)
-                                    .platonFont(subtitleSize)
-                                    .foregroundStyle(PlatonColor.muted)
-                            }
+        @ViewBuilder content: @escaping () -> Content
+    ) -> some View {
+        sheet(isPresented: isPresented) {
+            PlatonSheetScaffold(title: title, onDismiss: onClose) {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 0) {
+                        if let subtitle {
+                            Text(subtitle)
+                                .platonFont(PlatonType.sub, weight: .medium)
+                                .foregroundStyle(PlatonColor.muted)
+                                .padding(.bottom, PlatonLayout.gap)
                         }
-                        Spacer()
-                        Button(action: dismissWithExit) {
-                            if plainCloseButton {
-                                // Patch 177: plain X (effort dialog
-                                // only) — no circled background.
-                                Image(systemName: "xmark")
-                                    .platonFont(PlatonType.title2, weight: .semibold)
-                                    .foregroundStyle(PlatonColor.text)
-                                    .frame(width: 44, height: 44)
-                            } else {
-                                Image(systemName: "xmark")
-                                    // Patch 67 (V-03): 16×16 SVG,
-                                    // stroke 2.4 (was 14pt semibold).
-                                    .platonFont(PlatonType.body, weight: .semibold)
-                                    .foregroundStyle(PlatonColor.muted)
-                                    .frame(width: 32, height: 32)
-                                    .background(PlatonColor.surfaceSecondary)
-                                    .clipShape(Circle())
-                                    // Patch 206 (W3-11): 44pt hit
-                                    // target, visual circle stays 32.
-                                    .frame(width: 44, height: 44)
-                                    .contentShape(Rectangle())
-                            }
-                        }
-                        .buttonStyle(PlatonPressOpacityStyle())
-                        .accessibilityLabel("Close")
+                        content()
                     }
-                    content
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, PlatonLayout.margin)
+                    .padding(.top, PlatonLayout.space8)
+                    .padding(.bottom, PlatonLayout.space15)
                 }
             }
-            .padding(20)
-            .opacity(appeared ? 1 : 0)
-            .scaleEffect(appeared || reduceMotion ? 1 : 0.97)
-            // Patch 520: card stops taking taps while it
-            // leaves; the scrim still catches (and ignores)
-            // taps, so nothing beneath is reachable mid-exit.
-            .allowsHitTesting(!dismissing)
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .onAppear {
-            withAnimation(PlatonMotion.spring(reduceMotion: reduceMotion)) { appeared = true }
+            .presentationDetents([.medium, .large])
+            .presentationDragIndicator(.visible)
         }
     }
 
-    /// Patch 520: fade/settle out, then hand back to the
-    /// caller's `onClose` (every call site's setter is a
-    /// nil/false assignment, so the short delay changes no
-    /// outcome). Reduce Motion keeps the old instant cut.
-    /// The guard makes a double tap on X/scrim one dismissal.
-    private func dismissWithExit() {
-        guard !dismissing else { return }
-        if reduceMotion {
-            onClose()
-            return
-        }
-        dismissing = true
-        withAnimation(PlatonMotion.spring) { appeared = false }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.22) {
-            onClose()
+    /// Patch 568: item-based twin of `platonPickerSheet` —
+    /// the sheet keeps its target through the dismissal
+    /// animation instead of flashing empty when the staged
+    /// indices clear.
+    func platonPickerSheet<Item: Identifiable, Content: View>(
+        item: Binding<Item?>,
+        title: String,
+        subtitle: String? = nil,
+        onClose: @escaping () -> Void,
+        @ViewBuilder content: @escaping (Item) -> Content
+    ) -> some View {
+        sheet(item: item) { presented in
+            PlatonSheetScaffold(title: title, onDismiss: onClose) {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 0) {
+                        if let subtitle {
+                            Text(subtitle)
+                                .platonFont(PlatonType.sub, weight: .medium)
+                                .foregroundStyle(PlatonColor.muted)
+                                .padding(.bottom, PlatonLayout.gap)
+                        }
+                        content(presented)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, PlatonLayout.margin)
+                    .padding(.top, PlatonLayout.space8)
+                    .padding(.bottom, PlatonLayout.space15)
+                }
+            }
+            .presentationDetents([.medium, .large])
+            .presentationDragIndicator(.visible)
         }
     }
+
+    /// Patch 568: alert presentation from a staged optional.
+    /// The setter deliberately does nothing: the alert's own
+    /// buttons run the action first and then `clear` the
+    /// staged value (see `platonNativeConfirm`), so the
+    /// action can still read it whichever order the system
+    /// dismisses in. There is no scrim tap to cancel by.
+    func platonAlertBinding<T>(_ value: Binding<T?>) -> Binding<Bool> {
+        Binding(
+            get: { value.wrappedValue != nil },
+            set: { _ in })
+    }
+
+    /// Patch 568: sheet presentation from a staged optional.
+    /// Unlike the alert binding, the setter clears: swipe-
+    /// down dismissal has no button, and clearing the staged
+    /// value is exactly the old X/scrim `onClose`.
+    func platonSheetBinding<T>(_ value: Binding<T?>) -> Binding<Bool> {
+        Binding(
+            get: { value.wrappedValue != nil },
+            set: { if !$0 { value.wrappedValue = nil } })
+    }
+
+    /// Patch 568: the always-present, never-tappable host a
+    /// native alert/sheet attaches to in the old overlay
+    /// slot. 0pt and hit-test-free, so it paints nothing
+    /// and blocks nothing; presentation is the system's.
+    func platonDialogHost() -> some View {
+        frame(width: 0, height: 0)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+    }
 }
+
 /// `.pop-start` action button (reference §3.5, D-45): full
 /// width, Capsule, link-bg gradient + link-ink text, body
 /// bold. Apply with `.platonPopStart()`. The 14pt top margin
@@ -6641,11 +6587,11 @@ extension Button {
 /// Patch 558 (Apple-feel #3) — the ONE destructive grammar,
 /// app-wide: a Delete/Discard/Remove/Replace that destroys
 /// data is ALWAYS red, never the blue primary
-/// (`.platonPopStart()` / `.platonPrimary()`). In a dialog
+/// (`.platonPopStart()` / `.platonPrimary()`). In a sheet
 /// it is this style; in a footer pair `.platonDangerPill()`;
 /// in a menu, a native `Menu` item with
-/// `role: .destructive` (Patch 563); native
-/// alerts/confirmation dialogs use `role: .destructive`.
+/// `role: .destructive` (Patch 563); native alerts
+/// (Patch 568, every confirm) use `role: .destructive`.
 /// A reversible single-record delete whose snapshot
 /// restores exactly (food/drink rows, saved meal, activity,
 /// weigh-in, check-in, food-entry editor) does not confirm

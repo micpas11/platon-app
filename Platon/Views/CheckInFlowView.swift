@@ -815,38 +815,28 @@ struct CheckInFlowView: View {
             }
         }
         .platonInstantTransition(value: showManualTargets) // Patch 324
+        // Patch 568: native info alerts (modal, no scrim
+        // cancel); the save-failed banner stays non-modal.
         .overlay {
-            if showMissingTrendWeight {
-                PlatonPopDialog(title: "Not enough weigh-ins yet", onClose: { showMissingTrendWeight = false }) {
-                    VStack(alignment: .leading, spacing: 0) {
-                        Text("Your new target can't be priced without a weight trend — log weigh-ins on at least 3 days in the last week, then check in again. Nothing was changed and this check-in stays due.")
-                            .platonFont(PlatonType.body)
-                            .lineSpacing(PlatonType.body * 0.55)
-                            .padding(.top, PlatonLayout.space8)
-                        Button("OK") { showMissingTrendWeight = false }
-                            .platonPopStart()
-                            .padding(.top, PlatonLayout.space11)
-                    }
-                }
-            } else if showSaveFailed {
+            Color.clear.platonDialogHost()
+                .platonNativeInfo(
+                    isPresented: $showMissingTrendWeight,
+                    title: "Not enough weigh-ins yet",
+                    message: "Your new target can't be priced without a weight trend — log weigh-ins on at least 3 days in the last week, then check in again. Nothing was changed and this check-in stays due.",
+                    clear: { showMissingTrendWeight = false })
+            Color.clear.platonDialogHost()
+                .platonNativeInfo(
+                    isPresented: $showConfidenceInfo,
+                    title: "About this recommendation",
+                    message: confidenceInfoText,
+                    clear: { showConfidenceInfo = false })
+            if showSaveFailed {
                 // Patch 565: non-modal banner, flow stays live.
                 PlatonFeedbackBanner(
                     message: "Couldn't save — your check-in was not recorded. Try again."
                 ) { showSaveFailed = false }
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
                 .padding(.top, PlatonLayout.gap)
-            } else if showConfidenceInfo {
-                PlatonPopDialog(title: "About this recommendation", onClose: { showConfidenceInfo = false }) {
-                    VStack(alignment: .leading, spacing: 0) {
-                        Text(confidenceInfoText)
-                            .platonFont(PlatonType.body)
-                            .lineSpacing(PlatonType.body * 0.55)
-                            .padding(.top, PlatonLayout.space8)
-                        Button("OK") { showConfidenceInfo = false }
-                            .platonPopStart()
-                            .padding(.top, PlatonLayout.space11)
-                    }
-                }
             }
         }
     }
@@ -1636,30 +1626,20 @@ private struct CheckInManualTargetsSheet: View {
                 }
             }, paintsField: false) { EmptyView() }
             .overlay {
-                if showDiscardAlert {
-                    PlatonPopDialog(title: "Discard unsaved changes?", onClose: { showDiscardAlert = false }) {
-                        VStack(alignment: .leading, spacing: 0) {
-                            Text("Your nutrition override edits have not been saved.")
-                                .platonFont(PlatonType.body)
-                                .lineSpacing(PlatonType.body * 0.55)
-                                .padding(.top, PlatonLayout.space8)
-                            Button("Discard changes") {
-                                showDiscardAlert = false
-                                dirty = false
-                                dismiss()
-                            }
-                            .platonDanger()
-                            .padding(.top, PlatonLayout.space11)
-                            Button("Keep editing") { showDiscardAlert = false }
-                                .platonFont(PlatonType.sub, weight: .semibold)
-                                .foregroundStyle(PlatonColor.text)
-                                .padding(PlatonLayout.dialogButtonPad)
-                                .frame(maxWidth: .infinity, minHeight: 44)
-                                .overlay(RoundedRectangle(cornerRadius: PlatonLayout.radiusM, style: .continuous).stroke(PlatonColor.line, lineWidth: 1))
-                                .padding(.top, PlatonLayout.space11)
-                        }
-                    }
-                }
+                // Patch 568: native destructive confirm.
+                Color.clear.platonDialogHost()
+                    .platonNativeConfirm(
+                        isPresented: $showDiscardAlert,
+                        title: "Discard unsaved changes?",
+                        message: "Your nutrition override edits have not been saved.",
+                        confirmLabel: "Discard changes",
+                        destructive: true,
+                        cancelLabel: "Keep editing",
+                        onConfirm: {
+                            dirty = false
+                            dismiss()
+                        },
+                        clear: { showDiscardAlert = false })
             }
             // Patch 206 (F194): swipe-down respects the same
             // discard guard as the back button — unsaved edits

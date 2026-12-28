@@ -411,9 +411,9 @@ struct ExportView: View {
         // is a UIKit document picker presented from the
         // topmost view controller instead — see
         // `presentImportPicker`.
-        // Patch 126 (P10): the export/import result dialogs —
-        // one grouped overlay (the three results never show
-        // together), custom centered dialogs, not system alerts.
+        // Patch 568: the export/import results — one grouped
+        // overlay host (the three results never show
+        // together); native alert / detent sheets.
         .overlay { importDialogs }
         // Patch 265 (P0-2): refresh the quarantine notice on
         // appear and whenever a blob is quarantined while
@@ -441,52 +441,48 @@ struct ExportView: View {
     /// import runs straight after the picker; this shows
     /// the outcome (complete / failed), shared by the
     /// pushed Import/Export page and the root host.
-    @ViewBuilder
+    // Patch 568: export failure is a native info alert; the
+    // import results carry a long scrollable report, so they
+    // are detent sheets (rich content) with the same text
+    // and OK action — swipe/back answers exactly as OK did.
     private var importDialogs: some View {
-        if showExportError {
-            PlatonPopDialog(title: "Export failed", onClose: { showExportError = false }) {
-                VStack(alignment: .leading, spacing: 0) {
-                    Text("No files could be written. Nothing was shared — try again.")
-                        .platonFont(PlatonType.body)
-                        .lineSpacing(PlatonType.body * 0.55)
-                        .padding(.top, PlatonLayout.space8)
-                    Button("OK") { showExportError = false }
-                        .platonPopStart()
-                        .padding(.top, PlatonLayout.space11)
-                }
-            }
-        } else if showImportSummary {
-            PlatonPopDialog(title: "Import complete", onClose: { showImportSummary = false; closeImportHostIfNeeded() }) {
-                VStack(alignment: .leading, spacing: 0) {
-                    ScrollView {
+        Group {
+            Color.clear.platonDialogHost()
+                .platonNativeInfo(
+                    isPresented: $showExportError,
+                    title: "Export failed",
+                    message: "No files could be written. Nothing was shared — try again.",
+                    clear: { showExportError = false })
+            Color.clear.platonDialogHost()
+                .platonPickerSheet(
+                    isPresented: $showImportSummary,
+                    title: "Import complete",
+                    onClose: { showImportSummary = false; closeImportHostIfNeeded() }) {
+                    VStack(alignment: .leading, spacing: 0) {
                         Text(importSummaryText)
                             .platonFont(PlatonType.body)
                             .lineSpacing(PlatonType.body * 0.55)
                             .frame(maxWidth: .infinity, alignment: .leading)
+                        Button("OK") { showImportSummary = false; closeImportHostIfNeeded() }
+                            .platonPopStart()
+                            .padding(.top, PlatonLayout.space11)
                     }
-                    .frame(maxHeight: 300)
-                    .padding(.top, PlatonLayout.space8)
-                    Button("OK") { showImportSummary = false; closeImportHostIfNeeded() }
-                        .platonPopStart()
-                        .padding(.top, PlatonLayout.space11)
                 }
-            }
-        } else if showImportError {
-            PlatonPopDialog(title: "Import failed", onClose: { showImportError = false; closeImportHostIfNeeded() }) {
-                VStack(alignment: .leading, spacing: 0) {
-                    ScrollView {
+            Color.clear.platonDialogHost()
+                .platonPickerSheet(
+                    isPresented: $showImportError,
+                    title: "Import failed",
+                    onClose: { showImportError = false; closeImportHostIfNeeded() }) {
+                    VStack(alignment: .leading, spacing: 0) {
                         Text(importErrorText)
                             .platonFont(PlatonType.body)
                             .lineSpacing(PlatonType.body * 0.55)
                             .frame(maxWidth: .infinity, alignment: .leading)
+                        Button("OK") { showImportError = false; closeImportHostIfNeeded() }
+                            .platonPopStart()
+                            .padding(.top, PlatonLayout.space11)
                     }
-                    .frame(maxHeight: 300)
-                    .padding(.top, PlatonLayout.space8)
-                    Button("OK") { showImportError = false; closeImportHostIfNeeded() }
-                        .platonPopStart()
-                        .padding(.top, PlatonLayout.space11)
                 }
-            }
         }
     }
 

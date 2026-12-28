@@ -485,15 +485,12 @@ struct NutritionView: View {
             .navigationDestination(for: NutritionPage.self) { page in
                 nutritionDestination(page, snap: snap)
             }
-            // Patch 120 (N-03): the Copy action is a custom
-            // `.pop` sheet (PlatonPopDialog), not a system alert
-            // — the reference copy flow is a sheet with the food
-            // name, brand, a set-note, and one row per target
-            // meal. Same behavior: same portion, other meals
-            // only; a row tap copies and dismisses, X/scrim
-            // dismiss without copying. The dialog overlays the
-            // NavigationStack, mirroring the Hydration/Progress
-            // pop-dialog call sites.
+            // Patch 120 (N-03): the Copy flow is a sheet with
+            // the food name, brand, a set-note, and one row
+            // per target meal. Same behavior: same portion,
+            // other meals only; a row tap copies and
+            // dismisses, swipe/back dismiss without copying.
+            // Patch 568: a true detent sheet, modal.
             .overlay {
                 nutritionPopDialog
             }
@@ -540,95 +537,108 @@ struct NutritionView: View {
         .platonInstantTransition(value: path) // Patch 332: full path, same-count swaps cut too
     }
 
-    // Patch 548: pop-dialog overlay extracted from `body`
-    // for the same type-check split; dialogs identical.
-    @ViewBuilder
+    // Patch 568: the meal pickers are detent sheets (true
+    // pickers, modal over the tab bar); a failed save keeps
+    // the sheet open for the retry, banner inside it, as
+    // the old pop did. The page banner still covers the
+    // no-sheet failures (bulk delete).
     private var nutritionPopDialog: some View {
-        if showSaveFailedAlert {
-            // Patch 565 (Apple-feel #10): non-modal banner,
-            // not a modal OK dialog — the page (and any copy
-            // dialog under it) stays live for the retry.
-            PlatonFeedbackBanner(
-                message: "Couldn't save — nothing changed. Tap again to retry."
-            ) { showSaveFailedAlert = false }
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-            .padding(.top, PlatonLayout.gap)
-        } else if let bulkAction = bulkMealAction {
-            // Patch 540: bulk Move/Copy meal picker —
-            // the single-copy dialog's shape, naming
-            // the pick count instead of one food.
-            PlatonPopDialog(title: bulkAction.title, onClose: { bulkMealAction = nil }) {
-                VStack(alignment: .leading, spacing: PlatonLayout.gap) {
-                    Text(bulkAction == .move
-                        ? "Move \(selectedEntryIDs.count) selected \(selectedEntryIDs.count == 1 ? "food" : "foods") to another meal."
-                        : "Add copies of \(selectedEntryIDs.count) selected \(selectedEntryIDs.count == 1 ? "food" : "foods") — same portions — to another meal.")
-                        .platonFont(PlatonType.sub, weight: .medium)
-                        .foregroundStyle(PlatonColor.muted)
-                    VStack(spacing: PlatonLayout.gapRow) {
-                        ForEach(bulkTargetMeals, id: \.self) { meal in
-                            Button { performBulkMealAction(bulkAction, to: meal) } label: {
-                                HStack {
-                                    Text(meal.label)
-                                        .platonFont(PlatonType.body, weight: .semibold)
-                                        .foregroundStyle(PlatonColor.text)
-                                    Spacer()
-                                    Image(systemName: "chevron.right")
-                                        .platonFont(PlatonLayout.glyphChevron, weight: .semibold, maxScale: 1.3)
-                                        .foregroundStyle(PlatonColor.muted)
-                                }
-                                .padding(.horizontal, PlatonLayout.cardPadH)
-                                .padding(.vertical, PlatonLayout.cardPadV)
-                                .frame(minHeight: PlatonLayout.rowCardHeight)
-                                .background(PlatonColor.surface)
-                                .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS, style: .continuous))
-                            }
-                            .buttonStyle(PlatonPressOpacityStyle())
-                        }
-                    }
-                }
-                .padding(.top, PlatonLayout.space11)
+        Group {
+            if showSaveFailedAlert {
+                // Patch 565 (Apple-feel #10): non-modal banner,
+                // not a modal OK dialog — the page stays live
+                // for the retry.
+                PlatonFeedbackBanner(
+                    message: "Couldn't save — nothing changed. Tap again to retry."
+                ) { showSaveFailedAlert = false }
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                .padding(.top, PlatonLayout.gap)
             }
-        } else if let entry = entryToCopy {
-            PlatonPopDialog(title: "Copy to meal", onClose: { entryToCopy = nil }) {
-                VStack(alignment: .leading, spacing: PlatonLayout.gap) {
-                    VStack(alignment: .leading, spacing: PlatonLayout.space2) {
-                        Text(entry.foodName)
-                            .platonFont(PlatonType.body, weight: .semibold)
-                            .foregroundStyle(PlatonColor.text)
-                        if let brand = entry.brand, !brand.isEmpty {
-                            Text(brand)
+            Color.clear.platonDialogHost()
+                .platonPickerSheet(
+                    isPresented: platonSheetBinding($bulkMealAction),
+                    title: bulkMealAction?.title ?? "Copy to meal",
+                    onClose: { bulkMealAction = nil }) {
+                    if let bulkAction = bulkMealAction {
+                        VStack(alignment: .leading, spacing: PlatonLayout.gap) {
+                            if showSaveFailedAlert {
+                                PlatonFeedbackBanner(
+                                    message: "Couldn't save — nothing changed. Tap again to retry."
+                                ) { showSaveFailedAlert = false }
+                            }
+                            Text(bulkAction == .move
+                                ? "Move \(selectedEntryIDs.count) selected \(selectedEntryIDs.count == 1 ? "food" : "foods") to another meal."
+                                : "Add copies of \(selectedEntryIDs.count) selected \(selectedEntryIDs.count == 1 ? "food" : "foods") — same portions — to another meal.")
                                 .platonFont(PlatonType.sub, weight: .medium)
                                 .foregroundStyle(PlatonColor.muted)
-                        }
-                    }
-                    Text("Add a copy of this food — same portion — to another meal.")
-                        .platonFont(PlatonType.sub, weight: .medium)
-                        .foregroundStyle(PlatonColor.muted)
-                    VStack(spacing: PlatonLayout.gapRow) {
-                        ForEach(copyTargetMeals, id: \.self) { meal in
-                            Button { copyEntryToMeal(meal) } label: {
-                                HStack {
-                                    Text(meal.label)
-                                        .platonFont(PlatonType.body, weight: .semibold)
-                                        .foregroundStyle(PlatonColor.text)
-                                    Spacer()
-                                    Image(systemName: "chevron.right")
-                                        .platonFont(PlatonLayout.glyphChevron, weight: .semibold, maxScale: 1.3)
-                                        .foregroundStyle(PlatonColor.muted)
+                            VStack(spacing: PlatonLayout.gapRow) {
+                                ForEach(bulkTargetMeals, id: \.self) { meal in
+                                    mealPickerRow(meal) {
+                                        performBulkMealAction(bulkAction, to: meal)
+                                    }
                                 }
-                                .padding(.horizontal, PlatonLayout.cardPadH)
-                                .padding(.vertical, PlatonLayout.cardPadV)
-                                .frame(minHeight: PlatonLayout.rowCardHeight)
-                                .background(PlatonColor.surface)
-                                .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS, style: .continuous))
                             }
-                            .buttonStyle(PlatonPressOpacityStyle())
                         }
                     }
                 }
-                .padding(.top, PlatonLayout.space11)
-            }
+            Color.clear.platonDialogHost()
+                .platonPickerSheet(
+                    isPresented: platonSheetBinding($entryToCopy),
+                    title: "Copy to meal",
+                    onClose: { entryToCopy = nil }) {
+                    if let entry = entryToCopy {
+                        VStack(alignment: .leading, spacing: PlatonLayout.gap) {
+                            if showSaveFailedAlert {
+                                PlatonFeedbackBanner(
+                                    message: "Couldn't save — nothing changed. Tap again to retry."
+                                ) { showSaveFailedAlert = false }
+                            }
+                            VStack(alignment: .leading, spacing: PlatonLayout.space2) {
+                                Text(entry.foodName)
+                                    .platonFont(PlatonType.body, weight: .semibold)
+                                    .foregroundStyle(PlatonColor.text)
+                                if let brand = entry.brand, !brand.isEmpty {
+                                    Text(brand)
+                                        .platonFont(PlatonType.sub, weight: .medium)
+                                        .foregroundStyle(PlatonColor.muted)
+                                }
+                            }
+                            Text("Add a copy of this food — same portion — to another meal.")
+                                .platonFont(PlatonType.sub, weight: .medium)
+                                .foregroundStyle(PlatonColor.muted)
+                            VStack(spacing: PlatonLayout.gapRow) {
+                                ForEach(copyTargetMeals, id: \.self) { meal in
+                                    mealPickerRow(meal) {
+                                        copyEntryToMeal(meal)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
         }
+    }
+
+    /// Patch 568: the one meal-picker row both sheets share
+    /// (the old pop dialogs each copied it).
+    private func mealPickerRow(_ meal: Meal, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack {
+                Text(meal.label)
+                    .platonFont(PlatonType.body, weight: .semibold)
+                    .foregroundStyle(PlatonColor.text)
+                Spacer()
+                Image(systemName: "chevron.right")
+                    .platonFont(PlatonLayout.glyphChevron, weight: .semibold, maxScale: 1.3)
+                    .foregroundStyle(PlatonColor.muted)
+            }
+            .padding(.horizontal, PlatonLayout.cardPadH)
+            .padding(.vertical, PlatonLayout.cardPadV)
+            .frame(minHeight: PlatonLayout.rowCardHeight)
+            .background(PlatonColor.surface)
+            .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS, style: .continuous))
+        }
+        .buttonStyle(PlatonPressOpacityStyle())
     }
 
     // Patch 548: destination switch extracted from `body`
@@ -3984,19 +3994,13 @@ private struct RenameSavedMealPage: View {
             }
         .platonPushedPage()
         .overlay {
-            if showDuplicateNameAlert {
-                PlatonPopDialog(title: "A saved meal with that name already exists", onClose: { showDuplicateNameAlert = false }) {
-                    VStack(alignment: .leading, spacing: 0) {
-                        Text("Choose a different name so saved meals stay distinguishable in the list.")
-                            .platonFont(PlatonType.body)
-                            .lineSpacing(16 * 0.55)
-                            .padding(.top, PlatonLayout.space8)
-                        Button("OK") { showDuplicateNameAlert = false }
-                            .platonPopStart()
-                            .padding(.top, PlatonLayout.space11)
-                    }
-                }
-            }
+            // Patch 568: native info alert.
+            Color.clear.platonDialogHost()
+                .platonNativeInfo(
+                    isPresented: $showDuplicateNameAlert,
+                    title: "A saved meal with that name already exists",
+                    message: "Choose a different name so saved meals stay distinguishable in the list.",
+                    clear: { showDuplicateNameAlert = false })
         }
     }
 }
@@ -4208,16 +4212,26 @@ struct LogRecipePage: View {
     /// immediately (auto-save rule, no second confirmation).
     /// Patch 351.1: the Add step row opens the same editor
     /// empty, and Save appends the new step instead.
-    @ViewBuilder
     private var stepEditorOverlay: some View {
-        if editingStepIndex != nil || isAddingStep {
-            PlatonPopDialog(
-                title: isAddingStep ? "Add instruction" : "Edit instruction",
-                onClose: {
-                    editingStepIndex = nil
-                    isAddingStep = false
-                }
-            ) {
+        Group {
+            // Patch 568: the instruction editor is a detent
+            // sheet (rich text editing); swipe/back closes
+            // without saving, exactly as X/scrim did.
+            Color.clear.platonDialogHost()
+                .platonPickerSheet(
+                    isPresented: Binding(
+                        get: { editingStepIndex != nil || isAddingStep },
+                        set: { presented in
+                            if !presented {
+                                editingStepIndex = nil
+                                isAddingStep = false
+                            }
+                        }),
+                    title: isAddingStep ? "Add instruction" : "Edit instruction",
+                    onClose: {
+                        editingStepIndex = nil
+                        isAddingStep = false
+                    }) {
                 VStack(alignment: .leading, spacing: PlatonLayout.gapRow) {
                     TextEditor(text: $editingStepText)
                         .platonFont(PlatonType.body)
@@ -4240,15 +4254,15 @@ struct LogRecipePage: View {
                             .trimmingCharacters(in: .whitespacesAndNewlines)
                             .isEmpty)
                 }
-                .padding(.top, PlatonLayout.space8)
             }
-        } else if showStepSaveFailed {
+            if showStepSaveFailed {
             // Patch 565: non-modal banner, page stays live.
             PlatonFeedbackBanner(
                 message: "Couldn't save that change — the instructions are unchanged. Tap again to retry."
             ) { showStepSaveFailed = false }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
             .padding(.top, PlatonLayout.gap)
+            }
         }
     }
 

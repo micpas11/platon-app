@@ -2499,52 +2499,33 @@ private struct DexaResultEntryView: View {
         .interactiveDismissDisabled(dexaHasUnsavedEntry)
         .onAppear { prefillFromEditing() }
         // Patch 152 (W4-17): the Cancel discard guard, mirroring
-        // the Nutrition targets / step-3 guards — a custom
-        // centered dialog, not a system alert (Patch 126).
+        // the Nutrition targets / step-3 guards. Patch 568:
+        // native destructive confirm.
         .overlay {
-            if showDexaDiscardAlert {
-                PlatonPopDialog(title: "Discard unsaved changes?", onClose: { showDexaDiscardAlert = false }) {
-                    VStack(alignment: .leading, spacing: 0) {
-                        Text("Your DEXA entry has not been saved.")
-                            .platonFont(PlatonType.body)
-                            .lineSpacing(PlatonType.body * 0.55)
-                            .padding(.top, PlatonLayout.space8)
-                        Button("Discard changes") {
-                            showDexaDiscardAlert = false
-                            dismiss()
-                        }
-                        .platonDanger()
-                        .padding(.top, PlatonLayout.space11)
-                        Button("Keep editing") { showDexaDiscardAlert = false }
-                            .platonFont(PlatonType.sub, weight: .semibold)
-                            .foregroundStyle(PlatonColor.text)
-                            .padding(PlatonLayout.dialogButtonPad)
-                            .frame(maxWidth: .infinity, minHeight: 44)
-                            .overlay(RoundedRectangle(cornerRadius: PlatonLayout.radiusM, style: .continuous).stroke(PlatonColor.line, lineWidth: 1))
-                            .padding(.top, PlatonLayout.space11)
-                    }
-                }
-            }
+            // Patch 568: native destructive confirm.
+            Color.clear.platonDialogHost()
+                .platonNativeConfirm(
+                    isPresented: $showDexaDiscardAlert,
+                    title: "Discard unsaved changes?",
+                    message: "Your DEXA entry has not been saved.",
+                    confirmLabel: "Discard changes",
+                    destructive: true,
+                    cancelLabel: "Keep editing",
+                    onConfirm: { dismiss() },
+                    clear: { showDexaDiscardAlert = false })
         }
-        // Patch 191 (F135): the out-of-range dialog — the same
-        // custom centered dialog as the discard guard above
-        // (Patch 126), not a system alert. It names the first
+        // Patch 191 (F135): the out-of-range dialog (Patch
+        // 568: native info alert). It names the first
         // invalid field only; nothing is saved while it shows,
         // and closing it leaves every entered value in place.
         .overlay {
-            if let message = dexaValidationMessage {
-                PlatonPopDialog(title: "Check this value", onClose: { dexaValidationMessage = nil }) {
-                    VStack(alignment: .leading, spacing: 0) {
-                        Text(message)
-                            .platonFont(PlatonType.body)
-                            .lineSpacing(PlatonType.body * 0.55)
-                            .padding(.top, PlatonLayout.space8)
-                        Button("OK") { dexaValidationMessage = nil }
-                            .platonPopStart()
-                            .padding(.top, PlatonLayout.space11)
-                    }
-                }
-            }
+            // Patch 568: native info alert.
+            Color.clear.platonDialogHost()
+                .platonNativeInfo(
+                    isPresented: platonAlertBinding($dexaValidationMessage),
+                    title: "Check this value",
+                    message: dexaValidationMessage ?? "",
+                    clear: { dexaValidationMessage = nil })
         }
     }
 
@@ -3159,30 +3140,20 @@ private struct NutritionDetailPage: View {
         // discard question either (the Profile 566 guard).
         .background(PlatonInteractivePopGuard(disabled: dirty))
         .overlay {
-            if showDiscardAlert {
-                PlatonPopDialog(title: "Discard unsaved changes?", onClose: { showDiscardAlert = false }) {
-                    VStack(alignment: .leading, spacing: 0) {
-                        Text("Your nutrition override edits have not been saved.")
-                            .platonFont(PlatonType.body)
-                            .lineSpacing(PlatonType.body * 0.55)
-                            .padding(.top, PlatonLayout.space8)
-                        Button("Discard changes") {
-                            showDiscardAlert = false
-                            dirty = false
-                            dismiss()
-                        }
-                        .platonDanger()
-                        .padding(.top, PlatonLayout.space11)
-                        Button("Keep editing") { showDiscardAlert = false }
-                            .platonFont(PlatonType.sub, weight: .semibold)
-                            .foregroundStyle(PlatonColor.text)
-                            .padding(PlatonLayout.dialogButtonPad)
-                            .frame(maxWidth: .infinity, minHeight: 44)
-                            .overlay(RoundedRectangle(cornerRadius: PlatonLayout.radiusM, style: .continuous).stroke(PlatonColor.line, lineWidth: 1))
-                            .padding(.top, PlatonLayout.space11)
-                    }
-                }
-            }
+            // Patch 568: native destructive confirm.
+            Color.clear.platonDialogHost()
+                .platonNativeConfirm(
+                    isPresented: $showDiscardAlert,
+                    title: "Discard unsaved changes?",
+                    message: "Your nutrition override edits have not been saved.",
+                    confirmLabel: "Discard changes",
+                    destructive: true,
+                    cancelLabel: "Keep editing",
+                    onConfirm: {
+                        dirty = false
+                        dismiss()
+                    },
+                    clear: { showDiscardAlert = false })
         }
         .onDisappear { dirty = false }
     }
@@ -4309,60 +4280,32 @@ struct NutritionTargetsDetailView: View {
                 // the keyboard layout guide 1:1 (Patch 257).
             }
         }
-        // Patch 126 (P10): the tap path's Save/Cancel is a
-        // custom centered dialog above the floating pills,
-        // not a system alert (see the TargetsSaveAlert enum).
+        // Patch 568: the tap path's Save/Cancel is a native
+        // confirm (the hold path still never asks — the hold
+        // is the confirmation). Cancel runs the old X/scrim
+        // `onClose`, resetting `holdDidSave` too, so no
+        // dead-tap Save follows.
         .overlay {
-            if let kind = targetsAlert {
-                // Patch 152 (F108): dismissal by scrim/× runs
-                // this same `onClose`, so it resets `holdDidSave`
-                // here too — no dead-tap Save after dismissing.
-                PlatonPopDialog(title: targetsAlertTitle, onClose: { holdDidSave = false; targetsAlert = nil }) {
-                    VStack(alignment: .leading, spacing: 0) {
-                        switch kind {
-                        case .confirmOverride:
-                            Text("Your nutrition targets on the Nutrition tab will use these values.")
-                                .platonFont(PlatonType.body)
-                                .lineSpacing(PlatonType.body * 0.55)
-                                .padding(.top, PlatonLayout.space8)
-                            Button("Save") {
-                                save()
-                                targetsAlert = nil
-                            }
-                            .platonPopStart()
-                            .padding(.top, PlatonLayout.space11)
-                            Button("Cancel") { targetsAlert = nil }
-                                .platonFont(PlatonType.sub, weight: .semibold)
-                                .foregroundStyle(PlatonColor.text)
-                                .padding(PlatonLayout.dialogButtonPad)
-                                .frame(maxWidth: .infinity, minHeight: 44)
-                                .overlay(RoundedRectangle(cornerRadius: PlatonLayout.radiusM, style: .continuous).stroke(PlatonColor.line, lineWidth: 1))
-                                .padding(.top, PlatonLayout.space11)
-                        case .confirmClear:
-                            Text("Your hand-set override will be cleared and the recommendation used again. Unsaved edits in the field will also be discarded.")
-                                .platonFont(PlatonType.body)
-                                .lineSpacing(PlatonType.body * 0.55)
-                                .padding(.top, PlatonLayout.space8)
-                            Button("Use recommendation") {
-                                clearOverride()
-                                targetsAlert = nil
-                            }
-                            .platonPopStart()
-                            .padding(.top, PlatonLayout.space11)
-                            Button("Cancel") { targetsAlert = nil }
-                                .platonFont(PlatonType.sub, weight: .semibold)
-                                .foregroundStyle(PlatonColor.text)
-                                .padding(PlatonLayout.dialogButtonPad)
-                                .frame(maxWidth: .infinity, minHeight: 44)
-                                .overlay(RoundedRectangle(cornerRadius: PlatonLayout.radiusM, style: .continuous).stroke(PlatonColor.line, lineWidth: 1))
-                                .padding(.top, PlatonLayout.space11)
+            Color.clear.platonDialogHost()
+                .platonNativeConfirm(
+                    isPresented: platonAlertBinding($targetsAlert),
+                    title: targetsAlertTitle,
+                    message: targetsAlert == .confirmClear
+                        ? "Your hand-set override will be cleared and the recommendation used again. Unsaved edits in the field will also be discarded."
+                        : "Your nutrition targets on the Nutrition tab will use these values.",
+                    confirmLabel: targetsAlert == .confirmClear ? "Use recommendation" : "Save",
+                    destructive: false,
+                    onConfirm: {
+                        switch targetsAlert {
+                        case .confirmOverride: save()
+                        case .confirmClear: clearOverride()
+                        case nil: break
                         }
-                        // Patch 565: hold-save success is the
-                        // Saved pill overlay below, not a
-                        // branch of this dialog.
-                    }
-                }
-            }
+                    },
+                    clear: {
+                        holdDidSave = false
+                        targetsAlert = nil
+                    })
         }
         // Patch 565: the shared Saved pill (profile's pill,
         // Patch 524) for hold-save and tap-confirm alike.

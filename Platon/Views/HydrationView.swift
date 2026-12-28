@@ -886,13 +886,18 @@ struct HydrationView: View {
             .onAppear { tabBarHidden.wrappedValue = !path.isEmpty }
         }
         .platonInstantTransition(value: path) // Patch 332: full path, same-count swaps cut too
-        // Goal dialog (Patch 45): an overlay over the tab, not a
-        // pushed destination — the reference shows it as a
-        // centered dialog. Leaving the tab dismisses it.
+        // Patch 568: the daily-goal editor is a detent sheet
+        // (an editor, modal over the tab bar), not a centered
+        // pop. Leaving the tab dismisses it, as before.
         .overlay {
-            if showingGoalDialog, let profile {
-                HydrationGoalDialog(profile: profile) { showingGoalDialog = false }
-            }
+            Color.clear.platonDialogHost()
+                .sheet(isPresented: $showingGoalDialog) {
+                    if let profile {
+                        HydrationGoalDialog(profile: profile) { showingGoalDialog = false }
+                            .presentationDetents([.medium, .large])
+                            .presentationDragIndicator(.visible)
+                    }
+                }
         }
         // Patch 540: bulk-action bar above the tab bar while
         // selecting; bulk delete ends selection first so it
@@ -4188,15 +4193,14 @@ private struct DrinkRowView: View {
     }
 }
 
-/// Daily-goal editor as a centered dialog (Patch 45): the
-/// reference shows it floating over a dimmed tab, with an X to
-/// close — not a pushed page. Save behaviour (Patch 76, H-29):
-/// the reference accepts 1–1000 oz with no error element;
-/// invalid input refocuses the field instead of saving.
-/// Patch 142 (F104): an invalid Save ALSO shows the range
-/// message below the field, so the refocus is no longer
-/// silent, and the dialog carries the Patch 105 floating
-/// Done pill (see `goalDonePill`).
+/// Daily-goal editor (Patch 45; Patch 568: a detent sheet,
+/// modal over the tab bar — swipe/back closes without
+/// saving, exactly as the old X/scrim did). Save behaviour
+/// (Patch 76, H-29): 1–1000 oz; invalid input refocuses the
+/// field instead of saving, and (Patch 142, F104) also
+/// shows the range message below the field. The floating
+/// Done pill (Patch 105/142) rides above the keyboard
+/// inside the sheet; it never saves.
 private struct HydrationGoalDialog: View {
     var profile: Profile
     var onDismiss: () -> Void
@@ -4208,51 +4212,12 @@ private struct HydrationGoalDialog: View {
     /// the refocus, instead of the silent refocus alone.
     /// Cleared when the typed text changes.
     @State private var showsGoalRangeError = false
-
-    /// Patch 105: keyboard lift state, mirroring Patch 104.3's
-    /// `AddFoodView` wiring — the shared
-    /// `KeyboardOverlapReader` reports the keyboard's height
-    /// against this dialog's full-tab overlay frame, and
-    /// whether the keyboard is up; visibility/lift is driven
-    /// by keyboard-up, never by the lift (the container
-    /// shrinks to the keyboard's top edge in sheet flows, so
-    /// the steady-state overlap reads zero).
+    /// Keyboard-up only, for the Done pill. The sheet itself
+    /// handles keyboard avoidance (Patch 568), so the old
+    /// dialog lift math is gone.
     @State private var dialogKeyboardHeight: CGFloat = 0
     @State private var isDialogKeyboardUp = false
 
-    /// The dialog's lift: HALF the reported keyboard height.
-    /// The dialog is centered in the tab, so lifting by the
-    /// full keyboard height would push the card's header off
-    /// the top of small phones; half the height re-centers the
-    /// card in the visible space above the keyboard, with the
-    /// Save button clearing the keyboard's top edge. Same
-    /// 0.5pt threshold Patch 104.3 uses. Device-only check:
-    /// whether the card sits well on a small phone (see the
-    /// fix log).
-    private var dialogKeyboardLift: CGFloat {
-        dialogKeyboardHeight > 0.5 ? dialogKeyboardHeight / 2 : 0
-    }
-
-    /// Patch 142 (F104): the floating Done pill's lift — the
-    /// FULL reported keyboard height, the Patch 105 pattern
-    /// the beverage and new-drink pages use, not
-    /// the dialog card's half-height lift above. The pill is
-    /// an overlay on the full-tab frame, so the full height
-    /// puts it directly above the keyboard, with the same
-    /// 0.5pt threshold Patch 104.3 uses.
-    private var dialogDonePillLift: CGFloat {
-        dialogKeyboardHeight > 0.5 ? dialogKeyboardHeight : 0
-    }
-
-    /// The floating Done pill (Patch 142, F104; Patch 206
-    /// F169: the shared `PlatonDonePill`). The
-    /// goal field binds the view's focus state, so the pill
-    /// clears it; it never saves. Shown only while the
-    /// keyboard is up, by the overlay on the dialog's outer
-    /// frame below. No ScrollView is added: the Patch 105
-    /// pattern in this file needs none — the pill is an
-    /// overlay, and the dialog's content is one field plus
-    /// Save — and the shared dialog carries no ScrollView.
     private var goalDonePill: some View {
         PlatonDonePill {
             goalFieldFocused = false
@@ -4260,44 +4225,27 @@ private struct HydrationGoalDialog: View {
         }
     }
 
-    /// Reference bound (Patch 76, H-29): 1–1000 oz
-    /// (`saveHydGoal`, v.126 L34546–34551). Fractional ounces
-    /// at or above 1 stay allowed; cleanNumber displays them.
-    /// Patch 206 (F188): the lower bound is `>= 1`, matching
-    /// the dialog's own message and the CSV clamp — sub-1
-    /// goals (including ones rounding to a stored 0) reject.
+    /// Reference bound (Patch 76, H-29): 1–1000 oz.
+    /// Fractional ounces at or above 1 stay allowed;
+    /// cleanNumber displays them. Patch 206 (F188): the
+    /// lower bound is `>= 1`, matching the message and the
+    /// CSV clamp — sub-1 goals reject.
     private var goalValue: Double? {
         guard let value = Double(goalText.trimmingCharacters(in: .whitespacesAndNewlines)), value.isFinite, value >= 1, value <= 1000 else { return nil }
         return value
     }
 
     var body: some View {
-        ZStack {
-            // Shared `.pop` dialog (Patch 59, D-21–D-25): card,
-            // header, close control, backdrop scrim, and the Save
-            // geometry all come from `PlatonPopDialog` /
-            // `PlatonPopStartButtonStyle` — no hand-rolled card,
-            // backdrop color, or header. The shared dialog
-            // carries no ScrollView, so the keyboard-lift
-            // behavior of the old GeometryReader/ScrollView
-            // centering is gone; Save visibility above the
-            // keyboard on small phones, and keyboard dismissal
-            // with no scroll view to drag, are device-only
-            // checks (see fix log).
-            PlatonPopDialog(
-                title: "Daily goal",
-                subtitle: "How much you aim to drink each day",
-                onClose: onDismiss
-            ) {
+        PlatonSheetScaffold(title: "Daily goal", onDismiss: onDismiss) {
+            ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
+                    Text("How much you aim to drink each day")
+                        .platonFont(PlatonType.sub, weight: .medium)
+                        .foregroundStyle(PlatonColor.muted)
                     // Goal field container: surface-2,
-                    // radiusMD, card padding, 16pt top margin;
-                    // unit muted 16/600.
+                    // radiusMD, card padding; unit muted.
                     HStack(spacing: PlatonLayout.gapRow) {
                         Spacer()
-                        // Patch 206 (F227): the shared numeric
-                        // field replaces the local 34pt wt-field
-                        // input — veto-flagged size change.
                         PlatonPInput(placeholder: "128", text: $goalText, width: 140)
                             .focused($goalFieldFocused)
                         Text("oz")
@@ -4310,12 +4258,6 @@ private struct HydrationGoalDialog: View {
                     .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusMD, style: .continuous))
                     .padding(.top, PlatonLayout.cardPadH)
                     .onChange(of: goalText) { _, _ in showsGoalRangeError = false }
-                    // Patch 142 (F104): the range message an
-                    // invalid Save shows, instead of silently
-                    // refocusing. Exact wording, shown only
-                    // after an invalid Save until the text
-                    // changes. Same sub size + danger ink as
-                    // the file's other inline message.
                     if showsGoalRangeError {
                         PlatonInlineError(message: "Enter a goal between 1 and 1000 oz")
                             .frame(maxWidth: .infinity)
@@ -4324,19 +4266,12 @@ private struct HydrationGoalDialog: View {
                     }
                     Button("Save goal") {
                         if let value = goalValue {
-                            // Reference rounds to 1 decimal
-                            // (`saveHydGoal`: Math.round(v*10)/10).
+                            // Reference rounds to 1 decimal.
                             profile.hydrationGoalOz = (value * 10).rounded() / 10
                             if modelContext.platonSaveChecked() {
                                 onDismiss()
                             }
                         } else {
-                            // Invalid input: show the range
-                            // message (Patch 142, F104) AND
-                            // refocus the field (Patch 76,
-                            // H-29/H-31). Select-all has no
-                            // SwiftUI API and is not
-                            // replicated — flagged in the fix log.
                             showsGoalRangeError = true
                             goalFieldFocused = true
                         }
@@ -4344,48 +4279,13 @@ private struct HydrationGoalDialog: View {
                     .platonPopStart()
                     .padding(.top, PlatonLayout.cardPadV)
                 }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, PlatonLayout.margin)
+                .padding(.top, PlatonLayout.space8)
+                .padding(.bottom, PlatonLayout.space15)
             }
-            // Patch 105: lift the WHOLE dialog — card and scrim
-            // together — while the keyboard is up, by half the
-            // keyboard's height (see `dialogKeyboardLift`):
-            // the full height would push the header off small
-            // phones. Patch 142 (F104) adds the floating Done
-            // pill as an overlay on the outer frame below —
-            // it sits above the keyboard, clear of the lifted
-            // card — without changing this lift. The scrim's
-            // bottom band rides behind the keyboard, which is
-            // taller than the lift. No toolbar of any kind —
-            // the Patch 91.7 ban stands; the dialog has no
-            // ScrollView, so dismissal is scrim tap, the close
-            // control, Save, or the Done pill. The offset sits
-            // on the dialog only, never on the outer ZStack:
-            // the reader's host must not move, or the measured
-            // overlap would chase its own lift.
-            .offset(y: isDialogKeyboardUp ? -dialogKeyboardLift : 0)
-            // Patch 557: no lift animation; and with the tab
-            // subtree no longer ignoring the keyboard safe
-            // area, this overlay's frame already ends at the
-            // keyboard's top, so the card centers in the
-            // visible space and the overlap settles to zero.
         }
-        // Patch 105: the keyboard's height against this
-        // dialog's full-tab overlay frame and whether the
-        // keyboard is up at all, reported by
-        // `KeyboardOverlapReader` (AddFoodView.swift) from
-        // UIKit's keyboard layout guide — no frame measurement,
-        // no coordinate-space assumption.
         .background(KeyboardOverlapReader(overlap: $dialogKeyboardHeight, isKeyboardUp: $isDialogKeyboardUp))
-        // Patch 142 (F104): the floating Done pill, following
-        // the Patch 105 pattern in this file exactly — it
-        // exists only while the keyboard is up, sits directly
-        // above the keyboard (the reported overlap plus a 12pt
-        // gap, with the page margin on the side), tracking the
-        // guide 1:1 (Patch 557). Only the
-        // Done pill floats: the in-flow Save stays in the card.
-        // `.offset` (not padding) carries the lift, so only
-        // the pill's own rect is tappable — the scrim beneath
-        // keeps its tap-to-dismiss. No toolbar of any kind —
-        // the Patch 91.7 ban stands.
         .overlay(alignment: .bottom) {
             if isDialogKeyboardUp {
                 HStack {
@@ -4393,14 +4293,12 @@ private struct HydrationGoalDialog: View {
                     goalDonePill
                 }
                 .padding(.horizontal, PlatonLayout.margin)
-                .offset(y: -(dialogDonePillLift + 12))
+                .padding(.bottom, PlatonLayout.gap)
                 .transition(.identity) // Patch 364: no cross-fade ghost
             }
         }
         .onAppear {
             goalText = profile.hydrationGoalOz.cleanNumber
-            // Reference focuses + selects the input after 60ms
-            // (`openHydGoalPop`, v.126 L34540+).
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.06) { goalFieldFocused = true }
         }
     }

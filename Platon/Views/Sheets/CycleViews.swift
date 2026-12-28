@@ -253,37 +253,28 @@ struct CycleTrackingView: View {
         }
         .platonInstantTransition(value: showLogSheet) // Patch 324
         .overlay {
-            if let start = pendingDeleteStart {
-                PlatonPopDialog(title: "Delete this logged start?", onClose: { pendingDeleteStart = nil }) {
-                    VStack(alignment: .leading, spacing: 0) {
-                        Text("The logged start on \(start.formatted(date: .abbreviated, time: .omitted)) will be removed. This cannot be undone.")
-                            .platonFont(PlatonType.body)
-                            .lineSpacing(PlatonType.body * 0.55)
-                            .padding(.top, PlatonLayout.space8)
-                        Button("Delete") {
-                            if let state = cycleState {
-                                state.periodStarts = state.periodStarts.filter { !$0.isSameDay(as: start) }
-                                // Patch 206 (F197): clear the
-                                // stored average below 2 starts.
-                                if state.periodStarts.count < 2 {
-                                    state.averageCycleLengthDays = nil
-                                }
-                                modelContext.platonSaveChecked()
+            // Patch 568: native destructive confirm.
+            Color.clear.platonDialogHost()
+                .platonNativeConfirm(
+                    isPresented: platonAlertBinding($pendingDeleteStart),
+                    title: "Delete this logged start?",
+                    message: pendingDeleteStart.map {
+                        "The logged start on \($0.formatted(date: .abbreviated, time: .omitted)) will be removed. This cannot be undone."
+                    } ?? "",
+                    confirmLabel: "Delete",
+                    destructive: true,
+                    onConfirm: {
+                        if let start = pendingDeleteStart, let state = cycleState {
+                            state.periodStarts = state.periodStarts.filter { !$0.isSameDay(as: start) }
+                            // Patch 206 (F197): clear the
+                            // stored average below 2 starts.
+                            if state.periodStarts.count < 2 {
+                                state.averageCycleLengthDays = nil
                             }
-                            pendingDeleteStart = nil
+                            modelContext.platonSaveChecked()
                         }
-                        .platonDanger()
-                        .padding(.top, PlatonLayout.space11)
-                        Button("Cancel") { pendingDeleteStart = nil }
-                            .platonFont(PlatonType.sub, weight: .semibold)
-                            .foregroundStyle(PlatonColor.text)
-                            .padding(PlatonLayout.dialogButtonPad)
-                            .frame(maxWidth: .infinity, minHeight: 44)
-                            .overlay(RoundedRectangle(cornerRadius: PlatonLayout.radiusM, style: .continuous).stroke(PlatonColor.line, lineWidth: 1))
-                            .padding(.top, PlatonLayout.space11)
-                    }
-                }
-            }
+                    },
+                    clear: { pendingDeleteStart = nil })
         }
     }
 
