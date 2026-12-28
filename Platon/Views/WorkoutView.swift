@@ -4966,6 +4966,7 @@ struct AddActivityView: View {
     @Environment(\.modelContext) private var modelContext
 
     @Query private var profiles: [Profile]
+    @Query(sort: \WeighIn.date) private var weighIns: [WeighIn]
 
     private var profile: Profile? { profiles.first }
 
@@ -5001,6 +5002,10 @@ struct AddActivityView: View {
     @State private var speedText = ""
     @State private var inclineText = ""
     @State private var hrText = ""
+    /// Patch 578: one intensity tap prices Soccer / lifting
+    /// calories (METs); nil = no estimate, never assumed.
+    @State private var soccerMETs: Double?
+    @State private var liftingMETs: Double?
     /// Notes are per-kind, like the reference's separate hidden
     /// inputs (`wk-act-bike-note`, `-tread-note`, `-full-note`,
     /// `-acc-note`): switching kind never clears another kind's
@@ -5114,6 +5119,103 @@ struct AddActivityView: View {
         guard let value = Double(text.trimmingCharacters(in: .whitespacesAndNewlines)),
               value.isFinite, value > 0 else { return nil }
         return value
+    }
+
+    // MARK: Patch 578 auto-calculate
+    // Typed always wins; clearing a typed value brings the
+    // auto value back. Exact triangle (any two of duration /
+    // distance / speed derive the third, Bike + Treadmill);
+    // calories estimated only where the science supports it
+    // (ACSM treadmill/bike-watts, Compendium MET taps).
+    // Heart rate, incline and watts are never derived.
+    private var isTriangleKind: Bool { kind == .bike || kind == .treadmill }
+    private var typedDuration: Double? { optNum(durationText) }
+    private var typedDistance: Double? { isTriangleKind ? optNum(distanceText) : nil }
+    private var typedSpeed: Double? { isTriangleKind ? optNum(speedText) : nil }
+    private var autoDuration: Double? {
+        guard typedDuration == nil, let d = typedDistance, let v = typedSpeed else { return nil }
+        return d / v * 60
+    }
+    private var autoDistance: Double? {
+        guard typedDistance == nil, let t = typedDuration, let v = typedSpeed else { return nil }
+        return v * t / 60
+    }
+    private var autoSpeed: Double? {
+        guard typedSpeed == nil, let t = typedDuration, let d = typedDistance else { return nil }
+        return d / (t / 60)
+    }
+    private var effectiveDuration: Double? { typedDuration ?? autoDuration }
+    private var effectiveDistance: Double? { typedDistance ?? autoDistance }
+    private var effectiveSpeed: Double? { typedSpeed ?? autoSpeed }
+
+    /// Trend weight when qualified, else latest weigh-in on
+    /// or before the activity day, else nil (no estimate).
+    private var estimateWeightLbs: Double? {
+        if let trend = Platon.tdeeWeight(
+            weighIns: weighIns.map { (date: $0.date, weightLbs: $0.weightLbs) },
+            endDate: date
+        ) { return trend }
+        return weighIns.last(where: { $0.date.dayStart <= date.dayStart })?.weightLbs
+    }
+
+    private var estimatedCalories: Double? {
+        guard optNum(caloriesText) == nil,
+              let minutes = effectiveDuration,
+              let lbs = estimateWeightLbs, lbs > 0 else { return nil }
+        let kg = lbs * 0.45359237
+        switch kind {
+        case .treadmill:
+            guard let speed = effectiveSpeed else { return nil }
+            let mph = profile?.unitsDistance == .kilometers ? speed / 1.609344 : speed
+            let metersPerMinute = mph * 26.8224
+            let grade = (optNum(inclineText) ?? 0) / 100
+            let vo2: Double
+            if mph >= 5 {
+                vo2 = 3.5 + 0.2 * metersPerMinute + 0.9 * metersPerMinute * grade
+            } else {
+                vo2 = 3.5 + 0.1 * metersPerMinute + 1.8 * metersPerMinute * grade
+            }
+            return vo2 * kg / 200 * minutes
+        case .bike:
+            guard let watts = optNum(wattsText) else { return nil }
+            let vo2 = 7 + 1.8 * (watts * 6.12) / kg
+            return vo2 * kg / 200 * minutes
+        case .soccer:
+            guard let mets = soccerMETs else { return nil }
+            return mets * 3.5 * kg / 200 * minutes
+        case .fullWorkout, .accessory:
+            guard let mets = liftingMETs else { return nil }
+            return mets * 3.5 * kg / 200 * minutes
+        case .otherCardio:
+            return nil
+        }
+    }
+    private var effectiveCalories: Double? { optNum(caloriesText) ?? estimatedCalories }
+
+    private var estimateCaption: String? {
+        guard estimatedCalories != nil, let lbs = estimateWeightLbs else { return nil }
+        let weight = profile?.unitsWeight == .kilograms
+            ? String(format: "%.1f kg", lbs * 0.45359237)
+            : String(format: "%.1f lbs", lbs)
+        switch kind {
+        case .treadmill:
+            let speed = effectiveSpeed ?? 0
+            let mph = profile?.unitsDistance == .kilometers ? speed / 1.609344 : speed
+            let rough = mph > 3.7 && mph < 5 ? " Rough between walk and run speeds." : ""
+            let incline = optNum(inclineText) == nil ? ", flat (no incline entered)" : ", incline"
+            return "Estimated from speed\(incline) and \(weight).\(rough) Type over it to use the console number."
+        case .bike:
+            return "Estimated from average power and \(weight). Type over it to use your number."
+        case .soccer, .fullWorkout, .accessory:
+            return "Estimated from duration, intensity and \(weight). Type over it to use your number."
+        case .otherCardio:
+            return nil
+        }
+    }
+
+    private func autoText(_ value: Double?, decimals: Int, prefix: String = "") -> String {
+        guard let value, value.isFinite else { return "Auto" }
+        return prefix + String(format: "%.*f", decimals, value)
     }
 
     /// Patch 146 (F-32): the first numeric field the current
@@ -5242,18 +5344,18 @@ struct AddActivityView: View {
                             activityRow(label: "Duration", text: $durationText, unit: "min", focus: .duration)
                             activityRow(label: "Calories", text: $caloriesText, unit: "Cal")
                         } else if kind == .bike {
-                            activityRow(label: "Duration", text: $durationText, unit: "min", focus: .duration)
-                            activityRow(label: "Calories", text: $caloriesText, unit: "Cal")
+                            activityRow(label: "Duration", text: $durationText, unit: "min", focus: .duration, placeholder: autoText(autoDuration, decimals: 0), caption: autoDuration == nil ? nil : "calculated")
+                            activityRow(label: "Calories", text: $caloriesText, unit: "Cal", placeholder: autoText(estimatedCalories, decimals: 0, prefix: "~"), caption: estimatedCalories == nil ? nil : "estimated")
                             distanceRow()
                             activityRow(label: "Average power", text: $wattsText, unit: "W")
-                            activityRow(label: "Average speed", text: $speedText, unit: speedUnitLabel)
+                            activityRow(label: "Average speed", text: $speedText, unit: speedUnitLabel, placeholder: autoText(autoSpeed, decimals: 1), caption: autoSpeed == nil ? nil : "calculated")
                             activityRow(label: "Average heart rate", text: $hrText, unit: "bpm")
                             noteRow()
                         } else if kind == .treadmill {
-                            activityRow(label: "Duration", text: $durationText, unit: "min", focus: .duration)
-                            activityRow(label: "Calories", text: $caloriesText, unit: "Cal")
+                            activityRow(label: "Duration", text: $durationText, unit: "min", focus: .duration, placeholder: autoText(autoDuration, decimals: 0), caption: autoDuration == nil ? nil : "calculated")
+                            activityRow(label: "Calories", text: $caloriesText, unit: "Cal", placeholder: autoText(estimatedCalories, decimals: 0, prefix: "~"), caption: estimatedCalories == nil ? nil : "estimated")
                             distanceRow()
-                            activityRow(label: "Speed", text: $speedText, unit: speedUnitLabel)
+                            activityRow(label: "Speed", text: $speedText, unit: speedUnitLabel, placeholder: autoText(autoSpeed, decimals: 1), caption: autoSpeed == nil ? nil : "calculated")
                             activityRow(label: "Incline", text: $inclineText, unit: "%")
                             activityRow(label: "Average heart rate", text: $hrText, unit: "bpm")
                             noteRow()
@@ -5261,17 +5363,25 @@ struct AddActivityView: View {
                             // Duration + Calories ONLY (syncActFields):
                             // no heart-rate row.
                             activityRow(label: "Duration", text: $durationText, unit: "min", focus: .duration)
-                            activityRow(label: "Calories", text: $caloriesText, unit: "Cal")
+                            intensityRow(options: [("Casual", 7.0), ("Competitive", 9.5)], selection: $soccerMETs)
+                            activityRow(label: "Calories", text: $caloriesText, unit: "Cal", placeholder: autoText(estimatedCalories, decimals: 0, prefix: "~"), caption: estimatedCalories == nil ? nil : "estimated")
                         } else {
                             // Full / Accessory: Duration, Calories,
                             // then the kind extras below. (The name
                             // row lives above the explainer.)
                             activityRow(label: "Duration", text: $durationText, unit: "min", focus: .duration)
-                            activityRow(label: "Calories", text: $caloriesText, unit: "Cal")
+                            intensityRow(options: [("Standard", 3.5), ("Vigorous", 6.0)], selection: $liftingMETs)
+                            activityRow(label: "Calories", text: $caloriesText, unit: "Cal", placeholder: autoText(estimatedCalories, decimals: 0, prefix: "~"), caption: estimatedCalories == nil ? nil : "estimated")
                             if kind == .accessory {
                                 accessoryMusclesBlock
                             }
                             noteRow()
+                        }
+                        if let estimateCaption {
+                            Text(estimateCaption)
+                                .platonFont(PlatonType.sub, weight: .medium)
+                                .foregroundStyle(PlatonColor.muted)
+                                .lineSpacing(3)
                         }
                         // Patch 134 (F66): edit mode only — the
                         // delete affordance lives in the form, next
@@ -5381,7 +5491,8 @@ struct AddActivityView: View {
     /// (shared `PlatonPInput`, 84pt) + an optional `.punit`
     /// pill (shared `PlatonUnitPill`). The 12pt margin is the
     /// parent stack's spacing — no extra top padding here.
-    private func activityRow(label: String, text: Binding<String>, unit: String? = nil, focus: ActivityFocus? = nil) -> some View {
+    private func activityRow(label: String, text: Binding<String>, unit: String? = nil, focus: ActivityFocus? = nil, placeholder: String = "", caption: String? = nil) -> some View {
+        VStack(alignment: .trailing, spacing: PlatonLayout.space2) {
         HStack {
             Text(label)
                 .platonFont(PlatonType.body, weight: .semibold)
@@ -5394,10 +5505,10 @@ struct AddActivityView: View {
             // down the form (Michael, Dec 21 screenshot).
             HStack(spacing: 11.5) {
                 if let focus {
-                    PlatonPInput(text: text, accessibilityName: label)
+                    PlatonPInput(placeholder: placeholder, text: text, accessibilityName: label)
                         .focused($focusedField, equals: focus)
                 } else {
-                    PlatonPInput(text: text, accessibilityName: label)
+                    PlatonPInput(placeholder: placeholder, text: text, accessibilityName: label)
                 }
                 if let unit {
                     PlatonUnitPill(text: unit, minWidth: 84)
@@ -5409,6 +5520,31 @@ struct AddActivityView: View {
         .frame(maxWidth: .infinity)
         .background(PlatonColor.surface)
         .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS, style: .continuous))
+        if let caption {
+            Text(caption)
+                .platonFont(PlatonType.caption, weight: .semibold)
+                .foregroundStyle(PlatonColor.volt)
+                .padding(.trailing, PlatonLayout.space4)
+        }
+        }
+    }
+
+    /// Patch 578: one intensity tap prices Soccer / lifting
+    /// calories; tapping the selected option again clears it
+    /// (no tap = no estimate).
+    private func intensityRow(options: [(String, Double)], selection: Binding<Double?>) -> some View {
+        VStack(alignment: .leading, spacing: PlatonLayout.space4) {
+            Text("Intensity (for estimated calories)")
+                .platonFont(PlatonType.sub, weight: .semibold)
+                .foregroundStyle(PlatonColor.muted)
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: PlatonLayout.gap), count: 2), spacing: PlatonLayout.gap) {
+                ForEach(options, id: \.0) { option in
+                    WkKindCell(title: option.0, isSelected: selection.wrappedValue == option.1) {
+                        selection.wrappedValue = selection.wrappedValue == option.1 ? nil : option.1
+                    }
+                }
+            }
+        }
     }
 
     /// `.prow` with a `.pinput.grow` field: full-width,
@@ -5506,13 +5642,14 @@ struct AddActivityView: View {
     /// menu — unit labels in the reference are statics from
     /// `PREFS.distance`, changed in Settings, never in-sheet.
     private func distanceRow() -> some View {
+        VStack(alignment: .trailing, spacing: PlatonLayout.space2) {
         HStack {
             Text("Distance")
                 .platonFont(PlatonType.body, weight: .semibold)
             Spacer()
             // Patch 398: same uniform boxes as activityRow.
             HStack(spacing: 11.5) {
-                PlatonPInput(text: $distanceText, accessibilityName: "Distance")
+                PlatonPInput(placeholder: autoText(autoDistance, decimals: 2), text: $distanceText, accessibilityName: "Distance")
                 PlatonUnitPill(text: distanceUnitLabel, minWidth: 84)
             }
         }
@@ -5521,6 +5658,13 @@ struct AddActivityView: View {
         .frame(maxWidth: .infinity)
         .background(PlatonColor.surface)
         .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS, style: .continuous))
+        if autoDistance != nil {
+            Text("calculated")
+                .platonFont(PlatonType.caption, weight: .semibold)
+                .foregroundStyle(PlatonColor.volt)
+                .padding(.trailing, PlatonLayout.space4)
+        }
+        }
     }
 
     /// Patch 558 (Apple-feel #3): deletes the edited
@@ -5604,8 +5748,9 @@ struct AddActivityView: View {
             }
             return
         }
-        guard let duration = Double(durationText.trimmingCharacters(in: .whitespacesAndNewlines)),
-              duration > 0 else {
+        // Patch 578: a calculated duration (distance + speed)
+        // satisfies the requirement exactly like a typed one.
+        guard let duration = effectiveDuration, duration > 0 else {
             focusedField = .duration
             return
         }
@@ -5681,7 +5826,7 @@ struct AddActivityView: View {
                 log.customText = storedCustomText
             }
             log.durationMinutes = duration
-            log.calories = Double(caloriesText.trimmingCharacters(in: .whitespacesAndNewlines))
+            log.calories = effectiveCalories
             // Patch 146 (F92): the typed distance is compared
             // against the value captured in `init`. Only a
             // distance the user actually changed takes the
@@ -5691,9 +5836,9 @@ struct AddActivityView: View {
             // changed-then-cleared distance stores nil, and
             // the unit is left alone: there is no distance
             // left for it to label.)
-            let typedDistance = Double(distanceText.trimmingCharacters(in: .whitespacesAndNewlines))
+            let typedDistance = effectiveDistance
             let distanceChanged = typedDistance != originalDistance
-            log.distance = (isBike || isTreadmill) ? optNum(distanceText) : nil
+            log.distance = (isBike || isTreadmill) ? effectiveDistance : nil
             if distanceChanged {
                 if log.distance != nil {
                     log.distanceUnit = distanceUnitLabel
@@ -5712,7 +5857,7 @@ struct AddActivityView: View {
             // still clears its stored value. Incline follows
             // the same hidden-field rule (treadmill only).
             if isBike { log.avgWatts = optNum(wattsText) }
-            if isBike || isTreadmill { log.avgSpeed = optNum(speedText) }
+            if isBike || isTreadmill { log.avgSpeed = effectiveSpeed }
             if isTreadmill { log.incline = optNum(inclineText) }
             if isBike || isTreadmill { log.avgHR = optNum(hrText) }
             if kind == .bike || kind == .treadmill || kind == .fullWorkout || kind == .accessory {
@@ -5728,11 +5873,11 @@ struct AddActivityView: View {
             date: date, kind: kind,
             customText: storedCustomText,
             durationMinutes: duration,
-            calories: Double(caloriesText.trimmingCharacters(in: .whitespacesAndNewlines)),
-            distance: (isBike || isTreadmill) ? optNum(distanceText) : nil,
+            calories: effectiveCalories,
+            distance: (isBike || isTreadmill) ? effectiveDistance : nil,
             distanceUnit: distanceUnitLabel,
             avgWatts: isBike ? optNum(wattsText) : nil,
-            avgSpeed: (isBike || isTreadmill) ? optNum(speedText) : nil,
+            avgSpeed: (isBike || isTreadmill) ? effectiveSpeed : nil,
             incline: isTreadmill ? optNum(inclineText) : nil,
             avgHR: (isBike || isTreadmill) ? optNum(hrText) : nil,
             note: storedNote
