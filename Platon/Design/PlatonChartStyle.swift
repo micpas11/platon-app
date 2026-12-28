@@ -82,8 +82,14 @@ extension View {
     func platonChartXAxis(desiredCount: Int? = nil) -> some View {
         chartXAxis {
             AxisMarks(values: desiredCount.map { .automatic(desiredCount: $0) } ?? .automatic) { _ in
+                // Patch 560.1: `AxisValueLabel` is an axis
+                // mark, not a View, so the View-only
+                // `platonFont` cannot attach to it. The
+                // default label keeps Charts' own date
+                // formatting; only the font is stated, at
+                // the same locked footnote size.
                 AxisValueLabel()
-                    .platonFont(PlatonType.footnote, weight: .medium)
+                    .font(.system(size: PlatonType.footnote, weight: .medium))
                     .foregroundStyle(PlatonColor.muted)
             }
         }
@@ -95,15 +101,19 @@ extension View {
     /// labelled instead of falling between automatic ticks).
     func platonChartXAxis(dates: [Date], longRange: Bool = false) -> some View {
         chartXAxis {
-            AxisMarks(values: dates) { _ in
-                if longRange {
-                    AxisValueLabel(format: .dateTime.month(.abbreviated).year(.twoDigits), centered: true)
-                        .platonFont(PlatonType.footnote, weight: .medium)
-                        .foregroundStyle(PlatonColor.muted)
-                } else {
-                    AxisValueLabel(format: .dateTime.month(.abbreviated).day(), centered: true)
-                        .platonFont(PlatonType.footnote, weight: .medium)
-                        .foregroundStyle(PlatonColor.muted)
+            AxisMarks(values: dates) { value in
+                // Patch 560.1: the label text is a real
+                // `Text` inside the mark (the Y-axis form),
+                // so `platonFont` and Dynamic Type apply;
+                // the date formats are unchanged.
+                AxisValueLabel(centered: true) {
+                    if let date = value.as(Date.self) {
+                        Text(date, format: longRange
+                            ? .dateTime.month(.abbreviated).year(.twoDigits)
+                            : .dateTime.month(.abbreviated).day())
+                            .platonFont(PlatonType.footnote, weight: .medium)
+                            .foregroundStyle(PlatonColor.muted)
+                    }
                 }
             }
         }
@@ -113,10 +123,14 @@ extension View {
     /// step bars): S M T W T F S, footnote muted.
     func platonChartWeekdayAxis() -> some View {
         chartXAxis {
-            AxisMarks(values: .stride(by: .day, count: 1)) { _ in
-                AxisValueLabel(format: .dateTime.weekday(.narrow), centered: true)
-                    .platonFont(PlatonType.footnote, weight: .semibold)
-                    .foregroundStyle(PlatonColor.muted)
+            AxisMarks(values: .stride(by: .day, count: 1)) { value in
+                AxisValueLabel(centered: true) {
+                    if let date = value.as(Date.self) {
+                        Text(date, format: .dateTime.weekday(.narrow))
+                            .platonFont(PlatonType.footnote, weight: .semibold)
+                            .foregroundStyle(PlatonColor.muted)
+                    }
+                }
             }
         }
     }
@@ -125,10 +139,14 @@ extension View {
     /// (exercise / DEXA long ranges).
     func platonChartMonthAxis() -> some View {
         chartXAxis {
-            AxisMarks(values: .stride(by: .month, count: 1)) { _ in
-                AxisValueLabel(format: .dateTime.month(.abbreviated), centered: true)
-                    .platonFont(PlatonType.footnote, weight: .medium)
-                    .foregroundStyle(PlatonColor.muted)
+            AxisMarks(values: .stride(by: .month, count: 1)) { value in
+                AxisValueLabel(centered: true) {
+                    if let date = value.as(Date.self) {
+                        Text(date, format: .dateTime.month(.abbreviated))
+                            .platonFont(PlatonType.footnote, weight: .medium)
+                            .foregroundStyle(PlatonColor.muted)
+                    }
+                }
             }
         }
     }

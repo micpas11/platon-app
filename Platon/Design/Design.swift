@@ -111,7 +111,10 @@ struct PlatonScaledFont: ViewModifier {
     private let design: Font.Design
     private let monospacedDigit: Bool
     private let maxScale: CGFloat
-    @ScaledMetric(relativeTo: .body) private var scaledSize: CGFloat
+    // Patch 560.1: a wrapped value is required at the
+    // declaration; `init` immediately re-seeds it with
+    // the role's base size.
+    @ScaledMetric(relativeTo: .body) private var scaledSize: CGFloat = PlatonType.body
 
     init(
         baseSize: CGFloat,

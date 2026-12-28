@@ -1149,17 +1149,25 @@ struct ProgressView: View {
                         VStack(alignment: .leading, spacing: PlatonLayout.space1) {
                             Text(eyebrow)
                                 .platonEyebrow()
-                            (Text(value)
-                                .platonFont(PlatonType.title2, weight: .bold)
-                                .tracking(PlatonType.trackingValue)
-                                + (unit.map {
-                                    Text(" \($0)")
+                            // Patch 560.1: value + unit on one
+                            // baseline. The old `Text + Text`
+                            // concatenation cannot carry
+                            // `platonFont` (it returns a View,
+                            // not a Text); the baseline stack
+                            // renders identically.
+                            HStack(alignment: .firstTextBaseline, spacing: 0) {
+                                Text(value)
+                                    .platonFont(PlatonType.title2, weight: .bold)
+                                    .tracking(PlatonType.trackingValue)
+                                if let unit {
+                                    Text(" \(unit)")
                                         .platonFont(PlatonType.sub, weight: .semibold)
                                         .foregroundStyle(PlatonColor.muted)
-                                } ?? Text("")))
-                                .lineSpacing(20 * 0.05)
-                                .monospacedDigit()
-                                .lineLimit(1)
+                                }
+                            }
+                            .lineSpacing(20 * 0.05)
+                            .monospacedDigit()
+                            .lineLimit(1)
                             Text(subline)
                                 .platonFont(PlatonType.footnote, weight: .medium)
                                 .lineSpacing(12 * 0.3)

@@ -209,7 +209,7 @@ struct ProgramSetupWizardView: View {
             return "Pick at least 2 training days to continue."
         case .types where types.isEmpty:
             return "Pick at least one training type to continue."
-        case .injuries where injuriesYN.isEmpty:
+        case .injuries where injuriesYN?.isEmpty ?? true: // Patch 560.1: unanswered (nil) reads as empty
             return "Answer the injury question to continue."
         case .injuries where injuriesYN == "yes" && injuryAreas.isEmpty:
             return "Pick the injured area, or choose No, to continue."
