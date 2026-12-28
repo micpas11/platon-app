@@ -791,7 +791,9 @@ struct ProgressView: View {
         PlatonCard {
             VStack(alignment: .leading, spacing: 0) {
                 Button {
-                    withAnimation(PlatonMotion.spring) {
+                    // Patch 569 (#12): shared disclosure —
+                    // this row sprang but never ticked.
+                    PlatonDisclosure.toggle {
                         if expanded {
                             expandedCheckInIDs.remove(record.persistentModelID)
                         } else {
@@ -831,7 +833,7 @@ struct ProgressView: View {
                             }
                         }
                         Image(systemName: "chevron.down")
-                            .rotationEffect(.degrees(expanded ? 180 : 0))
+                            .platonDisclosureChevron(expanded: expanded) // Patch 569 (#12)
                             .platonFont(PlatonLayout.glyphChevron, weight: .semibold, maxScale: 1.3)
                             .foregroundStyle(PlatonColor.faint)
                     }
@@ -1127,8 +1129,9 @@ struct ProgressView: View {
         PlatonCard {
             VStack(alignment: .leading, spacing: 0) {
                 Button {
-                    PlatonHaptics.selection() // Patch 566 (#13)
-                    withAnimation(PlatonMotion.spring) { isExpanded.wrappedValue.toggle() }
+                    // Patch 569 (#12): the shared disclosure
+                    // (was the same tick + spring inline).
+                    PlatonDisclosure.toggle { isExpanded.wrappedValue.toggle() }
                 } label: {
                     HStack(spacing: PlatonLayout.gapRow) {
                         ZStack {
@@ -1190,10 +1193,9 @@ struct ProgressView: View {
                                 .fixedSize(horizontal: true, vertical: false)
                         }
                         Image(systemName: "chevron.down")
+                            .platonDisclosureChevron(expanded: isExpanded.wrappedValue) // Patch 569 (#12)
                             .platonFont(PlatonLayout.glyphChevron, weight: .medium, maxScale: 1.3)
                             .foregroundStyle(PlatonColor.faint)
-                            .rotationEffect(.degrees(isExpanded.wrappedValue ? 180 : 0))
-                            .animation(PlatonMotion.spring, value: isExpanded.wrappedValue)
                     }
                 }
                 .buttonStyle(PlatonPressOpacityStyle())
@@ -2617,7 +2619,9 @@ private struct GoalPickerPage: View {
             }
             Spacer()
             Button {
-                showActivityEditor.toggle()
+                // Patch 569 (#12): shared disclosure — the
+                // editor cut in and out in silence.
+                PlatonDisclosure.toggle { showActivityEditor.toggle() }
             } label: {
                 Text(showActivityEditor ? "Done" : "Change")
                     .platonFont(PlatonType.sub, weight: .semibold)
@@ -2764,6 +2768,16 @@ private struct StepGoalDetailView: View {
                 syncSection(profile: profile)
             }
         }
+        // Patch 569 (Apple handling #6): the step-goal day
+        // pager pages by swipe, not chevrons only — the
+        // whole page tracks on the shared gesture, resisting
+        // toward tomorrow (the right chevron's cap). A scrub
+        // starting on the trend chart still belongs to the
+        // chart (it stands the pager down).
+        .platonDaySwipe(
+            canMove: { direction in direction < 0 || dayOffset < 0 },
+            onMove: { stepDay(by: $0) }
+        )
         .platonPushedPage()
         .sheet(isPresented: $showCountSheet) {
             StepCountEditSheet(
@@ -2787,7 +2801,7 @@ private struct StepGoalDetailView: View {
 
     private var dayPager: some View {
         HStack {
-            Button { dayOffset -= 1 } label: {
+            Button { stepDay(by: -1) } label: {
                 Image(systemName: "chevron.left")
                     .platonFont(PlatonType.sub, weight: .semibold)
                     .foregroundStyle(PlatonColor.muted)
@@ -2800,7 +2814,7 @@ private struct StepGoalDetailView: View {
             Text(dayLabel)
                 .platonEyebrow()
             Spacer()
-            Button { dayOffset += 1 } label: {
+            Button { stepDay(by: 1) } label: {
                 Image(systemName: "chevron.right")
                     .platonFont(PlatonType.sub, weight: .semibold)
                     .foregroundStyle(PlatonColor.muted)
@@ -2811,6 +2825,16 @@ private struct StepGoalDetailView: View {
             .accessibilityLabel("Next day")
             .disabled(dayOffset >= 0)
         }
+    }
+
+    /// Patch 569 (#6): one day step for chevron and swipe
+    /// alike, capped at today; one tick when the day
+    /// actually changes.
+    private func stepDay(by direction: Int) {
+        let next = min(0, dayOffset + direction)
+        guard next != dayOffset else { return }
+        PlatonHaptics.selection()
+        dayOffset = next
     }
 
     private var heroSection: some View {

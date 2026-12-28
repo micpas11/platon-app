@@ -4834,31 +4834,28 @@ struct FatigueCheckInSheet: View {
     /// geometry (min-height 52, padding 14/12, r16) winning on
     /// size — the same composite the `WkKindCell` uses.
     /// Selected: link-soft fill, glass-line border, link-light.
+    /// Patch 569 (Apple handling #18): the row is the shared
+    /// slide-select row — press and slide across soreness/
+    /// sleep/effort and the fill travels with a tick per
+    /// cell, like the segment. Look at rest identical
+    /// (bold, link-light on link-soft, 44pt cell floor);
+    /// tap-to-deselect is kept (`allowsDeselect`), and the
+    /// callers' toggle logic is untouched.
     private func checkinToggleRow(
         titles: [String],
         isSelected: @escaping (String) -> Bool,
         onTap: @escaping (String) -> Void
     ) -> some View {
-        HStack(spacing: PlatonLayout.gapRow) {
-            ForEach(titles, id: \.self) { title in
-                let selected = isSelected(title)
-                Button { onTap(title) } label: {
-                    Text(title)
-                        .platonFont(PlatonType.body, weight: .bold)
-                        .foregroundStyle(selected ? PlatonColor.linkLight : PlatonColor.muted)
-                        .frame(maxWidth: .infinity, minHeight: 44)
-                        .padding(.vertical, PlatonLayout.cardPadV)
-                        .padding(.horizontal, PlatonLayout.margin)
-                        .background(selected ? PlatonColor.linkSoft : PlatonColor.surface)
-                        .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusMD, style: .continuous))
-                        .overlay(
-                            RoundedRectangle(cornerRadius: PlatonLayout.radiusMD, style: .continuous)
-                                .stroke(selected ? PlatonColor.glassLine : PlatonColor.line, lineWidth: 1)
-                        )
-                }
-                .buttonStyle(PlatonPressOpacityStyle())
-            }
-        }
+        PlatonSlideSelectRow(
+            labels: titles,
+            selectedIndex: titles.firstIndex(where: isSelected),
+            allowsDeselect: true,
+            selectedTextColor: PlatonColor.linkLight,
+            selectedFill: PlatonColor.linkSoft,
+            textWeight: .bold,
+            cellMinHeight: 44,
+            onSelect: { index in onTap(titles[index]) }
+        )
     }
 }
 
@@ -9497,7 +9494,9 @@ struct LiveWorkoutView: View {
     /// Patch 378: one toggle for the group chevron and the
     /// SUPERSET pill, so both surfaces fold/unfold identically.
     private func toggleGroupCollapse(groupKey: UUID, isCollapsed: Bool) {
-        withAnimation(PlatonMotion.spring) {
+        // Patch 569 (#12): shared disclosure — sprang
+        // already, now ticks like every expand/collapse.
+        PlatonDisclosure.toggle {
             if isCollapsed {
                 collapsedGroupIDs.remove(groupKey)
             } else {
@@ -9519,7 +9518,7 @@ struct LiveWorkoutView: View {
     private func collapseChevronButton(isCollapsed: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: "chevron.down")
-                .rotationEffect(.degrees(isCollapsed ? 0 : 180))
+                .platonDisclosureChevron(expanded: !isCollapsed) // Patch 569 (#12)
                 // Patch 206 (F221): shared chevron glyph size.
                 .platonFont(PlatonLayout.glyphChevron, weight: .semibold, maxScale: 1.3)
                 .foregroundStyle(PlatonColor.text)
@@ -9959,7 +9958,8 @@ struct LiveWorkoutView: View {
             // singles (and never to header-only variants).
             if groupLetter == nil && !headerOnly {
                 collapseChevronButton(isCollapsed: collapsedExerciseIDs.contains(exercise.id)) {
-                    withAnimation(PlatonMotion.spring) {
+                    // Patch 569 (#12): shared disclosure.
+                    PlatonDisclosure.toggle {
                         if collapsedExerciseIDs.contains(exercise.id) {
                             collapsedExerciseIDs.remove(exercise.id)
                         } else {
@@ -14865,13 +14865,16 @@ struct ExerciseBrowserView: View {
 
     private func sectionBlock(title: String, expanded: Binding<Bool>, entries: [ExerciseEntry], swapReasonsById: [String: [String]] = [:]) -> some View {
         VStack(spacing: PlatonLayout.gapRow) {
-            Button { expanded.wrappedValue.toggle() } label: {
+            // Patch 569 (#12): shared disclosure — the swap
+            // sections cut and never ticked.
+            Button { PlatonDisclosure.toggle { expanded.wrappedValue.toggle() } } label: {
                 HStack {
                     Text(title)
                         .platonFont(PlatonType.body, weight: .semibold)
                         .foregroundStyle(PlatonColor.text)
                     Spacer()
-                    Image(systemName: expanded.wrappedValue ? "chevron.up" : "chevron.down")
+                    Image(systemName: "chevron.down")
+                        .platonDisclosureChevron(expanded: expanded.wrappedValue)
                         .platonFont(PlatonLayout.glyphChevron, weight: .semibold, maxScale: 1.3)
                         .foregroundStyle(PlatonColor.muted)
                 }

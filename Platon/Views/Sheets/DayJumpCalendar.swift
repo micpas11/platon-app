@@ -153,6 +153,16 @@ struct DayJumpCalendarPopover: View {
         // = 7 x 44). The day circles keep their 28pt look;
         // only the popover and the tap columns grow.
         .frame(width: 344)
+        // Patch 569 (Apple handling #6): the calendar pages
+        // by swipe, not chevrons only — the whole popover
+        // tracks the finger on the shared gesture, resisting
+        // toward next month at Hydration's current-month
+        // clamp. Day taps are untouched (12pt travel,
+        // vertical drags rejected).
+        .platonDaySwipe(
+            canMove: { direction in direction < 0 || canGoForward },
+            onMove: { stepMonth($0) }
+        )
         .onAppear {
             // Patch 192 (F137): re-sync on every presentation,
             // in case state survived a previous opening on a
@@ -208,7 +218,14 @@ struct DayJumpCalendarPopover: View {
     }
 
     private func stepMonth(_ delta: Int) {
+        // Patch 569 (#6): the forward clamp lives here, not
+        // only on the chevron's disabled state, so the
+        // swipe can never page past it either; one tick
+        // when the month actually changes, chevron and
+        // swipe alike.
+        if delta > 0, !canGoForward { return }
         guard let next = calendar.date(byAdding: .month, value: delta, to: visibleMonth) else { return }
+        PlatonHaptics.selection()
         visibleMonth = calendar.startOfDay(for: next)
     }
 }

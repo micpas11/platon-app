@@ -454,10 +454,13 @@ struct CycleTrackingView: View {
                     .fill(PlatonColor.line)
                     .frame(height: 1)
                 Button {
-                    if expanded {
-                        expandedResearchSections.remove(key)
-                    } else {
-                        expandedResearchSections.insert(key)
+                    // Patch 569 (#12): shared disclosure.
+                    PlatonDisclosure.toggle {
+                        if expanded {
+                            expandedResearchSections.remove(key)
+                        } else {
+                            expandedResearchSections.insert(key)
+                        }
                     }
                 } label: {
                     HStack {
@@ -465,7 +468,8 @@ struct CycleTrackingView: View {
                             .platonFont(PlatonLayout.glyphChevron, weight: .semibold, maxScale: 1.3)
                             .foregroundStyle(PlatonColor.cycle)
                         Spacer()
-                        Image(systemName: expanded ? "chevron.up" : "chevron.down")
+                        Image(systemName: "chevron.down")
+                            .platonDisclosureChevron(expanded: expanded) // Patch 569 (#12)
                             .platonFont(PlatonLayout.glyphChevron, weight: .semibold, maxScale: 1.3)
                             .foregroundStyle(PlatonColor.cycle)
                     }

@@ -2214,14 +2214,19 @@ struct TemplateWorkoutPickerView: View {
         return PlatonCard(density: .flat, flatFill: PlatonColor.surface, verticalPadding: PlatonLayout.gapRow) {
         VStack(alignment: .leading, spacing: 0) {
             Button {
-                if expandedProgramIds.contains(source.persistentModelID) {
-                    expandedProgramIds.remove(source.persistentModelID)
-                } else {
-                    expandedProgramIds.insert(source.persistentModelID)
+                // Patch 569 (#12): shared disclosure — the
+                // card cut and the chevron swapped glyph.
+                PlatonDisclosure.toggle {
+                    if expandedProgramIds.contains(source.persistentModelID) {
+                        expandedProgramIds.remove(source.persistentModelID)
+                    } else {
+                        expandedProgramIds.insert(source.persistentModelID)
+                    }
                 }
             } label: {
                 HStack(spacing: PlatonLayout.space10) {
-                    Image(systemName: isExpanded ? "chevron.down" : "chevron.right")
+                    Image(systemName: "chevron.right")
+                        .platonDisclosureChevron(expanded: isExpanded, pointsRightWhenCollapsed: true)
                         .platonFont(PlatonLayout.glyphChevron, weight: .semibold, maxScale: 1.3)
                         .foregroundStyle(PlatonColor.faint)
                         .frame(width: 20)
@@ -2838,9 +2843,11 @@ struct ProgramDayEditorView: View {
                     VStack(alignment: .trailing, spacing: 0) {
                         exerciseKebabButton(index: index)
                         Button("+ Note") {
-                            withAnimation(PlatonMotion.spring) {
-                                // formUnion returns Void; insert's
-                                // result was unused (Patch 507).
+                            // Patch 569 (#12): shared disclosure
+                            // (was the same spring, no tick).
+                            // formUnion returns Void; insert's
+                            // result was unused (Patch 507).
+                            PlatonDisclosure.toggle {
                                 expandedNoteIds.formUnion([exercise.id])
                             }
                         }
@@ -3738,14 +3745,19 @@ struct AddWorkoutMenuView: View {
         return PlatonCard(density: .flat, flatFill: PlatonColor.surface, verticalPadding: PlatonLayout.gapRow) {
         VStack(alignment: .leading, spacing: 0) {
             Button {
-                if expandedProgramIds.contains(program.persistentModelID) {
-                    expandedProgramIds.remove(program.persistentModelID)
-                } else {
-                    expandedProgramIds.insert(program.persistentModelID)
+                // Patch 569 (#12): shared disclosure — the
+                // card cut and the chevron swapped glyph.
+                PlatonDisclosure.toggle {
+                    if expandedProgramIds.contains(program.persistentModelID) {
+                        expandedProgramIds.remove(program.persistentModelID)
+                    } else {
+                        expandedProgramIds.insert(program.persistentModelID)
+                    }
                 }
             } label: {
                 HStack(spacing: PlatonLayout.space10) {
-                    Image(systemName: isExpanded ? "chevron.down" : "chevron.right")
+                    Image(systemName: "chevron.right")
+                        .platonDisclosureChevron(expanded: isExpanded, pointsRightWhenCollapsed: true)
                         .platonFont(PlatonLayout.glyphChevron, weight: .semibold, maxScale: 1.3)
                         .foregroundStyle(PlatonColor.faint)
                         .frame(width: 20)
@@ -4799,7 +4811,8 @@ struct ProgressReviewsView: View {
         PlatonCard(density: .row) {
             VStack(alignment: .leading, spacing: 0) {
                 Button {
-                    showHowReviewsWork.toggle()
+                    // Patch 569 (#12): shared disclosure.
+                    PlatonDisclosure.toggle { showHowReviewsWork.toggle() }
                 } label: {
                     HStack(spacing: PlatonLayout.gap) {
                         Text("How reviews work")
@@ -4807,9 +4820,9 @@ struct ProgressReviewsView: View {
                             .foregroundStyle(PlatonColor.text)
                         Spacer()
                         Image(systemName: "chevron.right")
+                            .platonDisclosureChevron(expanded: showHowReviewsWork, pointsRightWhenCollapsed: true) // Patch 569 (#12)
                             .platonFont(PlatonType.sub, weight: .semibold)
                             .foregroundStyle(PlatonColor.muted)
-                            .rotationEffect(.degrees(showHowReviewsWork ? 90 : 0))
                     }
                     .frame(minHeight: PlatonLayout.hitTarget)
                     .contentShape(Rectangle())

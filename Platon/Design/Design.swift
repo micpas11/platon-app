@@ -688,24 +688,42 @@ struct PlatonRepeatButton<Label: View>: View {
 /// was threshold-only — the page sat still under the finger
 /// and then cut to the next day — and Nutrition had no
 /// day-swipe at all, so the same pager behaved two ways.
-/// Now the header+hero unit tracks the finger with
-/// rubber-band damping (a third of the travel, capped),
-/// resists harder toward a day that cannot be reached
-/// (Hydration past today), and commits on distance OR on
-/// flick velocity (`predictedEndTranslation`), the way
-/// Apple's paging surfaces decide. The day swaps while the
-/// unit springs home, so the new day arrives with the
-/// motion instead of cutting in. A mostly-vertical drag is
-/// rejected for the whole gesture, so page scroll is never
-/// fought; Reduce Motion keeps the swipe but drops the
-/// tracking travel (the day simply changes on release).
+/// The unit tracks the finger with rubber-band damping (a
+/// third of the travel, capped), resists harder toward a
+/// step that cannot be reached (Hydration past today, the
+/// Dashboard past this week), and commits on distance OR
+/// on flick velocity (`predictedEndTranslation`), the way
+/// Apple's paging surfaces decide. The step swaps while
+/// the unit springs home, so the new day/week/month
+/// arrives with the motion instead of cutting in. A
+/// mostly-vertical drag is rejected for the whole gesture,
+/// so page scroll is never fought; Reduce Motion keeps
+/// the swipe but drops the tracking travel (the step
+/// simply changes on release).
 /// `canMove`/`onMove` take -1 (previous) / +1 (next); the
-/// caller owns which days exist.
+/// caller owns which steps exist and ticks ONCE when a
+/// step actually lands (Patch 569: the tick moved into
+/// each caller's shared step function, so the chevron and
+/// the swipe tick identically and never twice).
+/// Patch 569 (Apple handling #6): the unit is the WHOLE
+/// page on Nutrition/Hydration (header + hero + meals/
+/// drinks list track together — the list used to cut
+/// while the hero slid), and the same gesture pages the
+/// Dashboard week strip, the This/Last week charts, the
+/// month view, the day-jump calendar, and the step-goal
+/// day pager, which were chevron-only. Inner horizontal
+/// owners inside a paging unit — a segment slide, a
+/// swipe-row lock, a hold-drag lift, a chart scrub — post
+/// `platonInnerHorizontalDragged` before this gesture's
+/// 12pt start, and the pager stands down for that touch,
+/// so a row swipe still belongs to the row (Mail) and a
+/// scrub still belongs to the chart (Stocks).
 extension Notification.Name {
-    /// Patch 566 (#12): a segment control inside the
-    /// day-swipe unit is being slid; the day-swipe stands
-    /// down for that touch (see `PlatonDaySwipeModifier`).
-    static let platonSegmentDragged = Notification.Name("platon.segmentDragged")
+    /// Patch 569 (#6): an inner horizontal drag inside a
+    /// paging unit owns this touch; the pager stands down
+    /// (see `PlatonDaySwipeModifier`). Patch 566's
+    /// segment-only name is folded into this one.
+    static let platonInnerHorizontalDragged = Notification.Name("platon.innerHorizontalDragged")
 }
 
 private struct PlatonDaySwipeModifier: ViewModifier {
@@ -713,13 +731,13 @@ private struct PlatonDaySwipeModifier: ViewModifier {
     var onMove: (Int) -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var offset: CGFloat = 0
-    /// Patch 566 (#12): last segment-slide touch inside
-    /// this unit (Nutrition's Consumed/Remaining). The
-    /// segment's own drag starts at 4pt, this gesture's at
-    /// 12pt, so the flag is set before the day-swipe locks
-    /// horizontal — sliding the segment never also turns
-    /// the day.
-    @State private var segmentDragAt: Date?
+    /// Patch 569 (#6): last inner-horizontal-drag touch
+    /// inside this unit (segment slide at 4pt, swipe-row
+    /// lock at 6pt, hold-drag lift, chart scrub). Every
+    /// inner owner starts before this gesture's 12pt, so
+    /// the flag is set before the pager locks horizontal —
+    /// the inner drag never also turns the page.
+    @State private var innerDragAt: Date?
     /// nil = undecided, true = horizontal day-swipe,
     /// false = vertical scroll (rejected until release).
     @State private var horizontalLock: Bool?
@@ -728,15 +746,15 @@ private struct PlatonDaySwipeModifier: ViewModifier {
         content
             .offset(x: offset)
             .onReceive(
-                NotificationCenter.default.publisher(for: .platonSegmentDragged)
-            ) { _ in segmentDragAt = Date() }
+                NotificationCenter.default.publisher(for: .platonInnerHorizontalDragged)
+            ) { _ in innerDragAt = Date() }
             .simultaneousGesture(
                 DragGesture(minimumDistance: 12)
                     .onChanged { value in
                         let dx = value.translation.width
                         let dy = value.translation.height
-                        if let segmentDragAt,
-                           Date().timeIntervalSince(segmentDragAt) < 0.6 {
+                        if let innerDragAt,
+                           Date().timeIntervalSince(innerDragAt) < 0.6 {
                             horizontalLock = false
                             offset = 0
                             return
@@ -767,7 +785,11 @@ private struct PlatonDaySwipeModifier: ViewModifier {
                         if commits {
                             let direction = dx < 0 ? 1 : -1
                             if canMove(direction) {
-                                PlatonHaptics.selection()
+                                // Patch 569 (#6): no tick
+                                // here — the caller's step
+                                // function ticks when the
+                                // step lands, one tick for
+                                // chevron and swipe alike.
                                 onMove(direction)
                             }
                         }
@@ -786,6 +808,55 @@ extension View {
         onMove: @escaping (Int) -> Void
     ) -> some View {
         modifier(PlatonDaySwipeModifier(canMove: canMove, onMove: onMove))
+    }
+}
+
+/// Patch 569 (Apple handling #12): the ONE disclosure
+/// behaviour for every second-tier expand/collapse —
+/// Analysis sections, show-all rows, program cards, swap
+/// sections, check-in history, and kin. Before this they
+/// cut: the content teleported, the chevron swapped glyph
+/// (down/up) instead of rotating, and nothing ticked,
+/// while the first-tier cards (meals, drinks, Progress
+/// summary) already sprang. Now every disclosure toggle
+/// runs through here: one selection tick and the shared
+/// spring (Reduce Motion cuts, via `PlatonMotion.spring`
+/// reading the system setting), and the chevron is ONE
+/// glyph rotating on that spring via
+/// `platonDisclosureChevron` below — the caller keeps its
+/// exact glyph size, weight, colour, and frame, so the
+/// look at rest, collapsed and expanded, is unchanged.
+/// `animated: false` is the one settled exception (the
+/// wrap-up cards, Patch 315: a container spring overlapped
+/// neighbouring cards mid-expand) — tick and chevron
+/// rotation still run, the content still cuts.
+enum PlatonDisclosure {
+    static func toggle(animated: Bool = true, _ mutate: () -> Void) {
+        PlatonHaptics.selection()
+        if animated {
+            withAnimation(PlatonMotion.spring) { mutate() }
+        } else {
+            mutate()
+        }
+    }
+}
+
+extension View {
+    /// Patch 569 (#12): rotate this disclosure chevron on
+    /// the shared spring instead of swapping its glyph.
+    /// Apply to a single `chevron.down` image (collapsed
+    /// down, expanded up), or pass
+    /// `pointsRightWhenCollapsed` on a `chevron.right`
+    /// image (collapsed right, expanded down — the program
+    /// cards' settled endpoints). Font, colour, and frame
+    /// stay the caller's, exactly as before.
+    func platonDisclosureChevron(
+        expanded: Bool,
+        pointsRightWhenCollapsed: Bool = false
+    ) -> some View {
+        rotationEffect(.degrees(
+            expanded ? (pointsRightWhenCollapsed ? 90 : 180) : 0))
+            .animation(PlatonMotion.spring, value: expanded)
     }
 }
 
@@ -5593,6 +5664,13 @@ final class SwipeRowHostCoordinator: NSObject, UIGestureRecognizerDelegate, Swip
                 }
                 horizontalLocked = true
                 lockOffsetX = translation.x > 0 ? 6 : -6
+                // Patch 569 (#6): the row owns this touch —
+                // any enclosing whole-page pager (Nutrition/
+                // Hydration) stands down, so revealing Copy/
+                // Delete never also turns the day. Posted at
+                // the 6pt lock, before the pager's 12pt start.
+                NotificationCenter.default.post(
+                    name: .platonInnerHorizontalDragged, object: nil)
                 // Patch 266: the swipe owns this touch now —
                 // freeze the scroll view so simultaneous
                 // recognition cannot drift the content offset
@@ -6330,11 +6408,11 @@ struct PlatonSegmentControl<Value: Hashable>: View {
                         return
                     }
                     guard dx > dy else { return }
-                    // Patch 566 (#12): tell any enclosing
-                    // day-swipe unit this touch is a segment
-                    // slide, not a day turn.
+                    // Patch 569 (#6): tell any enclosing
+                    // paging unit this touch is a segment
+                    // slide, not a page turn.
                     NotificationCenter.default.post(
-                        name: .platonSegmentDragged, object: nil)
+                        name: .platonInnerHorizontalDragged, object: nil)
                     guard let option = segmentOption(atX: value.location.x),
                           option != selection else { return }
                     withAnimation(PlatonMotion.spring(reduceMotion: reduceMotion)) {
@@ -6371,6 +6449,175 @@ struct PlatonSegmentControl<Value: Hashable>: View {
 private struct PlatonSegmentFrameKey<Value: Hashable>: PreferenceKey {
     static var defaultValue: [Value: CGRect] { [:] }
     static func reduce(value: inout [Value: CGRect], nextValue: () -> [Value: CGRect]) {
+        value.merge(nextValue()) { _, new in new }
+    }
+}
+
+/// Patch 569 (Apple handling #18): the check-in option
+/// rows (soreness 1–5, sleep, effort) and the mesocycle %
+/// rows slide and tick like the segment control now does
+/// (Patch 563) — press and slide across the row and the
+/// selected fill travels cell to cell under the finger,
+/// one selection tick per cell crossed, the way Apple's
+/// segmented control answers. Before this each cell was a
+/// plain button whose fill cut from cell to cell in
+/// silence. The look at rest is each caller's settled
+/// look, unchanged: the caller passes its selected text
+/// colour, fill, weight, and cell floor (check-in cells
+/// are taller than mesocycle % cells), and the travelling
+/// fill is that same fill + glass-line border, matched-
+/// geometry moved between cells. Tap behaviour is
+/// preserved exactly: a plain tap selects; where
+/// `allowsDeselect` is true (the daily check-in) a plain
+/// tap on the selected cell deselects, while a slide that
+/// leaves and returns to the starting cell never
+/// deselects — sliding is selecting, not toggling.
+/// Re-tapping the selected cell where deselect is not
+/// allowed (mesocycle %) never re-runs `onSelect` (the
+/// Patch 295 rule). A mostly-vertical drag is a scroll
+/// and never selects. Reduce Motion cuts the fill travel
+/// (the shared spring is nil), ticks unchanged.
+struct PlatonSlideSelectRow: View {
+    var labels: [String]
+    var selectedIndex: Int?
+    var allowsDeselect: Bool = false
+    var selectedTextColor: Color
+    var selectedFill: Color
+    var textWeight: Font.Weight
+    /// Cell floor before the shared vertical padding:
+    /// 44 for check-in cells (63pt tall with padding),
+    /// 25 for mesocycle % cells (44pt tall with padding) —
+    /// each caller's settled height, stated once here.
+    var cellMinHeight: CGFloat
+    var onSelect: (Int) -> Void
+
+    @Namespace private var fillNamespace
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var cellFrames: [Int: CGRect] = [:]
+    /// Patch 569: a mostly-vertical drag is a scroll, not
+    /// a slide — once it reads vertical it never selects
+    /// for the rest of that drag (the segment rule).
+    @State private var dragIsScroll = false
+    /// Patch 569: the slide selected a different cell at
+    /// some point in this touch, so the button tap that
+    /// may still fire on release (finger back over the
+    /// starting cell) must not deselect or re-select.
+    @State private var slideChangedSelection = false
+
+    var body: some View {
+        HStack(spacing: PlatonLayout.gapRow) {
+            ForEach(labels.indices, id: \.self) { index in
+                cell(index)
+            }
+        }
+        .coordinateSpace(name: "PlatonSlideSelect")
+        .onPreferenceChange(PlatonSlideSelectFrameKey.self) { frames in
+            cellFrames = frames
+        }
+        .simultaneousGesture(
+            DragGesture(minimumDistance: 4, coordinateSpace: .named("PlatonSlideSelect"))
+                .onChanged { value in
+                    if dragIsScroll { return }
+                    let dx = abs(value.translation.width)
+                    let dy = abs(value.translation.height)
+                    if dy > dx, dy > 8 {
+                        dragIsScroll = true
+                        return
+                    }
+                    guard dx > dy,
+                          let index = cellIndex(atX: value.location.x),
+                          index != selectedIndex else { return }
+                    slideChangedSelection = true
+                    withAnimation(PlatonMotion.spring(reduceMotion: reduceMotion)) {
+                        onSelect(index)
+                    }
+                }
+                .onEnded { _ in
+                    dragIsScroll = false
+                    // The release tap, if any, fires in the
+                    // same touch cycle; clear on the next
+                    // runloop so it still sees the flag.
+                    DispatchQueue.main.async {
+                        slideChangedSelection = false
+                    }
+                }
+        )
+        // Patch 569 (#18): one tick per selection change —
+        // tap, slide crossing, and deselect alike; never
+        // on appear, never twice for one change.
+        .sensoryFeedback(.selection, trigger: selectedIndex)
+    }
+
+    private func cell(_ index: Int) -> some View {
+        let isSelected = selectedIndex == index
+        return Button {
+            if slideChangedSelection { return }
+            if isSelected, !allowsDeselect { return }
+            withAnimation(PlatonMotion.spring(reduceMotion: reduceMotion)) {
+                onSelect(index)
+            }
+        } label: {
+            Text(labels[index])
+                .platonFont(PlatonType.body, weight: textWeight)
+                .foregroundStyle(isSelected ? selectedTextColor : PlatonColor.muted)
+                .frame(maxWidth: .infinity, minHeight: cellMinHeight)
+                .padding(.vertical, PlatonLayout.cardPadV)
+                .padding(.horizontal, PlatonLayout.margin)
+                .background {
+                    if isSelected {
+                        RoundedRectangle(cornerRadius: PlatonLayout.radiusMD, style: .continuous)
+                            .fill(selectedFill)
+                            .overlay(
+                                RoundedRectangle(cornerRadius: PlatonLayout.radiusMD, style: .continuous)
+                                    .stroke(PlatonColor.glassLine, lineWidth: 1)
+                            )
+                            .matchedGeometryEffect(id: "slideSelectFill", in: fillNamespace)
+                    } else {
+                        RoundedRectangle(cornerRadius: PlatonLayout.radiusMD, style: .continuous)
+                            .fill(PlatonColor.surface)
+                            .overlay(
+                                RoundedRectangle(cornerRadius: PlatonLayout.radiusMD, style: .continuous)
+                                    .stroke(PlatonColor.line, lineWidth: 1)
+                            )
+                    }
+                }
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(PlatonPressOpacityStyle())
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
+        .background {
+            GeometryReader { proxy in
+                Color.clear.preference(
+                    key: PlatonSlideSelectFrameKey.self,
+                    value: [index: proxy.frame(in: .named("PlatonSlideSelect"))]
+                )
+            }
+        }
+    }
+
+    /// Patch 569: the cell under a row x-position, clamped
+    /// to the nearest cell past either end, so sliding off
+    /// the row's edge keeps the end cell selected (the
+    /// segment rule).
+    private func cellIndex(atX x: CGFloat) -> Int? {
+        let measured = labels.indices.compactMap { index in
+            cellFrames[index].map { (index: index, frame: $0) }
+        }
+        guard !measured.isEmpty else { return nil }
+        if let hit = measured.first(where: { $0.frame.minX <= x && x <= $0.frame.maxX }) {
+            return hit.index
+        }
+        return measured.min(by: {
+            abs($0.frame.midX - x) < abs($1.frame.midX - x)
+        })?.index
+    }
+}
+
+/// Patch 569: cell frames for `PlatonSlideSelectRow`'s
+/// drag-slide, keyed by cell index.
+private struct PlatonSlideSelectFrameKey: PreferenceKey {
+    static var defaultValue: [Int: CGRect] { [:] }
+    static func reduce(value: inout [Int: CGRect], nextValue: () -> [Int: CGRect]) {
         value.merge(nextValue()) { _, new in new }
     }
 }
@@ -8069,6 +8316,11 @@ where Item.ID: Hashable {
                     autoScrollDeltaY = 0
                     lastTargetIndex = originIndex
                     onDraggingChanged(true)
+                    // Patch 569 (#6): a lifted reorder row
+                    // owns the touch — an enclosing whole-page
+                    // pager stands down for the drag.
+                    NotificationCenter.default.post(
+                        name: .platonInnerHorizontalDragged, object: nil)
                     // Patch 564: light, like Apple's lift —
                     // medium read as a thud (audit #9).
                     PlatonHaptics.light()

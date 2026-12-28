@@ -186,6 +186,23 @@ extension View {
         chartXSelection(value: selection)
             .simultaneousGesture(
                 DragGesture(minimumDistance: 0)
+                    .onChanged { value in
+                        // Patch 569 (#6): a horizontal scrub
+                        // owns the touch — an enclosing
+                        // week/day pager (macro chart card,
+                        // step-goal page) stands down, so
+                        // scrubbing never also turns the
+                        // week. Posted past 4pt, before the
+                        // pager's 12pt start; a vertical
+                        // scroll starting on the chart posts
+                        // nothing and scrolls as before.
+                        let dx = abs(value.translation.width)
+                        let dy = abs(value.translation.height)
+                        if dx > 4, dx > dy {
+                            NotificationCenter.default.post(
+                                name: .platonInnerHorizontalDragged, object: nil)
+                        }
+                    }
                     .onEnded { _ in selection.wrappedValue = nil }
             )
             .sensoryFeedback(.selection, trigger: tick) { oldTick, newTick in

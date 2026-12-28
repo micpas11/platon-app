@@ -755,10 +755,14 @@ struct AnalysisShowAllButton: View {
     var action: () -> Void
 
     var body: some View {
-        Button(action: action) {
+        // Patch 569 (#12): shared disclosure — tick + spring
+        // here cover every show-all caller; the chevron is
+        // one glyph rotating, endpoints unchanged.
+        Button { PlatonDisclosure.toggle(action) } label: {
             HStack(spacing: PlatonLayout.space5) {
                 Text(isShowingAll ? "Show less" : "Show all \(totalCount)")
-                Image(systemName: isShowingAll ? "chevron.up" : "chevron.down")
+                Image(systemName: "chevron.down")
+                    .platonDisclosureChevron(expanded: isShowingAll)
                     .platonFont(PlatonType.footnote, weight: .bold)
             }
             .platonFont(PlatonType.sub, weight: .semibold)
@@ -805,9 +809,9 @@ struct AnalysisSectionDisclosure: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             if showChevron {
                 Image(systemName: "chevron.down")
+                    .platonDisclosureChevron(expanded: isExpanded) // Patch 569 (#12)
                     .platonFont(PlatonLayout.glyphChevron, weight: .semibold, maxScale: 1.3)
                     .foregroundStyle(PlatonColor.faint)
-                    .rotationEffect(.degrees(isExpanded ? 180 : 0))
             }
         }
         .frame(minHeight: PlatonLayout.hitTarget)
@@ -819,7 +823,9 @@ struct AnalysisSectionDisclosure: View {
             if alwaysExpanded {
                 header(showChevron: false)
             } else {
-                Button { isExpanded.toggle() } label: {
+                // Patch 569 (#12): shared disclosure — this
+                // section cut and never ticked.
+                Button { PlatonDisclosure.toggle { isExpanded.toggle() } } label: {
                     header(showChevron: true)
                 }
                 .buttonStyle(PlatonPressOpacityStyle())
@@ -1760,11 +1766,13 @@ struct WeightChangeTableView: View {
                     }
                     if rows.count > 8 {
                         Button {
-                            showAllWeeks.toggle()
+                            // Patch 569 (#12): shared disclosure.
+                            PlatonDisclosure.toggle { showAllWeeks.toggle() }
                         } label: {
                             HStack(spacing: PlatonLayout.space5) {
                                 Text(showAllWeeks ? "Show fewer weeks" : "Show all \(rows.count) weeks")
-                                Image(systemName: showAllWeeks ? "chevron.up" : "chevron.down")
+                                Image(systemName: "chevron.down")
+                                    .platonDisclosureChevron(expanded: showAllWeeks)
                                     .platonFont(PlatonType.caption, weight: .bold)
                             }
                             .platonFont(PlatonType.sub, weight: .semibold)
@@ -2011,10 +2019,13 @@ struct WeeklyCheckInHistoryView: View {
             VStack(alignment: .leading, spacing: 0) {
                 Button {
                     guard hasEvidence else { return }
-                    if expanded {
-                        expandedIDs.remove(record.persistentModelID)
-                    } else {
-                        expandedIDs.insert(record.persistentModelID)
+                    // Patch 569 (#12): shared disclosure.
+                    PlatonDisclosure.toggle {
+                        if expanded {
+                            expandedIDs.remove(record.persistentModelID)
+                        } else {
+                            expandedIDs.insert(record.persistentModelID)
+                        }
                     }
                 } label: {
                     HStack(alignment: .top, spacing: PlatonLayout.gap) {
@@ -2041,7 +2052,8 @@ struct WeeklyCheckInHistoryView: View {
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
                         if hasEvidence {
-                            Image(systemName: expanded ? "chevron.up" : "chevron.down")
+                            Image(systemName: "chevron.down")
+                                .platonDisclosureChevron(expanded: expanded) // Patch 569 (#12)
                                 .platonFont(PlatonLayout.glyphChevron, weight: .semibold, maxScale: 1.3)
                                 .foregroundStyle(PlatonColor.faint)
                                 .padding(.top, PlatonLayout.space4)
@@ -2243,22 +2255,24 @@ struct WeeklyMacroChartView: View {
                     // right chevron back toward this week
                     // (Patch 93.4; 44pt hit targets, Patch 158).
                     HStack(spacing: PlatonLayout.space11) {
-                        Button { weekOffset = min(1, weekOffset + 1) } label: {
+                        Button { stepWeek(by: -1) } label: {
                             Image(systemName: "chevron.left")
                                 .platonFont(PlatonLayout.glyphChevron, weight: .semibold, maxScale: 1.3)
                                 .frame(minWidth: 44, minHeight: 44)
                                 .foregroundStyle(PlatonColor.muted)
                         }
                         .buttonStyle(PlatonPressOpacityStyle())
+                        .accessibilityLabel("Previous week")
                         Text(weekOffset == 0 ? "This week" : "Last week")
                             .platonFont(PlatonType.body, weight: .semibold)
-                        Button { weekOffset = max(0, weekOffset - 1) } label: {
+                        Button { stepWeek(by: 1) } label: {
                             Image(systemName: "chevron.right")
                                 .platonFont(PlatonLayout.glyphChevron, weight: .semibold, maxScale: 1.3)
                                 .frame(minWidth: 44, minHeight: 44)
                                 .foregroundStyle(PlatonColor.muted)
                         }
                         .buttonStyle(PlatonPressOpacityStyle())
+                        .accessibilityLabel("Next week")
                     }
                     .frame(maxWidth: .infinity)
                     .padding(.bottom, PlatonLayout.space4)
@@ -2416,6 +2430,30 @@ struct WeeklyMacroChartView: View {
                 }
             }
         }
+        // Patch 569 (Apple handling #6): the This/Last week
+        // card pages by swipe, not chevrons only — the whole
+        // card tracks on the shared gesture, resisting past
+        // either end of the two-week range. A scrub starting
+        // on the chart still belongs to the chart and a
+        // segment slide to the segment (both stand the pager
+        // down); the bars already animate the week change.
+        .platonDaySwipe(
+            canMove: { direction in
+                direction < 0 ? weekOffset < 1 : weekOffset > 0
+            },
+            onMove: { stepWeek(by: $0) }
+        )
+    }
+
+    /// Patch 569 (#6): one week step for chevron and swipe
+    /// alike; direction -1 is the older week (offset 1),
+    /// +1 back toward this week (offset 0). One tick when
+    /// the week actually changes.
+    private func stepWeek(by direction: Int) {
+        let next = min(1, max(0, weekOffset - direction))
+        guard next != weekOffset else { return }
+        PlatonHaptics.selection()
+        weekOffset = next
     }
 
     private func calloutDetail(
@@ -2801,9 +2839,7 @@ struct AdherenceCalendarView: View {
                 Text("Month view")
                     .platonFont(PlatonType.body, weight: .bold)
                 Spacer()
-                Button {
-                    if monthOffset > minOffset { monthOffset -= 1 }
-                } label: {
+                Button { stepMonth(by: -1) } label: {
                     Image(systemName: "chevron.left")
                         .platonFont(PlatonType.body, weight: .semibold)
                         .foregroundStyle(monthOffset > minOffset ? PlatonColor.accent : PlatonColor.faint)
@@ -2819,9 +2855,7 @@ struct AdherenceCalendarView: View {
                 Text(monthTitle)
                     .platonFont(PlatonType.body, weight: .semibold)
                     .frame(minWidth: 140)
-                Button {
-                    if monthOffset < 0 { monthOffset += 1 }
-                } label: {
+                Button { stepMonth(by: 1) } label: {
                     Image(systemName: "chevron.right")
                         .platonFont(PlatonType.body, weight: .semibold)
                         .foregroundStyle(monthOffset < 0 ? PlatonColor.accent : PlatonColor.faint)
@@ -2866,6 +2900,29 @@ struct AdherenceCalendarView: View {
             }
             selectedDetail(sums: sums, calorieBand: calorieBand, proteinBand: proteinBand, carbsBand: carbsBand, fatBand: fatBand)
         }
+        // Patch 569 (Apple handling #6): the month view pages
+        // by swipe, not chevrons only — the whole calendar
+        // tracks on the shared gesture, resisting past the
+        // first logged month and past the current month (the
+        // chevrons' caps). Day taps are untouched; the
+        // selected day stays where it was, exactly as a
+        // chevron step leaves it.
+        .platonDaySwipe(
+            canMove: { direction in
+                direction < 0 ? monthOffset > minOffset : monthOffset < 0
+            },
+            onMove: { stepMonth(by: $0) }
+        )
+    }
+
+    /// Patch 569 (#6): one month step for chevron and swipe
+    /// alike, clamped to the logged range; one tick when
+    /// the month actually changes.
+    private func stepMonth(by direction: Int) {
+        let next = min(0, max(minMonthOffset, monthOffset + direction))
+        guard next != monthOffset else { return }
+        PlatonHaptics.selection()
+        monthOffset = next
     }
 
     private func legendItem(fill: Color, label: String, star: Bool = false, textColor: Color = PlatonColor.muted) -> some View {
@@ -3299,7 +3356,9 @@ struct RecentWorkoutsListView: View {
                 )
             }
             if sessions.count > 3 {
-                Button { showAll.toggle() } label: {
+                // Patch 569 (#12): shared disclosure; the
+                // arrow glyph and its endpoints are unchanged.
+                Button { PlatonDisclosure.toggle { showAll.toggle() } } label: {
                     HStack(spacing: PlatonLayout.space5) {
                         Text(showAll ? "Show less" : "See all")
                         Image(systemName: "arrow.right")
@@ -3590,7 +3649,8 @@ struct ExerciseProgressSectionView: View {
         let maxVolumePoint = ranged.max(by: { $0.volume < $1.volume })
         let maxOneRMPoint = ranged.max(by: { $0.oneRM < $1.oneRM })
         VStack(alignment: .leading, spacing: PlatonLayout.space10) {
-            Button { pickerExpanded.toggle() } label: {
+            // Patch 569 (#12): shared disclosure.
+            Button { PlatonDisclosure.toggle { pickerExpanded.toggle() } } label: {
                 HStack(spacing: PlatonLayout.gap) {
                     if let selected {
                         ExerciseThumbnailView(exerciseId: selected.exerciseId, size: 42)
@@ -3603,7 +3663,8 @@ struct ExerciseProgressSectionView: View {
                             .foregroundStyle(PlatonColor.muted)
                             .frame(maxWidth: .infinity, alignment: .leading)
                     }
-                    Image(systemName: pickerExpanded ? "chevron.up" : "chevron.down")
+                    Image(systemName: "chevron.down")
+                        .platonDisclosureChevron(expanded: pickerExpanded) // Patch 569 (#12)
                         .platonFont(PlatonLayout.glyphChevron, weight: .semibold, maxScale: 1.3)
                         .foregroundStyle(PlatonColor.muted)
                 }
@@ -3625,8 +3686,13 @@ struct ExerciseProgressSectionView: View {
                 } else {
                     ForEach(filtered, id: \.exerciseId) { exercise in
                         Button {
-                            selectedExerciseId = exercise.exerciseId
-                            pickerExpanded = false
+                            // Patch 569 (#12): picking closes
+                            // the picker on the same spring +
+                            // tick instead of cutting shut.
+                            PlatonDisclosure.toggle {
+                                selectedExerciseId = exercise.exerciseId
+                                pickerExpanded = false
+                            }
                         } label: {
                             HStack(spacing: PlatonLayout.gap) {
                                 ExerciseThumbnailView(exerciseId: exercise.exerciseId, size: 42)
@@ -4094,22 +4160,24 @@ struct MuscleFigureBlockView: View {
             HStack(spacing: PlatonLayout.space11) {
                 // Patch 158 (W4-10): 44pt hit targets — the
                 // chevron glyphs are unchanged (was 30pt).
-                Button { weekOffset = min(1, weekOffset + 1) } label: {
+                Button { stepWeek(by: -1) } label: {
                     Image(systemName: "chevron.left")
                         .platonFont(PlatonType.body, weight: .semibold)
                         .foregroundStyle(PlatonColor.muted)
                         .frame(minWidth: 44, minHeight: 44)
                 }
                 .buttonStyle(PlatonPressOpacityStyle())
+                .accessibilityLabel("Previous week")
                 Text(weekOffset == 0 ? "This week" : "Last week")
                     .platonFont(PlatonType.body, weight: .semibold)
-                Button { weekOffset = max(0, weekOffset - 1) } label: {
+                Button { stepWeek(by: 1) } label: {
                     Image(systemName: "chevron.right")
                         .platonFont(PlatonType.body, weight: .semibold)
                         .foregroundStyle(PlatonColor.muted)
                         .frame(minWidth: 44, minHeight: 44)
                 }
                 .buttonStyle(PlatonPressOpacityStyle())
+                .accessibilityLabel("Next week")
             }
             .frame(maxWidth: .infinity)
             .padding(.bottom, PlatonLayout.space4)
@@ -4200,7 +4268,12 @@ struct MuscleFigureBlockView: View {
                             .platonFont(PlatonType.micro, weight: .bold)
                             .tracking(PlatonType.trackingEyebrow)
                             .foregroundStyle(PlatonColor.muted)
-                        Button { showBackFigure.toggle() } label: {
+                        Button {
+                            // Patch 569 (#12): flipping the
+                            // figure ticks like a selection.
+                            PlatonHaptics.selection()
+                            showBackFigure.toggle()
+                        } label: {
                             Image(systemName: "arrow.left.arrow.right")
                                 .platonFont(PlatonType.footnote, weight: .semibold)
                                 .foregroundStyle(PlatonColor.accent)
@@ -4221,6 +4294,28 @@ struct MuscleFigureBlockView: View {
             }
             .padding(.top, PlatonLayout.space6)
         }
+        // Patch 569 (Apple handling #6): the This/Last week
+        // muscle block pages by swipe, not chevrons only —
+        // the whole block tracks on the shared gesture,
+        // resisting past either end of the two-week range.
+        // The front/back flip button is a tap and untouched.
+        .platonDaySwipe(
+            canMove: { direction in
+                direction < 0 ? weekOffset < 1 : weekOffset > 0
+            },
+            onMove: { stepWeek(by: $0) }
+        )
+    }
+
+    /// Patch 569 (#6): one week step for chevron and swipe
+    /// alike; direction -1 is the older week (offset 1),
+    /// +1 back toward this week (offset 0). One tick when
+    /// the week actually changes.
+    private func stepWeek(by direction: Int) {
+        let next = min(1, max(0, weekOffset - direction))
+        guard next != weekOffset else { return }
+        PlatonHaptics.selection()
+        weekOffset = next
     }
 }
 

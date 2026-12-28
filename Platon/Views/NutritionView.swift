@@ -366,24 +366,26 @@ struct NutritionView: View {
                     // that pushed this tab's first card
                     // below every other tab's are gone, so
                     // the hero starts on the shared line.
-                    // Patch 566 (Apple-feel #12): Nutrition
-                    // gains the day-swipe Hydration already
-                    // had, as the same header+hero unit on
-                    // the shared tracking gesture — one pager
-                    // behaviour on both tabs. Future days
-                    // stay reachable, exactly as the chevrons
-                    // allow. The inner stack carries the same
-                    // `gap`, so at rest nothing moves.
-                    VStack(alignment: .leading, spacing: PlatonLayout.gap) {
-                        PlatonTabHeader(title: "Nutrition") {
-                            dayPager
-                        }
-                        calorieHeroCard(snap)
+                    // Patch 569 (Apple handling #6): the
+                    // WHOLE page is the day-swipe unit —
+                    // header, hero, and meals list track
+                    // the finger together. Patch 566 paged
+                    // only header+hero, so the meals list
+                    // below cut instantly while the hero
+                    // slid (the audit's half-teleport).
+                    // Future days stay reachable, exactly as
+                    // the chevrons allow. A swipe starting
+                    // on a food row still belongs to the row
+                    // (Copy/Delete reveal, hold-drag
+                    // reorder) and a segment slide still
+                    // belongs to the segment — both stand
+                    // the pager down (Design.swift). At
+                    // rest nothing moves: same stack, same
+                    // `gap`, same margin.
+                    PlatonTabHeader(title: "Nutrition") {
+                        dayPager
                     }
-                    .platonDaySwipe(
-                        canMove: { _ in true },
-                        onMove: { moveDay(by: $0) }
-                    )
+                    calorieHeroCard(snap)
                     mealsCard(snap)
                 }
                 .padding(PlatonLayout.margin)
@@ -398,6 +400,14 @@ struct NutritionView: View {
                 .padding(.bottom, PlatonLayout.bottomClearance)
                 // Patch 562: re-tap scroll-to-top anchor.
                 .id(PlatonTabRetap.topAnchorID)
+                // Patch 569 (#6): whole-page day-swipe (see
+                // the stack comment above). Attached after
+                // the padding so the margin tracks too and
+                // a drag starting there still pages.
+                .platonDaySwipe(
+                    canMove: { _ in true },
+                    onMove: { moveDay(by: $0) }
+                )
             }
             // Patch 562 (Apple-feel #7): re-tapping the
             // Nutrition tab pops this stack to the root, or
@@ -1202,16 +1212,19 @@ struct NutritionView: View {
     }
 
     /// Day pager: chevron arrows (Patch 41 reference form;
-    /// the old separate "Today" button is gone) plus, since
-    /// Patch 566 (Apple-feel #12), the shared tracking
-    /// day-swipe on the header+hero unit — the audit's
-    /// one-pager-two-behaviours fix; the gesture rejects
-    /// vertical drags, so it does not fight the scroll.
-    /// Future days stay reachable: nothing is invented for
-    /// them — past and future days are honestly empty when nothing
-    /// was logged — and "today" wording is used only for today.
+    /// the old separate "Today" button is gone) plus the
+    /// shared tracking day-swipe — Patch 569 (#6) on the
+    /// whole page; the gesture rejects vertical drags, so
+    /// it does not fight the scroll. Future days stay
+    /// reachable: nothing is invented for them — past and
+    /// future days are honestly empty when nothing was
+    /// logged — and "today" wording is used only for today.
+    /// Patch 569: one selection tick when the day actually
+    /// changes, chevron and swipe alike (the tick lives
+    /// here, not in the gesture, so it can never double).
     private func moveDay(by offset: Int) {
         if let moved = Calendar.current.date(byAdding: .day, value: offset, to: selectedDate) {
+            PlatonHaptics.selection()
             selectedDate = moved
         }
     }
@@ -1224,6 +1237,11 @@ struct NutritionView: View {
     /// automatically from `selectedDate`, exactly as chevron
     /// taps do.
     private func jumpToDay(_ day: Date) {
+        // Patch 569 (#6): tick on a real day change, like
+        // the chevrons; re-picking the viewed day is silent.
+        if !day.isSameDay(as: selectedDate) {
+            PlatonHaptics.selection()
+        }
         selectedDate = Calendar.current.startOfDay(for: day)
     }
 
@@ -1245,13 +1263,12 @@ struct NutritionView: View {
     }
 
     private func toggleMeal(_ meal: Meal) {
-        // Patch 566 (#13): expand/collapse ticks like a
-        // selection change, the app-wide rule.
-        PlatonHaptics.selection()
         let day = Calendar.current.startOfDay(for: selectedDate)
         var meals = expandedMealsByDay[day] ?? []
         if meals.contains(meal) { meals.remove(meal) } else { meals.insert(meal) }
-        withAnimation(PlatonMotion.spring) { expandedMealsByDay[day] = meals }
+        // Patch 569 (#12): the shared disclosure — one tick,
+        // shared spring (was the same tick + spring inline).
+        PlatonDisclosure.toggle { expandedMealsByDay[day] = meals }
         // Session memory stays bounded: drop days older than
         // two weeks behind the viewed day.
         if let cutoff = Calendar.current.date(byAdding: .day, value: -14, to: day) {
@@ -1307,7 +1324,7 @@ struct NutritionView: View {
                         // chips — the meal name keeps its room.
                     }
                     Image(systemName: "chevron.down")
-                        .rotationEffect(.degrees(isExpanded ? 180 : 0))
+                        .platonDisclosureChevron(expanded: isExpanded) // Patch 569 (#12)
                         .platonFont(PlatonLayout.glyphChevron, weight: .semibold, maxScale: 1.3)
                         .foregroundStyle(PlatonColor.faint)
                         // Patch 91.10: breathing room between the
@@ -2542,7 +2559,7 @@ private struct CopyMealsPage: View {
                     toggleExpanded(meal)
                 } label: {
                     Image(systemName: "chevron.down")
-                        .rotationEffect(.degrees(isExpanded ? 180 : 0))
+                        .platonDisclosureChevron(expanded: isExpanded) // Patch 569 (#12)
                         .platonFont(PlatonLayout.glyphChevron, weight: .semibold, maxScale: 1.3)
                         .foregroundStyle(PlatonColor.faint)
                         .frame(width: 32, height: 32)
@@ -2625,11 +2642,14 @@ private struct CopyMealsPage: View {
     }
 
     private func toggleExpanded(_ meal: Meal) {
-        PlatonHaptics.selection() // Patch 566 (#13)
-        if expandedMeals.contains(meal) {
-            expandedMeals.remove(meal)
-        } else {
-            expandedMeals.insert(meal)
+        // Patch 569 (#12): shared disclosure — this copy-meals
+        // expansion ticked but cut; now it springs too.
+        PlatonDisclosure.toggle {
+            if expandedMeals.contains(meal) {
+                expandedMeals.remove(meal)
+            } else {
+                expandedMeals.insert(meal)
+            }
         }
     }
 

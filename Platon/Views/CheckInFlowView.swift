@@ -960,7 +960,9 @@ struct CheckInFlowView: View {
         // Patch 259: one shared spring for the whole expand —
         // unanimated insertion + material card chrome read as
         // a double-image ghost while height jumped.
-        withAnimation(PlatonMotion.spring) {
+        // Patch 569 (#12): the shared disclosure (same
+        // spring, plus the tick this card never had).
+        PlatonDisclosure.toggle {
             if expandedCards.contains(index) {
                 expandedCards.remove(index)
             } else {
@@ -1562,10 +1564,9 @@ private struct CheckInSummaryCard: View {
                         }
                         PlatonChip(text: pill.text, color: pill.color, kind: pill.kind)
                         Image(systemName: "chevron.down")
+                            .platonDisclosureChevron(expanded: isExpanded) // Patch 569 (#12)
                             .platonFont(PlatonLayout.glyphChevron, weight: .medium, maxScale: 1.3)
                             .foregroundStyle(PlatonColor.faint)
-                            .rotationEffect(.degrees(isExpanded ? 180 : 0))
-                            .animation(PlatonMotion.spring, value: isExpanded)
                     }
                     .contentShape(Rectangle())
                 }

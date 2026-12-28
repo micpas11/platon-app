@@ -1954,7 +1954,9 @@ private struct DexaDetailContent: View {
         return prowRow {
             VStack(alignment: .leading, spacing: PlatonLayout.gapRow) {
                 Button {
-                    withAnimation(PlatonMotion.spring) {
+                    // Patch 569 (#12): shared disclosure —
+                    // sprang already, now ticks too.
+                    PlatonDisclosure.toggle {
                         expandedResultID = isExpanded ? nil : ObjectIdentifier(result)
                     }
                 } label: {
@@ -1965,7 +1967,8 @@ private struct DexaDetailContent: View {
                                 .foregroundStyle(PlatonColor.text)
                                 .monospacedDigit()
                             Spacer()
-                            Image(systemName: isExpanded ? "chevron.up" : "chevron.down")
+                            Image(systemName: "chevron.down")
+                                .platonDisclosureChevron(expanded: isExpanded) // Patch 569 (#12)
                                 .platonFont(PlatonLayout.glyphChevron, weight: .semibold, maxScale: 1.3)
                                 .foregroundStyle(PlatonColor.faint)
                         }
@@ -3030,37 +3033,62 @@ private func mesoDateField(_ text: String) -> some View {
 /// Shared option-button row (Patch 106, F20: `private` lifted so
 /// profile setup can use the same row as Settings → Preferences
 /// for its units + week-start card — one row builder, not two).
-func mesoPctRow(labels: [String], selectedIndex: Int?, onSelect: @escaping (Int) -> Void) -> some View {
-    HStack(spacing: PlatonLayout.gapRow) {
-        ForEach(labels.indices, id: \.self) { index in
-            let isSelected = selectedIndex == index
-            Button {
-                // Patch 295: re-tapping the selected option
-                // must not re-run onSelect — setup unit rows
-                // converted the draft again (150 lb -> 330).
-                guard !isSelected else { return }
-                onSelect(index)
-            } label: {
-                Text(labels[index])
-                    .platonFont(PlatonType.body, weight: .semibold)
-                    .foregroundStyle(isSelected ? PlatonColor.accent : PlatonColor.muted)
-                    .lineLimit(1)
-                    // Padding sits INSIDE the 52pt min-height
-                    // (content ~20pt + 28pt padding = ~48pt, so
-                    // the 52pt floor governs) — padding after the
-                    // frame would render taller instead.
-                    .padding(.vertical, PlatonLayout.cardPadV)
-                    .padding(.horizontal, PlatonLayout.margin)
-                    .frame(maxWidth: .infinity, minHeight: 44)
-                    .background(isSelected ? PlatonColor.linkSoft2 : PlatonColor.surface)
-                    .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusMD, style: .continuous))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: PlatonLayout.radiusMD, style: .continuous)
-                            .stroke(isSelected ? PlatonColor.glassLine : PlatonColor.line, lineWidth: 1)
-                    )
+/// Patch 569 (Apple handling #18): `slideSelect` rows (the
+/// mesocycle ramp/deload % groups) press-and-slide with a
+/// tick per cell on the shared slide-select row, like the
+/// segment; look at rest identical (semibold, accent on
+/// link-soft-2, 44pt tall). The tap-only rows (units, week
+/// start, calendar picks — sliding across units would
+/// re-convert drafts cell by cell) keep their tap, and gain
+/// the tick + springing fill every selection now has.
+@ViewBuilder
+func mesoPctRow(labels: [String], selectedIndex: Int?, slideSelect: Bool = false, onSelect: @escaping (Int) -> Void) -> some View {
+    if slideSelect {
+        PlatonSlideSelectRow(
+            labels: labels,
+            selectedIndex: selectedIndex,
+            selectedTextColor: PlatonColor.accent,
+            selectedFill: PlatonColor.linkSoft2,
+            textWeight: .semibold,
+            cellMinHeight: 25,
+            onSelect: onSelect
+        )
+    } else {
+        HStack(spacing: PlatonLayout.gapRow) {
+            ForEach(labels.indices, id: \.self) { index in
+                let isSelected = selectedIndex == index
+                Button {
+                    // Patch 295: re-tapping the selected option
+                    // must not re-run onSelect — setup unit rows
+                    // converted the draft again (150 lb -> 330).
+                    guard !isSelected else { return }
+                    onSelect(index)
+                } label: {
+                    Text(labels[index])
+                        .platonFont(PlatonType.body, weight: .semibold)
+                        .foregroundStyle(isSelected ? PlatonColor.accent : PlatonColor.muted)
+                        .lineLimit(1)
+                        // Padding sits INSIDE the 52pt min-height
+                        // (content ~20pt + 28pt padding = ~48pt, so
+                        // the 52pt floor governs) — padding after the
+                        // frame would render taller instead.
+                        .padding(.vertical, PlatonLayout.cardPadV)
+                        .padding(.horizontal, PlatonLayout.margin)
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                        .background(isSelected ? PlatonColor.linkSoft2 : PlatonColor.surface)
+                        .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusMD, style: .continuous))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: PlatonLayout.radiusMD, style: .continuous)
+                                .stroke(isSelected ? PlatonColor.glassLine : PlatonColor.line, lineWidth: 1)
+                        )
+                }
+                .buttonStyle(PlatonPressOpacityStyle())
             }
-            .buttonStyle(PlatonPressOpacityStyle())
         }
+        // Patch 569 (#18): fill/text spring between cells and
+        // one tick per selection change, tap rows included.
+        .animation(PlatonMotion.spring, value: selectedIndex)
+        .sensoryFeedback(.selection, trigger: selectedIndex)
     }
 }
 
@@ -3326,9 +3354,13 @@ struct MesocycleDetailView: View {
     /// leaves no button selected until the user taps one (the
     /// rule the old chips already had).
     private func deloadPctRow(options: [Double], selection: Binding<Double>) -> some View {
+        // Patch 569 (#18): mesocycle % rows slide + tick
+        // like the segment (ramp start/end and all three
+        // deload groups ride this one builder).
         mesoPctRow(
             labels: options.map { "\(Int($0 * 100))%" },
             selectedIndex: options.firstIndex(of: selection.wrappedValue),
+            slideSelect: true,
             onSelect: { index in selection.wrappedValue = options[index] }
         )
     }

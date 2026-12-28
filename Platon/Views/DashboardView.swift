@@ -242,6 +242,9 @@ struct DashboardView: View {
     /// current week.
     private func stepWeek(by delta: Int) {
         guard weekOffset + delta <= 0 else { return }
+        // Patch 569 (#6): one selection tick when the week
+        // actually changes, chevron and swipe alike.
+        PlatonHaptics.selection()
         weekOffset += delta
         if let shifted = Calendar.current.date(byAdding: .day, value: delta * 7, to: selectedDay) {
             selectedDay = shifted
@@ -1152,7 +1155,16 @@ struct DashboardView: View {
                             whatLabel: state.whatLabel
                         )
                         .platonPressHighlight(cornerRadius: 999) // Patch 567 (#1): wash follows the circle column
-                        .onTapGesture { selectedDay = day }
+                        .onTapGesture {
+                            // Patch 569 (#6): picking a day
+                            // ticks like every selection;
+                            // re-tapping the selected day is
+                            // silent.
+                            if !day.isSameDay(as: selectedDay) {
+                                PlatonHaptics.selection()
+                            }
+                            selectedDay = day
+                        }
                         // Patch 206 (W4-25): day circles announce
                         // date + state + selection to VoiceOver.
                         .accessibilityElement(children: .ignore)
@@ -1162,6 +1174,19 @@ struct DashboardView: View {
                 }
             }
         }
+        // Patch 569 (Apple handling #6): the week strip
+        // pages by swipe, not chevrons only — the whole
+        // card tracks the finger on the shared gesture,
+        // resisting toward next week while on this week
+        // (the forward chevron's cap). Day-circle taps are
+        // untouched (the gesture needs 12pt of travel and
+        // rejects vertical drags, so page scroll is never
+        // fought); the selection carries with the week,
+        // exactly as the chevrons carry it.
+        .platonDaySwipe(
+            canMove: { direction in direction < 0 || weekOffset < 0 },
+            onMove: { stepWeek(by: $0) }
+        )
     }
 
     @ViewBuilder

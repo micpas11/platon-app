@@ -249,11 +249,15 @@ struct WrapUpView: View {
                                 Button {
                                     guard !row.sets.isEmpty else { return }
                                     // Patch 315: no container animation
-                                    // (spring overlapped cards mid-expand).
-                                    if isExpanded {
-                                        expandedRows.remove(index)
-                                    } else {
-                                        expandedRows.insert(index)
+                                    // (spring overlapped cards mid-expand)
+                                    // — kept. Patch 569 (#12): the tick
+                                    // and rotating chevron still run.
+                                    PlatonDisclosure.toggle(animated: false) {
+                                        if isExpanded {
+                                            expandedRows.remove(index)
+                                        } else {
+                                            expandedRows.insert(index)
+                                        }
                                     }
                                 } label: {
                                     HStack(alignment: .top, spacing: PlatonLayout.space10) {
@@ -282,7 +286,8 @@ struct WrapUpView: View {
                                             wrapPRBadge
                                         }
                                         if !row.sets.isEmpty {
-                                            Image(systemName: isExpanded ? "chevron.up" : "chevron.down")
+                                            Image(systemName: "chevron.down")
+                                                .platonDisclosureChevron(expanded: isExpanded) // Patch 569 (#12)
                                                 .platonFont(PlatonLayout.glyphChevron, weight: .semibold, maxScale: 1.3)
                                                 .foregroundStyle(PlatonColor.muted)
                                                 .frame(minWidth: 28, minHeight: 28)

@@ -761,35 +761,26 @@ struct HydrationView: View {
                     // instead of its own row under the title,
                     // so the hero card starts on the same
                     // line as every other tab's first card.
-                    // Day-swipe region (Patch 76, H-09): the
-                    // swipe gesture covers header + hero, so
-                    // a swipe starting on a logged-drink row
-                    // still belongs to the row, as in the
-                    // reference (touch handlers exempt
-                    // `.food` rows).
-                    // Patch 566 (Apple-feel #12): header + hero
-                    // are ONE day-swipe unit on the shared
-                    // tracking gesture (Design.swift) — the
-                    // same unit Nutrition now swipes, so both
-                    // pagers behave one way. The inner stack
-                    // carries the same `gap`, so at rest
-                    // nothing moves. Future days stay
-                    // unreachable: the swipe resists toward
-                    // tomorrow and never commits there.
-                    VStack(alignment: .leading, spacing: PlatonLayout.gap) {
-                        PlatonTabHeader(title: "Hydration") {
-                            dayPager
-                        }
-                        heroCard(snap)
+                    // Patch 569 (Apple handling #6): the
+                    // WHOLE page is the day-swipe unit —
+                    // header, hero, and drinks list track
+                    // the finger together. Patch 566 paged
+                    // only header+hero, so the drinks list
+                    // below cut instantly while the hero
+                    // slid (the audit's half-teleport). A
+                    // swipe starting on a logged-drink row
+                    // still belongs to the row (Delete
+                    // reveal, hold-drag reorder) — the row
+                    // stands the pager down (Design.swift),
+                    // as the reference exempted `.food`
+                    // rows. Future days stay unreachable:
+                    // the swipe resists toward tomorrow and
+                    // never commits there. At rest nothing
+                    // moves: same stack, same `gap`.
+                    PlatonTabHeader(title: "Hydration") {
+                        dayPager
                     }
-                    .platonDaySwipe(
-                        canMove: { direction in
-                            direction < 0
-                                || !selectedDate.isSameDay(as: Date())
-                        },
-                        onMove: { moveDay(by: $0) }
-                    )
-
+                    heroCard(snap)
                     drinksCard(snap)
 
                     // The Drinks log is the single log for the day:
@@ -812,6 +803,17 @@ struct HydrationView: View {
                 .padding(.bottom, PlatonLayout.bottomClearance)
                 // Patch 562: re-tap scroll-to-top anchor.
                 .id(PlatonTabRetap.topAnchorID)
+                // Patch 569 (#6): whole-page day-swipe (see
+                // the stack comment above). Attached after
+                // the padding so the margin tracks too and
+                // a drag starting there still pages.
+                .platonDaySwipe(
+                    canMove: { direction in
+                        direction < 0
+                            || !selectedDate.isSameDay(as: Date())
+                    },
+                    onMove: { moveDay(by: $0) }
+                )
             }
             // Patch 562 (Apple-feel #7): re-tapping the
             // Hydration tab pops this stack to the root, or
@@ -1250,10 +1252,9 @@ struct HydrationView: View {
                 // lives in an overlay above it, so every tap on the pill
                 // toggles except taps on the "+" circle itself.
                 Button {
-                    // Patch 566 (#13): expand/collapse ticks
-                    // like a selection change, app-wide rule.
-                    PlatonHaptics.selection()
-                    withAnimation(PlatonMotion.spring) { drinksExpanded.toggle() }
+                    // Patch 569 (#12): the shared disclosure
+                    // (was the same tick + spring inline).
+                    PlatonDisclosure.toggle { drinksExpanded.toggle() }
                 } label: {
                     // Patch 307: title/chevron nudged
                     // 2pt in from the card edge (the
@@ -1266,7 +1267,7 @@ struct HydrationView: View {
                             .tracking(PlatonType.trackingSection)
                             .foregroundStyle(PlatonColor.text)
                         Image(systemName: "chevron.down")
-                            .rotationEffect(.degrees(drinksExpanded ? 180 : 0))
+                            .platonDisclosureChevron(expanded: drinksExpanded) // Patch 569 (#12)
                             .platonFont(PlatonLayout.glyphChevron, weight: .medium, maxScale: 1.3)
                             .foregroundStyle(PlatonColor.faint)
                         Spacer()
@@ -1690,6 +1691,10 @@ struct HydrationView: View {
         guard let moved = Calendar.current.date(byAdding: .day, value: offset, to: selectedDate) else { return }
         let days = Calendar.current.dateComponents([.day], from: Calendar.current.startOfDay(for: Date()), to: Calendar.current.startOfDay(for: moved)).day ?? 0
         guard days <= 0 else { return }
+        // Patch 569 (#6): one selection tick when the day
+        // actually changes, chevron and swipe alike; a
+        // refused step past today stays silent.
+        PlatonHaptics.selection()
         selectedDate = moved
     }
 
@@ -1702,15 +1707,19 @@ struct HydrationView: View {
     private func jumpToDay(_ day: Date) {
         let target = Calendar.current.startOfDay(for: day)
         guard target <= Calendar.current.startOfDay(for: Date()) else { return }
+        // Patch 569 (#6): tick on a real day change, like
+        // the chevrons; re-picking the viewed day is silent.
+        if !target.isSameDay(as: selectedDate) {
+            PlatonHaptics.selection()
+        }
         selectedDate = target
     }
 
-    // Patch 566 (Apple-feel #12): the Patch 76 threshold-only
-    // day-swipe is deleted; the shared tracking gesture
-    // (`platonDaySwipe`, Design.swift) owns the header+hero
-    // unit above, with the same 56pt / 1.4x commit rule plus
-    // finger tracking and flick velocity. Swipes starting on
-    // a logged-drink row still belong to the row.
+    // Patch 569 (#6): the shared tracking gesture
+    // (`platonDaySwipe`, Design.swift) owns the whole page
+    // above, with the same 56pt / 1.4x commit rule plus
+    // finger tracking and flick velocity. Swipes starting
+    // on a logged-drink row still belong to the row.
 }
 
 /// One logged-drink row: drink name + logged time on the left,
