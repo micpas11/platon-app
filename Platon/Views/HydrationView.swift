@@ -762,22 +762,14 @@ struct HydrationView: View {
                     // instead of its own row under the title,
                     // so the hero card starts on the same
                     // line as every other tab's first card.
-                    // Patch 569 (Apple handling #6): the
-                    // WHOLE page is the day-swipe unit —
-                    // header, hero, and drinks list track
-                    // the finger together. Patch 566 paged
-                    // only header+hero, so the drinks list
-                    // below cut instantly while the hero
-                    // slid (the audit's half-teleport). A
+                    // Patch 575: the whole-page day swipe
+                    // (Patch 569) is removed — horizontal
+                    // swipe switches tabs (MainTabView),
+                    // dates move by chevron/day-jump. A
                     // swipe starting on a logged-drink row
                     // still belongs to the row (Delete
-                    // reveal, hold-drag reorder) — the row
-                    // stands the pager down (Design.swift),
-                    // as the reference exempted `.food`
-                    // rows. Future days stay unreachable:
-                    // the swipe resists toward tomorrow and
-                    // never commits there. At rest nothing
-                    // moves: same stack, same `gap`.
+                    // reveal, hold-drag reorder); it stands
+                    // the tab swipe down (Design.swift).
                     // Patch 573: large title in the
                     // content; the day pager moved to the
                     // pinned bar (below), where it stays
@@ -807,20 +799,17 @@ struct HydrationView: View {
                 // device it does not reach the scroll content,
                 // so the last card on every tab was trapped
                 // behind the floating tab bar.
-                .padding(.bottom, PlatonLayout.bottomClearance)
+                // Patch 575: while selecting, extra room so
+                // the last drink row scrolls clear of the
+                // floating selection bar.
+                .padding(.bottom, PlatonLayout.bottomClearance
+                    + (selectionMode ? PlatonLayout.selectionBarClearance : 0))
                 // Patch 562: re-tap scroll-to-top anchor.
                 .id(PlatonTabRetap.topAnchorID)
-                // Patch 569 (#6): whole-page day-swipe (see
-                // the stack comment above). Attached after
-                // the padding so the margin tracks too and
-                // a drag starting there still pages.
-                .platonDaySwipe(
-                    canMove: { direction in
-                        direction < 0
-                            || !selectedDate.isSameDay(as: Date())
-                    },
-                    onMove: { moveDay(by: $0) }
-                )
+                // Patch 575: NO whole-page day swipe — a
+                // horizontal swipe switches tabs now
+                // (MainTabView); dates change by the day
+                // pager chevrons / day-jump calendar only.
             }
             // Patch 573: pinned large-title bar; the day
             // pager rides it (see `PlatonTabHeader`).
@@ -898,6 +887,13 @@ struct HydrationView: View {
             // current depth, not a stale one.
             .onChange(of: path) { _, _ in pushedPage.wrappedValue = !path.isEmpty }
             .onAppear { pushedPage.wrappedValue = !path.isEmpty }
+            // Patch 575: tell MainTabView when this tab is
+            // selecting, so the tab swipe stands down.
+            .onChange(of: selectionMode) { _, active in
+                NotificationCenter.default.post(
+                    name: .platonSelectionModeChanged,
+                    object: 0, userInfo: ["active": active])
+            }
         }
         .platonInstantTransition(value: path) // Patch 332: full path, same-count swaps cut too
         // Patch 568: the daily-goal editor is a detent sheet
@@ -930,7 +926,8 @@ struct HydrationView: View {
                     ) { deleteSelectedEntries() }
                 }
                 .padding(.bottom, PlatonLayout.bottomClearance + PlatonLayout.gap)
-                .platonBottomTransition() // Patch 565: fade only under Reduce Motion
+                // Patch 575: transition lives in the bar
+                // (opaque travel, no fade ghost).
             }
         }
         .animation(PlatonMotion.spring, value: selectionMode)
@@ -1726,11 +1723,9 @@ struct HydrationView: View {
         selectedDate = target
     }
 
-    // Patch 569 (#6): the shared tracking gesture
-    // (`platonDaySwipe`, Design.swift) owns the whole page
-    // above, with the same 56pt / 1.4x commit rule plus
-    // finger tracking and flick velocity. Swipes starting
-    // on a logged-drink row still belong to the row.
+    // Patch 575: no page swipe changes the day any more
+    // (tab swipe owns horizontal at the root); the
+    // chevrons and day-jump above are the date controls.
 }
 
 /// One logged-drink row: drink name + logged time on the left,
@@ -1788,7 +1783,11 @@ private struct HydrationRow: View {
     var body: some View {
         if isSelecting {
             // Patch 540: selection row — same card content,
-            // tap toggles, no swipe host.
+            // tap toggles, no swipe host. Patch 575: a real
+            // Button, like Nutrition's select row — the tap
+            // gesture stack ate deliberate taps and the
+            // check never toggled.
+            Button { onToggleSelect() } label: {
             HStack {
                 PlatonSelectionCircle(isSelected: isSelected)
                     .frame(minHeight: PlatonLayout.hitTarget)
@@ -1814,11 +1813,9 @@ private struct HydrationRow: View {
             .background(PlatonColor.surfaceSolid)
             .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS, style: .continuous))
             .contentShape(Rectangle())
-            .platonPressHighlight()
-            .onTapGesture { onToggleSelect() }
-            .accessibilityElement(children: .combine)
+            }
+            .buttonStyle(PlatonRowHighlightStyle())
             .accessibilityLabel("\(entry.drinkName), \(isSelected ? "selected" : "not selected")")
-            .accessibilityAddTraits(.isButton)
         } else {
             swipeBody
         }

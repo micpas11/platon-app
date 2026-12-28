@@ -4719,7 +4719,13 @@ private struct ProgressEntryFormView: View {
             }
             Slider(value: $sliderPercent, in: 5...40, step: 1)
                 .tint(PlatonColor.accent)
-                .onChange(of: sliderPercent) { _, _ in sliderTouched = true }
+                .onChange(of: sliderPercent) { _, _ in
+                    sliderTouched = true
+                    // Patch 575: the slider owns this touch;
+                    // an enclosing tab swipe stands down.
+                    NotificationCenter.default.post(
+                        name: .platonInnerHorizontalDragged, object: nil)
+                }
                 .accessibilityLabel("Body fat estimate percent")
         }
     }
@@ -6518,6 +6524,13 @@ private struct MeasurementTapeRuler: View {
                             dragIsHorizontal = dx >= dy
                             if dragIsHorizontal == false {
                                 value = start
+                            } else {
+                                // Patch 575: the tape owns
+                                // this touch; an enclosing
+                                // tab swipe stands down.
+                                NotificationCenter.default.post(
+                                    name: .platonInnerHorizontalDragged,
+                                    object: nil)
                             }
                         }
                     }

@@ -803,6 +803,13 @@ struct SettingsView: View {
                         selectedIndex: profile.weekStart == .monday ? 1 : 0,
                         onSelect: { index in
                             profile.weekStart = index == 1 ? .monday : .sunday
+                            // Patch 574: mesocycle weeks follow
+                            // the week-start day, so changing it
+                            // re-aligns the cycle anchor.
+                            if let start = profile.mesocycleStartDate {
+                                profile.mesocycleStartDate = mesocycleAlignedStartDate(
+                                    start, weekStart: profile.weekStart)
+                            }
                             modelContext.platonSaveChecked()
                         }
                     )
@@ -1230,14 +1237,35 @@ private struct DexaTrendChartView: View {
         // Snapshot once per pass, oldest first for the graphs.
         // (Past results below stay newest first — separate query.)
         let scans = results.sorted { $0.date < $1.date }
+        // Patch 575: body-fat % is a charted series too —
+        // it is the headline DEXA number, and it was the
+        // one series with no chart anywhere, so a history
+        // logged as weight + % (lean/fat mass blank) showed
+        // NO chart at all and read as "DEXA chart missing".
+        // Values are the logged numbers only; nothing is
+        // derived from weight x % or seeded.
+        let bodyFat = scans.compactMap { scan in
+            scan.bodyFatPct.flatMap { pct -> (date: Date, value: Double)? in
+                guard pct.isFinite, pct > 0 else { return nil }
+                return (date: scan.date, value: pct)
+            }
+        }
         let lean = scans.compactMap { scan in
             scan.leanMassLbs.map { (date: scan.date, value: display($0)) }
         }
         let fat = scans.compactMap { scan in
             scan.fatMassLbs.map { (date: scan.date, value: display($0)) }
         }
-        if scans.count >= 2, lean.count >= 2 || fat.count >= 2 {
+        if bodyFat.count >= 2 || lean.count >= 2 || fat.count >= 2 {
             VStack(alignment: .leading, spacing: PlatonLayout.gap) {
+                if bodyFat.count >= 2 {
+                    DexaSeriesChartView(
+                        title: "Body fat",
+                        points: bodyFat,
+                        color: PlatonColor.amber,
+                        unit: "%"
+                    )
+                }
                 if lean.count >= 2 {
                     DexaSeriesChartView(
                         title: "Lean mass",
@@ -1255,6 +1283,16 @@ private struct DexaTrendChartView: View {
                     )
                 }
             }
+        } else if !scans.isEmpty {
+            // Patch 575: scans exist but no series has two
+            // points yet — say so plainly instead of the
+            // chart silently vanishing. Truly no scans
+            // renders nothing here; the Past results empty
+            // state below owns that case.
+            Text("Log one more scan to see your DEXA trend chart.")
+                .platonFont(PlatonType.sub, weight: .medium)
+                .foregroundStyle(PlatonColor.muted)
+                .lineSpacing(3)
         }
     }
 }
@@ -3266,11 +3304,15 @@ struct MesocycleDetailView: View {
             set: { newValue in
                 profile.mesocycleEnabled = newValue
                 if newValue {
-                    profile.mesocycleStartDate = mesocycleCommittedStartDate(
-                        enabled: true,
-                        storedStartDate: profile.mesocycleStartDate,
-                        draftStartDate: profile.mesocycleStartDate ?? Date()
-                    )
+                    // Patch 574: the anchor lands on the
+                    // week-start day, never mid-training-week.
+                    profile.mesocycleStartDate = mesocycleAlignedStartDate(
+                        mesocycleCommittedStartDate(
+                            enabled: true,
+                            storedStartDate: profile.mesocycleStartDate,
+                            draftStartDate: profile.mesocycleStartDate ?? Date()
+                        ) ?? Date(),
+                        weekStart: profile.weekStart)
                 }
                 modelContext.platonSaveChecked()
             }
@@ -3300,8 +3342,13 @@ struct MesocycleDetailView: View {
                 ) ?? Date()
             },
             set: { newValue in
+                // Patch 574: a picked current-cycle start
+                // snaps forward to the week-start day, so
+                // the ramp week and the Schedule week are
+                // the same week.
                 profile.mesocycleStartDate = mesocycleStoredStartDate(
-                    forCurrentCycleStart: newValue,
+                    forCurrentCycleStart: mesocycleAlignedStartDate(
+                        newValue, weekStart: profile.weekStart),
                     storedStartDate: profile.mesocycleStartDate,
                     hardWeeks: profile.mesocycleHardWeeks,
                     deloadWeeks: profile.mesocycleDeloadWeeks,
@@ -3577,7 +3624,10 @@ struct MesocycleDetailView: View {
                             PlatonDateField(date: startDateBinding)
                         } else {
                             Button("Set start date") {
-                                profile.mesocycleStartDate = Date().dayStart
+                                // Patch 574: aligned to the
+                                // week-start day (see above).
+                                profile.mesocycleStartDate = mesocycleAlignedStartDate(
+                                    Date(), weekStart: profile.weekStart)
                                 modelContext.platonSaveChecked()
                             }
                             .platonFont(PlatonType.body, weight: .semibold)

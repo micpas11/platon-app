@@ -222,6 +222,13 @@ enum PlatonLayout {
     /// pushed pages using this token gain the same 24pt
     /// of scroll room; fixed footers are unaffected.
     static let bottomClearance: CGFloat = 106
+    /// Patch 575: extra scroll room a tab root carries
+    /// while multi-selecting, so the last row can scroll
+    /// clear of the floating selection action bar (its
+    /// ~79pt height at the default text size, plus one
+    /// `gap`, plus slack for larger text) instead of
+    /// sitting trapped under it and the tab bar.
+    static let selectionBarClearance: CGFloat = 104
     /// `--row-pad-v: 9px` (row-card vertical padding).
     static let rowPadV: CGFloat = 6.5
     /// `--gap-row: 8px` (row-card stack gap).
@@ -538,9 +545,19 @@ private struct PlatonPressHighlightModifier: ViewModifier {
                         let travelled = max(
                             abs(value.translation.width),
                             abs(value.translation.height))
-                        isPressed = travelled < 10
+                        // Patch 575: write only on a real
+                        // change — setting the same Bool on
+                        // every drag event invalidated the
+                        // row through a scroll that started
+                        // on it, for no visual change.
+                        let pressed = travelled < 10
+                        if isPressed != pressed {
+                            isPressed = pressed
+                        }
                     }
-                    .onEnded { _ in isPressed = false }
+                    .onEnded { _ in
+                        if isPressed { isPressed = false }
+                    }
             )
     }
 }
@@ -983,6 +1000,11 @@ private struct PlatonDaySwipeModifier: ViewModifier {
     /// the flag is set before the pager locks horizontal —
     /// the inner drag never also turns the page.
     @State private var innerDragAt: Date?
+    /// Patch 575: this pager's own stand-down post (below)
+    /// must not stand ITSELF down — the post carries this
+    /// instance's identity and the receiver ignores it,
+    /// while the enclosing tab swipe honours it.
+    @State private var instanceID = UUID()
     /// nil = undecided, true = horizontal day-swipe,
     /// false = vertical scroll (rejected until release).
     @State private var horizontalLock: Bool?
@@ -992,7 +1014,12 @@ private struct PlatonDaySwipeModifier: ViewModifier {
             .offset(x: offset)
             .onReceive(
                 NotificationCenter.default.publisher(for: .platonInnerHorizontalDragged)
-            ) { _ in innerDragAt = Date() }
+            ) { note in
+                // Patch 575: ignore this pager's own post.
+                if (note.object as? UUID) != instanceID {
+                    innerDragAt = Date()
+                }
+            }
             .simultaneousGesture(
                 DragGesture(minimumDistance: 12)
                     .onChanged { value in
@@ -1007,6 +1034,17 @@ private struct PlatonDaySwipeModifier: ViewModifier {
                         if horizontalLock == nil {
                             if abs(dx) > abs(dy) * 1.4 {
                                 horizontalLock = true
+                                // Patch 575: a contained card
+                                // pager owns this touch — the
+                                // enclosing tab swipe stands
+                                // down, so paging the week
+                                // strip never also switches
+                                // tabs. Posted at this 12pt
+                                // lock, before the tab
+                                // swipe's 16pt start.
+                                NotificationCenter.default.post(
+                                    name: .platonInnerHorizontalDragged,
+                                    object: instanceID)
                             } else if abs(dy) > abs(dx) {
                                 horizontalLock = false
                             }
@@ -1053,6 +1091,137 @@ extension View {
         onMove: @escaping (Int) -> Void
     ) -> some View {
         modifier(PlatonDaySwipeModifier(canMove: canMove, onMove: onMove))
+    }
+}
+
+extension Notification.Name {
+    /// Patch 575: a tab root entered or left multi-select
+    /// (object = tab tag, userInfo["active"] = Bool). The
+    /// tab swipe stands down on a selecting tab, so a
+    /// sideways drag while checking rows can never switch
+    /// tabs out from under the selection.
+    static let platonSelectionModeChanged = Notification.Name(
+        "platon.selectionModeChanged")
+}
+
+/// Patch 575 (Michael, Dec 27, 2026): "that swipe motion,
+/// we should use that to switch between tabs... not
+/// dates." The whole-page day swipe on Nutrition and
+/// Hydration is gone (the day pager chevrons and day-jump
+/// calendar still change dates); a horizontal swipe on a
+/// tab ROOT now switches to the adjacent tab, in bar
+/// order Hydration-Nutrition-Dashboard-Workout-Progress.
+/// Mechanics are the day swipe's, stated once there:
+/// the page tracks the finger damped (0.35 reachable /
+/// 0.14 resisted at the end tabs, capped 72pt — the
+/// adjacent tab is never pre-rendered translucent, the
+/// opaque page tracks and then the tab cuts in, like
+/// Apple's own tab switch), commit past 56pt or on a
+/// flick (24pt + predicted 110), horizontal lock
+/// dx > dy x 1.4 so vertical scroll is never fought,
+/// Reduce Motion drops the travel and commits on
+/// release. The tick is the tab bar's own selection
+/// feedback (Patch 566), once, on the committed change;
+/// the pill follows on its value-scoped spring (556).
+/// Inner horizontal owners — swipe rows, segments,
+/// slide-select rows, chart scrubs, hold-drag lifts,
+/// and the contained card pagers that remain (Dashboard
+/// week strip, Progress week/month cards, day-jump,
+/// step-goal) — post `platonInnerHorizontalDragged`
+/// before this gesture's 16pt start, and the tab swipe
+/// stands down for that touch. `isEnabled` is the
+/// caller's root gate: no tab swipe on a pushed page
+/// (edge swipe-back owns horizontal there), while
+/// multi-selecting, or with the keyboard up. Sheets,
+/// covers, alerts, and menus present above this view
+/// and never reach the gesture.
+private struct PlatonTabSwipeModifier: ViewModifier {
+    @Binding var selection: Int
+    var isEnabled: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var offset: CGFloat = 0
+    @State private var innerDragAt: Date?
+    /// nil = undecided, true = horizontal tab swipe,
+    /// false = vertical scroll or an inner owner
+    /// (rejected until release).
+    @State private var horizontalLock: Bool?
+
+    private func canMove(_ direction: Int) -> Bool {
+        (0...4).contains(selection + direction)
+    }
+
+    func body(content: Content) -> some View {
+        content
+            .offset(x: offset)
+            .onReceive(
+                NotificationCenter.default.publisher(for: .platonInnerHorizontalDragged)
+            ) { _ in innerDragAt = Date() }
+            .simultaneousGesture(
+                DragGesture(minimumDistance: 16)
+                    .onChanged { value in
+                        guard isEnabled else {
+                            horizontalLock = false
+                            offset = 0
+                            return
+                        }
+                        let dx = value.translation.width
+                        let dy = value.translation.height
+                        if horizontalLock == nil {
+                            if let innerDragAt,
+                               Date().timeIntervalSince(innerDragAt) < 0.6 {
+                                horizontalLock = false
+                                return
+                            }
+                            if abs(dx) > abs(dy) * 1.4 {
+                                horizontalLock = true
+                            } else if abs(dy) > abs(dx) {
+                                horizontalLock = false
+                            }
+                        }
+                        guard horizontalLock == true, !reduceMotion else { return }
+                        let direction = dx < 0 ? 1 : -1
+                        let damping: CGFloat = canMove(direction) ? 0.35 : 0.14
+                        let travelled = min(abs(dx) * damping, 72)
+                        offset = dx < 0 ? -travelled : travelled
+                    }
+                    .onEnded { value in
+                        let wasHorizontal = horizontalLock == true
+                        horizontalLock = nil
+                        let dx = value.translation.width
+                        let dy = value.translation.height
+                        let predicted = value.predictedEndTranslation.width
+                        let commits = isEnabled && wasHorizontal
+                            && abs(dx) > abs(dy) * 1.4
+                            && (abs(dx) > 56
+                                || (abs(dx) > 24 && abs(predicted) > 110))
+                        if commits {
+                            let direction = dx < 0 ? 1 : -1
+                            if canMove(direction) {
+                                // Patch 575: content cuts
+                                // (Patch 272/556); the bar's
+                                // pill and tick ride the
+                                // selection change itself.
+                                var transaction = Transaction()
+                                transaction.animation = nil
+                                withTransaction(transaction) {
+                                    selection = selection + direction
+                                }
+                            }
+                        }
+                        withAnimation(PlatonMotion.spring(reduceMotion: reduceMotion)) {
+                            offset = 0
+                        }
+                    }
+            )
+    }
+}
+
+extension View {
+    /// Patch 575: see `PlatonTabSwipeModifier`. Attach
+    /// once, at the tab container; `isEnabled` carries
+    /// the root-only gate.
+    func platonTabSwipe(selection: Binding<Int>, isEnabled: Bool) -> some View {
+        modifier(PlatonTabSwipeModifier(selection: selection, isEnabled: isEnabled))
     }
 }
 
@@ -1493,10 +1662,23 @@ private struct PlatonLargeTitleBarModifier<Trailing: View>: ViewModifier {
                 // VoiceOver heading; this copy is visual.
                 .accessibilityHidden(true)
             Spacer()
+            // Patch 573.1: the trailing controls keep
+            // their full width — the small title (invisible
+            // at rest, but still in the layout) truncates
+            // first, so the day pager's date line can never
+            // be squeezed or clipped by it.
             trailing()
+                .fixedSize(horizontal: true, vertical: false)
+                .layoutPriority(1)
         }
         .padding(.horizontal, PlatonLayout.margin)
-        .frame(height: PlatonLayout.largeTitleBarHeight)
+        // Patch 573.1: minHeight, not a fixed height — at
+        // larger text sizes the two-line day pager
+        // (weekday over date) outgrows 44pt, and a fixed
+        // frame clipped the date line against the bar
+        // background. The bar grows with its controls;
+        // at the default size it is exactly 44 as before.
+        .frame(minHeight: PlatonLayout.largeTitleBarHeight)
         .padding(.top, safeTop)
         .background(alignment: .top) {
             // Frost + tint, extended through the status
@@ -1515,7 +1697,10 @@ private struct PlatonLargeTitleBarModifier<Trailing: View>: ViewModifier {
                     .fill(PlatonColor.glassLine)
                     .frame(height: 1)
             }
-            .frame(height: safeTop + PlatonLayout.largeTitleBarHeight)
+            // Patch 573.1: fills the bar's actual height
+            // (safe area + grown row), not a fixed 44, so
+            // the frost never cuts through the date line.
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
             .opacity(fade)
             .allowsHitTesting(false)
         }
@@ -4029,6 +4214,11 @@ struct PlatonDayPager: View {
                 .lineLimit(1)
                 .minimumScaleFactor(0.85)
         }
+        // Patch 573.1: the weekday/date centre keeps its
+        // intrinsic width inside the pinned bar (see the
+        // bar's trailing fixedSize) — one line each,
+        // never truncated to fit beside the small title.
+        .fixedSize(horizontal: true, vertical: false)
     }
 
     private func chevronButton(
@@ -7141,8 +7331,13 @@ struct PlatonSlideSelectRow: View {
                         dragIsScroll = true
                         return
                     }
-                    guard dx > dy,
-                          let index = cellIndex(atX: value.location.x),
+                    guard dx > dy else { return }
+                    // Patch 575: a slide-select owns this
+                    // touch — an enclosing tab swipe stands
+                    // down (the segment rule, Patch 569).
+                    NotificationCenter.default.post(
+                        name: .platonInnerHorizontalDragged, object: nil)
+                    guard let index = cellIndex(atX: value.location.x),
                           index != selectedIndex else { return }
                     slideChangedSelection = true
                     withAnimation(PlatonMotion.spring(reduceMotion: reduceMotion)) {
@@ -8355,6 +8550,7 @@ struct PlatonSelectionBarButton: View {
 struct PlatonSelectionActionBar<Actions: View>: View {
     var selectedCount: Int
     @ViewBuilder var actions: () -> Actions
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         VStack(spacing: PlatonLayout.space2) {
@@ -8377,6 +8573,12 @@ struct PlatonSelectionActionBar<Actions: View>: View {
         )
         .shadow(color: .black.opacity(0.18), radius: 12, x: 0, y: 4)
         .padding(.horizontal, PlatonLayout.margin)
+        // Patch 575: the bar travels in OPAQUE — the old
+        // move-plus-opacity transition left it translucent
+        // over the rows it covered (Michael's Dec 27 video:
+        // row text ghosting through the bar). Reduce Motion
+        // keeps the plain fade, like every bottom surface.
+        .transition(reduceMotion ? .opacity : .move(edge: .bottom))
     }
 }
 
@@ -8512,7 +8714,7 @@ enum HoldDragReorderMath {
     /// Patch 553.2: finger travel measured from the
     /// lift, not from touch-down. The sequenced drag
     /// reports translation from the original touch, so
-    /// the drift during the 0.35s hold (and any page
+    /// the drift during the hold (and any page
     /// scroll that drift caused) was applied to the row
     /// in one frame on the first drag event — the row
     /// jumped away from the finger, double-counting
@@ -8785,6 +8987,11 @@ where Item.ID: Hashable {
     /// onEnded nor the settle animation's completion
     /// fired, so `onDraggingChanged(false)` never ran.
     @GestureState private var holdGestureActive = false
+    /// Patch 575: last stand-down post to an enclosing
+    /// tab swipe (see the drag handler) — throttled, so a
+    /// long reorder drag keeps the tab swipe stood down
+    /// without posting on every finger event.
+    @State private var lastInnerPostAt: Date?
     /// Monotonic drag session, so a late watchdog or
     /// animation completion from an earlier drag can
     /// never commit or clear a later one.
@@ -8873,8 +9080,16 @@ where Item.ID: Hashable {
                 index: index, origin: originIndex, target: targetIndex,
                 draggedHeight: activeHeights[originIndex], spacing: spacing)
         }()
+        // Patch 575: a row that cannot lift carries NO
+        // hold gesture at all. Before, the long-press
+        // sequenced drag stayed attached while disabled
+        // (multi-select) and merely refused in its
+        // handler — so a deliberate tap on a select row
+        // was eaten by the long-press recognising first,
+        // and the check never toggled (0 selected, stuck).
+        let canLift = isEnabled && items.count > 1 && isDraggable(item)
         row(item, index, HoldDragHandle(
-            gesture: gestureOnWholeRow
+            gesture: gestureOnWholeRow || !canLift
                 ? nil
                 : AnyGesture(holdDragGesture(item: item).map { _ in () })))
             // While a row is lifted its own tap/swipe must
@@ -8927,7 +9142,7 @@ where Item.ID: Hashable {
                     : PlatonMotion.spring(reduceMotion: reduceMotion),
                 value: isDragging ? translationY - settleCompensation : shift)
             .modifier(HoldDragHandle(
-                gesture: gestureOnWholeRow
+                gesture: gestureOnWholeRow && canLift
                     ? AnyGesture(holdDragGesture(item: item).map { _ in () })
                     : nil))
             .accessibilityActions {
@@ -8964,14 +9179,24 @@ where Item.ID: Hashable {
     }
 
     private func holdDragGesture(item: Item) -> some Gesture {
-        // Arbitration, stated once: a held press (0.35s,
-        // at most 10pt of drift) lifts; anything faster
-        // or further is a tap, a horizontal swipe, or a
-        // scroll flick and never reaches the drag. The
-        // drag reads `.global` so edge auto-scroll knows
-        // where the finger sits in the window; its
+        // Arbitration, stated once: a deliberate held
+        // press lifts; anything faster or further is a
+        // tap, a horizontal swipe, or a scroll and never
+        // reaches the drag. Patch 575: 0.35s / 10pt was
+        // too eager — a scroll that paused or started
+        // slowly on a food/drink row lifted it (haptic,
+        // scroll freeze) instead of scrolling (Michael,
+        // Dec 27: "when I try to scroll it gives me
+        // haptic feedback as if I was holding"). The lift
+        // now needs a stationary hold of 0.45s within 8pt
+        // — deliberate, yet still ahead of the context
+        // menu on Preview/Edit rows — so a
+        // finger that lands and moves, even slowly, is a
+        // scroll, and only a held press is a reorder.
+        // The drag reads `.global` so edge auto-scroll
+        // knows where the finger sits in the window; its
         // translation is the same travel either way.
-        LongPressGesture(minimumDuration: 0.35, maximumDistance: 10)
+        LongPressGesture(minimumDuration: 0.45, maximumDistance: 8)
             .sequenced(before: DragGesture(
                 minimumDistance: 0, coordinateSpace: .global))
             .updating($holdGestureActive) { _, state, _ in
@@ -9002,11 +9227,24 @@ where Item.ID: Hashable {
                     // pager stands down for the drag.
                     NotificationCenter.default.post(
                         name: .platonInnerHorizontalDragged, object: nil)
+                    lastInnerPostAt = Date()
                     // Patch 564: light, like Apple's lift —
                     // medium read as a thud (audit #9).
                     PlatonHaptics.light()
                 case .second(true, let drag):
                     guard draggingID == item.id, let originIndex, let drag else { return }
+                    // Patch 575: keep an enclosing tab swipe
+                    // stood down for the whole reorder, not
+                    // just its first 0.6s — a hold, a pause,
+                    // then a sideways wiggle must not switch
+                    // tabs mid-drag. Throttled to 4/s.
+                    if lastInnerPostAt.map({
+                        Date().timeIntervalSince($0) > 0.25
+                    }) ?? true {
+                        lastInnerPostAt = Date()
+                        NotificationCenter.default.post(
+                            name: .platonInnerHorizontalDragged, object: nil)
+                    }
                     // Patch 553.2: first drag event
                     // after lift only sets the baseline
                     // — the row stays exactly where it

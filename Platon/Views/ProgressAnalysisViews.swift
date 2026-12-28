@@ -1179,11 +1179,29 @@ struct WeightChartView: View {
     /// dot at the scan's own weight (display unit) with its
     /// body-fat % beside it when recorded. A scan outside
     /// the range simply does not draw; nothing is invented.
+    /// Patch 575: annotation window is the RANGE window
+    /// (today back 14/30/183 days; All = first point to
+    /// today), not the first-to-last weigh-in extent — a
+    /// scan after the latest weigh-in, or before the
+    /// first one in range, was silently dropped and the
+    /// DEXA dot read as missing.
+    private func annotationWindow(points: [ChartPoint]) -> (start: Date, end: Date)? {
+        guard let first = points.first else { return nil }
+        let today = Date().dayStart
+        if range == "All" {
+            return (first.date.dayStart, today)
+        }
+        let days = range == "14d" ? 14 : range == "30d" ? 30 : 183
+        let start = Calendar.current.date(
+            byAdding: .day, value: -(days - 1), to: today) ?? first.date.dayStart
+        return (start, today)
+    }
+
     private func dexaMarkers(points: [ChartPoint]) -> [(date: Date, weight: Double, pctText: String?)] {
-        guard let first = points.first, let last = points.last else { return [] }
+        guard let window = annotationWindow(points: points) else { return [] }
         return dexaResults.compactMap { result in
-            guard result.date.dayStart >= first.date.dayStart,
-                  result.date.dayStart <= last.date.dayStart,
+            guard result.date.dayStart >= window.start,
+                  result.date.dayStart <= window.end,
                   result.weightLbs > 0, result.weightLbs.isFinite
             else { return nil }
             let pctText = result.bodyFatPct.flatMap { pct -> String? in
@@ -1201,11 +1219,11 @@ struct WeightChartView: View {
     /// at the check-in's week start — the only date the
     /// record carries. A hold (no change) draws nothing.
     private func checkInTicks(points: [ChartPoint]) -> [(date: Date, change: Int)] {
-        guard let first = points.first, let last = points.last else { return [] }
+        guard let window = annotationWindow(points: points) else { return [] }
         return checkInRecords.compactMap { record in
             guard let change = record.appliedCalorieChange, change != 0,
-                  record.weekStartDate.dayStart >= first.date.dayStart,
-                  record.weekStartDate.dayStart <= last.date.dayStart
+                  record.weekStartDate.dayStart >= window.start,
+                  record.weekStartDate.dayStart <= window.end
             else { return nil }
             return (date: record.weekStartDate, change: change)
         }
@@ -1415,13 +1433,15 @@ struct WeightChartView: View {
                                 .symbolSize(90)
                                 .foregroundStyle(PlatonColor.amber)
                                 .annotation(position: .top, alignment: .center) {
-                                    if let pctText = mark.pctText {
-                                        Text(pctText)
-                                            .platonFont(PlatonType.caption, weight: .bold)
-                                            .foregroundStyle(PlatonColor.amber)
-                                            .lineLimit(1)
-                                            .fixedSize()
-                                    }
+                                    // Patch 575: a scan with no
+                                    // recorded % still names
+                                    // itself, so the dot is
+                                    // never anonymous.
+                                    Text(mark.pctText ?? "DEXA")
+                                        .platonFont(PlatonType.caption, weight: .bold)
+                                        .foregroundStyle(PlatonColor.amber)
+                                        .lineLimit(1)
+                                        .fixedSize()
                                 }
                             }
                             if let callout {

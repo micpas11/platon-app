@@ -18,6 +18,11 @@ struct MainTabView: View {
     /// re-appearing the other roots (Patch 304.2) writes
     /// only its own slot, never the visible tab's.
     @State private var tabPushed: [Bool] = [false, false, false, false, false]
+    /// Patch 575: tabs currently multi-selecting (Nutrition
+    /// foods / Hydration drinks report in) and whether the
+    /// keyboard is up — both stand the tab swipe down.
+    @State private var selectingTabs: Set<Int> = []
+    @State private var keyboardVisible = false
 
     /// Whether the SELECTED tab is showing a pushed page.
     private var selectedTabPushed: Bool {
@@ -259,6 +264,20 @@ struct MainTabView: View {
         // nothing and keep floating under the glass.
         .contentMargins(.bottom, (returnBarInfo == nil || selectedTabPushed) ? 0 : 57.5, for: .scrollContent)
         .padding(.bottom, pushedBottomReserve)
+        // Patch 575: horizontal swipe switches tabs at a
+        // tab ROOT (Michael: swipe for tabs, not dates —
+        // the Nutrition/Hydration day swipe is removed;
+        // chevrons/day-jump still change dates). Root-only
+        // gate: a pushed page keeps edge swipe-back, a
+        // selecting tab keeps its checks, and the keyboard
+        // keeps its field. Inner horizontal owners stand
+        // it down per touch (Design.swift).
+        .platonTabSwipe(
+            selection: $selection,
+            isEnabled: !selectedTabPushed
+                && !selectingTabs.contains(selection)
+                && !keyboardVisible
+        )
         // Patch 272 (ghost round 3): opaque field behind the
         // whole TabView, so no tab page area is ever
         // transparent to the window or another tab during a
@@ -326,6 +345,27 @@ struct MainTabView: View {
         .toolbarBackground(.hidden, for: .tabBar)
         .onAppear {
             _ = ensureProfile(in: modelContext, existing: profiles)
+            // Patch 574: align a stored mesocycle anchor to
+            // the profile's week-start day (see
+            // mesocycleAlignedStartDate). A Sunday anchor
+            // under a Monday week start flipped the ramp
+            // week on Sunday rest day, before the Mon–Sun
+            // training week had finished (Michael, Dec 27,
+            // 2026). Idempotent: an aligned anchor is
+            // untouched, so this writes once and then
+            // no-ops on every later launch.
+            var mesocycleAnchorAligned = false
+            for profile in profiles {
+                guard let start = profile.mesocycleStartDate else { continue }
+                let aligned = mesocycleAlignedStartDate(start, weekStart: profile.weekStart)
+                if aligned != Calendar.current.startOfDay(for: start) {
+                    profile.mesocycleStartDate = aligned
+                    mesocycleAnchorAligned = true
+                }
+            }
+            if mesocycleAnchorAligned {
+                modelContext.platonSaveChecked()
+            }
             // Patch 80: re-assert the weigh-in reminder from the
             // stored values, so the pending request survives
             // restarts. Never prompts from here.
@@ -368,6 +408,23 @@ struct MainTabView: View {
         }
         .onReceive(NotificationCenter.default.publisher(for: .platonOpenWorkoutTab)) { _ in
             selectTab(3)
+        }
+        // Patch 575: multi-select state per tab, for the
+        // tab-swipe gate above.
+        .onReceive(NotificationCenter.default.publisher(for: .platonSelectionModeChanged)) { note in
+            guard let tag = note.object as? Int,
+                  let active = note.userInfo?["active"] as? Bool else { return }
+            if active {
+                selectingTabs.insert(tag)
+            } else {
+                selectingTabs.remove(tag)
+            }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in
+            keyboardVisible = true
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in
+            keyboardVisible = false
         }
         // Patch 304.3: CSV import lives at the root. The
         // cover is outside the Settings navigation stack;

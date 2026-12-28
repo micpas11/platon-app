@@ -367,22 +367,16 @@ struct NutritionView: View {
                     // that pushed this tab's first card
                     // below every other tab's are gone, so
                     // the hero starts on the shared line.
-                    // Patch 569 (Apple handling #6): the
-                    // WHOLE page is the day-swipe unit —
-                    // header, hero, and meals list track
-                    // the finger together. Patch 566 paged
-                    // only header+hero, so the meals list
-                    // below cut instantly while the hero
-                    // slid (the audit's half-teleport).
-                    // Future days stay reachable, exactly as
-                    // the chevrons allow. A swipe starting
-                    // on a food row still belongs to the row
-                    // (Copy/Delete reveal, hold-drag
-                    // reorder) and a segment slide still
-                    // belongs to the segment — both stand
-                    // the pager down (Design.swift). At
-                    // rest nothing moves: same stack, same
-                    // `gap`, same margin.
+                    // Patch 575: the whole-page day swipe
+                    // (Patch 569) is removed — horizontal
+                    // swipe switches tabs (MainTabView),
+                    // dates move by chevron/day-jump. A
+                    // swipe starting on a food row still
+                    // belongs to the row (Copy/Delete
+                    // reveal, hold-drag reorder) and a
+                    // segment slide to the segment; both
+                    // stand the tab swipe down
+                    // (Design.swift).
                     // Patch 573: large title in the
                     // content; the day pager moved to the
                     // pinned bar (below), where it stays
@@ -404,17 +398,17 @@ struct NutritionView: View {
                 // device it does not reach the scroll content,
                 // so the last card on every tab was trapped
                 // behind the floating tab bar.
-                .padding(.bottom, PlatonLayout.bottomClearance)
+                // Patch 575: while selecting, extra room so
+                // the last food row scrolls clear of the
+                // floating selection bar.
+                .padding(.bottom, PlatonLayout.bottomClearance
+                    + (selectionMode ? PlatonLayout.selectionBarClearance : 0))
                 // Patch 562: re-tap scroll-to-top anchor.
                 .id(PlatonTabRetap.topAnchorID)
-                // Patch 569 (#6): whole-page day-swipe (see
-                // the stack comment above). Attached after
-                // the padding so the margin tracks too and
-                // a drag starting there still pages.
-                .platonDaySwipe(
-                    canMove: { _ in true },
-                    onMove: { moveDay(by: $0) }
-                )
+                // Patch 575: NO whole-page day swipe — a
+                // horizontal swipe switches tabs now
+                // (MainTabView); dates change by the day
+                // pager chevrons / day-jump calendar only.
             }
             // Patch 573: pinned large-title bar; the day
             // pager rides it (see `PlatonTabHeader`).
@@ -544,7 +538,8 @@ struct NutritionView: View {
                         ) { deleteSelectedEntries() }
                     }
                     .padding(.bottom, PlatonLayout.bottomClearance + PlatonLayout.gap)
-                    .platonBottomTransition() // Patch 565: fade only under Reduce Motion
+                    // Patch 575: transition lives in the bar
+                    // (opaque travel, no fade ghost).
                 }
             }
             .animation(PlatonMotion.spring, value: selectionMode)
@@ -555,6 +550,13 @@ struct NutritionView: View {
             // current depth, not a stale one.
             .onChange(of: path) { _, _ in pushedPage.wrappedValue = !path.isEmpty }
             .onAppear { pushedPage.wrappedValue = !path.isEmpty }
+            // Patch 575: tell MainTabView when this tab is
+            // selecting, so the tab swipe stands down.
+            .onChange(of: selectionMode) { _, active in
+                NotificationCenter.default.post(
+                    name: .platonSelectionModeChanged,
+                    object: 1, userInfo: ["active": active])
+            }
         }
         .platonInstantTransition(value: path) // Patch 332: full path, same-count swaps cut too
     }
@@ -5002,13 +5004,18 @@ private struct FoodRow: View {
             // Patch 540: selection row — same content card,
             // tap anywhere toggles the check. No SwipeRowHost,
             // so swipe copy/delete cannot fire while selecting.
-            content
-                .contentShape(Rectangle())
-                .platonPressHighlight()
-                .onTapGesture { onToggleSelect() }
-                .accessibilityElement(children: .combine)
-                .accessibilityLabel("\(entry.foodName), \(isSelected ? "selected" : "not selected")")
-                .accessibilityAddTraits(.isButton)
+            // Patch 575: a real Button (Apple's selectable
+            // row), not a tap gesture competing with the
+            // press-highlight drag and the hold-drag
+            // long-press — that stack ate deliberate taps
+            // and the check never toggled. The highlight
+            // wash is the shared row style; the whole row
+            // is the target.
+            Button { onToggleSelect() } label: {
+                content.contentShape(Rectangle())
+            }
+            .buttonStyle(PlatonRowHighlightStyle())
+            .accessibilityLabel("\(entry.foodName), \(isSelected ? "selected" : "not selected")")
         } else {
             swipeBody
         }
