@@ -410,8 +410,12 @@ struct NutritionView: View {
                 // Patch 575: while selecting, extra room so
                 // the last food row scrolls clear of the
                 // floating selection bar.
-                .padding(.bottom, PlatonLayout.bottomClearance
-                    + (selectionMode ? PlatonLayout.selectionBarClearance : 0))
+                // Patch 589: while selecting, the safe-area
+                // inset below reserves the selection-bar
+                // stack, so this padding would double-count
+                // it and leave a screen of blank scroll room.
+                .padding(.bottom, selectionMode
+                    ? 0 : PlatonLayout.bottomClearance)
                 // Patch 562: re-tap scroll-to-top anchor.
                 .id(PlatonTabRetap.topAnchorID)
                 // Patch 575: NO whole-page day swipe — a
@@ -424,6 +428,26 @@ struct NutritionView: View {
             // it can only ever freeze this root's scroll,
             // never a pushed page's.
             .scrollDisabled(reorderDragging)
+            // Patch 589: the selection bar is a floating
+            // overlay, so the scroll view thought a held
+            // row under it was "visible" and scrollTo left
+            // it covered (Dec 27 11:41 PM video: the bar
+            // sat over the held Sola bread; Michael's
+            // screenshot shows it fully above the bar).
+            // A bottom safe-area inset while selecting
+            // shrinks the scroll viewport to the bar's
+            // top edge, so scrollTo brings the held row
+            // into the clear and no row can rest under
+            // the bar/tab-bar stack. Transparent and
+            // hit-test-free: the bar itself is unchanged.
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                if selectionMode {
+                    Color.clear
+                        .frame(height: PlatonLayout.bottomClearance
+                            + PlatonLayout.selectionBarClearance)
+                        .allowsHitTesting(false)
+                }
+            }
             .onAppear { rootScrollProxy = scrollProxy }
             // Patch 573: pinned large-title bar; the day
             // pager rides it (see `PlatonTabHeader`).
@@ -1596,11 +1620,14 @@ struct NutritionView: View {
         scrollHeldRowClear(entry.persistentModelID)
     }
 
-    /// Patch 579: if the held row was trapped under
-    /// the selection/tab bar stack, scroll it into the
-    /// clear once the extra clearance has landed. A
-    /// nil anchor scrolls the minimum amount, so a row
-    /// already visible does not move at all. Delayed
+    /// Patch 579/589: if the held row was trapped
+    /// under the selection/tab bar stack, scroll it
+    /// into the clear once the bar + bottom inset have
+    /// landed. A nil anchor scrolls the minimum
+    /// amount against the inset viewport, so a row
+    /// already clear of the bar does not move at all,
+    /// and a covered row lands fully above the bar —
+    /// Michael's Dec 27 11:41 PM screenshot. Delayed
     /// past the hold finger's release so the page
     /// never slides under a still-down finger.
     private func scrollHeldRowClear(_ id: PersistentIdentifier) {
