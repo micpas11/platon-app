@@ -1739,10 +1739,21 @@ private struct PlatonLargeTitleBarModifier<Trailing: View>: ViewModifier {
                     // edge — overlay top + safe-area
                     // padding + bar row — against the
                     // header's global top edge.
+                    // Patch 590: NO safeTop added here. The
+                    // overlay already sits below the status
+                    // bar (its frame starts at the safe-area
+                    // top), so padding the bar by safeTop
+                    // again pushed it a full status-bar
+                    // height down over the large title and
+                    // the top card on every tab (Dec 27
+                    // 11:48 PM video: pager at ~113pt,
+                    // title hidden, hero card covered).
+                    // safeTop is passed only to offset the
+                    // background field slice so its gradient
+                    // still lines up with the window.
                     bar(
                         fade: progress(
                             barBottomGlobal: geo.frame(in: .global).minY
-                                + geo.safeAreaInsets.top
                                 + PlatonLayout.largeTitleBarHeight),
                         safeTop: geo.safeAreaInsets.top
                     )
@@ -1797,7 +1808,10 @@ private struct PlatonLargeTitleBarModifier<Trailing: View>: ViewModifier {
         // background. The bar grows with its controls;
         // at the default size it is exactly 44 as before.
         .frame(minHeight: PlatonLayout.largeTitleBarHeight)
-        .padding(.top, safeTop)
+        // Patch 590: no .padding(.top, safeTop) — see the
+        // overlay call site. The bar row starts at the
+        // safe-area top; the status strip (Patch 412)
+        // paints the field over the status area above it.
         .background(alignment: .top) {
             // Frost + tint, extended through the status
             // area (the Patch 412 strip paints over that
@@ -1844,6 +1858,13 @@ private struct PlatonLargeTitleBarModifier<Trailing: View>: ViewModifier {
                     .frame(
                         width: UIScreen.main.bounds.width,
                         height: UIScreen.main.bounds.height)
+                    // Patch 590: the bar starts safeTop
+                    // below the window top, so shift the
+                    // window-sized field up by that much
+                    // before clipping — the slice shows the
+                    // gradient at the bar's own window
+                    // position, seamless with the page.
+                    .offset(y: -safeTop)
                     .frame(
                         width: barGeo.size.width,
                         height: barGeo.size.height,

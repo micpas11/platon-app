@@ -754,12 +754,26 @@ struct AddFoodView: View {
                     .accessibilityHidden(isKeyboardUp)
             }
             .padding(PlatonLayout.margin)
-            // Patch 349: while the keyboard is up the floating
-            // Log/Save pill (44pt + 12pt gap) overlays the
-            // scroll content — extra bottom room lets the
-            // facts scroll clear of it instead of hiding
-            // under the pill.
-            .padding(.bottom, isKeyboardUp ? 56 : 0)
+        }
+        // Patch 590: while the keyboard is up the floating
+        // Log/Save pill (44pt + 12pt gap) overlays the
+        // scroll content. Patch 349's bottom padding only
+        // added scroll room at the very end — the facts
+        // under the pill at the current position stayed
+        // covered (Dec 27 11:48 PM video: Save changes
+        // over Total fat / Protein). A bottom safe-area
+        // inset while the keyboard is up shrinks the
+        // scroll viewport to the pill's top edge (the
+        // Patch 589 technique), so the focused field and
+        // the facts scroll fully clear of the pill and
+        // the keyboard. Transparent, hit-test-free; the
+        // pill itself is unchanged.
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            if isKeyboardUp {
+                Color.clear
+                    .frame(height: 56)
+                    .allowsHitTesting(false)
+            }
         }
         .scrollDismissesKeyboard(.interactively)
         // PATCH28: the pushed edit flow names this screen
