@@ -4675,7 +4675,7 @@ struct FatigueCheckInSheet: View {
                     }
                     .buttonStyle(.plain)
                     .accessibilityHidden(true)
-                    PlatonPInput(placeholder: "—", text: $sleepHrs)
+                    PlatonPInput(placeholder: "—", text: $sleepHrs, accessibilityName: "Sleep hours")
                         .keyboardType(.decimalPad)
                         .focused($sleepHoursFocused)
                 }
@@ -5379,10 +5379,10 @@ struct AddActivityView: View {
             // down the form (Michael, Dec 21 screenshot).
             HStack(spacing: 11.5) {
                 if let focus {
-                    PlatonPInput(text: text)
+                    PlatonPInput(text: text, accessibilityName: label)
                         .focused($focusedField, equals: focus)
                 } else {
-                    PlatonPInput(text: text)
+                    PlatonPInput(text: text, accessibilityName: label)
                 }
                 if let unit {
                     PlatonUnitPill(text: unit, minWidth: 84)
@@ -5409,9 +5409,11 @@ struct AddActivityView: View {
             Group {
                 if let focus {
                     TextField("", text: text, prompt: Text(placeholder).foregroundStyle(PlatonColor.muted))
+                        .accessibilityLabel(label)
                         .focused($focusedField, equals: focus)
                 } else {
                     TextField("", text: text, prompt: Text(placeholder).foregroundStyle(PlatonColor.muted))
+                        .accessibilityLabel(label)
                 }
             }
                 .platonFont(PlatonType.body, weight: .bold)
@@ -5495,7 +5497,7 @@ struct AddActivityView: View {
             Spacer()
             // Patch 398: same uniform boxes as activityRow.
             HStack(spacing: 11.5) {
-                PlatonPInput(text: $distanceText)
+                PlatonPInput(text: $distanceText, accessibilityName: "Distance")
                 PlatonUnitPill(text: distanceUnitLabel, minWidth: 84)
             }
         }
@@ -5992,6 +5994,11 @@ private struct SwipeDeleteSetRow<Content: View>: View {
                 content()
                     .background(Color.clear)
                     .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusM, style: .continuous))
+                    // Patch 572: swipe-delete mirrored as a
+                    // VoiceOver custom action.
+                    .accessibilityActions {
+                        Button(deleteLabel, role: .destructive) { onDelete() }
+                    }
             } actions: {
                 PlatonSwipeDeleteButton(width: PlatonLayout.swipeActionWidth) {
                     isOpen = false
@@ -6501,6 +6508,10 @@ struct LiveWorkoutView: View {
     @State private var historyCache = LiveHistoryCache()
     @State private var persistTask: Task<Void, Never>?
     @State private var restBannerVisible = false
+    /// Patch 572: notifications denied — the rest sound
+    /// cannot play, and the rest bar says so instead of
+    /// the timer ending in unexplained silence.
+    @State private var restNotificationsDenied = false
     @State private var restExerciseName: String?
     /// Patch 315: exercise that started the running rest —
     /// only its Rest pill lights up, not every card's.
@@ -7366,15 +7377,17 @@ struct LiveWorkoutView: View {
             // exclusive in practice (one user action raises
             // one).
             .overlay { liveConfirmDialogs }
-            // Patch 295: missing form-guide dialog.
-            // Patch 568: native info alert.
+            // Patch 295: missing form guide. Patch 572: a
+            // banner, not a modal OK — the workout behind
+            // it stays live.
             .overlay {
-                Color.clear.platonDialogHost()
-                    .platonNativeInfo(
-                        isPresented: $showMissingFormGuide,
-                        title: "Exercise not in library",
-                        message: "This exercise is no longer in your library, so its form guide can't open. Your workout and its sets are untouched.",
-                        clear: { showMissingFormGuide = false })
+                if showMissingFormGuide {
+                    PlatonFeedbackBanner(
+                        message: "Exercise not in library — its form guide can't open. Your workout and its sets are untouched."
+                    ) { showMissingFormGuide = false }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                    .padding(.top, PlatonLayout.gap)
+                }
             }
     }
 
@@ -8220,8 +8233,9 @@ struct LiveWorkoutView: View {
                             Capsule().stroke(PlatonColor.accent, lineWidth: 1.5)
                         }
                     }
-                    .opacity(didFinish ? PlatonOpacity.disabled : 1)
                 }
+                // Patch 572: one disabled dim — the style's.
+                // The label carried its own too (0.45 x 0.45).
                 .buttonStyle(PlatonPressOpacityStyle())
                 .disabled(didFinish)
             }
@@ -8549,6 +8563,11 @@ struct LiveWorkoutView: View {
             body: restNextExerciseName.map { "Next: \($0)" }
                 ?? "Time for your next set"
         )
+        // Patch 572: read the denied state each rest, so
+        // the bar's note is current (never prompts).
+        Task { @MainActor in
+            restNotificationsDenied = await WeighInReminderService.notificationsDenied()
+        }
         restGeneration += 1
         let generation = restGeneration
         Task {
@@ -8891,6 +8910,25 @@ struct LiveWorkoutView: View {
                                 .foregroundStyle(PlatonColor.accent)
                                 .frame(minHeight: 44)
                         }
+                        // Patch 572: notifications off means
+                        // no rest sound and no Lock Screen
+                        // alert — say so here, with the way
+                        // back, instead of silent expiry.
+                        if restNotificationsDenied {
+                            Button {
+                                if let url = URL(string: UIApplication.openSettingsURLString) {
+                                    UIApplication.shared.open(url)
+                                }
+                            } label: {
+                                Text("Notifications are off, so rest won't sound. Tap to open Settings.")
+                                    .platonFont(PlatonType.sub, weight: .medium)
+                                    .foregroundStyle(PlatonColor.muted)
+                                    .multilineTextAlignment(.center)
+                                    .frame(maxWidth: .infinity, minHeight: 44)
+                                    .contentShape(Rectangle())
+                            }
+                            .buttonStyle(PlatonPressOpacityStyle())
+                        }
                     }
                     // Patch 249: hug the row — 6pt above, and
                     // below only the home-indicator inset (the
@@ -8999,6 +9037,14 @@ struct LiveWorkoutView: View {
             .platonShadow(.menu)
             .padding(.horizontal, PlatonLayout.margin)
             .padding(.top, PlatonLayout.space10)
+            .onAppear {
+                // Patch 572: VoiceOver hears rest complete —
+                // the banner was visual only.
+                PlatonFeedback.announce(
+                    "Rest complete. "
+                    + (restNextExerciseName.map { "Time for your next \($0) set." }
+                       ?? "Time for your next set."))
+            }
             .task(id: restBannerVisible) {
                 // Reference auto-hide: the done banner hides
                 // 8s after it appears; the X hides it early
@@ -10463,6 +10509,11 @@ struct LiveWorkoutView: View {
         // Typing replaces it; the stored value stays 0
         // until typed or accepted by ticking the set.
         let field = TextField(ghost ?? "–", text: binding)
+            // Patch 572: weight and reps are distinguishable
+            // by ear — exercise, set, and which field.
+            .accessibilityLabel(
+                "\(exercises[exerciseIndex].exerciseName), set \(setIndex + 1), "
+                + (isWeight ? "weight in \(usesKilograms ? "kilograms" : "pounds")" : "reps"))
             .keyboardType(isWeight ? .decimalPad : .numberPad)
             .platonFont(PlatonType.body, weight: .semibold)
             .monospacedDigit()
@@ -12245,11 +12296,11 @@ private struct CreateCustomExerciseView: View {
                 if type != .timed {
                     fieldLabel("Standard reps")
                     HStack(spacing: PlatonLayout.space10) {
-                        PlatonPInput(placeholder: "8", text: $repLowerText, width: 72, keyboardType: .numberPad)
+                        PlatonPInput(placeholder: "8", text: $repLowerText, width: 72, keyboardType: .numberPad, accessibilityName: "Standard reps, low end")
                         Text("to")
                             .platonFont(PlatonType.body, weight: .semibold)
                             .foregroundStyle(PlatonColor.muted)
-                        PlatonPInput(placeholder: "12", text: $repUpperText, width: 72, keyboardType: .numberPad)
+                        PlatonPInput(placeholder: "12", text: $repUpperText, width: 72, keyboardType: .numberPad, accessibilityName: "Standard reps, high end")
                         Text("reps")
                             .platonFont(PlatonType.body, weight: .semibold)
                             .foregroundStyle(PlatonColor.muted)
@@ -12763,6 +12814,7 @@ private struct NotesHistoryView: View {
                 // 12 is the parent stack's spacing.
                 HStack(spacing: PlatonLayout.gapRow) {
                     TextField("Add a note...", text: $newNoteText, axis: .vertical)
+                        .accessibilityLabel("New note for \(exercise.exerciseName)")
                         .platonFont(PlatonType.body)
                         .padding(.vertical, PlatonLayout.gap)
                         .padding(.horizontal, PlatonLayout.pillPadH)
@@ -12777,8 +12829,10 @@ private struct NotesHistoryView: View {
                         .background(PlatonGradient.primaryButton)
                         .foregroundStyle(PlatonColor.buttonInk)
                         .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusM, style: .continuous))
+                        .buttonStyle(PlatonPressOpacityStyle())
                         .disabled(newNoteText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                        .opacity(newNoteText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? PlatonOpacity.disabled : 1)
+                        .accessibilityHint(newNoteText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                            ? "Write a note first, then add it." : "")
                 }
                 if let noteSaveMessage {
                     Text(noteSaveMessage)
@@ -12911,6 +12965,7 @@ private struct NotesHistoryView: View {
                 // `.note-edit-in` (W-44): surface-2, line
                 // border, r12, 11/12 padding.
                 TextField("Note", text: $draftText, axis: .vertical)
+                    .accessibilityLabel("Edit note")
                     .platonFont(PlatonType.body)
                     .padding(.vertical, PlatonLayout.space11)
                     .padding(.horizontal, PlatonLayout.margin)
@@ -12932,8 +12987,10 @@ private struct NotesHistoryView: View {
                         .frame(maxWidth: .infinity, minHeight: 44)
                         .background(PlatonColor.surfaceSecondary)
                         .overlay(RoundedRectangle(cornerRadius: PlatonLayout.radiusM, style: .continuous).stroke(PlatonColor.line, lineWidth: 1))
+                        .buttonStyle(PlatonPressOpacityStyle())
                         .disabled(draftText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                        .opacity(draftText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? PlatonOpacity.disabled : 1)
+                        .accessibilityHint(draftText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                            ? "Write the note first, then save it." : "")
                     Button("Cancel") {
                         editingIndex = nil
                         draftText = ""
@@ -17229,6 +17286,7 @@ private struct WkKindCell: View {
                 .overlay(RoundedRectangle(cornerRadius: PlatonLayout.radiusMD, style: .continuous).stroke(isSelected ? PlatonColor.glassLine : Color.clear, lineWidth: 1))
         }
         .buttonStyle(PlatonPressOpacityStyle())
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 }
 

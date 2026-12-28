@@ -742,7 +742,7 @@ struct ProfileSetupView: View {
                             // Patch 59 (F-03/F-04): `.pinput`, 84pt.
                             // Patch 325.1 (user, Dec 19, 2026):
                             // no "years" pill — Age says it.
-                            PlatonPInput(text: $ageText, keyboardType: .numberPad, fontWeight: .semibold)
+                            PlatonPInput(text: $ageText, keyboardType: .numberPad, fontWeight: .semibold, accessibilityName: "Age")
                         }
                         if let ageError {
                             PlatonInlineError(message: ageError)
@@ -759,7 +759,7 @@ struct ProfileSetupView: View {
                             if useMetricLength {
                                 // Patch 59 (F-03/F-04/F-05):
                                 // `.pinput`, 84pt, + `.punit` pill.
-                                PlatonPInput(text: $heightCmText, keyboardType: .decimalPad, fontWeight: .semibold)
+                                PlatonPInput(text: $heightCmText, keyboardType: .decimalPad, fontWeight: .semibold, accessibilityName: "Height in centimetres")
                                 PlatonUnitPill(text: "cm", fontWeight: .semibold)
                             } else {
                                 // Patch 342: ONE elegant field,
@@ -767,8 +767,7 @@ struct ProfileSetupView: View {
                                 // Numbers-and-punctuation keyboard
                                 // so ' and " are one tap away;
                                 // "6 1" and "6ft 1in" also parse.
-                                PlatonPInput(placeholder: "6'1\"", text: $heightText, width: 110, keyboardType: .numbersAndPunctuation, fontWeight: .semibold)
-                                    .accessibilityLabel("Height, feet and inches")
+                                PlatonPInput(placeholder: "6'1\"", text: $heightText, width: 110, keyboardType: .numbersAndPunctuation, fontWeight: .semibold, accessibilityName: "Height, feet and inches")
                             }
                         }
                         if let heightError {
@@ -790,7 +789,7 @@ struct ProfileSetupView: View {
                                 Spacer()
                                 // Patch 59 (F-03/F-04): `.pinput`,
                                 // 84pt, + `.punit` pill.
-                                PlatonPInput(text: $weightText, keyboardType: .decimalPad, fontWeight: .semibold)
+                                PlatonPInput(text: $weightText, keyboardType: .decimalPad, fontWeight: .semibold, accessibilityName: "Current weight")
                                 PlatonUnitPill(text: profile.unitsWeight.label, fontWeight: .semibold)
                             }
                             if let weightError {

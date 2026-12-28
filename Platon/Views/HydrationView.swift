@@ -1363,7 +1363,6 @@ struct HydrationView: View {
                     // would change the list under
                     // the checks.
                     .disabled(selectionMode)
-                    .opacity(selectionMode ? 0.35 : 1)
                     .accessibilityLabel("Add a drink")
                     }
                     // Patch 307: circle top aligns with the
@@ -1932,7 +1931,13 @@ private struct HydrationRow: View {
                     onTap()
                 }
             }
-            .accessibilityHint("Swipe right to edit, swipe left to delete")
+            // Patch 572: swipe actions mirrored as VoiceOver
+            // custom actions (Mail's way) — "swipe left"
+            // is impossible under VoiceOver.
+            .accessibilityActions {
+                Button("Edit \(entry.drinkName)") { onTap() }
+                Button("Delete \(entry.drinkName)", role: .destructive) { onRequestDelete() }
+            }
         } actions: {
             // Delete slot (Patch 76, H-06): zero width at rest,
             // so the content beside it is full-width; it grows to
@@ -2004,7 +2009,7 @@ private struct HydrationAmountUnitRow: View {
             if dynamicTypeSize.isAccessibilitySize {
                 VStack(alignment: .leading, spacing: PlatonLayout.gap) {
                     amountLabel
-                    PlatonPInput(placeholder: amountPlaceholder, text: $amountText)
+                    PlatonPInput(placeholder: amountPlaceholder, text: $amountText, accessibilityName: "Amount")
                         .focused(amountFocused)
                     unitMenu
                 }
@@ -2012,7 +2017,7 @@ private struct HydrationAmountUnitRow: View {
                 HStack(spacing: PlatonLayout.gap) {
                     amountLabel
                     Spacer()
-                    PlatonPInput(placeholder: amountPlaceholder, text: $amountText)
+                    PlatonPInput(placeholder: amountPlaceholder, text: $amountText, accessibilityName: "Amount")
                         .focused(amountFocused)
                     unitMenu
                 }
@@ -2386,7 +2391,7 @@ private struct BeverageDetailPage: View {
                     // No placeholder (Patch 76, H-19): the
                     // reference `#d2-portion` (v.126 L4628) has
                     // none.
-                    PlatonPInput(text: $amountText)
+                    PlatonPInput(text: $amountText, accessibilityName: "Amount")
                         .focused($amountFocused)
                     Menu {
                         Picker("Unit", selection: Binding(
@@ -2613,6 +2618,7 @@ private struct BeverageDetailPage: View {
             saveOrLog()
         }
         .platonPrimary()
+        .accessibilityHint(isAmountValid ? "" : (amountErrorText ?? "Enter an amount greater than 0."))
     }
 
     private func toggleStar() {
@@ -4156,7 +4162,12 @@ private struct DrinkRowView: View {
                         onOpenDetail()
                     }
                 }
-                .accessibilityHint("Swipe right to star or unstar, swipe left to delete")
+                .accessibilityActions {
+                    Button(isStarred ? "Unstar \(name)" : "Star \(name)") { onStar() }
+                    if isCustom, let drink {
+                        Button("Delete \(name)", role: .destructive) { onRequestDelete(drink) }
+                    }
+                }
             } actions: {
                 // Delete slot (Patch 91.1; block rebuilt Patch
                 // 91.3): zero width at rest, so the content beside
@@ -4258,7 +4269,7 @@ private struct HydrationGoalDialog: View {
                     // radiusMD, card padding; unit muted.
                     HStack(spacing: PlatonLayout.gapRow) {
                         Spacer()
-                        PlatonPInput(placeholder: "128", text: $goalText, width: 140)
+                        PlatonPInput(placeholder: "128", text: $goalText, width: 140, accessibilityName: "Daily hydration goal in ounces")
                             .focused($goalFieldFocused)
                         Text("oz")
                             .platonFont(PlatonType.body, weight: .semibold)
@@ -4362,6 +4373,8 @@ private struct RenameDrinkEntryPage: View {
             }
             .platonPrimary()
             .disabled(nameText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            .accessibilityHint(nameText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                ? "Enter a name to save." : "")
             Spacer()
         }
         .padding(PlatonLayout.margin)
@@ -4489,7 +4502,7 @@ private struct NewDrinkPage: View {
                             .platonFont(PlatonType.title2, weight: .bold)
                             .tracking(PlatonType.trackingValue)
                             .foregroundStyle(PlatonColor.text)
-                        Text(validationMessage ?? (isEditing ? "Update the name, amount, or brand for this drink." : "It joins your beverage list for quick logging."))
+                        Text(isEditing ? "Update the name, amount, or brand for this drink." : "It joins your beverage list for quick logging.")
                             .platonFont(PlatonType.sub, weight: .medium)
                             .foregroundStyle(PlatonColor.muted)
                     }
@@ -4552,6 +4565,13 @@ private struct NewDrinkPage: View {
                     // chevron (H-20); its unit set is the
                     // reference order (H-16).
                     HydrationAmountUnitRow(amountText: $newDrinkAmount, unit: $newDrinkUnit, amountPlaceholder: "12", units: units, amountFocused: $amountFocused)
+                // Patch 572: why Save did nothing, right at
+                // the button in the error grammar — it used
+                // to replace the hero subline at the top of
+                // the page, far from the tap.
+                if let validationMessage {
+                    PlatonInlineError(message: validationMessage)
+                }
                 newDrinkSaveButton
                     // Patch 105: the button stays in the
                     // layout, invisible and untappable,
@@ -4641,6 +4661,7 @@ private struct NewDrinkPage: View {
         let otherNames = allCustomDrinks.filter { $0 !== editingDrink }.map(\.name)
         if let error = customDrinkValidationError(name: trimmedName, amountText: newDrinkAmount, existingNames: otherNames, unit: newDrinkUnit) {
             validationMessage = error
+            PlatonFeedback.announce(error)
             if trimmedName.isEmpty || error.contains("already exists") { nameFocused = true } else { amountFocused = true }
             return
         }

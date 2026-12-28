@@ -1377,7 +1377,6 @@ struct NutritionView: View {
                 // Patch 540: adding mid-selection would
                 // change the list under the checks.
                 .disabled(selectionMode)
-                .opacity(selectionMode ? 0.35 : 1)
                 .accessibilityLabel("Add food to \(meal.label)")
             }
             // Patch 415: one-tap repeat — an empty meal whose
@@ -3142,7 +3141,7 @@ struct PortionEditorRow: View {
             }
             .buttonStyle(.plain)
             .accessibilityHidden(true)
-            PlatonPInput(text: $amountText)
+            PlatonPInput(text: $amountText, accessibilityName: "Portion amount")
                 .focused($amountFocused)
             Menu {
                 // Patch 567 (#7): checkmark on the current
@@ -3919,7 +3918,10 @@ private struct SavedMealRow: View {
                         }
                     }
                 }
-                .accessibilityHint("Swipe right to rename, swipe left to delete")
+                .accessibilityActions {
+                    Button("Rename \(meal.name)") { onRenameRequest() }
+                    Button("Delete \(meal.name)", role: .destructive) { onDelete() }
+                }
         } actions: {
             PlatonSwipeDeleteButton(width: PlatonLayout.swipeActionWidth) {
                 isOpen = false
@@ -4007,29 +4009,29 @@ private struct RenameSavedMealPage: View {
             VStack(spacing: PlatonLayout.gap) {
                 PlatonTextInput(placeholder: "Saved meal name", text: $renameText)
                 if renameText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                    Text("Enter a name.")
-                        .platonFont(PlatonType.sub, weight: .semibold)
-                        .foregroundStyle(PlatonColor.danger)
+                    PlatonInlineError(message: "Enter a name.")
+                }
+                // Patch 572: a duplicate name is an inline
+                // error at the field, not a modal OK.
+                if showDuplicateNameAlert {
+                    PlatonInlineError(message: "A saved meal with that name already exists. Choose a different name so saved meals stay distinguishable in the list.")
                 }
                 Button("Rename") {
                     if isDuplicateSavedMealName(renameText, existingNames: otherNames) {
                         showDuplicateNameAlert = true
+                        PlatonFeedback.announce("A saved meal with that name already exists. Choose a different name.")
                     } else {
                         onRename(renameText)
                     }
                 }
                 .platonPrimary()
                 .disabled(renameText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                .accessibilityHint(renameText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                    ? "Enter a name to rename." : "")
             }
         .platonPushedPage()
-        .overlay {
-            // Patch 568: native info alert.
-            Color.clear.platonDialogHost()
-                .platonNativeInfo(
-                    isPresented: $showDuplicateNameAlert,
-                    title: "A saved meal with that name already exists",
-                    message: "Choose a different name so saved meals stay distinguishable in the list.",
-                    clear: { showDuplicateNameAlert = false })
+        .onChange(of: renameText) { _, _ in
+            showDuplicateNameAlert = false
         }
     }
 }
@@ -4644,7 +4646,10 @@ private struct RecipeInstructionRow: View {
                 }
             }
             .accessibilityLabel("Instruction \(number). \(step)")
-            .accessibilityHint("Swipe right to edit, swipe left to delete")
+            .accessibilityActions {
+                Button("Edit instruction \(number)") { onEdit() }
+                Button("Delete instruction \(number)", role: .destructive) { onDelete() }
+            }
         } actions: {
             PlatonSwipeDeleteButton(width: actionsWidth) {
                 isOpen = false
@@ -5052,7 +5057,10 @@ private struct FoodRow: View {
                         onTap()
                     }
                 }
-                .accessibilityHint("Swipe right to copy, swipe left to delete")
+                .accessibilityActions {
+                    Button("Copy \(entry.foodName)") { onCopy() }
+                    Button("Delete \(entry.foodName)", role: .destructive) { onDelete() }
+                }
         } actions: {
             // Delete sits BENEATH the content; the content
             // translates away to reveal it. The host sets

@@ -1553,8 +1553,16 @@ private struct DexaDetailContent: View {
             // typing it. The app reads the numbers on-device
             // and opens the same entry form prefilled, so every
             // value is checked before anything saves.
-            Button(isReadingDexaPDF ? "Reading PDF…" : "Upload DEXA PDF") {
+            Button {
                 presentDexaPDFPicker()
+            } label: {
+                // Patch 572: busy grammar (spinner + verb);
+                // one disabled dim from the style, not the
+                // style's plus an explicit opacity.
+                PlatonBusyLabel(
+                    title: "Upload DEXA PDF",
+                    busyTitle: "Reading PDF…",
+                    isBusy: isReadingDexaPDF)
             }
             .platonFont(PlatonType.body, weight: .semibold)
             .frame(maxWidth: .infinity, minHeight: 44)
@@ -1562,8 +1570,8 @@ private struct DexaDetailContent: View {
             .foregroundStyle(PlatonColor.accent)
             .clipShape(Capsule())
             .contentShape(Capsule())
+            .buttonStyle(PlatonPressOpacityStyle())
             .disabled(isReadingDexaPDF)
-            .opacity(isReadingDexaPDF ? PlatonOpacity.disabled : 1)
         }
         .sheet(isPresented: $showDexaDatePicker) {
             dexaDatePickerSheet
@@ -2453,9 +2461,14 @@ private struct DexaResultEntryView: View {
                     // untappable, while the keyboard is up, so the
                     // content size never jumps; the floating copy
                     // above the keyboard is the live one.
+                    .buttonStyle(PlatonPressOpacityStyle())
                     .disabled(parsedWeight == nil || isDexaKeyboardUp)
-                    .opacity(isDexaKeyboardUp ? 0 : (parsedWeight == nil ? PlatonOpacity.disabled : 1))
+                    // Patch 572: keyboard-up still hides it;
+                    // the disabled dim is the style's alone.
+                    .opacity(isDexaKeyboardUp ? 0 : 1)
                     .accessibilityHidden(isDexaKeyboardUp)
+                    .accessibilityHint(parsedWeight == nil
+                        ? "Enter your weight to save this result." : "")
             }
             .padding(.horizontal, PlatonLayout.margin)
             // Patch 538: left-aligned sheet title clears
@@ -2517,18 +2530,19 @@ private struct DexaResultEntryView: View {
                     onConfirm: { dismiss() },
                     clear: { showDexaDiscardAlert = false })
         }
-        // Patch 191 (F135): the out-of-range dialog (Patch
-        // 568: native info alert). It names the first
-        // invalid field only; nothing is saved while it shows,
-        // and closing it leaves every entered value in place.
+        // Patch 191 (F135): the out-of-range message. It
+        // names the first invalid field only; nothing is
+        // saved while it shows, and every entered value
+        // stays in place. Patch 572: a banner, not a modal
+        // OK between the user and the field to fix.
         .overlay {
-            // Patch 568: native info alert.
-            Color.clear.platonDialogHost()
-                .platonNativeInfo(
-                    isPresented: platonAlertBinding($dexaValidationMessage),
-                    title: "Check this value",
-                    message: dexaValidationMessage ?? "",
-                    clear: { dexaValidationMessage = nil })
+            if let dexaValidationMessage {
+                PlatonFeedbackBanner(message: dexaValidationMessage) {
+                    self.dexaValidationMessage = nil
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                .padding(.top, PlatonLayout.gap)
+            }
         }
     }
 
@@ -2652,8 +2666,10 @@ private struct DexaResultEntryView: View {
             .background(PlatonGradient.primaryButton)
             .foregroundStyle(PlatonColor.buttonInk)
             .clipShape(Capsule())
+            .buttonStyle(PlatonPressOpacityStyle())
             .disabled(parsedWeight == nil)
-            .opacity(parsedWeight == nil ? PlatonOpacity.disabled : 1)
+            .accessibilityHint(parsedWeight == nil
+                ? "Enter your weight to save this result." : "")
     }
 
     /// The floating Done pill (Patch 105): capsule styling
@@ -2720,7 +2736,7 @@ private struct DexaResultEntryView: View {
                 .accessibilityLabel("Toggle negative sign for \(label)")
             }
             // Patch 206 (F227): numbers take PlatonPInput.
-            PlatonPInput(placeholder: placeholder, text: text, width: 110)
+            PlatonPInput(placeholder: placeholder, text: text, width: 110, accessibilityName: label)
         }
         .frame(minHeight: 44)
     }
@@ -4515,7 +4531,7 @@ struct NutritionTargetsDetailView: View {
             // the calorie field.
             PlatonLabeledRow(label: label, onRowTap: { calorieFocused = true }) {
                 HStack(spacing: PlatonLayout.space7) {
-                    PlatonPInput(placeholder: placeholder, text: text)
+                    PlatonPInput(placeholder: placeholder, text: text, accessibilityName: label)
                         .focused($calorieFocused)
                     PlatonUnitPill(text: unit)
                 }
@@ -4676,8 +4692,13 @@ private struct WorkoutCalendarDetailView: View {
                 setNoteText(events.isEmpty
                     ? "No upcoming training days in this range."
                     : "\(events.count) workout\(events.count == 1 ? "" : "s"), first \(events[0].start.formatted(date: .abbreviated, time: .shortened)), last \(events[events.count - 1].start.formatted(date: .abbreviated, time: .shortened)). Rest days are skipped.")
-                Button(isAdding ? "Adding…" : "Add to iOS Calendar") {
+                Button {
                     confirmAdd = true
+                } label: {
+                    PlatonBusyLabel(
+                        title: "Add to iOS Calendar",
+                        busyTitle: "Adding…",
+                        isBusy: isAdding)
                 }
                 .platonPrimary()
                 .disabled(events.isEmpty || isAdding)
@@ -4759,6 +4780,7 @@ private struct WorkoutCalendarDetailView: View {
         // UIKit presentation, Patch 122 pattern: no SwiftUI sheet.
         let controller = UIActivityViewController(
             activityItems: [url], applicationActivities: nil)
+        controller.setValue("Platón workouts", forKey: "subject")
         let scenes = UIApplication.shared.connectedScenes
             .compactMap { $0 as? UIWindowScene }
         guard let window = scenes.flatMap(\.windows).first(where: \.isKeyWindow),

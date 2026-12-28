@@ -512,7 +512,7 @@ struct AddFoodView: View {
                     }
                     .buttonStyle(.plain)
                     .accessibilityHidden(true)
-                    PlatonPInput(text: $amountText)
+                    PlatonPInput(text: $amountText, accessibilityName: "Portion amount")
                         .focused($amountFocused)
                     Menu {
                         // Patch 567 (#7): Picker inside the
@@ -565,7 +565,7 @@ struct AddFoodView: View {
                         PlatonTextInput(placeholder: "Unit name, e.g. slice", text: $customUnitName)
                             .focused($customUnitFieldFocused)
                         HStack(spacing: PlatonLayout.space7) {
-                            PlatonPInput(text: $customUnitGramsText)
+                            PlatonPInput(text: $customUnitGramsText, accessibilityName: "Grams in one unit")
                                 .focused($customUnitFieldFocused)
                             Text("g")
                                 .platonFont(PlatonType.body, weight: .medium)
@@ -736,6 +736,12 @@ struct AddFoodView: View {
                 // and untappable — so the content size and scroll
                 // position never jump; the floating copy above the
                 // keyboard is the live one.
+                // Patch 572: why Log item is dim, right at
+                // the button — the reason used to sit only
+                // mid-page, far from the tap that failed.
+                if scale == nil, let conversionUnavailableText, !isKeyboardUp {
+                    PlatonInlineError(message: conversionUnavailableText)
+                }
                 saveButton
                     .opacity(isKeyboardUp ? 0 : 1)
                     .disabled(isKeyboardUp)
@@ -998,6 +1004,9 @@ struct AddFoodView: View {
         }
         .platonPrimary()
         .disabled(scale == nil)
+        // Patch 572: the dim button says why, in the same
+        // words the page shows — it was silent.
+        .accessibilityHint(scale == nil ? (conversionUnavailableText ?? "") : "")
     }
 
     /// One `.dstat`: value (18/700 tabular, nutrient colour)

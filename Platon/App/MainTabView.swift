@@ -49,12 +49,12 @@ struct MainTabView: View {
         return reserve
     }
     /// Patch 265: plain alert for quarantined unreadable
-    /// data (see BlobQuarantine). Checked-save failures
-    /// present from the topmost view controller instead
-    /// (Patch 295, below) — a SwiftUI alert here sat UNDER
-    /// any open sheet, so the failure was invisible exactly
-    /// where drafts live.
-    @State private var quarantineMessage: String?
+    /// data (see BlobQuarantine). Patch 572: presented
+    /// from the topmost view controller, like checked-save
+    /// failures (Patch 295) — the SwiftUI alert attached
+    /// here sat UNDER any open sheet, so the one message
+    /// that must be seen could hide exactly where drafts
+    /// live. No state: the alert carries its own copy.
     /// Patch 270: the saved in-progress workout (same key
     /// WorkoutView/LiveWorkoutView use), read here so the
     /// return-to-workout bar can float over EVERY tab, the
@@ -439,15 +439,7 @@ struct MainTabView: View {
             Self.presentSaveFailureAlert()
         }
         .onReceive(NotificationCenter.default.publisher(for: .platonBlobQuarantined)) { _ in
-            quarantineMessage = BlobQuarantine.userMessage
-        }
-         .alert("Saved data protected", isPresented: Binding(
-            get: { quarantineMessage != nil },
-            set: { if !$0 { quarantineMessage = nil } }
-        )) {
-            Button("OK", role: .cancel) { quarantineMessage = nil }
-        } message: {
-            Text(quarantineMessage ?? "")
+            Self.presentQuarantineAlert()
         }
         // Patch 270: discarding from the return bar confirms
         // first (reference discard-sheet flow: Continue /
@@ -573,6 +565,36 @@ struct MainTabView: View {
         PlatonFeedback.showSaveFailureBanner(
             message: "Couldn't save — your last change was undone. What you entered is still here; please try again."
         )
+    }
+
+    /// Patch 572: the quarantine alert, native and modal,
+    /// presented from the topmost controller so it lands
+    /// ABOVE any open sheet/cover instead of under it.
+    /// If another alert is already up it waits and retries
+    /// — this message is never dropped, and never stacks
+    /// a second alert on the first.
+    private static func presentQuarantineAlert(attempt: Int = 0) {
+        let scenes = UIApplication.shared.connectedScenes
+            .compactMap { $0 as? UIWindowScene }
+        guard var top = scenes.flatMap(\.windows)
+            .first(where: \.isKeyWindow)?.rootViewController
+        else { return }
+        while let presented = top.presentedViewController {
+            top = presented
+        }
+        if top is UIAlertController {
+            guard attempt < 20 else { return }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
+                presentQuarantineAlert(attempt: attempt + 1)
+            }
+            return
+        }
+        let alert = UIAlertController(
+            title: "Saved data protected",
+            message: BlobQuarantine.userMessage,
+            preferredStyle: .alert)
+        alert.addAction(UIAlertAction(title: "OK", style: .cancel))
+        top.present(alert, animated: true)
     }
 
     private func selectTab(_ tag: Int) {
@@ -718,17 +740,20 @@ private struct ExportShareHostView: View {
     private func presentShareSheet() {
         guard !didPresent else { return }
         didPresent = true
-        // Let the cover settle into the hierarchy first,
-        // the Patch 304.3 host timing (0.35s there; the
-        // share sheet itself then slides up the system
-        // way, Patch 423 exemption).
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+        // Patch 572: no artificial 0.35s wait — one runloop
+        // turn lets the cover settle into the hierarchy,
+        // then the share sheet slides up the system way
+        // (Patch 423 exemption).
+        DispatchQueue.main.async {
             guard let presenter = Self.topPresentedViewController() else {
                 finish(.failedToPresent)
                 return
             }
             let controller = UIActivityViewController(
                 activityItems: request.urls, applicationActivities: nil)
+            // Patch 572: a real subject for Mail/Messages
+            // instead of the bare filename.
+            controller.setValue(request.subject, forKey: "subject")
             controller.completionWithItemsHandler = { _, completed, _, error in
                 // Patch 206 (W6-17): downloaded only on a
                 // completed share with no error — folded

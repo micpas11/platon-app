@@ -758,6 +758,7 @@ struct ProgramSetupWizardView: View {
         ))
         .frame(minHeight: 44)
         .accessibilityLabel("\(label), \(selected ? "selected" : "not selected")")
+        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
     /// The count/cap note under the availability grid (Patch 100).
@@ -802,6 +803,7 @@ struct ProgramSetupWizardView: View {
                 }
                 .buttonStyle(PlatonPressOpacityStyle())
                 .sensoryFeedback(.selection, trigger: isSelected)
+                .accessibilityAddTraits(isSelected ? .isSelected : [])
             }
         }
     }
@@ -5911,7 +5913,7 @@ struct AccessoryRoutineEditorView: View {
                         item.wrappedValue = draft
                         showSetsError = false
                     }
-                ), width: 52, keyboardType: .numberPad)
+                ), width: 52, keyboardType: .numberPad, accessibilityName: "Sets")
                 .onSubmit {
                     var draft = item.wrappedValue
                     draft.commitSets()
@@ -5931,7 +5933,7 @@ struct AccessoryRoutineEditorView: View {
                         item.wrappedValue = draft
                         showRepsError = false
                     }
-                ), width: 64, keyboardType: .numbersAndPunctuation)
+                ), width: 64, keyboardType: .numbersAndPunctuation, accessibilityName: "Reps")
                     .onSubmit {
                         var draft = item.wrappedValue
                         draft.commitReps()

@@ -2569,6 +2569,11 @@ private struct DailyWeighInSheet: View {
             // Patch 567 (#3): the label flips the switch;
             // Edit keeps its own tap.
             Button {
+                // Patch 572: the label tap ticks here; the
+                // switch itself keeps Apple's own haptic.
+                // The old sensoryFeedback on the switch
+                // stacked a second tick on top of it.
+                PlatonHaptics.selection()
                 reminderToggleBinding.wrappedValue.toggle()
             } label: {
                 Text("Daily reminders • \(reminderTimeString)")
@@ -2588,12 +2593,6 @@ private struct DailyWeighInSheet: View {
                 .labelsHidden()
                 // Patch 206 (F226): the one switch look.
                 .platonMesoSwitch()
-                // Patch 100 Delta 3 (beauty #9): light tap on
-                // flip. The denied-state path flips the binding
-                // from a failed sync, not from a tap — the
-                // feedback follows the toggle's value, which is
-                // the same flip the user sees.
-                .sensoryFeedback(.selection, trigger: reminderToggleBinding.wrappedValue)
                 .accessibilityLabel("Daily reminders")
         }
     }
@@ -2624,8 +2623,10 @@ private struct DailyWeighInSheet: View {
             .background(PlatonGradient.primaryButton)
             .foregroundStyle(PlatonColor.buttonInk)
             .clipShape(Capsule())
+            // Patch 572: one disabled dim (the style's),
+            // not the style's plus an explicit opacity.
+            .buttonStyle(PlatonPressOpacityStyle())
             .disabled(!canSave)
-            .opacity(canSave ? 1 : PlatonOpacity.disabled)
     }
 
     private var periodRow: some View {

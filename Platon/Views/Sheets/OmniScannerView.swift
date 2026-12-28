@@ -240,11 +240,18 @@ struct OmniScannerPage: View {
             // whatever mode is showing when the load lands.
             let pickedMode = mode
             pendingPhotoMode = pickedMode
+            // Patch 572: loading the picked photo is busy
+            // grammar (spinner + "Reading photo…"), not a
+            // silent pause. processPhoto accepts .capturing.
+            phase = .capturing
+            status = "Loading photo…"
             Task { @MainActor in
                 if let data = try? await item.loadTransferable(type: Data.self) {
                     processPhoto(data: data, photoMode: pickedMode)
                 } else {
                     pendingPhotoMode = nil
+                    phase = .idle
+                    status = mode.statusIdle
                     message = "That photo could not be loaded. Try another, or use the camera."
                 }
             }
@@ -252,6 +259,16 @@ struct OmniScannerPage: View {
         // Patch 295: camera-denied must not go stale — if the
         // user allowed access in Settings and returns, the
         // camera comes back without reopening the scanner.
+        .onChange(of: status) { _, newStatus in
+            // Patch 572: scanner status is announced —
+            // checking/found/not-found were visual only.
+            PlatonFeedback.announce(newStatus)
+        }
+        .onChange(of: message) { _, newMessage in
+            if let newMessage {
+                PlatonFeedback.announce(newMessage)
+            }
+        }
         .onAppear { refreshCameraDenied() }
         .onReceive(NotificationCenter.default.publisher(
             for: UIApplication.willEnterForegroundNotification)) { _ in
@@ -281,6 +298,9 @@ struct OmniScannerPage: View {
                     return false
                 }
                 barcodeText = code
+                // Patch 572: detection buzzes — eyes are on
+                // the packet, not the screen.
+                PlatonHaptics.success()
                 lookUp(code: code)
                 return true
             },
@@ -344,6 +364,9 @@ struct OmniScannerPage: View {
             if mode != .barcode {
                 Button {
                     guard phase == .idle else { return }
+                    // Patch 572: shutter haptic, like the
+                    // progress camera's.
+                    PlatonHaptics.medium()
                     pendingPhotoMode = mode
                     phase = .capturing
                     status = "Capturing…"
@@ -366,6 +389,9 @@ struct OmniScannerPage: View {
                         .overlay(Circle().fill(PlatonColor.surface).frame(width: 52, height: 52))
                 }
                 .buttonStyle(PlatonPressOpacityStyle())
+                // Patch 572: disabled while capturing/checking
+                // (it only guarded silently before).
+                .disabled(phase != .idle)
                 .accessibilityLabel("Take photo")
                 Spacer()
             }
@@ -515,6 +541,7 @@ struct OmniScannerPage: View {
                     }
                     .buttonStyle(PlatonPressOpacityStyle())
                     .accessibilityLabel("\(suggestion.query), \(mealKept.contains(suggestion.query) ? "kept" : "dropped")")
+                    .accessibilityAddTraits(mealKept.contains(suggestion.query) ? .isSelected : [])
                 }
                 Button("Review meal") {
                     let kept = mealSuggestions

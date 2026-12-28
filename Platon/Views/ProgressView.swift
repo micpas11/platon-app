@@ -2446,7 +2446,7 @@ private struct GoalPickerPage: View {
                 Text("Custom pace")
                     .platonFont(PlatonType.body, weight: .semibold)
                 Spacer()
-                PlatonPInput(placeholder: "0.5", text: $pace, width: 84)
+                PlatonPInput(placeholder: "0.5", text: $pace, width: 84, accessibilityName: "Weekly pace in pounds")
                 PlatonUnitPill(text: "\(paceUnit)/wk")
             }
             .padding(.top, PlatonLayout.space6)
@@ -4225,6 +4225,8 @@ private struct ProgressEntryFormView: View {
     @State private var hipText: String
     @State private var showPicker = false
     @State private var pickerItem: PhotosPickerItem?
+    /// Patch 572: a picked photo loading is busy, not silent.
+    @State private var isLoadingPhoto = false
     @State private var pickerSlot = 0
     /// Patch 124: the slot's source choice (camera vs library)
     /// and the camera sheet. The dialog only picks the source;
@@ -4599,9 +4601,11 @@ private struct ProgressEntryFormView: View {
             guard let item else { return }
             let slot = pickerSlot
             pickerItem = nil
+            isLoadingPhoto = true
             Task {
                 let data = try? await item.loadTransferable(type: Data.self)
                 await MainActor.run {
+                    isLoadingPhoto = false
                     // Patch 295: a failed/unreadable pick used
                     // to do nothing at all, silently.
                     if let data, let image = UIImage(data: data) {
@@ -4614,6 +4618,24 @@ private struct ProgressEntryFormView: View {
             }
         }
         .overlay {
+            if isLoadingPhoto {
+                // Patch 572: busy grammar for the photo load.
+                HStack(spacing: PlatonLayout.gapRow) {
+                    SwiftUI.ProgressView()
+                        .controlSize(.small)
+                    Text("Loading photo…")
+                        .platonFont(PlatonType.sub, weight: .semibold)
+                        .foregroundStyle(PlatonColor.text)
+                }
+                .padding(.horizontal, PlatonLayout.pillPadH)
+                .frame(minHeight: PlatonLayout.hitTarget)
+                .background(PlatonColor.surfaceSolid)
+                .clipShape(Capsule())
+                .overlay(Capsule().stroke(PlatonColor.glassLine, lineWidth: 1))
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                .padding(.top, PlatonLayout.gap)
+                .accessibilityLabel("Loading photo")
+            }
             if let saveError {
                 // Patch 565: non-modal banner, editor stays live.
                 PlatonFeedbackBanner(message: saveError) { self.saveError = nil }
@@ -5009,6 +5031,17 @@ private struct ProgressCameraView: View {
         }
         .statusBarHidden(true)
         .onDisappear { countdownTask?.cancel() }
+        // Patch 572: denied state refreshes on return from
+        // Settings — allowing camera there brings the
+        // camera back without reopening (the scanner
+        // already did this; progress photos did not).
+        .onReceive(NotificationCenter.default.publisher(
+            for: UIApplication.willEnterForegroundNotification)) { _ in
+            if deniedMessage != nil,
+               AVCaptureDevice.authorizationStatus(for: .video) == .authorized {
+                deniedMessage = nil
+            }
+        }
     }
 
     // MARK: Live camera

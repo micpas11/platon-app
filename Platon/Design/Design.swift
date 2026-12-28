@@ -3306,6 +3306,11 @@ enum PlatonFeedback {
     private static var bannerDismissTask: Task<Void, Never>?
 
     static func showSaveFailureBanner(message: String) {
+        // Patch 572: the banner buzzes as well as showing —
+        // a failed save the user is not looking at was
+        // silent. One error haptic per failure, here in the
+        // centre so no caller adds its own.
+        PlatonHaptics.error()
         // The banner announces itself on appear.
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
             let scenes = UIApplication.shared.connectedScenes
@@ -3402,6 +3407,12 @@ struct PlatonFeedbackBanner: View {
             withAnimation(PlatonMotion.spring(reduceMotion: reduceMotion)) {
                 shown = true
             }
+        }
+        .onChange(of: message) { _, newMessage in
+            // Patch 572: a second banner replacing the first
+            // in the same slot never re-appears, so it
+            // announces here instead of staying silent.
+            PlatonFeedback.announce(newMessage)
         }
         .task(id: message) {
             try? await Task.sleep(nanoseconds: 6_000_000_000)
@@ -3564,7 +3575,14 @@ struct PlatonPickerOptionRow<Badge: View>: View {
     }
 
     var body: some View {
-        Button(action: action) {
+        Button {
+            // Patch 572: one tick per pick, fired here.
+            // The old `.sensoryFeedback(trigger: isSelected)`
+            // fired twice — once for the row turning on,
+            // once for the row turning off.
+            if !isSelected { PlatonHaptics.selection() }
+            action()
+        } label: {
             HStack(alignment: .top, spacing: PlatonLayout.space11) {
                 badge()
                 VStack(alignment: .leading, spacing: PlatonLayout.space2) {
@@ -3594,7 +3612,9 @@ struct PlatonPickerOptionRow<Badge: View>: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(PlatonPressOpacityStyle())
-        .sensoryFeedback(.selection, trigger: isSelected)
+        // Patch 572: selected is a trait VoiceOver reads,
+        // not colour/checkmark alone.
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 }
 
@@ -4477,7 +4497,13 @@ struct PlatonOptionRow: View {
     var labelWeight: Font.Weight = .bold
 
     var body: some View {
-        Button(action: action) {
+        Button {
+            // Patch 572: one tick per pick (see
+            // PlatonPickerOptionRow — the isSelected
+            // sensory trigger ticked twice).
+            if !isSelected { PlatonHaptics.selection() }
+            action()
+        } label: {
             HStack {
                 VStack(alignment: .leading, spacing: PlatonLayout.space1) {
                     Text(label)
@@ -4510,6 +4536,10 @@ struct PlatonOptionRow: View {
                     Image(systemName: "checkmark")
                         .platonFont(checkmarkSize, weight: .semibold)
                         .foregroundStyle(isSelected ? checkmarkColor : .clear)
+                        // Patch 572: the unselected check is
+                        // clear ink but was still in the
+                        // VoiceOver tree.
+                        .accessibilityHidden(!isSelected)
                 }
             }
         }
@@ -4520,11 +4550,9 @@ struct PlatonOptionRow: View {
             unselectedFill: unselectedFill,
             showsInsetRing: showsInsetRing
         ))
-        // Patch 100 Delta 3 (beauty #9): light selection tap
-        // when the row's selection changes. The style twin is
-        // used only through this view, so one site covers all
-        // option rows; no haptic on plain row taps.
-        .sensoryFeedback(.selection, trigger: isSelected)
+        // Patch 572: selected is a trait, not colour alone;
+        // the tick fires once in the action above.
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
         .foregroundStyle(PlatonColor.text)
     }
 }
@@ -4810,6 +4838,7 @@ struct PlatonSearchField: View {
         // removing it is optional and was not done.
         HStack(spacing: PlatonLayout.space10) {
             Image(systemName: "magnifyingglass")
+                .accessibilityHidden(true)
                 // Patch 120 (N-34): the reference searchbar
                 // magnifier is 18pt (`glyphSearch`, Patch 206);
                 // this shared field serves both the food search
@@ -4818,6 +4847,10 @@ struct PlatonSearchField: View {
                 .platonFont(PlatonLayout.glyphSearch, maxScale: 1.3)
                 .foregroundStyle(iconColor ?? PlatonColor.accent)
             TextField(placeholder, text: $text)
+                // Patch 572: VoiceOver names the field from
+                // its placeholder ("Search foods"), not the
+                // typed text alone.
+                .accessibilityLabel(placeholder)
                 .platonFont(PlatonType.body, weight: .semibold)
                 .foregroundStyle(PlatonColor.text)
                 .padding(.vertical, PlatonLayout.space11)
@@ -6447,6 +6480,11 @@ struct PlatonTextInput: View {
     /// its min/max frame) stretched to the 230pt cap beside
     /// the row's Spacer regardless of the hidden text.
     var fitsContent: Bool = false
+    /// Patch 572: the VoiceOver name. Nil reads the
+    /// placeholder, which names most text fields already
+    /// ("Saved meal name"); pass this where the placeholder
+    /// is an example instead of a name.
+    var accessibilityName: String? = nil
 
     /// Patch 560: the field's font scales with Dynamic
     /// Type, so the fitted-width measurement must too —
@@ -6460,6 +6498,7 @@ struct PlatonTextInput: View {
 
     private var field: some View {
         TextField("", text: $text, prompt: Text(placeholder).foregroundStyle(PlatonColor.muted))
+            .accessibilityLabel(accessibilityName ?? placeholder)
             .platonFont(PlatonType.body, weight: .semibold)
             .foregroundStyle(PlatonColor.text)
             .keyboardType(keyboardType)
@@ -6527,11 +6566,18 @@ struct PlatonPInput: View {
     /// Return key to label). Last and defaulted, so every
     /// existing call site is unchanged.
     var submitLabel: SubmitLabel? = nil
+    /// Patch 572: the VoiceOver name ("Portion amount").
+    /// A filled number field announced just "100" before
+    /// this; the placeholder is usually an example number,
+    /// so callers name the field. Last + defaulted: every
+    /// existing call site is unchanged until it passes one.
+    var accessibilityName: String? = nil
 
     @Environment(\.platonReturnAdvances) private var returnAdvances
 
     var body: some View {
         TextField("", text: $text, prompt: Text(placeholder).foregroundStyle(PlatonColor.muted))
+            .accessibilityLabel(accessibilityName ?? placeholder)
             .platonFont(PlatonType.body, weight: fontWeight)
             .monospacedDigit()
             .foregroundStyle(PlatonColor.accent)

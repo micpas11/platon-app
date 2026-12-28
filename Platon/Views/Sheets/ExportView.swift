@@ -242,10 +242,17 @@ struct ExportView: View {
                 // after the intro text; Share Selected stays in
                 // the footer below. Exactly one Export All
                 // button exists on this page.
-                Button("Export All") {
+                Button {
                     // Patch 279 (QA S18): no select-all side
                     // effect — Share Selected count survives.
                     shareMergedExport()
+                } label: {
+                    // Patch 572: busy grammar in the button
+                    // itself, not only the row below it.
+                    PlatonBusyLabel(
+                        title: "Export All",
+                        busyTitle: "Preparing export…",
+                        isBusy: isExporting)
                 }
                 .platonPrimary()
                 .disabled(isExporting || isImporting)
@@ -291,6 +298,7 @@ struct ExportView: View {
                                 Image(systemName: "checkmark")
                                     .platonFont(PlatonType.sub, weight: .semibold)
                                     .foregroundStyle(selectedFilenames.contains(section.filename) ? PlatonColor.voltInk : .clear)
+                                    .accessibilityHidden(!selectedFilenames.contains(section.filename))
                             }
                             VStack(alignment: .leading, spacing: PlatonLayout.space1) {
                                 Text(section.name)
@@ -311,6 +319,10 @@ struct ExportView: View {
                     }
                     .buttonStyle(PlatonPressOpacityStyle())
                     .disabled(isExporting || isImporting)
+                    // Patch 572: selected is a trait, not
+                    // the volt circle alone.
+                    .accessibilityAddTraits(
+                        selectedFilenames.contains(section.filename) ? .isSelected : [])
                 }
 
                 // Patch 103: Share Selected shares only the
@@ -447,12 +459,18 @@ struct ExportView: View {
     // and OK action — swipe/back answers exactly as OK did.
     private var importDialogs: some View {
         Group {
-            Color.clear.platonDialogHost()
-                .platonNativeInfo(
-                    isPresented: $showExportError,
-                    title: "Export failed",
-                    message: "No files could be written. Nothing was shared — try again.",
-                    clear: { showExportError = false })
+            // Patch 572: a failed export is a banner, not a
+            // modal OK to dismiss before retrying (the
+            // Patch 565 grammar). The import results below
+            // stay detent sheets — they carry a long report
+            // a banner would crush (Patch 568).
+            if showExportError {
+                PlatonFeedbackBanner(
+                    message: "Export failed — no files could be written. Nothing was shared; try again."
+                ) { showExportError = false }
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                .padding(.top, PlatonLayout.gap)
+            }
             Color.clear.platonDialogHost()
                 .platonPickerSheet(
                     isPresented: $showImportSummary,
@@ -502,7 +520,10 @@ struct ExportView: View {
         // (Patch 304.8 — no review/choose window).
         if importHost, !didAutoPresentImportPicker {
             didAutoPresentImportPicker = true
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+            // Patch 572: no artificial 0.35s wait — one
+            // runloop turn for the cover to settle, then
+            // Files opens.
+            DispatchQueue.main.async {
                 presentImportPicker()
             }
         }
@@ -1701,10 +1722,13 @@ final class ExportShareRequest {
     }
 
     let urls: [URL]
+    /// Patch 572: the share sheet's subject (Mail/Messages).
+    let subject: String
     let onComplete: (Outcome) -> Void
 
-    init(urls: [URL], onComplete: @escaping (Outcome) -> Void) {
+    init(urls: [URL], subject: String = "Platón export", onComplete: @escaping (Outcome) -> Void) {
         self.urls = urls
+        self.subject = subject
         self.onComplete = onComplete
     }
 }

@@ -135,6 +135,9 @@ struct WrapUpView: View {
     /// Patch 246: feedback selections by exerciseId, seeded
     /// from the rows on appear.
     @State private var feedbackByExercise: [String: ExerciseFeedback] = [:]
+    /// Patch 572: share could fail silently (no presenter);
+    /// it says so in a banner now.
+    @State private var shareError: String?
 
     /// Patch 186.2: the sticky Done footer dismisses exactly
     /// like the chrome back chevron — `dismiss()`; the chrome
@@ -330,6 +333,15 @@ struct WrapUpView: View {
             }
             .padding(PlatonLayout.margin)
             .padding(.bottom, PlatonLayout.bottomClearance)
+        }
+        .overlay {
+            if let shareError {
+                PlatonFeedbackBanner(message: shareError) {
+                    self.shareError = nil
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                .padding(.top, PlatonLayout.gap)
+            }
         }
         .onAppear {
             // Patch 246: seed chips from stored feedback.
@@ -626,8 +638,23 @@ struct WrapUpView: View {
     @MainActor
     private func presentShare() {
         let controller = UIActivityViewController(activityItems: [shareText], applicationActivities: nil)
-        guard let presenter = Self.topViewController() else { return }
-        presenter.present(controller, animated: true, completion: nil)
+        // Patch 572: a subject for Mail/Messages, and no
+        // silent no-op — if there is nowhere to present
+        // from (or the top controller is already busy),
+        // the banner says the share did not open.
+        controller.setValue(
+            dateLabel.map { "\(workoutName) — \($0)" } ?? workoutName,
+            forKey: "subject")
+        guard let presenter = Self.topViewController(),
+              presenter.presentedViewController == nil else {
+            shareError = "The share sheet couldn't open. Nothing was shared — try again."
+            return
+        }
+        presenter.present(controller, animated: true) {
+            if presenter.presentedViewController == nil {
+                shareError = "The share sheet couldn't open. Nothing was shared — try again."
+            }
+        }
     }
 
     /// The topmost view controller in the key window's chain,

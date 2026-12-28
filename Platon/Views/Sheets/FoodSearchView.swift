@@ -705,12 +705,33 @@ struct FoodSearchView: View {
                 // new query searches (Patch 120.2), but the
                 // header says so instead of passing them off
                 // as this query's results.
-                Text(isSearchPending ? "Searching…" : "From your food database")
-                    .platonFont(PlatonType.sub, weight: .medium)
-                    .foregroundStyle(PlatonColor.muted)
+                HStack(spacing: PlatonLayout.space7) {
+                    // Patch 572: food search spins while it
+                    // works, like drink search always did —
+                    // the pending state was static text.
+                    if isSearchPending || liveSearchPending {
+                        SwiftUI.ProgressView()
+                            .controlSize(.small)
+                            .accessibilityHidden(true)
+                    }
+                    Text(isSearchPending || liveSearchPending ? "Searching…" : "From your food database")
+                        .platonFont(PlatonType.sub, weight: .medium)
+                        .foregroundStyle(PlatonColor.muted)
+                }
             }
             Spacer()
             filterControl
+        }
+        .onChange(of: isSearchPending) { wasPending, isPending in
+            // Patch 572: VoiceOver hears the search land —
+            // results replacing the spinner were silent.
+            if wasPending, !isPending, !trimmedQuery.isEmpty {
+                let count = visibleTypedResults.count + visibleTypedLiveResults.count
+                PlatonFeedback.announce(
+                    count == 0
+                        ? "No results for \(trimmedQuery)."
+                        : "\(count) result\(count == 1 ? "" : "s") for \(trimmedQuery).")
+            }
         }
     }
 
@@ -1831,13 +1852,15 @@ struct FoodSearchView: View {
             // stack itself so it shows over the pushed queue
             // summary too, not only the root tabs.
             .overlay {
-                // Patch 568: native info alert.
-                Color.clear.platonDialogHost()
-                    .platonNativeInfo(
-                        isPresented: $showEmptyMealAlert,
-                        title: "Nothing to log",
-                        message: "This saved meal has no foods in it, so nothing was logged.",
-                        clear: { showEmptyMealAlert = false })
+                // Patch 572: "Nothing to log" is a banner,
+                // not a modal OK (Patch 565 grammar).
+                if showEmptyMealAlert {
+                    PlatonFeedbackBanner(
+                        message: "Nothing to log — this saved meal has no foods in it, so nothing was logged."
+                    ) { showEmptyMealAlert = false }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                    .padding(.top, PlatonLayout.gap)
+                }
                 if showSaveFailedAlert {
                     // Patch 565: non-modal banner, items stay live.
                     PlatonFeedbackBanner(
@@ -2003,6 +2026,7 @@ struct FoodSearchView: View {
                 .foregroundStyle(PlatonColor.muted)
             ZStack(alignment: .topLeading) {
                 TextEditor(text: $describeText)
+                    .accessibilityLabel("Describe your meal")
                     .platonFont(PlatonType.body)
                     .foregroundStyle(PlatonColor.text)
                     .scrollContentBackground(.hidden)
@@ -2026,13 +2050,22 @@ struct FoodSearchView: View {
                     .foregroundStyle(PlatonColor.muted)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
-            Button(describeEstimating ? "Estimating…" : "Estimate meal") {
+            Button {
                 estimateDescribedMeal()
+            } label: {
+                // Patch 572: busy grammar (spinner + verb),
+                // and the old extra 0.55 opacity over the
+                // style's own disabled dim is gone — one dim.
+                PlatonBusyLabel(
+                    title: "Estimate meal",
+                    busyTitle: "Estimating…",
+                    isBusy: describeEstimating)
             }
             .platonPrimary()
             .disabled(describeEstimating
                 || describeText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-            .opacity(describeText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? 0.55 : 1)
+            .accessibilityHint(describeText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                ? "Describe your meal first, then estimate it." : "")
         }
         .onChange(of: describeText) { _, _ in
             // A new description invalidates the last outcome.
@@ -2400,10 +2433,14 @@ struct FoodSearchView: View {
                 // still loading, or failed with local rows
                 // shown — never silently local-only.
                 if liveSearchPending {
-                    Text("Checking live results…")
-                        .platonFont(PlatonType.sub, weight: .medium)
-                        .foregroundStyle(PlatonColor.muted)
-                        .frame(maxWidth: .infinity, alignment: .leading)
+                    HStack(spacing: PlatonLayout.gapRow) {
+                        SwiftUI.ProgressView()
+                            .controlSize(.small)
+                        Text("Checking live results…")
+                            .platonFont(PlatonType.sub, weight: .medium)
+                            .foregroundStyle(PlatonColor.muted)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 } else if liveSearchFailed {
                     Text("Live results couldn't load — showing foods on this device only.")
                         .platonFont(PlatonType.sub, weight: .medium)
@@ -3652,12 +3689,12 @@ private struct FoodFormProw: View {
                 // Patch 567 (#25): the barcode row takes the
                 // number pad in the wide text box (a barcode
                 // does not fit the 84pt number box).
-                PlatonTextInput(placeholder: placeholder, text: $text, keyboardType: keyboardType)
+                PlatonTextInput(placeholder: placeholder, text: $text, keyboardType: keyboardType, accessibilityName: label)
                     .focused($ownFocus)
                     .textInputAutocapitalization(disableCorrections ? .never : .sentences)
                     .autocorrectionDisabled(disableCorrections)
             } else {
-                PlatonPInput(placeholder: placeholder, text: $text, keyboardType: keyboardType)
+                PlatonPInput(placeholder: placeholder, text: $text, keyboardType: keyboardType, accessibilityName: label)
                     .focused($ownFocus)
             }
             Group {
@@ -4130,7 +4167,7 @@ struct CustomFoodPage: View {
                     Spacer()
                     // Patch 206 (F227): shared numeric
                     // field, paired with the unit pill.
-                    PlatonPInput(text: $servingAmount)
+                    PlatonPInput(text: $servingAmount, accessibilityName: "Serving amount")
                         .focused($fieldFocused)
                     Menu {
                         Picker("Unit", selection: $servingUnit) {

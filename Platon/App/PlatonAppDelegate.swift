@@ -82,7 +82,10 @@ final class PlatonAppDelegate: NSObject, UIApplicationDelegate, UNUserNotificati
         withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void
     ) {
         if notification.request.identifier == WeighInReminderService.requestIdentifier {
-            completionHandler([.banner, .sound])
+            // Patch 572: `.list` too — a foreground banner
+            // without it never reached Notification Centre,
+            // so swiping it away lost the reminder for good.
+            completionHandler([.banner, .sound, .list])
         } else if notification.request.identifier == RestTimerNotificationService.requestIdentifier {
             // Patch 381: foreground completion already shows
             // the in-app Rest done banner, so the notification

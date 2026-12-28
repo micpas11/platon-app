@@ -848,16 +848,17 @@ struct WorkoutPreviewView: View {
         .sheet(isPresented: $showWarmup) { warmupSheet }
         .platonInstantTransition(value: showWarmup) // Patch 324
         // Patch 295: unresolved row tap (deleted custom).
-        // Patch 568: native info alert + native destructive
-        // Remove confirms (copy verbatim, mirroring the live
-        // view), modal above the sheets.
+        // Patch 572: missing-entry is a banner (live view
+        // mirror); the Remove confirms stay native
+        // destructive alerts, modal above the sheets.
         .overlay {
-            Color.clear.platonDialogHost()
-                .platonNativeInfo(
-                    isPresented: $showMissingEntry,
-                    title: "Exercise not in library",
-                    message: "This exercise is no longer in your library, so its form guide can't open. The recorded workout is untouched.",
-                    clear: { showMissingEntry = false })
+            if showMissingEntry {
+                PlatonFeedbackBanner(
+                    message: "Exercise not in library — its form guide can't open. The recorded workout is untouched."
+                ) { showMissingEntry = false }
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                .padding(.top, PlatonLayout.gap)
+            }
             Color.clear.platonDialogHost()
                 .platonNativeConfirm(
                     isPresented: platonAlertBinding($removePlanIndex),

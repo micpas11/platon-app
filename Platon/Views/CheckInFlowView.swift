@@ -815,15 +815,17 @@ struct CheckInFlowView: View {
             }
         }
         .platonInstantTransition(value: showManualTargets) // Patch 324
-        // Patch 568: native info alerts (modal, no scrim
-        // cancel); the save-failed banner stays non-modal.
+        // Patch 572: not-enough-weigh-ins is a banner, not
+        // a modal OK; the confidence explanation the user
+        // asked for stays a native info alert (Patch 568).
         .overlay {
-            Color.clear.platonDialogHost()
-                .platonNativeInfo(
-                    isPresented: $showMissingTrendWeight,
-                    title: "Not enough weigh-ins yet",
-                    message: "Your new target can't be priced without a weight trend — log weigh-ins on at least 3 days in the last week, then check in again. Nothing was changed and this check-in stays due.",
-                    clear: { showMissingTrendWeight = false })
+            if showMissingTrendWeight {
+                PlatonFeedbackBanner(
+                    message: "Not enough weigh-ins yet — your new target can't be priced without a weight trend. Log weigh-ins on at least 3 days in the last week, then check in again. Nothing was changed and this check-in stays due."
+                ) { showMissingTrendWeight = false }
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                .padding(.top, PlatonLayout.gap)
+            }
             Color.clear.platonDialogHost()
                 .platonNativeInfo(
                     isPresented: $showConfidenceInfo,
