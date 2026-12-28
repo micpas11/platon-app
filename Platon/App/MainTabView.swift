@@ -345,27 +345,7 @@ struct MainTabView: View {
         .toolbarBackground(.hidden, for: .tabBar)
         .onAppear {
             _ = ensureProfile(in: modelContext, existing: profiles)
-            // Patch 574: align a stored mesocycle anchor to
-            // the profile's week-start day (see
-            // mesocycleAlignedStartDate). A Sunday anchor
-            // under a Monday week start flipped the ramp
-            // week on Sunday rest day, before the Mon–Sun
-            // training week had finished (Michael, Dec 27,
-            // 2026). Idempotent: an aligned anchor is
-            // untouched, so this writes once and then
-            // no-ops on every later launch.
-            var mesocycleAnchorAligned = false
-            for profile in profiles {
-                guard let start = profile.mesocycleStartDate else { continue }
-                let aligned = mesocycleAlignedStartDate(start, weekStart: profile.weekStart)
-                if aligned != Calendar.current.startOfDay(for: start) {
-                    profile.mesocycleStartDate = aligned
-                    mesocycleAnchorAligned = true
-                }
-            }
-            if mesocycleAnchorAligned {
-                modelContext.platonSaveChecked()
-            }
+            alignMesocycleAnchors()
             // Patch 80: re-assert the weigh-in reminder from the
             // stored values, so the pending request survives
             // restarts. Never prompts from here.
@@ -381,6 +361,22 @@ struct MainTabView: View {
             // picker in normal use, and the picker awaits the
             // same in-flight load if opened immediately.
             // Results are identical; only the timing moves.
+        }
+        // Patch 574.1: the profile query can land after
+        // the root's onAppear (cold launch, store still
+        // opening), and onAppear never runs again — the
+        // 574 alignment then never happened and Sunday
+        // still read Week 2. Re-run when profiles arrive
+        // or an anchor/week-start changes; aligned is a
+        // no-op, so this cannot loop.
+        .onChange(of: profiles.count) { _, _ in
+            alignMesocycleAnchors()
+        }
+        .onChange(of: profiles.first?.mesocycleStartDate) { _, _ in
+            alignMesocycleAnchors()
+        }
+        .onChange(of: profiles.first?.weekStart) { _, _ in
+            alignMesocycleAnchors()
         }
         .onChange(of: selection) { _, newSelection in
             if newSelection == 0 {
@@ -652,6 +648,28 @@ struct MainTabView: View {
             preferredStyle: .alert)
         alert.addAction(UIAlertAction(title: "OK", style: .cancel))
         top.present(alert, animated: true)
+    }
+
+    /// Patch 574/574.1: align a stored mesocycle anchor
+    /// to the profile's week-start day (see
+    /// mesocycleAlignedStartDate). A Sunday anchor under
+    /// a Monday week start flipped the ramp week on
+    /// Sunday rest day, before the Mon–Sun training week
+    /// had finished (Michael, Dec 27, 2026). Idempotent:
+    /// an aligned anchor is untouched.
+    private func alignMesocycleAnchors() {
+        var changed = false
+        for profile in profiles {
+            guard let start = profile.mesocycleStartDate else { continue }
+            let aligned = mesocycleAlignedStartDate(start, weekStart: profile.weekStart)
+            if aligned != Calendar.current.startOfDay(for: start) {
+                profile.mesocycleStartDate = aligned
+                changed = true
+            }
+        }
+        if changed {
+            modelContext.platonSaveChecked()
+        }
     }
 
     private func selectTab(_ tag: Int) {
