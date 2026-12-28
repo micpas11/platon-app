@@ -492,6 +492,9 @@ struct HydrationView: View {
     /// and Delete; swipe is off while selecting.
     @State private var selectionMode = false
     @State private var selectedEntryIDs: Set<PersistentIdentifier> = []
+    /// Patch 576: held row + entry time, so the
+    /// long-hold release cannot uncheck it.
+    @State private var selectionHoldGuard: (id: PersistentIdentifier, at: Date)?
     /// Patch 553: simple hold-and-drag reorder over the
     /// viewed day's drinks — hold a drink, drag the same
     /// row, let go and it commits. No mode, no Done.
@@ -1306,29 +1309,20 @@ struct HydrationView: View {
                 .contentShape(Rectangle())
                 .overlay(alignment: .topTrailing) {
                     HStack(spacing: PlatonLayout.gapRow) {
-                        // Patch 540: Select/Done sits
-                        // left of the + (hidden on an
-                        // empty day). The + keeps its
-                        // exact spot via the offset
-                        // on the whole row below.
-                        if selectionMode || !snap.entries.isEmpty {
-                            Button(selectionMode ? "Done" : "Select") {
-                                if selectionMode {
-                                    endSelection()
-                                } else {
-                                    drinksExpanded = true
-                                    selectedEntryIDs = []
-                                    withAnimation(PlatonMotion.spring) {
-                                        selectionMode = true
-                                    }
-                                }
-                            }
-                            .platonFont(PlatonType.body, weight: .semibold)
-                            .foregroundStyle(PlatonColor.accent)
-                            .frame(minHeight: PlatonLayout.hitTarget)
-                            .contentShape(Rectangle())
-                            .buttonStyle(PlatonPressOpacityStyle())
-                            .accessibilityLabel(selectionMode ? "Done selecting" : "Select drinks")
+                        // Patch 576 (mockup B): no
+                        // "Select" word — holding a
+                        // drink row still opens
+                        // multi-select checked. Done
+                        // stays while selecting; the +
+                        // keeps its exact spot.
+                        if selectionMode {
+                            Button("Done") { endSelection() }
+                                .platonFont(PlatonType.body, weight: .semibold)
+                                .foregroundStyle(PlatonColor.accent)
+                                .frame(minHeight: PlatonLayout.hitTarget)
+                                .contentShape(Rectangle())
+                                .buttonStyle(PlatonPressOpacityStyle())
+                                .accessibilityLabel("Done selecting")
                         }
                     Button { path.append(.beverages(date: selectedDate)) } label: {
                         ZStack {
@@ -1448,7 +1442,11 @@ struct HydrationView: View {
                             entryReorderTip.invalidate(reason: .actionPerformed)
                         }
                     },
-                    onCommit: { _, _, ordered in commitDrinkReorder(ordered) }
+                    onCommit: { _, _, ordered in commitDrinkReorder(ordered) },
+                    onLongHoldSelect: { entry in
+                        entryReorderTip.invalidate(reason: .actionPerformed)
+                        beginSelection(checked: entry)
+                    }
                 ) { entry, _, _ in
                     HydrationRow(
                         entry: entry,
@@ -1585,6 +1583,14 @@ struct HydrationView: View {
     /// is offered — there is nothing to undo.
     // MARK: - Patch 540 multi-select
 
+    private func beginSelection(checked entry: HydrationEntry) {
+        guard !selectionMode else { return }
+        drinksExpanded = true
+        selectedEntryIDs = [entry.persistentModelID]
+        selectionHoldGuard = (entry.persistentModelID, Date())
+        withAnimation(PlatonMotion.spring) { selectionMode = true }
+    }
+
     private func endSelection() {
         selectedEntryIDs = []
         if selectionMode {
@@ -1593,6 +1599,13 @@ struct HydrationView: View {
     }
 
     private func toggleSelection(_ entry: HydrationEntry) {
+        // Patch 576: release of the long-hold finger
+        // must not uncheck the held row (see Nutrition).
+        if let holdGuard = selectionHoldGuard,
+           holdGuard.id == entry.persistentModelID,
+           Date().timeIntervalSince(holdGuard.at) < 0.4 {
+            return
+        }
         selectedEntryIDs = platonToggledSelection(
             selectedEntryIDs, toggling: entry.persistentModelID)
         PlatonHaptics.selection()

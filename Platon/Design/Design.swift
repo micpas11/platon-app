@@ -8924,6 +8924,13 @@ where Item.ID: Hashable {
     /// (from, to, full new order) — Schedule and the
     /// superset rule need the two slots, not just order.
     var onCommit: (Int, Int, [Item]) -> Bool
+    /// Patch 576 (mockup B, Michael's pick): keep
+    /// holding still after the lift and the list
+    /// hands the row to multi-select instead of
+    /// reorder — no "Select" word in the header.
+    /// Moving after lift is reorder and cancels
+    /// this for the touch; nil everywhere else.
+    var onLongHoldSelect: ((Item) -> Void)? = nil
     /// True: hold anywhere on the row. False: the row
     /// attaches the passed handle to its header only.
     var gestureOnWholeRow: Bool = true
@@ -8992,6 +8999,10 @@ where Item.ID: Hashable {
     /// long reorder drag keeps the tab swipe stood down
     /// without posting on every finger event.
     @State private var lastInnerPostAt: Date?
+    /// Patch 576: second-stage hold timer. Armed at
+    /// lift when `onLongHoldSelect` exists; any real
+    /// travel, release, or cancellation disarms it.
+    @State private var selectHoldTask: Task<Void, Never>?
     /// Monotonic drag session, so a late watchdog or
     /// animation completion from an earlier drag can
     /// never commit or clear a later one.
@@ -9066,6 +9077,8 @@ where Item.ID: Hashable {
             HoldDragScrollProbe(box: scrollBox)
         }
         .onDisappear {
+            selectHoldTask?.cancel()
+            selectHoldTask = nil
             if draggingID != nil { clearDrag() }
         }
     }
@@ -9087,9 +9100,13 @@ where Item.ID: Hashable {
         // handler — so a deliberate tap on a select row
         // was eaten by the long-press recognising first,
         // and the check never toggled (0 selected, stuck).
-        let canLift = isEnabled && items.count > 1 && isDraggable(item)
+        // Patch 576: a single row cannot reorder but
+        // can still long-hold into select, so the
+        // gesture attaches for either job.
+        let canHold = isEnabled && isDraggable(item)
+            && (items.count > 1 || onLongHoldSelect != nil)
         row(item, index, HoldDragHandle(
-            gesture: gestureOnWholeRow || !canLift
+            gesture: gestureOnWholeRow || !canHold
                 ? nil
                 : AnyGesture(holdDragGesture(item: item).map { _ in () })))
             // While a row is lifted its own tap/swipe must
@@ -9142,10 +9159,17 @@ where Item.ID: Hashable {
                     : PlatonMotion.spring(reduceMotion: reduceMotion),
                 value: isDragging ? translationY - settleCompensation : shift)
             .modifier(HoldDragHandle(
-                gesture: gestureOnWholeRow && canLift
+                gesture: gestureOnWholeRow && canHold
                     ? AnyGesture(holdDragGesture(item: item).map { _ in () })
                     : nil))
             .accessibilityActions {
+                // Patch 576: the hidden long-hold gets a
+                // named VoiceOver entrance, checked.
+                if isEnabled, let onLongHoldSelect {
+                    Button("Select \(accessibilityName(item))") {
+                        onLongHoldSelect(item)
+                    }
+                }
                 if isEnabled, items.count > 1, isDraggable(item) {
                     Button("Move \(accessibilityName(item)) up") {
                         step(item: item, direction: -1)
@@ -9205,7 +9229,8 @@ where Item.ID: Hashable {
             .onChanged { value in
                 switch value {
                 case .first(true):
-                    guard draggingID == nil, isEnabled, items.count > 1, isDraggable(item) else { return }
+                    guard draggingID == nil, isEnabled, isDraggable(item),
+                          items.count > 1 || onLongHoldSelect != nil else { return }
                     dragSession += 1
                     draggingID = item.id
                     translationY = 0
@@ -9231,6 +9256,7 @@ where Item.ID: Hashable {
                     // Patch 564: light, like Apple's lift —
                     // medium read as a thud (audit #9).
                     PlatonHaptics.light()
+                    armSelectHold(item: item, session: dragSession)
                 case .second(true, let drag):
                     guard draggingID == item.id, let originIndex, let drag else { return }
                     // Patch 575: keep an enclosing tab swipe
@@ -9258,6 +9284,13 @@ where Item.ID: Hashable {
                         raw: drag.translation.height,
                         baseline: dragBaselineY ?? drag.translation.height)
                     lastRebasedY = rebased
+                    // Patch 576: travel means reorder —
+                    // the select stage is off for this
+                    // touch, however long it then holds.
+                    if hypot(drag.translation.width, rebased) > 12 {
+                        selectHoldTask?.cancel()
+                        selectHoldTask = nil
+                    }
                     fingerGlobalY = drag.location.y
                     // Patch 571 (#20): rubber-band at the
                     // list ends, never a hard stop.
@@ -9286,6 +9319,31 @@ where Item.ID: Hashable {
                     endDrag()
                 }
             }
+    }
+
+    /// Patch 576: second stage of the hold. The row
+    /// lifted at 0.45s ready to drag; holding still
+    /// about half a second more (no travel past 12pt,
+    /// enforced in the drag handler) settles it back
+    /// and opens multi-select with this row checked.
+    /// One gesture, two jobs, told apart by movement
+    /// — drag is reorder, stillness is select.
+    private func armSelectHold(item: Item, session: Int) {
+        guard onLongHoldSelect != nil else { return }
+        selectHoldTask?.cancel()
+        selectHoldTask = Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(550))
+            guard !Task.isCancelled, dragSession == session,
+                  draggingID == item.id, !isSettling,
+                  abs(translationY) < 12,
+                  let onLongHoldSelect else { return }
+            // Clear first: scroll freeze releases and
+            // the row un-lifts before select renders
+            // its checks under the still-down finger.
+            clearDrag()
+            PlatonHaptics.selection()
+            onLongHoldSelect(item)
+        }
     }
 
     /// Patch 564: one selection tick when the hovered
@@ -9399,6 +9457,8 @@ where Item.ID: Hashable {
     /// The scroll freeze still releases immediately.
     private func cancelDrag() {
         guard !isSettling else { return }
+        selectHoldTask?.cancel()
+        selectHoldTask = nil
         stopAutoScroll()
         isSettling = true
         onDraggingChanged(false)
@@ -9410,6 +9470,8 @@ where Item.ID: Hashable {
         // release; the GestureState reset only reaches
         // cancelDrag when onEnded never came (Patch 571).
         guard !isSettling else { return }
+        selectHoldTask?.cancel()
+        selectHoldTask = nil
         stopAutoScroll()
         guard let originIndex, let hoverTarget = targetIndex else {
             clearDrag()
@@ -9554,6 +9616,8 @@ where Item.ID: Hashable {
     }
 
     private func clearDrag() {
+        selectHoldTask?.cancel()
+        selectHoldTask = nil
         stopAutoScroll()
         dragSession += 1
         draggingID = nil
@@ -9639,7 +9703,7 @@ struct EntryReorderTip: Tip {
     }
 
     var message: Text? {
-        Text("Hold any drink or food, then drag it to its new spot. Times stay as logged.")
+        Text("Hold any drink or food, then drag it to its new spot. Keep holding still to select several. Times stay as logged.")
             .font(.system(size: PlatonType.sub, weight: .medium))
             .foregroundStyle(PlatonColor.muted)
     }

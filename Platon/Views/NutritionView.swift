@@ -138,6 +138,9 @@ struct NutritionView: View {
     /// drag/drop modifiers are not attached).
     @State private var selectionMode = false
     @State private var selectedEntryIDs: Set<PersistentIdentifier> = []
+    /// Patch 576: held row + entry time, so the
+    /// long-hold release cannot uncheck it.
+    @State private var selectionHoldGuard: (id: PersistentIdentifier, at: Date)?
     /// Patch 540: which bulk meal dialog is up, if any.
     @State private var bulkMealAction: BulkMealAction?
 
@@ -1102,25 +1105,18 @@ struct NutritionView: View {
                         .platonFont(PlatonType.body, weight: .bold)
                         .tracking(PlatonType.trackingSection)
                     Spacer()
-                    // Patch 540: Select enters Mail-style
-                    // multi-select (expanding meals that have
-                    // food, so every row is checkable); Done
-                    // leaves it. Hidden on an empty day —
-                    // nothing to select.
-                    if selectionMode || !snap.entries.isEmpty {
-                        Button(selectionMode ? "Done" : "Select") {
-                            if selectionMode {
-                                endSelection()
-                            } else {
-                                beginSelection(snap: snap)
-                            }
-                        }
-                        .platonFont(PlatonType.body, weight: .semibold)
-                        .foregroundStyle(PlatonColor.accent)
-                        .frame(minHeight: PlatonLayout.hitTarget)
-                        .contentShape(Rectangle())
-                        .buttonStyle(PlatonPressOpacityStyle())
-                        .accessibilityLabel(selectionMode ? "Done selecting" : "Select foods")
+                    // Patch 576 (mockup B): no "Select"
+                    // word — holding a food row still
+                    // opens multi-select checked. Done
+                    // stays while selecting, Mail-style.
+                    if selectionMode {
+                        Button("Done") { endSelection() }
+                            .platonFont(PlatonType.body, weight: .semibold)
+                            .foregroundStyle(PlatonColor.accent)
+                            .frame(minHeight: PlatonLayout.hitTarget)
+                            .contentShape(Rectangle())
+                            .buttonStyle(PlatonPressOpacityStyle())
+                            .accessibilityLabel("Done selecting")
                     }
                     Button {
                         path.append(.displaySettings)
@@ -1441,7 +1437,11 @@ struct NutritionView: View {
                             entryReorderTip.invalidate(reason: .actionPerformed)
                         }
                     },
-                    onCommit: { _, _, ordered in commitFoodReorder(ordered) }
+                    onCommit: { _, _, ordered in commitFoodReorder(ordered) },
+                    onLongHoldSelect: { entry in
+                        entryReorderTip.invalidate(reason: .actionPerformed)
+                        beginSelection(checked: entry)
+                    }
                 ) { entry, _, _ in
                     if selectionMode {
                         FoodRow(
@@ -1576,11 +1576,14 @@ struct NutritionView: View {
 
     /// Enter selection: expand every meal that has food on
     /// the viewed day so all rows are checkable at once.
-    private func beginSelection(snap: DaySnapshot) {
+    private func beginSelection(checked entry: FoodEntry) {
+        guard !selectionMode else { return }
+        let snap = daySnapshot
         for meal in Meal.allCases where !(snap.byMeal[meal] ?? []).isEmpty {
             expandMeal(meal, on: selectedDate)
         }
-        selectedEntryIDs = []
+        selectedEntryIDs = [entry.persistentModelID]
+        selectionHoldGuard = (entry.persistentModelID, Date())
         withAnimation(PlatonMotion.spring) { selectionMode = true }
     }
 
@@ -1593,6 +1596,14 @@ struct NutritionView: View {
     }
 
     private func toggleSelection(_ entry: FoodEntry) {
+        // Patch 576: the finger that long-held into
+        // select is still down when checks render;
+        // its release must not uncheck the held row.
+        if let holdGuard = selectionHoldGuard,
+           holdGuard.id == entry.persistentModelID,
+           Date().timeIntervalSince(holdGuard.at) < 0.4 {
+            return
+        }
         selectedEntryIDs = platonToggledSelection(
             selectedEntryIDs, toggling: entry.persistentModelID)
         PlatonHaptics.selection()
