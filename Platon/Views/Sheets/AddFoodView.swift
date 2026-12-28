@@ -1758,27 +1758,53 @@ extension View {
 struct PlatonSearchDonePillModifier: ViewModifier {
     var footerClearance: CGFloat = 0
     @State private var isKeyboardUp = false
+    /// Patch 595: the keyboard's overlap with this
+    /// surface, owned here (not only inside
+    /// `keyboardFloating`) so the scroll inset below
+    /// can reserve it. In a host that shrinks to the
+    /// keyboard top the overlap reads ~0 and nothing
+    /// changes; in a sheet that ignores the keyboard
+    /// safe area to keep its frame (Patch 527: swap /
+    /// Select exercise / day picker) the list ran
+    /// behind the keyboard and Patch 580's fixed 56pt
+    /// inset left the last rows trapped under the
+    /// keys + pill (Dec 28 video).
+    @State private var keyboardOverlap: CGFloat = 0
 
     func body(content: Content) -> some View {
         content
             // Patch 580: reserve the pill's height in the
-            // scroll content while keyboard is up, so the
-            // last row scrolls clear instead of sitting
-            // untappable under the floating Done pill.
+            // scroll viewport while the keyboard is up,
+            // so the last row scrolls clear instead of
+            // sitting untappable under the floating Done
+            // pill. Patch 595: the reserve is the whole
+            // covered stack — keyboard overlap (527
+            // sheets) + any bottom footer the pill
+            // clears + the pill itself (44 + 12 gap) —
+            // shrinking the viewport to the pill's top
+            // edge, the Patch 589/590 technique. The
+            // pill's own placement is unchanged.
             .safeAreaInset(edge: .bottom, spacing: 0) {
-                Color.clear.frame(height: isKeyboardUp ? 56 : 0)
+                Color.clear
+                    .frame(height: isKeyboardUp
+                        ? keyboardOverlap + footerClearance + 56
+                        : 0)
+                    .allowsHitTesting(false)
             }
-            .keyboardFloating(isKeyboardUp: $isKeyboardUp) { lift in
-            if isKeyboardUp {
-                PlatonDonePill {
-                    UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+            .background(KeyboardOverlapReader(
+                overlap: $keyboardOverlap,
+                isKeyboardUp: $isKeyboardUp))
+            .overlay(alignment: .bottom) {
+                if isKeyboardUp {
+                    PlatonDonePill {
+                        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+                    }
+                    .padding(.trailing, PlatonLayout.margin)
+                    .frame(maxWidth: .infinity, alignment: .trailing)
+                    .offset(y: -((keyboardOverlap > 0.5 ? keyboardOverlap : 0) + 12 + footerClearance))
+                    .transition(.identity)
                 }
-                .padding(.trailing, PlatonLayout.margin)
-                .frame(maxWidth: .infinity, alignment: .trailing)
-                .offset(y: -(lift + 12 + footerClearance))
-                .transition(.identity)
             }
-        }
     }
 }
 

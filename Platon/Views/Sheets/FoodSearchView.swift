@@ -1740,6 +1740,31 @@ struct FoodSearchView: View {
                     // (Patch 99) so they pin to the top instead of
                     // floating mid-screen.
                 }
+                // Patch 595: reserve the floating Done
+                // pill's stack (44pt pill + 12pt gap) in
+                // the scroll viewport while the keyboard
+                // is up — the Patch 589/590 technique.
+                // This root had only scroll-content bottom
+                // padding in three lists (Patch 349/453),
+                // which cannot move a last row that rests
+                // under the pill when the list barely
+                // scrolls, and the Meals/Recipes lists had
+                // none (Dec 28 video: Done + Log item (1)
+                // right on the keyboard, covering the
+                // last row). Applied BEFORE the Log
+                // footer inset below so the pill reserve
+                // stacks above the footer, matching the
+                // pill's lift over it; the lists' old
+                // keyboard padding is removed so the
+                // reserve is not double-counted. Pill and
+                // Log bar placement are unchanged.
+                .safeAreaInset(edge: .bottom, spacing: 0) {
+                    if isSearchKeyboardUp {
+                        Color.clear
+                            .frame(height: 56)
+                            .allowsHitTesting(false)
+                    }
+                }
                 // Patch 92 (C): the floating "Log items (N)" pill.
                 // A bottom safe-area inset (not an overlay): the
                 // lists shrink above it, nothing is covered, and
@@ -2353,10 +2378,8 @@ struct FoodSearchView: View {
                     foodRow(item, favoriteKeys: favoriteKeys)
                 }
             }
-            // Patch 453: Done-pill clearance, as in Recents
-            // and results — this list was the one surface
-            // missing it, so the pill sat on the last rows.
-            .padding(.bottom, isSearchKeyboardUp ? 56 + (isQueueFooterVisible ? 56 : 0) : 0)
+            // Patch 595: Done-pill clearance is the root
+            // safe-area inset (see body), not list padding.
         }
     }
 
@@ -2394,10 +2417,8 @@ struct FoodSearchView: View {
                     foodRow(item, favoriteKeys: favoriteKeys, lastPortion: browseCache.recentPortions[item.id])
                 }
             }
-            // Patch 349: the floating Done pill (44pt + 12pt
-            // gap, plus the queue footer when it shows) must
-            // not cover the last rows — they scroll clear.
-            .padding(.bottom, isSearchKeyboardUp ? 56 + (isQueueFooterVisible ? 56 : 0) : 0)
+            // Patch 595: Done-pill clearance is the root
+            // safe-area inset (see body), not list padding.
         }
     }
 
@@ -2476,8 +2497,8 @@ struct FoodSearchView: View {
                 // like the row always did.
                 createCustomRow(centered: true)
             }
-            // Patch 349: Done-pill clearance, as in Recents.
-            .padding(.bottom, isSearchKeyboardUp ? 56 + (isQueueFooterVisible ? 56 : 0) : 0)
+            // Patch 595: Done-pill clearance is the root
+            // safe-area inset (see body), not list padding.
         }
         // Patch 544: row swaps cut, never cross-fade — typing
         // replaced the list under an implicit animation and
