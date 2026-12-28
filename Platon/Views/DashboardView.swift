@@ -1201,11 +1201,16 @@ struct DashboardView: View {
 
     @ViewBuilder
     private func checklistCard(_ snap: DashboardSnapshot) -> some View {
-        // Checklist: exactly Weight, Workout, Nutrition
+        // Checklist: Weight, Workout, Nutrition
         // (+ Daily check-in while a mesocycle runs and today's
         // is unrecorded, Patch 253; + Weekly check-in when due,
         // Patch 255: on/after the check-in day until recorded
         // for that week — a miss is never gated away).
+        // Patch 577 (user, Dec 27, 2026): on a rest day with
+        // nothing logged, the Workout row is removed entirely
+        // — an empty circle read as a missed task. A workout
+        // or activity logged on a rest day still shows its
+        // completed row (completed work is never hidden).
         // No Cardio row. The header denominator is
         // still the rendered-row count (Patch 48), so it
         // reads 3 when the check-in row is not rendered.
@@ -1255,18 +1260,20 @@ struct DashboardView: View {
                     weighInOpensKeyboard = false
                     showWeighIn = true
                 }
-                checklistDivider
-                ChecklistRow(
-                    title: "Workout",
-                    subline: snap.workoutRowSubline,
-                    isDone: snap.workoutDone,
-                    status: checklistStatus(isDone: snap.workoutDone, index: 1)
-                ) {
-                    // Patch 295: hand the viewed day over,
-                    // like Nutrition — a past-day row no
-                    // longer just lands on today.
-                    NotificationCenter.default.post(
-                        name: .platonOpenWorkoutTab, object: selectedDay)
+                if snap.workoutRowVisible {
+                    checklistDivider
+                    ChecklistRow(
+                        title: "Workout",
+                        subline: snap.workoutRowSubline,
+                        isDone: snap.workoutDone,
+                        status: checklistStatus(isDone: snap.workoutDone, index: 1)
+                    ) {
+                        // Patch 295: hand the viewed day over,
+                        // like Nutrition — a past-day row no
+                        // longer just lands on today.
+                        NotificationCenter.default.post(
+                            name: .platonOpenWorkoutTab, object: selectedDay)
+                    }
                 }
                 checklistDivider
                 ChecklistRow(
@@ -1348,6 +1355,10 @@ struct DashboardView: View {
         var checklistRowCount: Int = 3
         var weighedIn: Bool = false
         var workoutDone: Bool = false
+        /// Patch 577: false only on a rest day with nothing
+        /// logged — the Workout row leaves the checklist and
+        /// the header denominator with it.
+        var workoutRowVisible: Bool = true
         var nutritionDone: Bool = false
         var nutritionOverRange: Bool = false
         var mesocycleDue: Bool = false
@@ -1413,6 +1424,14 @@ struct DashboardView: View {
         snap.weightRowSubline = weightRowSubline
         let selectedState = weekDayState(for: selectedDay, taskDayStarts: taskDayStarts, sessionByDay: sessionByDay, program: program)
         snap.workoutRowSubline = workoutRowSubline(state: selectedState, workoutDone: snap.workoutDone)
+        // Patch 577: rest + nothing logged removes the row
+        // and its slot in the denominator ("3 of 3 done",
+        // never "3 of 4" for a day with no workout owed).
+        // Rest + logged keeps the completed row and count.
+        snap.workoutRowVisible = !selectedState.isRest || snap.workoutDone
+        if !snap.workoutRowVisible {
+            snap.checklistRowCount -= 1
+        }
         let target = calorieTarget
         snap.nutritionOverRange = target.map { calories > $0 + 50 } ?? false
         snap.nutritionRowSubline = nutritionRowSubline(calories: calories, target: target)
