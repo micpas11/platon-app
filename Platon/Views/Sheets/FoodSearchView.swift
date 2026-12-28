@@ -1793,7 +1793,7 @@ struct FoodSearchView: View {
                 }
                 // Patch 570 (#14): sheet root = X/Cancel;
                 // pushed picker page = back chevron.
-                .platonSheetTopChrome(title: "Add to \(meal.label)", onBack: exitSearch, paintsField: false, exit: isPushed ? .back : .close("Cancel"))
+                .platonSheetTopChrome(title: "Add to \(meal.label)", onBack: exitSearch, paintsField: false, exit: isPushed ? .back : .close("Cancel")) { EmptyView() } // Patch 560.2: explicit empty trailing, as every other guarded-back call site
                 // Header (Patch 91.15): the system navigation
                 // bar + Cancel/Custom-food toolbar pills are
                 // gone. The shared `.sheet-top` chrome carries

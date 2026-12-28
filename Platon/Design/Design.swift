@@ -4591,10 +4591,22 @@ extension View {
     /// min-height.
     func platonSheetTopChrome(
         title: String,
+        onBack: (() -> Void)? = nil,
+        showsBack: Bool = true,
         paintsField: Bool = true,
         exit: PlatonTopBarExit = .back
     ) -> some View {
-        modifier(PlatonSheetTopChromeModifier(title: title, onBack: nil, paintsField: paintsField, exit: exit, trailing: EmptyView()))
+        // Patch 560.2: `onBack`/`showsBack` live here too, not
+        // only on the trailing-view overload below. A guarded
+        // back with no trailing action (FoodSearch's search
+        // root) otherwise matched only the generic overload,
+        // whose `Trailing` cannot be inferred without the
+        // closure — "Generic parameter 'Trailing' could not
+        // be inferred" + "Missing argument for parameter
+        // 'trailing'". Calls WITH a trailing closure still
+        // resolve to the generic overload; calls without one
+        // resolve here. No look or behaviour change.
+        modifier(PlatonSheetTopChromeModifier(title: title, onBack: onBack, showsBack: showsBack, paintsField: paintsField, exit: exit, trailing: EmptyView()))
     }
 
     /// Pushed-page `.sheet-top` chrome with a trailing action
