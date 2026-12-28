@@ -1531,7 +1531,12 @@ struct FoodSearchView: View {
                     // place). Typing on the Meals tab switches
                     // to Food, since the search drives the
                     // food list.
-                    PlatonSearchField(placeholder: "Search for a food", text: $query, autoFocus: true) // Patch 567 (#4)
+                    // Patch 588 (Michael, Dec 27 11:36 PM):
+                    // Add Food opens keyboard-DOWN — recents/
+                    // tiles first, tap search to type. Reverses
+                    // Patch 567 auto-focus on this sheet only;
+                    // beverage/exercise search unchanged.
+                    PlatonSearchField(placeholder: "Search for a food", text: $query)
                         .onSubmit(runSearch)
                         .onChange(of: query) { _, newValue in
                             if tab != .food, !newValue.isEmpty {

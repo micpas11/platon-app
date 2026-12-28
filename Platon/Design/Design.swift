@@ -1803,7 +1803,8 @@ private struct PlatonLargeTitleBarModifier<Trailing: View>: ViewModifier {
             // area (the Patch 412 strip paints over that
             // slice) and closed by the hairline, mockup
             // C. Reduce Transparency: solid, no material.
-            ZStack(alignment: .bottom) {
+            GeometryReader { barGeo in
+              ZStack(alignment: .bottom) {
                 // Patch 581 (ghost root): solid, no
                 // material. 579's regular material +
                 // 0.94 tint still let scrolled text
@@ -1831,24 +1832,29 @@ private struct PlatonLargeTitleBarModifier<Trailing: View>: ViewModifier {
                 // The field slice is seamless at rest
                 // and still opaque scrolled, so rows
                 // never ghost around the pager.
+                // Patch 588: 587 sized the slice with
+                // maxHeight .infinity, so the full-height
+                // field painted over the whole tab — every
+                // tab blank except bar + tab bar (Dec 27
+                // 11:36 PM video). The slice is now clipped
+                // to the bar's OWN height, exactly the
+                // Patch 414 strip shape: field at window
+                // size, frame at slice size, clipped.
                 PlatonField(expandsIntoSafeArea: false)
                     .frame(
                         width: UIScreen.main.bounds.width,
                         height: UIScreen.main.bounds.height)
                     .frame(
-                        maxWidth: .infinity,
-                        maxHeight: .infinity,
+                        width: barGeo.size.width,
+                        height: barGeo.size.height,
                         alignment: .top)
                     .clipped()
                 Rectangle()
                     .fill(PlatonColor.glassLine)
                     .frame(height: 1)
                     .opacity(fade)
+              }
             }
-            // Patch 573.1: fills the bar's actual height
-            // (safe area + grown row), not a fixed 44, so
-            // the frost never cuts through the date line.
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
             .allowsHitTesting(false)
         }
     }
