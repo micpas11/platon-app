@@ -212,16 +212,40 @@ struct ProgressView: View {
     private var isMetricWeight: Bool { profile?.unitsWeight == .kilograms }
     private var weightUnit: String { isMetricWeight ? "kg" : "lbs" }
 
-    /// Patch 206 (F156/W4-22): all-time average per LOGGED day —
-    /// future-dated entries excluded, and a day whose entries
-    /// total 0 cal is not a logged day (the streak rule).
-    private var averageCalories: Double? {
-        let past = foodEntries.filter { $0.date.dayStart <= Date().dayStart }
+    /// Patch 609 (Michael, Dec 28, 2026): average calories =
+    /// the last 7 COMPLETE logged days — today is excluded
+    /// (a half-logged day would drag it down), future entries
+    /// excluded, and a day whose entries total 0 cal is not a
+    /// logged day (the streak rule). Fewer than 7 logged days
+    /// averages what is there and the subline says how many.
+    /// The all-time average read 1,716 across his whole cut —
+    /// useless for "right now"; 7 days matches the weekly
+    /// check-in. TDEE keeps its own 28-day window.
+    private struct AverageCalories {
+        var value: Double?
+        var days: Int = 0
+        var subline: String {
+            switch days {
+            case 0: return "No logged days yet"
+            case 1: return "Last 1 day"
+            default: return "Last \(days) days"
+            }
+        }
+    }
+
+    private var averageCalories: AverageCalories {
+        let todayStart = Date().dayStart
         var totalsByDay: [Date: Double] = [:]
-        for entry in past { totalsByDay[entry.date.dayStart, default: 0] += entry.calories }
-        let loggedDays = totalsByDay.values.filter { $0 > 0 }.count
-        guard loggedDays > 0 else { return nil }
-        return past.reduce(0) { $0 + $1.calories } / Double(loggedDays)
+        for entry in foodEntries where entry.date.dayStart < todayStart {
+            totalsByDay[entry.date.dayStart, default: 0] += entry.calories
+        }
+        let lastSeven = totalsByDay
+            .filter { $0.value > 0 }
+            .sorted { $0.key > $1.key }
+            .prefix(7)
+        guard !lastSeven.isEmpty else { return AverageCalories() }
+        let total = lastSeven.reduce(0) { $0 + $1.value }
+        return AverageCalories(value: total / Double(lastSeven.count), days: lastSeven.count)
     }
 
     // MARK: Summary-card display values (Patch 41, layout only)
@@ -239,6 +263,7 @@ struct ProgressView: View {
         var nutritionValue: String = "0"
         var nutritionUnit: String = "days"
         var nutritionPill: String = "—"
+        var nutritionSideSubline: String = "Daily avg · last 7 days"
         var workoutsValue: String = "0"
         var workoutsUnit: String = "sessions"
         var workoutsPill: String = "0"
@@ -270,20 +295,32 @@ struct ProgressView: View {
             weightOverallChange(weighIns: weighIns, range: "14d"), isMetric: isMetricWeight)
         // One pass: past-day calorie totals (Patch 206
         // F156/W4-22 — future entries excluded, a 0-cal day is
-        // not a logged day) for both the logged-day count and
-        // the per-logged-day average.
+        // not a logged day) for the all-time logged-day count.
+        // Patch 609: the pill is the same last-7-complete-
+        // logged-days average as the expanded tile (today
+        // excluded), so collapsed and expanded never disagree.
         let todayStart = Date().dayStart
         var totalsByDay: [Date: Double] = [:]
-        var pastTotal: Double = 0
         for entry in foodEntries where entry.date.dayStart <= todayStart {
             totalsByDay[entry.date.dayStart, default: 0] += entry.calories
-            pastTotal += entry.calories
         }
         let loggedDays = totalsByDay.values.filter { $0 > 0 }.count
         summary.nutritionValue = "\(loggedDays)"
         summary.nutritionUnit = loggedDays == 1 ? "day" : "days"
-        summary.nutritionPill = loggedDays > 0
-            ? "\((pastTotal / Double(loggedDays)).macroWholeNumber) Cal" : "—"
+        let lastSeven = totalsByDay
+            .filter { $0.key < todayStart && $0.value > 0 }
+            .sorted { $0.key > $1.key }
+            .prefix(7)
+        if lastSeven.isEmpty {
+            summary.nutritionPill = "—"
+            summary.nutritionSideSubline = "Daily avg · last 7 days"
+        } else {
+            let total = lastSeven.reduce(0) { $0 + $1.value }
+            summary.nutritionPill = "\((total / Double(lastSeven.count)).macroWholeNumber) Cal"
+            summary.nutritionSideSubline = lastSeven.count == 1
+                ? "Daily avg · last 1 day"
+                : "Daily avg · last \(lastSeven.count) days"
+        }
         let finishedCount = finishedSessions.count
         summary.workoutsValue = "\(finishedCount)"
         summary.workoutsUnit = finishedCount == 1 ? "session" : "sessions"
@@ -494,7 +531,7 @@ struct ProgressView: View {
                         value: summary.nutritionValue,
                         unit: summary.nutritionUnit,
                         subline: "With food logged · all time",
-                        sideSubline: "Daily avg · all time",
+                        sideSubline: summary.nutritionSideSubline,
                         pillText: summary.nutritionPill,
                         pillSystemImage: nil,
                         isExpanded: $nutritionExpanded
@@ -1320,7 +1357,7 @@ struct ProgressView: View {
                 tile(title: "Streak\n ", value: "\(streak) \(streak == 1 ? "day" : "days")", subline: nil) {
                     showStreakPopover = true
                 }
-                tile(title: "Average\ncalories", value: averageCalories.map { "\($0.macroWholeNumber) Cal" } ?? "—", subline: "Per logged day") {
+                tile(title: "Average\ncalories", value: averageCalories.value.map { "\($0.macroWholeNumber) Cal" } ?? "—", subline: averageCalories.subline) {
                     showAvgCalPopover = true
                 }
                 tile(title: "Estimated\nTDEE", value: estimatedTDEE.map { "\($0.macroWholeNumber) Cal" } ?? "—", subline: profile.flatMap { PlatonTargets.loggedTDEE(profile: $0) } != nil ? "From your logs" : "Starting estimate") {
@@ -1627,7 +1664,9 @@ struct ProgressView: View {
                 .platonNativeInfo(
                     isPresented: $showAvgCalPopover,
                     title: "Average calories",
-                    message: "Average calories per day across days with logged foods only. Days with no logged foods are not counted.",
+                    message: averageCalories.days == 0
+                        ? "Once you have a complete day of logged food, this shows your average calories per day over your last 7 complete logged days. Today is not counted until the day is over."
+                        : "Your average calories per day over your last \(averageCalories.days == 1 ? "1 complete logged day" : "\(averageCalories.days) complete logged days"). Today is not counted until the day is over, and days with no logged foods are skipped.",
                     buttonLabel: "Done",
                     clear: closeTileDialogs)
             Color.clear.platonDialogHost()
