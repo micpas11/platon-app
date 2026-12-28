@@ -2470,7 +2470,7 @@ struct ProgramDayEditorView: View {
     /// Patch 613: true ONLY when the host is the Workout
     /// tab's pushed destination, where the footer pills
     /// sit under the floating tab bar and need their
-    /// 84pt clearance floor. The Programs-sheet hosts
+    /// 118pt clearance floor (Patch 613.1). The Programs-sheet hosts
     /// leave it false (tab bar covered by the sheet; the
     /// pills don't even show there — no originating
     /// date), so no blank strip appears in a sheet.
@@ -2701,9 +2701,11 @@ struct ProgramDayEditorView: View {
                         if persist() { onStartWorkout?() }
                     },
                     startDisabled: onStartWorkout == nil,
-                    // Patch 613: 84pt floor only from the
-                    // Workout-tab host (see the flag).
-                    clearanceFloor: footerClearsTabBar ? 84 : 0
+                    // Patch 613/613.1: 118pt floor only
+                    // from the Workout-tab host (pill top
+                    // 108.5pt above screen bottom + gap;
+                    // 84 clipped on the phone).
+                    clearanceFloor: footerClearsTabBar ? 118 : 0
                 )
                 .animation(PlatonMotion.spring, value: exercises.count)
             }
@@ -3249,7 +3251,7 @@ private struct DayOnlyFooterPills: View {
     var onStart: () -> Void
     var startDisabled: Bool = false
     /// Patch 613: clearance floor passed by the host.
-    /// The day editor passes 84 only from the Workout
+    /// The day editor passes 118 only from the Workout
     /// tab (under the floating tab bar); the +New
     /// builder sheet keeps the default 0, so no blank
     /// strip under its pills.
@@ -3273,7 +3275,7 @@ private struct DayOnlyFooterPills: View {
         // the floating tab bar. Patch 613: the
         // environment reserve still read 0 here on the
         // phone (Dec 28 audit), so the host passes an
-        // explicit floor instead — 84 from the Workout
+        // explicit floor instead — 118 from the Workout
         // tab's Edit day, 0 in the builder sheet (no
         // blank strip). Before the background, so
         // sheetBg paints the reserved strip.

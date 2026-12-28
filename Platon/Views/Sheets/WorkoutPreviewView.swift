@@ -1320,13 +1320,15 @@ struct WorkoutPreviewView: View {
         // one call site (WorkoutView's pushed preview
         // destination), always under the floating tab
         // bar and never a sheet, so the clearance gets
-        // an 84pt floor (65 bar + gap + gap, the
-        // MainTabView reserve) that holds even when the
-        // environment reserve reads 0 — which it still
-        // did on the phone (Dec 28 audit: Start
-        // half-covered). Before the background, so
-        // sheetBg paints the reserved strip.
-        .platonPushedFooterClearance(floor: 84)
+        // a floor that holds even when the environment
+        // reserve reads 0. Patch 613.1: 118pt, not
+        // 613's 84 — the pill's top sits 108.5pt above
+        // the screen bottom (34 home-indicator inset +
+        // 9.5 gap + 65 bar), so 84 left Start clipped
+        // on the phone; 118 = 108.5 + 9.5 gap above
+        // the pill. Before the background, so sheetBg
+        // paints the reserved strip.
+        .platonPushedFooterClearance(floor: 118)
         .background(PlatonColor.sheetBg)
         .overlay(alignment: .top) {
             Rectangle().fill(PlatonColor.line).frame(height: 1)
