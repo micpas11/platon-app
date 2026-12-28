@@ -454,24 +454,81 @@ final class Patch553HoldDragMathTests: XCTestCase {
     private let heights: [CGFloat] = [50, 100, 50]
     private let spacing: CGFloat = 10
 
-    func testTargetIndexCrossesNeighbourCentres() {
-        // Dragging row 0 down: centre 105 stays, 115 passes
-        // row 1's centre (110), 205 passes row 2's (195).
+    func testTargetIndexEdgeCrossesNeighbourCentres() {
+        // Patch 594: the leading edge crossing a
+        // neighbour's centre flips the slot. Dragging
+        // row 0 down: bottom edge 50 + travel passes
+        // row 1's centre (110) past 60 of travel, and
+        // row 2's centre (195) past 145. Exactly on a
+        // centre has not crossed it.
         XCTAssertEqual(HoldDragReorderMath.targetIndex(
-            origin: 0, translation: 80, heights: heights, spacing: spacing), 0)
+            origin: 0, translation: 60, heights: heights, spacing: spacing), 0)
         XCTAssertEqual(HoldDragReorderMath.targetIndex(
-            origin: 0, translation: 90, heights: heights, spacing: spacing), 1)
+            origin: 0, translation: 61, heights: heights, spacing: spacing), 1)
         XCTAssertEqual(HoldDragReorderMath.targetIndex(
-            origin: 0, translation: 180, heights: heights, spacing: spacing), 2)
-        // Dragging row 2 up mirrors it.
+            origin: 0, translation: 145, heights: heights, spacing: spacing), 1)
         XCTAssertEqual(HoldDragReorderMath.targetIndex(
-            origin: 2, translation: -80, heights: heights, spacing: spacing), 2)
+            origin: 0, translation: 146, heights: heights, spacing: spacing), 2)
+        // Dragging row 2 up mirrors it: top edge
+        // 170 + travel passes row 1's centre (110)
+        // past -60, row 0's centre (25) past -145.
         XCTAssertEqual(HoldDragReorderMath.targetIndex(
-            origin: 2, translation: -90, heights: heights, spacing: spacing), 1)
+            origin: 2, translation: -60, heights: heights, spacing: spacing), 2)
         XCTAssertEqual(HoldDragReorderMath.targetIndex(
-            origin: 2, translation: -180, heights: heights, spacing: spacing), 0)
+            origin: 2, translation: -61, heights: heights, spacing: spacing), 1)
+        XCTAssertEqual(HoldDragReorderMath.targetIndex(
+            origin: 2, translation: -145, heights: heights, spacing: spacing), 1)
+        XCTAssertEqual(HoldDragReorderMath.targetIndex(
+            origin: 2, translation: -146, heights: heights, spacing: spacing), 0)
+        // The tall middle row reaches either end well
+        // inside its clamped bounds (-60...60): under
+        // the old centre rule its centre could never
+        // cross an end centre within those bounds, so
+        // first/last fought the finger (Patch 594).
+        XCTAssertEqual(HoldDragReorderMath.targetIndex(
+            origin: 1, translation: -35, heights: heights, spacing: spacing), 1)
+        XCTAssertEqual(HoldDragReorderMath.targetIndex(
+            origin: 1, translation: -36, heights: heights, spacing: spacing), 0)
+        XCTAssertEqual(HoldDragReorderMath.targetIndex(
+            origin: 1, translation: 35, heights: heights, spacing: spacing), 1)
+        XCTAssertEqual(HoldDragReorderMath.targetIndex(
+            origin: 1, translation: 36, heights: heights, spacing: spacing), 2)
         XCTAssertEqual(HoldDragReorderMath.targetIndex(
             origin: 1, translation: 0, heights: heights, spacing: spacing), 1)
+    }
+
+    func testEndSlotsWinBeforeListBounds() {
+        // Patch 594, Michael's Breakfast: 7 food rows
+        // of 64, spacing 8.5, dragging the middle row
+        // (index 3, top 217.5). Either end slot flips
+        // at 185.5 of travel — half an end row before
+        // the clamped bound at 217.5, where the old
+        // centre rule still read slot 1 / slot 5 and
+        // demanded travel past the end of the list.
+        let foods: [CGFloat] = [64, 64, 64, 64, 64, 64, 64]
+        XCTAssertEqual(HoldDragReorderMath.targetIndex(
+            origin: 3, translation: -185, heights: foods, spacing: 8.5), 1)
+        XCTAssertEqual(HoldDragReorderMath.targetIndex(
+            origin: 3, translation: -186, heights: foods, spacing: 8.5), 0)
+        XCTAssertEqual(HoldDragReorderMath.targetIndex(
+            origin: 3, translation: 185, heights: foods, spacing: 8.5), 5)
+        XCTAssertEqual(HoldDragReorderMath.targetIndex(
+            origin: 3, translation: 186, heights: foods, spacing: 8.5), 6)
+        XCTAssertEqual(HoldDragReorderMath.targetIndex(
+            origin: 3, translation: -217.5, heights: foods, spacing: 8.5), 0)
+        XCTAssertEqual(HoldDragReorderMath.targetIndex(
+            origin: 3, translation: 217.5, heights: foods, spacing: 8.5), 6)
+        // One slot either way flips at 40.5 of travel
+        // (spacing + half the neighbour), not a full
+        // 72.5 pitch of covering the neighbour whole.
+        XCTAssertEqual(HoldDragReorderMath.targetIndex(
+            origin: 3, translation: -40, heights: foods, spacing: 8.5), 3)
+        XCTAssertEqual(HoldDragReorderMath.targetIndex(
+            origin: 3, translation: -41, heights: foods, spacing: 8.5), 2)
+        XCTAssertEqual(HoldDragReorderMath.targetIndex(
+            origin: 3, translation: 40, heights: foods, spacing: 8.5), 3)
+        XCTAssertEqual(HoldDragReorderMath.targetIndex(
+            origin: 3, translation: 41, heights: foods, spacing: 8.5), 4)
     }
 
     func testClampedTranslationStopsAtListBounds() {
@@ -513,29 +570,40 @@ final class Patch553HoldDragMathTests: XCTestCase {
     }
 
     func testReleaseTargetIndexFlickCarriesFurther() {
-        // Patch 571 (#20): equal rows [50,50,50] spacing
-        // 10, centres 25/85/145. Released at translation
-        // 40 (centre 65, still slot 0) with a flick
-        // predicting 160: half the 120 overshoot counts,
-        // effective 100, centre 125 — slot 1.
+        // Patch 571 (#20), thresholds re-read under
+        // Patch 594's edge rule: equal rows [50,50,50]
+        // spacing 10, centres 25/85/145. Released at
+        // translation 20 (bottom edge 70, still slot 0)
+        // with a flick predicting 140: half the 120
+        // overshoot counts, effective 80, bottom edge
+        // 130 past row 1's centre — slot 1.
         let equal: [CGFloat] = [50, 50, 50]
         XCTAssertEqual(HoldDragReorderMath.releaseTargetIndex(
-            origin: 0, translation: 40, predictedTranslation: 160,
+            origin: 0, translation: 20, predictedTranslation: 140,
             heights: equal, spacing: spacing), 1)
         // A slow release predicts itself: same slot as
         // the hover.
         XCTAssertEqual(HoldDragReorderMath.releaseTargetIndex(
-            origin: 0, translation: 40, predictedTranslation: 40,
+            origin: 0, translation: 20, predictedTranslation: 20,
             heights: equal, spacing: spacing), 0)
-        // A backward flick from slot 2 lands at slot 1.
+        // A backward flick from slot 2 lands at slot 1:
+        // effective -80, top edge 40, past row 1's
+        // centre (85) but not row 0's (25).
         XCTAssertEqual(HoldDragReorderMath.releaseTargetIndex(
-            origin: 2, translation: -40, predictedTranslation: -160,
+            origin: 2, translation: -20, predictedTranslation: -140,
             heights: equal, spacing: spacing), 1)
         // The cap: a wild flick gains at most the capped
-        // travel and never flies past the last slot.
+        // travel, clamped at the list bound — and since
+        // Patch 594 that bound is past the last slot's
+        // edge threshold, so a flick can land last
+        // (the old centre rule clamped it to slot 1)
+        // but never past it.
         XCTAssertEqual(HoldDragReorderMath.releaseTargetIndex(
             origin: 0, translation: 0, predictedTranslation: 10000,
-            heights: equal, spacing: spacing), 1)
+            heights: equal, spacing: spacing), 2)
+        XCTAssertEqual(HoldDragReorderMath.releaseTargetIndex(
+            origin: 2, translation: 0, predictedTranslation: -10000,
+            heights: equal, spacing: spacing), 0)
     }
 
     func testRebasedTranslationStartsAtLift() {

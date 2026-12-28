@@ -8965,6 +8965,26 @@ func platonHoldGuardConsumes<ID: Equatable>(
 // light, not medium. The 553.1 scroll-freeze release
 // and 553.2 no-jump lift are carried whole.
 
+/// Patch 594 (Michael, Dec 28, 2026 video: dragging a
+/// food to the top or bottom "fights me, doesn't let
+/// me"): the slot rule was centre-crosses-centre, so
+/// the first/last slot only won once the dragged
+/// row's centre passed the end row's centre — for
+/// equal rows that point sits exactly AT the clamped
+/// list bound (strictly past it, in fact), and for a
+/// dragged row taller than the end row (a wrapped
+/// food name, a superset unit) it sits past the bound
+/// by half the height difference, reachable only by
+/// straining into the rubber-band, or never. The
+/// release flick could not reach an end slot at all:
+/// its travel is clamped to the bound before the slot
+/// is read. The slot now flips when the dragged row's
+/// leading edge crosses the neighbour's centre — the
+/// row has covered more than half its neighbour, the
+/// neighbours make room, and either end slot wins
+/// half an end-row before the list bound, whatever
+/// the dragged row's height or grab point.
+///
 /// Patch 553: pure slot maths for hold-and-drag, split
 /// out so the target-slot rule is unit-testable without
 /// a view. Heights are the measured row heights in
@@ -9063,25 +9083,38 @@ enum HoldDragReorderMath {
         raw - baseline
     }
 
-    /// The slot the lifted row would land in: its centre
-    /// crossing a neighbour's centre moves the slot past
-    /// that neighbour (Apple's list rule).
+    /// The slot the lifted row would land in. Patch
+    /// 594: the dragged row's leading edge crossing a
+    /// neighbour's centre moves the slot past that
+    /// neighbour — top edge going up, bottom edge
+    /// going down. The centre-crosses-centre rule this
+    /// replaces made the end slots sit at or past the
+    /// clamped list bound (see the maths note above),
+    /// so the top and bottom of every list fought the
+    /// finger; the edge rule wins each end slot half
+    /// an end-row before the bound and swaps a
+    /// neighbour once the dragged row covers more than
+    /// half of it, instead of only once it covers the
+    /// neighbour whole. Pure function of translation,
+    /// so the slot can never oscillate as neighbours
+    /// shift: their resting tops are what is read.
     static func targetIndex(
         origin: Int, translation: CGFloat,
         heights: [CGFloat], spacing: CGFloat
     ) -> Int {
         guard heights.indices.contains(origin) else { return origin }
         let tops = tops(heights: heights, spacing: spacing)
-        let centre = tops[origin] + heights[origin] / 2 + translation
+        let topEdge = tops[origin] + translation
+        let bottomEdge = topEdge + heights[origin]
         var target = origin
         if translation > 0 {
             while target + 1 < heights.count,
-                  centre > tops[target + 1] + heights[target + 1] / 2 {
+                  bottomEdge > tops[target + 1] + heights[target + 1] / 2 {
                 target += 1
             }
         } else if translation < 0 {
             while target - 1 >= 0,
-                  centre < tops[target - 1] + heights[target - 1] / 2 {
+                  topEdge < tops[target - 1] + heights[target - 1] / 2 {
                 target -= 1
             }
         }
@@ -10002,6 +10035,17 @@ where Item.ID: Hashable {
                   draggingID != nil, !isSettling,
                   let originIndex,
                   let (scrollView, velocity) = edgeScrollTarget() {
+                // Patch 594: the end slot in the scroll
+                // direction already won — stop here
+                // instead of scrolling on to the clamped
+                // bound. Before, the loop ran until the
+                // row sat at that bound, which under the
+                // old centre rule was still half a row
+                // short of the end slot flipping, so a
+                // finger held at the edge scrolled the
+                // page and still never landed first/last.
+                if velocity > 0, targetIndex == items.count - 1 { break }
+                if velocity < 0, targetIndex == 0 { break }
                 // Row already at the list's end in the
                 // scroll direction: more scrolling would
                 // only carry it away from the finger.
