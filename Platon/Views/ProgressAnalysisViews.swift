@@ -1021,10 +1021,11 @@ enum WeightChartMode {
 
 /// Patch 611: pins the weight chart's X domain to the true
 /// 6mo window when one is passed; nil leaves Charts'
-/// data-driven domain untouched (14d/30d/All unchanged).
+/// data-driven domain untouched (14d/30d unchanged).
 /// Without the pin the plot shrank to the plotted marks,
 /// so the empty early months never existed on screen to
-/// label.
+/// label. Patch 612: All pins too, to the earliest
+/// weigh-in/DEXA through today.
 private struct WeightChartXDomain: ViewModifier {
     var window: ClosedRange<Date>?
 
@@ -1155,7 +1156,7 @@ struct WeightChartView: View {
     /// Patch 611: the true 6mo window (today back 183 days,
     /// matching `analysisRangedWeighIns` and
     /// `annotationWindow`), or nil for every other range —
-    /// 14d/30d/All keep their data-driven domain exactly
+    /// 14d/30d keep their data-driven domain exactly
     /// as before.
     private var sixMonthWindow: ClosedRange<Date>? {
         guard range == "6mo" else { return nil }
@@ -1170,6 +1171,69 @@ struct WeightChartView: View {
         return start...end
     }
 
+    /// Patch 612: the earliest date All time must span —
+    /// the first weigh-in OR the first DEXA scan, whichever
+    /// is earlier. Future-dated rows never count (Patch
+    /// 206), and a scan with no recorded weight draws no
+    /// dot, so it does not stretch the window either.
+    private var earliestAllDate: Date? {
+        let today = Date().dayStart
+        let firstWeighIn = weighIns
+            .filter { $0.date.dayStart <= today }
+            .map(\.date.dayStart)
+            .min()
+        let firstDexa = dexaResults
+            .filter {
+                $0.date.dayStart <= today
+                    && $0.weightLbs > 0 && $0.weightLbs.isFinite
+            }
+            .map(\.date.dayStart)
+            .min()
+        return [firstWeighIn, firstDexa].compactMap { $0 }.min()
+    }
+
+    /// Patch 612: All spans the earliest weigh-in/DEXA
+    /// through today. The annotation window used to start
+    /// at the first plotted bucket (~October), so the
+    /// June and September DEXA dots silently fell out of
+    /// All time and only December showed. On a long span
+    /// (45+ days) the domain frames from the start of the
+    /// earliest month, so that month gets its axis label
+    /// too (Jun–Dec, not a June dot before a Jul label);
+    /// a short span pads 2 days instead, so a new history
+    /// is not mostly empty month. The domain ends
+    /// tomorrow, like 6mo, so today's reading sits
+    /// inside the plot, not on its edge.
+    private var allTimeWindow: ClosedRange<Date>? {
+        guard range == "All", let earliest = earliestAllDate
+        else { return nil }
+        let today = Date().dayStart
+        let calendar = Calendar.current
+        let spanDays = today.timeIntervalSince(earliest) / 86_400
+        let start: Date?
+        if spanDays >= 45 {
+            var components = calendar.dateComponents(
+                [.year, .month], from: earliest)
+            components.day = 1
+            start = calendar.date(from: components)
+        } else {
+            start = calendar.date(
+                byAdding: .day, value: -2, to: earliest)
+        }
+        guard let start,
+              let end = calendar.date(
+                byAdding: .day, value: 1, to: today)
+        else { return nil }
+        return start...end
+    }
+
+    /// The pinned X domain for the current range, if any:
+    /// 6mo (Patch 611) and All (Patch 612) pin; 14d/30d
+    /// keep Charts' data-driven domain untouched.
+    private var chartXWindow: ClosedRange<Date>? {
+        sixMonthWindow ?? allTimeWindow
+    }
+
     /// Patch 316: up to six evenly spaced point dates for the
     /// X axis, always including the first and the LATEST
     /// reading (automatic ticks dropped the newest date).
@@ -1178,9 +1242,22 @@ struct WeightChartView: View {
     /// with no weigh-ins yet — point-derived labels left
     /// the empty Jun–Oct stretch unlabelled, so a true
     /// six-month window read as four broken months.
+    /// Patch 612: All labels months the same way once the
+    /// span is long enough for months to read (45+ days);
+    /// the stride widens (1/2/3/6/12 months) so a multi-
+    /// year history still fits at most seven labels with
+    /// no crowding. A short All keeps the point dates.
     private func axisDates(points: [ChartPoint]) -> [Date] {
-        if let window = sixMonthWindow {
+        if let window = chartXWindow,
+           window.upperBound.timeIntervalSince(window.lowerBound)
+               >= 45 * 86_400 {
             let calendar = Calendar.current
+            let monthCount = calendar.dateComponents(
+                [.month], from: window.lowerBound,
+                to: window.upperBound).month ?? 0
+            let stride = [1, 2, 3, 6, 12].first {
+                monthCount / $0 <= 6
+            } ?? 12
             var dates: [Date] = []
             var components = calendar.dateComponents(
                 [.year, .month], from: window.lowerBound)
@@ -1191,13 +1268,13 @@ struct WeightChartView: View {
                     dates.append(midMonth)
                 }
                 guard let next = calendar.date(
-                    byAdding: .month, value: 1, to: midMonth)
+                    byAdding: .month, value: stride, to: midMonth)
                 else { break }
                 components = calendar.dateComponents(
                     [.year, .month], from: next)
                 components.day = 15
             }
-            if !dates.isEmpty { return dates }
+            if dates.count >= 2 { return dates }
         }
         guard points.count > 1 else { return points.map(\.date) }
         let count = min(6, points.count)
@@ -1241,16 +1318,20 @@ struct WeightChartView: View {
     /// body-fat % beside it when recorded. A scan outside
     /// the range simply does not draw; nothing is invented.
     /// Patch 575: annotation window is the RANGE window
-    /// (today back 14/30/183 days; All = first point to
-    /// today), not the first-to-last weigh-in extent — a
-    /// scan after the latest weigh-in, or before the
-    /// first one in range, was silently dropped and the
-    /// DEXA dot read as missing.
+    /// (today back 14/30/183 days), not the first-to-last
+    /// weigh-in extent — a scan after the latest weigh-in,
+    /// or before the first one in range, was silently
+    /// dropped and the DEXA dot read as missing.
+    /// Patch 612: All starts at the earliest weigh-in OR
+    /// DEXA (`earliestAllDate`), not the first plotted
+    /// bucket — bucket-start hid every scan older than
+    /// the first weigh-in week (June + September vanished
+    /// on All; only December showed).
     private func annotationWindow(points: [ChartPoint]) -> (start: Date, end: Date)? {
         guard let first = points.first else { return nil }
         let today = Date().dayStart
         if range == "All" {
-            return (first.date.dayStart, today)
+            return (earliestAllDate ?? first.date.dayStart, today)
         }
         let days = range == "14d" ? 14 : range == "30d" ? 30 : 183
         let start = Calendar.current.date(
@@ -1555,7 +1636,9 @@ struct WeightChartView: View {
                         // Patch 611: 6mo spans the true
                         // window with a month-name label
                         // per month, empty months included.
-                        .modifier(WeightChartXDomain(window: sixMonthWindow))
+                        // Patch 612: All spans earliest
+                        // weigh-in/DEXA to today likewise.
+                        .modifier(WeightChartXDomain(window: chartXWindow))
                         .platonChartXAxis(dates: axisDates(points: chartPoints), longRange: range == "All", monthOnly: range == "6mo")
                         // Patch 262: animate the chart on range
                         // change, never the container (ghost
