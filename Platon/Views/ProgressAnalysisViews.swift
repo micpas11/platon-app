@@ -1019,6 +1019,24 @@ enum WeightChartMode {
     case analysis
 }
 
+/// Patch 611: pins the weight chart's X domain to the true
+/// 6mo window when one is passed; nil leaves Charts'
+/// data-driven domain untouched (14d/30d/All unchanged).
+/// Without the pin the plot shrank to the plotted marks,
+/// so the empty early months never existed on screen to
+/// label.
+private struct WeightChartXDomain: ViewModifier {
+    var window: ClosedRange<Date>?
+
+    func body(content: Content) -> some View {
+        if let window {
+            content.chartXScale(domain: window)
+        } else {
+            content
+        }
+    }
+}
+
 /// The weigh-in chart, shared by the card and the destination.
 /// Patch 316 (reference layout, Platón tokens): NO summary
 /// header inside the chart — the card header carries the
@@ -1134,10 +1152,53 @@ struct WeightChartView: View {
         }
     }
 
+    /// Patch 611: the true 6mo window (today back 183 days,
+    /// matching `analysisRangedWeighIns` and
+    /// `annotationWindow`), or nil for every other range —
+    /// 14d/30d/All keep their data-driven domain exactly
+    /// as before.
+    private var sixMonthWindow: ClosedRange<Date>? {
+        guard range == "6mo" else { return nil }
+        let today = Date().dayStart
+        guard let start = Calendar.current.date(
+            byAdding: .day, value: -182, to: today),
+              // Domain ends tomorrow so today's reading
+              // sits inside the plot, not on its edge.
+              let end = Calendar.current.date(
+                byAdding: .day, value: 1, to: today)
+        else { return nil }
+        return start...end
+    }
+
     /// Patch 316: up to six evenly spaced point dates for the
     /// X axis, always including the first and the LATEST
     /// reading (automatic ticks dropped the newest date).
+    /// Patch 611: 6mo instead labels every month in the
+    /// window by name (mid-month tick), including months
+    /// with no weigh-ins yet — point-derived labels left
+    /// the empty Jun–Oct stretch unlabelled, so a true
+    /// six-month window read as four broken months.
     private func axisDates(points: [ChartPoint]) -> [Date] {
+        if let window = sixMonthWindow {
+            let calendar = Calendar.current
+            var dates: [Date] = []
+            var components = calendar.dateComponents(
+                [.year, .month], from: window.lowerBound)
+            components.day = 15
+            while let midMonth = calendar.date(from: components),
+                  midMonth <= window.upperBound {
+                if midMonth >= window.lowerBound {
+                    dates.append(midMonth)
+                }
+                guard let next = calendar.date(
+                    byAdding: .month, value: 1, to: midMonth)
+                else { break }
+                components = calendar.dateComponents(
+                    [.year, .month], from: next)
+                components.day = 15
+            }
+            if !dates.isEmpty { return dates }
+        }
         guard points.count > 1 else { return points.map(\.date) }
         let count = min(6, points.count)
         var dates: [Date] = []
@@ -1491,7 +1552,11 @@ struct WeightChartView: View {
                         // date labels pinned to real readings
                         // including the latest.
                         .platonChartYAxis(desiredCount: 4, position: .trailing)
-                        .platonChartXAxis(dates: axisDates(points: chartPoints), longRange: range == "All")
+                        // Patch 611: 6mo spans the true
+                        // window with a month-name label
+                        // per month, empty months included.
+                        .modifier(WeightChartXDomain(window: sixMonthWindow))
+                        .platonChartXAxis(dates: axisDates(points: chartPoints), longRange: range == "All", monthOnly: range == "6mo")
                         // Patch 262: animate the chart on range
                         // change, never the container (ghost
                         // lessons).

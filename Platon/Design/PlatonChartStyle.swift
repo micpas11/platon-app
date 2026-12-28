@@ -99,19 +99,25 @@ extension View {
     /// chart passes evenly spaced weigh-in dates including the
     /// first and the latest, so the newest reading is always
     /// labelled instead of falling between automatic ticks).
-    func platonChartXAxis(dates: [Date], longRange: Bool = false) -> some View {
+    func platonChartXAxis(dates: [Date], longRange: Bool = false, monthOnly: Bool = false) -> some View {
         chartXAxis {
             AxisMarks(values: dates) { value in
                 // Patch 560.1: the label text is a real
                 // `Text` inside the mark (the Y-axis form),
                 // so `platonFont` and Dynamic Type apply;
                 // the date formats are unchanged.
+                // Patch 611: monthOnly (weight 6mo) labels
+                // each month by name alone at the locked
+                // caption size, so six of them fit across
+                // the card without crowding.
                 AxisValueLabel(centered: true) {
                     if let date = value.as(Date.self) {
-                        Text(date, format: longRange
+                        Text(date, format: monthOnly
+                            ? .dateTime.month(.abbreviated)
+                            : longRange
                             ? .dateTime.month(.abbreviated).year(.twoDigits)
                             : .dateTime.month(.abbreviated).day())
-                            .platonFont(PlatonType.footnote, weight: .medium)
+                            .platonFont(monthOnly ? PlatonType.caption : PlatonType.footnote, weight: .medium)
                             .foregroundStyle(PlatonColor.muted)
                     }
                 }
