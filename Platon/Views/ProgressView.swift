@@ -3957,10 +3957,11 @@ private enum ProgressPhotoStore {
 /// + 36.76. Women: 163.205*log10(waist+hip-neck)
 /// - 97.684*log10(height) - 78.387. Returns nil for missing,
 /// non-positive, or anatomically impossible inputs (waist <=
-/// neck, waist+hip <= neck). The result is rounded to a whole
-/// percent and clamped to 2...40: Navy estimates carry roughly
-/// ±3–4 points of error, so decimals would be false
-/// precision. Private helper in this file only — TDEE.swift
+/// neck, waist+hip <= neck). Patch 624 (user, Dec 29,
+/// 2026): no whole-percent rounding — the raw value is
+/// clamped to 2...40 and displays show one decimal
+/// (his 28.4/13.4/73 read 7%, actually 7.4%). Private
+/// helper in this file only — TDEE.swift
 /// formulas are verified-correct and off-limits.
 private func navyBodyFatPercent(waist: Double, neck: Double, height: Double, hip: Double?, isFemale: Bool) -> Double? {
     guard waist > 0, neck > 0, height > 0 else { return nil }
@@ -3973,7 +3974,7 @@ private func navyBodyFatPercent(waist: Double, neck: Double, height: Double, hip
         value = 86.010 * log10(waist - neck) - 70.041 * log10(height) + 36.76
     }
     guard value.isFinite else { return nil }
-    return min(40, max(2, value.rounded()))
+    return min(40, max(2, value))
 }
 
 /// Body-fat comparison stops (Patch 102): the generated male
@@ -4748,7 +4749,7 @@ private struct ProgressEntryFormView: View {
                 measurementField(label: "Hip", text: $hipText)
             }
             if let estimate = navyEstimate {
-                Text("Estimated body fat: \(Int(estimate))%")
+                Text("Estimated body fat: \(String(format: \"%.1f\", estimate))%")
                     .platonFont(PlatonType.body, weight: .bold)
                     .foregroundStyle(PlatonColor.accent)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -6353,7 +6354,7 @@ private struct BodyMeasurementsSection: View {
                       hip: hip,
                       isFemale: profile?.sex == .female)
             else { return "—" }
-            return "~\(Int(estimate))%"
+            return "~\(String(format: \"%.1f\", estimate))%"
         }()
         return HStack(alignment: .top, spacing: PlatonLayout.space8) {
             waistHipMiniStat(
@@ -7720,7 +7721,7 @@ private struct ProgressPhotoCompareCard: View {
                 .aspectRatio(3 / 3.3, contentMode: .fit)
             }
             if let bodyFatPct = set?.bodyFatPct {
-                Text("Body fat \(bodyFatPct.cleanNumber)%")
+                Text("Body fat \(String(format: \"%.1f\", bodyFatPct))%")
                     .platonFont(PlatonType.sub, weight: .medium)
                     .foregroundStyle(PlatonColor.muted)
             }
