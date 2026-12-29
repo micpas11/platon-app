@@ -945,8 +945,8 @@ struct DashboardView: View {
     /// moved verbatim from the old header row into the
     /// pinned large-title bar (mockups B/C), so they
     /// stay reachable while the Dashboard is scrolled.
-    /// The old 2pt top offset is gone — the bar row is
-    /// exactly their 44pt height.
+    /// Patch 636: 5pt top padding (see below) — the bar
+    /// row is their 44pt height plus that nudge.
     @ViewBuilder
     private var headerButtons: some View {
         HStack(spacing: PlatonLayout.space10) {
@@ -957,8 +957,10 @@ struct DashboardView: View {
                     // like the test build (zoomed, focus near
                     // the top of the portrait) — not a scroll.
                     // Patch 59 (D04): the image fills the full
-                    // 44pt button at scale 2.3, origin 50%/23%
-                    // (`.phil-btn img`); no tinted ring remains.
+                    // 44pt button; no tinted ring remains.
+                    // Patch 636 (mockup A, wider): scale 1.85,
+                    // origin 50%/6% — the old 2.3x at 23%
+                    // cropped the hair and laurel off the top.
                     // Patch 78 (D-17): the shared `.gear-btn`
                     // chrome — 1px glass-line ring + card shadow
                     // — on top of the filled circle.
@@ -968,7 +970,7 @@ struct DashboardView: View {
                                 .resizable()
                                 .scaledToFill()
                                 .frame(width: 44, height: 44)
-                                .scaleEffect(2.3, anchor: UnitPoint(x: 0.5, y: 0.23))
+                                .scaleEffect(1.85, anchor: UnitPoint(x: 0.5, y: 0.06))
                                 .clipShape(Circle())
                         } else {
                             Image(systemName: "scroll.fill")
@@ -1010,6 +1012,14 @@ struct DashboardView: View {
                 .frame(minWidth: 44, minHeight: 44)
                 .contentShape(Rectangle())
             }
+            // Patch 636 (Michael, Dec 29): avatar + gear sit
+            // a few points lower, off the safe-area top.
+            // Padding, not offset, so the 44pt targets move
+            // with the circles. The pinned bar grows 44→49;
+            // the greeting below keeps its fixed inset
+            // (44 + 9.5 gap), leaving ~4.5pt clear — nothing
+            // is pushed into the date/greeting layout.
+            .padding(.top, 5)
     }
 
     @ViewBuilder

@@ -8137,8 +8137,12 @@ struct LiveWorkoutView: View {
     /// Patch 179 (D1): the philosopher mark in the live header —
     /// the round avatar + green presence dot next to Finish, as in
     /// the reference. Rendering mirrors the Dashboard header
-    /// button exactly (Patch 59 face crop: 44pt, 2.3× zoom,
-    /// 50%/23% origin; Patch 78 glass-line ring + card shadow).
+    /// button exactly (44pt; Patch 636 wider crop A: 1.85× zoom,
+    /// 50%/6% origin, hair/laurel no longer cropped; Patch 78
+    /// glass-line ring + card shadow). No top nudge here — this
+    /// avatar sits in the live header row beside Finish, and
+    /// Patch 636's 5pt drop is for the Dashboard avatar + gear
+    /// pair at the safe-area top.
     /// The dot is a static presence indicator, not a live status.
     /// Tapping pushes the existing PhilosopherStubView; no Q&A
     /// functionality is added here.
@@ -8150,7 +8154,7 @@ struct LiveWorkoutView: View {
                         .resizable()
                         .scaledToFill()
                         .frame(width: 44, height: 44)
-                        .scaleEffect(2.3, anchor: UnitPoint(x: 0.5, y: 0.23))
+                        .scaleEffect(1.85, anchor: UnitPoint(x: 0.5, y: 0.06))
                         .clipShape(Circle())
                 } else {
                     Image(systemName: "scroll.fill")
