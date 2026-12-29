@@ -412,3 +412,142 @@ final class Patch546SupersetDraftLinkTests: XCTestCase {
                        [true, false])
     }
 }
+
+// MARK: - Patch 648 program guardrail
+
+final class Patch648ProgramGuardrailTests: XCTestCase {
+
+    /// Michael's real 6-Day week (Dec 15 CSV): Mon Push,
+    /// Tue Pull A, Wed Lower A, Thu Push, Fri Pull B,
+    /// Sat Lower B, Sun Rest. Stored Sunday-first order on
+    /// purpose — the strip must still read Mon–Sun.
+    private func sixDayWeek() -> [ProgramDay] {
+        [
+            ProgramDay(weekday: 1, workoutName: "", isRest: true),
+            ProgramDay(weekday: 2, workoutName: "Push", isRest: false),
+            ProgramDay(weekday: 3, workoutName: "Pull A", isRest: false),
+            ProgramDay(weekday: 4, workoutName: "Lower A", isRest: false),
+            ProgramDay(weekday: 5, workoutName: "Push", isRest: false),
+            ProgramDay(weekday: 6, workoutName: "Pull B", isRest: false),
+            ProgramDay(weekday: 7, workoutName: "Lower B", isRest: false),
+        ]
+    }
+
+    /// The Dec 28 card: named 6-Day, stored 4 training days.
+    private func fourDayWeek() -> [ProgramDay] {
+        [
+            ProgramDay(weekday: 2, workoutName: "Chest", isRest: false),
+            ProgramDay(weekday: 3, workoutName: "Back", isRest: false),
+            ProgramDay(weekday: 4, workoutName: "Chest", isRest: false),
+            ProgramDay(weekday: 5, workoutName: "Back", isRest: false),
+            ProgramDay(weekday: 6, workoutName: "", isRest: true),
+            ProgramDay(weekday: 7, workoutName: "", isRest: true),
+            ProgramDay(weekday: 1, workoutName: "", isRest: true),
+        ]
+    }
+
+    func testWeekStripReadsMondayToSunday() {
+        let entries = ProgramGuardrail.weekEntries(days: sixDayWeek())
+        XCTAssertEqual(entries.map(\.weekdayLabel),
+                       ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"])
+        XCTAssertEqual(entries.map(\.dayLabel),
+                       ["Push", "Pull A", "Lower A", "Push", "Pull B", "Lower B", "Rest"])
+        XCTAssertEqual(entries.map(\.isRest),
+                       [false, false, false, false, false, false, true])
+        XCTAssertEqual(
+            ProgramGuardrail.weekSummary(days: sixDayWeek()),
+            "Mon Push · Tue Pull A · Wed Lower A · Thu Push · Fri Pull B · Sat Lower B · Sun Rest")
+        XCTAssertEqual(ProgramGuardrail.trainingDayCount(days: sixDayWeek()), 6)
+    }
+
+    func testMismatchNamesBothNumbersAndNeverRenames() {
+        XCTAssertEqual(
+            ProgramGuardrail.mismatchMessage(
+                name: "Push Pull Lower (6-Day)", days: fourDayWeek()),
+            "Name says 6-Day, this program has 4 training days.")
+        // Matching name/week: no line.
+        XCTAssertNil(ProgramGuardrail.mismatchMessage(
+            name: "Push Pull Lower (6-Day)", days: sixDayWeek()))
+        // No day-count claim in the name: no line, whatever
+        // the stored week holds.
+        XCTAssertNil(ProgramGuardrail.mismatchMessage(
+            name: "My Program", days: fourDayWeek()))
+    }
+
+    func testNameDayCountParsing() {
+        XCTAssertEqual(ProgramGuardrail.nameDayCount(name: "Push Pull Lower (6-Day)"), 6)
+        XCTAssertEqual(ProgramGuardrail.nameDayCount(name: "4 day split"), 4)
+        XCTAssertEqual(ProgramGuardrail.nameDayCount(name: "5-Days Upper Lower"), 5)
+        XCTAssertEqual(ProgramGuardrail.nameDayCount(name: "3Day Full Body"), 3)
+        // Not claims: a longer number, "Day 6" ordering, a
+        // word merely starting with "day".
+        XCTAssertNil(ProgramGuardrail.nameDayCount(name: "16-Day Challenge"))
+        XCTAssertNil(ProgramGuardrail.nameDayCount(name: "Day 6 Finisher"))
+        XCTAssertNil(ProgramGuardrail.nameDayCount(name: "6 Daylight Walks"))
+        XCTAssertNil(ProgramGuardrail.nameDayCount(name: "Push Pull Lower"))
+    }
+
+    func testRestDayHidesStoredNameAndMissingDaysAreHonest() {
+        // Patch 264 hidden day: name/exercises stored under
+        // isRest. The strip/confirm show the week that runs
+        // (Rest), never the hidden name.
+        var days = sixDayWeek()
+        days[5] = ProgramDay(weekday: 6, workoutName: "Pull B", isRest: true)
+        days[6] = ProgramDay(weekday: 7, workoutName: "Lower B", isRest: true)
+        XCTAssertEqual(ProgramGuardrail.weekEntries(days: days).map(\.dayLabel),
+                       ["Push", "Pull A", "Lower A", "Push", "Rest", "Rest", "Rest"])
+        XCTAssertEqual(ProgramGuardrail.trainingDayCount(days: days), 4)
+
+        // Missing weekday: Sunday falls back to Rest like
+        // the schedule; a missing Friday is blank, not
+        // invented as Rest. An unnamed training day reads
+        // "Workout", matching the schedule's fallback name.
+        let sparse = [
+            ProgramDay(weekday: 2, workoutName: "  ", isRest: false),
+            ProgramDay(weekday: 3, workoutName: "Pull A", isRest: false),
+        ]
+        XCTAssertEqual(ProgramGuardrail.weekEntries(days: sparse).map(\.dayLabel),
+                       ["Workout", "Pull A", "—", "—", "—", "—", "Rest"])
+        XCTAssertEqual(ProgramGuardrail.trainingDayCount(days: sparse), 2)
+    }
+
+    func testDuplicateWeekdayFirstEntryWinsEverywhere() {
+        // A duplicated Saturday (rest first) shadows Lower B
+        // in the schedule; strip, summary, and count must
+        // agree with the schedule, not promise Lower B.
+        var days = sixDayWeek()
+        days.insert(ProgramDay(weekday: 7, workoutName: "", isRest: true), at: 0)
+        XCTAssertEqual(ProgramGuardrail.weekEntries(days: days)[5].dayLabel, "Rest")
+        XCTAssertEqual(ProgramGuardrail.trainingDayCount(days: days), 5)
+    }
+
+    func testMakeSoleActiveAndUndoRestoresExactPriorFlags() {
+        let a = TrainingProgram(name: "A", isCustom: false, isActive: true, days: sixDayWeek())
+        let b = TrainingProgram(name: "B", isCustom: false, isActive: false, days: fourDayWeek())
+        let c = TrainingProgram(name: "C", isCustom: false, isActive: false, days: [])
+        let all = [a, b, c]
+
+        ProgramGuardrail.makeSoleActive(b, among: all)
+        XCTAssertEqual(all.map(\.isActive), [false, true, false])
+
+        // Undo snapshot taken before the switch restores
+        // exactly what was there…
+        ProgramGuardrail.restoreActiveFlags([ObjectIdentifier(a)], among: all)
+        XCTAssertEqual(all.map(\.isActive), [true, false, false])
+
+        // …including a pre-existing multiple-active state
+        // (Undo is not a repair pass) and none-active.
+        ProgramGuardrail.restoreActiveFlags(
+            [ObjectIdentifier(a), ObjectIdentifier(c)], among: all)
+        XCTAssertEqual(all.map(\.isActive), [true, false, true])
+        ProgramGuardrail.restoreActiveFlags([], among: all)
+        XCTAssertEqual(all.map(\.isActive), [false, false, false])
+
+        // Activating out of a multiple-active state (the
+        // user's own action) re-establishes exactly one.
+        a.isActive = true
+        c.isActive = true
+        ProgramGuardrail.makeSoleActive(b, among: all)
+        XCTAssertEqual(all.map(\.isActive), [false, true, false])
+    }
+}

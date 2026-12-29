@@ -3958,7 +3958,11 @@ struct PlatonUndoPill: View {
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(PlatonPressOpacityStyle())
-                    .accessibilityLabel("Undo delete")
+                    // Patch 648: generic — the pill now also
+                    // undoes a program activation, not only
+                    // deletes. The message beside it names
+                    // what is being undone.
+                    .accessibilityLabel("Undo")
                 }
                 .padding(.leading, PlatonLayout.pillPadH)
                 .padding(.trailing, PlatonLayout.gapRow)

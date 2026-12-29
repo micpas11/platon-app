@@ -1840,6 +1840,141 @@ final class TrainingProgram {
     }
 }
 
+/// Patch 648: program guardrail — the read-only facts the
+/// Programs list shows before Activate is tapped, plus the
+/// single-active writers. Nothing here repairs stored data:
+/// a name/count mismatch is reported, never renamed; two
+/// programs marked Active stay marked until the user
+/// activates (or deletes) one, which is the moment the
+/// invariant is re-established by their own action.
+enum ProgramGuardrail {
+    /// One Mon–Sun strip cell.
+    struct WeekEntry: Equatable {
+        /// Calendar weekday (1 = Sunday … 7 = Saturday).
+        let weekday: Int
+        /// "Mon" … "Sun".
+        let weekdayLabel: String
+        /// The stored workout's name, "Rest", "Workout"
+        /// (training day with no name), or "—" (no stored
+        /// day for that weekday).
+        let dayLabel: String
+        /// Stored rest day (or a missing Sunday, which the
+        /// schedule also renders as Rest).
+        let isRest: Bool
+    }
+
+    /// Monday-first Calendar weekdays with their labels.
+    private static let mondayFirst: [(weekday: Int, label: String)] = [
+        (2, "Mon"), (3, "Tue"), (4, "Wed"), (5, "Thu"),
+        (6, "Fri"), (7, "Sat"), (1, "Sun"),
+    ]
+
+    /// The week exactly as the schedule renders it: first
+    /// stored entry per weekday wins (`day(forWeekday:)`
+    /// semantics, so a duplicated weekday cannot make the
+    /// strip promise a day the schedule shadows). A rest
+    /// day reads "Rest" even when a name/exercises are
+    /// stored hidden under the flag (Patch 264) — the
+    /// strip shows the week that will actually run.
+    static func weekEntries(days: [ProgramDay]) -> [WeekEntry] {
+        mondayFirst.map { slot in
+            guard let day = days.first(where: { $0.weekday == slot.weekday }) else {
+                // No stored day: Sunday falls back to Rest in
+                // the schedule; any other weekday is honestly
+                // blank, never invented as Rest.
+                return WeekEntry(
+                    weekday: slot.weekday, weekdayLabel: slot.label,
+                    dayLabel: slot.weekday == 1 ? "Rest" : "—",
+                    isRest: slot.weekday == 1)
+            }
+            if day.isRest {
+                return WeekEntry(
+                    weekday: slot.weekday, weekdayLabel: slot.label,
+                    dayLabel: "Rest", isRest: true)
+            }
+            let name = day.workoutName.trimmingCharacters(in: .whitespaces)
+            return WeekEntry(
+                weekday: slot.weekday, weekdayLabel: slot.label,
+                dayLabel: name.isEmpty ? "Workout" : name, isRest: false)
+        }
+    }
+
+    /// "Mon Push · Tue Pull A · … · Sun Rest" — the
+    /// Activate confirmation names the whole week.
+    static func weekSummary(days: [ProgramDay]) -> String {
+        weekEntries(days: days)
+            .map { "\($0.weekdayLabel) \($0.dayLabel)" }
+            .joined(separator: " · ")
+    }
+
+    /// Training days as the schedule sees them: distinct
+    /// weekdays, first entry wins. A duplicated weekday
+    /// entry no longer inflates the card's count past the
+    /// week the strip shows.
+    static func trainingDayCount(days: [ProgramDay]) -> Int {
+        weekEntries(days: days).filter { !$0.isRest && $0.dayLabel != "—" }.count
+    }
+
+    /// The "N" in a name like "Push Pull Lower (6-Day)",
+    /// "6 Day Split", or "6-Days". Nil when the name makes
+    /// no day-count claim ("Day 6", "16-Day" — a two-digit
+    /// number is not a days-per-week claim, and its second
+    /// digit must not match on its own).
+    static func nameDayCount(name: String) -> Int? {
+        let chars = Array(name.lowercased())
+        for index in chars.indices {
+            guard let digit = chars[index].wholeNumberValue,
+                  (1...7).contains(digit) else { continue }
+            // Not the tail of a longer number ("16-Day").
+            if index > 0, chars[index - 1].isNumber { continue }
+            var cursor = index + 1
+            // One optional separator: "6-Day", "6 Day", "6Day".
+            if cursor < chars.count, chars[cursor] == "-" || chars[cursor] == " " {
+                cursor += 1
+            }
+            guard Array(chars[cursor...].prefix(3)) == ["d", "a", "y"] else { continue }
+            // "6 Daylight" is not a claim; "6-Day" / "6 Days" are.
+            let after = cursor + 3
+            if after < chars.count, chars[after].isLetter, chars[after] != "s" {
+                continue
+            }
+            return digit
+        }
+        return nil
+    }
+
+    /// Quiet information line when the name's day count
+    /// disagrees with the stored week. Information only —
+    /// the name is the user's text and is never rewritten.
+    static func mismatchMessage(name: String, days: [ProgramDay]) -> String? {
+        guard let claimed = nameDayCount(name: name) else { return nil }
+        let actual = trainingDayCount(days: days)
+        guard claimed != actual else { return nil }
+        return "Name says \(claimed)-Day, this program has \(actual) training day\(actual == 1 ? "" : "s")."
+    }
+
+    /// The one writer for "this program, and only this
+    /// program, is active". Every activation path (card
+    /// Activate, wizard Start, delete-promotion) goes
+    /// through here so the invariant has one spelling.
+    static func makeSoleActive(_ target: TrainingProgram, among programs: [TrainingProgram]) {
+        for program in programs {
+            program.isActive = program === target
+        }
+        target.isActive = true
+    }
+
+    /// Undo for Activate: restore the exact prior flags —
+    /// including "none active" or a pre-existing multiple-
+    /// active state. Undo returns the user's data to what
+    /// it was; it is not a repair pass.
+    static func restoreActiveFlags(_ activeIDs: Set<ObjectIdentifier>, among programs: [TrainingProgram]) {
+        for program in programs {
+            program.isActive = activeIDs.contains(ObjectIdentifier(program))
+        }
+    }
+}
+
 /// One DEXA scan result (Patch 100): the core, regional,
 /// indices, fat-distribution, and bone markers from a single
 /// scan, stored as reported — never computed in-app. Every

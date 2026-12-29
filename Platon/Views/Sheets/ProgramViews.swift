@@ -1154,15 +1154,19 @@ struct ProgramSetupWizardView: View {
 
     private func saveProgram(start: Bool) {
         guard let generation else { return }
-        if start {
-            for existing in programs { existing.isActive = false }
-        }
         let trimmedName = programName.trimmingCharacters(in: .whitespaces)
         let program = TrainingProgram(
             name: trimmedName.isEmpty ? "My Program" : trimmedName,
             isCustom: false, isActive: start, days: generation.days
         )
         modelContext.insert(program)
+        // Patch 648: "Start this program" switches through
+        // the single-active writer like every other
+        // activation path. "Save to library" touches no
+        // flags.
+        if start {
+            ProgramGuardrail.makeSoleActive(program, among: programs + [program])
+        }
         // Patch 275: equipment + injury answers persist on
         // the profile (they were discarded after generation),
         // so swap suggestions can use them later. Patch 285:
@@ -1369,6 +1373,10 @@ struct ProgramsView: View {
     @State private var viewingProgram: TrainingProgram?
     @State private var programToDelete: TrainingProgram?
     @State private var showDeleteConfirm = false
+    /// Patch 648: Activate is staged behind a native
+    /// confirm naming the whole week — never applied blind.
+    @State private var programToActivate: TrainingProgram?
+    @State private var showActivateConfirm = false
 
     /// Patch 206 (F147): typed destination binding, hoisted
     /// out of `body` (Release type-check load).
@@ -1390,6 +1398,14 @@ struct ProgramsView: View {
                             // newest-first (order: .reverse), and the
                             // active program is NOT split out or
                             // listed twice.
+                            // Patch 648: a pre-existing
+                            // multiple-active state is surfaced,
+                            // never auto-repaired — nothing
+                            // changes until the user activates
+                            // (or deletes) a program.
+                            if programs.filter({ $0.isActive }).count > 1 {
+                                programInfoLine("More than one program is marked Active. Activating one program will make it the only active program.")
+                            }
                             if programs.isEmpty {
                                 // Patch 100 Delta 3 (beauty #11):
                                 // avatar form; the "New program"
@@ -1464,11 +1480,20 @@ struct ProgramsView: View {
                             onConfirm: {
                                 if let program = programToDelete {
                                     let wasActive = program.isActive
-                                    let next = wasActive
-                                        ? programs.first(where: { $0.id != program.id })
-                                        : nil
+                                    let remaining = programs.filter { $0.id != program.id }
+                                    let next = wasActive ? remaining.first : nil
                                     modelContext.delete(program)
-                                    next?.isActive = true
+                                    // Patch 648: promotion goes
+                                    // through the single-active
+                                    // writer, so deleting an
+                                    // active program can never
+                                    // leave two marked Active.
+                                    // Deleting an inactive one
+                                    // touches no flags (no
+                                    // auto-repair).
+                                    if let next {
+                                        ProgramGuardrail.makeSoleActive(next, among: remaining)
+                                    }
                                     modelContext.platonSaveChecked()
                                 }
                             },
@@ -1476,6 +1501,41 @@ struct ProgramsView: View {
                                 programToDelete = nil
                                 showDeleteConfirm = false
                             })
+                }
+                // Patch 648: Activate confirm — Apple's native
+                // dialog naming the whole Mon–Sun week (and
+                // any name/count mismatch) before anything
+                // changes. One alert per host, so this is its
+                // own clear host beside the Delete one.
+                .overlay {
+                    Color.clear.platonDialogHost()
+                        .platonNativeConfirm(
+                            isPresented: $showActivateConfirm,
+                            title: "Make this your active program?",
+                            message: activateConfirmMessage,
+                            confirmLabel: "Activate",
+                            destructive: false,
+                            onConfirm: {
+                                if let program = programToActivate {
+                                    activate(program)
+                                }
+                            },
+                            clear: {
+                                programToActivate = nil
+                                showActivateConfirm = false
+                            })
+                }
+                // Patch 648: the shared Undo pill, rendered in
+                // this sheet too — the root copy sits under
+                // sheets (MainTabView), so without this the
+                // Activate Undo would expire unseen. Same
+                // pill, same centre: dismissing the sheet
+                // inside the window hands it back to the root
+                // copy. Bottom padding clears the sticky
+                // "New program" footer (44pt + its paddings).
+                .overlay(alignment: .bottom) {
+                    PlatonUndoPill()
+                        .padding(.bottom, PlatonLayout.hitTarget + PlatonLayout.space15 + PlatonLayout.gap)
                 }
             }
         }
@@ -1521,8 +1581,12 @@ struct ProgramsView: View {
                                 PlatonChip(text: "Active", kind: .solid)
                             }
                         }
-                        let trainingDays = program.days.filter { !$0.isRest }
-                        Text("\(trainingDays.count) training day\(trainingDays.count == 1 ? "" : "s") · Created \(program.createdAt, format: .dateTime.month().day())")
+                        // Patch 648: count the week the
+                        // schedule renders (distinct weekdays,
+                        // first entry wins) so meta, strip,
+                        // and mismatch line always agree.
+                        let trainingDays = ProgramGuardrail.trainingDayCount(days: program.days)
+                        Text("\(trainingDays) training day\(trainingDays == 1 ? "" : "s") · Created \(program.createdAt, format: .dateTime.month().day())")
                             .platonFont(PlatonType.sub, weight: .medium)
                             .foregroundStyle(PlatonColor.muted)
                             .padding(.top, PlatonLayout.space3)
@@ -1532,10 +1596,24 @@ struct ProgramsView: View {
                 Spacer()
                 programKebabButton(program)
             }
+            // Patch 648: the card shows its week — Mon–Sun
+            // strip under the meta line, training names in
+            // text weight, Rest muted. A name that disagrees
+            // with the stored week (the Dec 28 "6-Day" card
+            // holding 4 training days) is visible here,
+            // before Activate is ever tapped.
+            programWeekStrip(program)
+            if let mismatch = ProgramGuardrail.mismatchMessage(name: program.name, days: program.days) {
+                programInfoLine(mismatch)
+                    .padding(.top, PlatonLayout.space10)
+            }
             if !program.isActive {
-                Button("Activate") { activate(program) }
-                    .platonPrimary()
-                    .padding(.top, PlatonLayout.space12)
+                Button("Activate") {
+                    programToActivate = program
+                    showActivateConfirm = true
+                }
+                .platonPrimary()
+                .padding(.top, PlatonLayout.space12)
             }
         }
         }
@@ -1579,12 +1657,81 @@ struct ProgramsView: View {
         .accessibilityLabel("Program options")
     }
 
+    /// Patch 648: Mon–Sun strip — seven equal columns,
+    /// caption weekday over the day's short name. Locked
+    /// type (296): long names truncate, never shrink.
+    /// Display only; the card title still opens the editor.
+    private func programWeekStrip(_ program: TrainingProgram) -> some View {
+        HStack(alignment: .top, spacing: 0) {
+            ForEach(ProgramGuardrail.weekEntries(days: program.days), id: \.weekday) { entry in
+                VStack(alignment: .leading, spacing: PlatonLayout.space3) {
+                    Text(entry.weekdayLabel.uppercased())
+                        .platonFont(PlatonType.caption, weight: .bold)
+                        .foregroundStyle(PlatonColor.muted)
+                    Text(entry.dayLabel)
+                        .platonFont(PlatonType.sub, weight: entry.isRest ? .medium : .semibold)
+                        .foregroundStyle(entry.isRest ? PlatonColor.muted : PlatonColor.text)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+        }
+        .padding(.top, PlatonLayout.space12)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(ProgramGuardrail.weekSummary(days: program.days))
+    }
+
+    /// Patch 648: quiet ⓘ information line (mismatch /
+    /// multiple-active). Muted, never amber — it reports,
+    /// it does not warn or block.
+    private func programInfoLine(_ message: String) -> some View {
+        HStack(alignment: .top, spacing: PlatonLayout.gapRow) {
+            Image(systemName: "info.circle")
+                .platonFont(PlatonType.sub, weight: .medium)
+                .foregroundStyle(PlatonColor.muted)
+                .accessibilityHidden(true)
+            Text(message)
+                .platonFont(PlatonType.sub, weight: .medium)
+                .foregroundStyle(PlatonColor.muted)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    /// Patch 648: the Activate dialog names the whole week
+    /// being switched to, repeats any name/count mismatch,
+    /// and says what happens to the current program.
+    private var activateConfirmMessage: String {
+        guard let program = programToActivate else { return "" }
+        var lines = [ProgramGuardrail.weekSummary(days: program.days) + "."]
+        if let mismatch = ProgramGuardrail.mismatchMessage(name: program.name, days: program.days) {
+            lines.append(mismatch)
+        }
+        let othersActive = programs.filter { $0.isActive && $0 !== program }.count
+        if othersActive > 1 {
+            lines.append("This will make it the only active program. Your other programs stay saved.")
+        } else if othersActive == 1 {
+            lines.append("Your current program stays saved.")
+        }
+        return lines.joined(separator: "\n")
+    }
+
     private func activate(_ program: TrainingProgram) {
-        // Patch 295: rollback restores the prior active
-        // flags on failure; the global alert explains.
-        for existing in programs { existing.isActive = false }
-        program.isActive = true
-        modelContext.platonSaveChecked()
+        // Patch 648: snapshot the exact prior flags for
+        // Undo, switch through the single-active writer,
+        // and only offer Undo once the save lands (Patch
+        // 295 rollback + global alert on failure — no pill
+        // for a change that never saved).
+        let priorActiveIDs = Set(programs.filter { $0.isActive }.map { ObjectIdentifier($0) })
+        let allPrograms = programs
+        let context = modelContext
+        ProgramGuardrail.makeSoleActive(program, among: allPrograms)
+        guard context.platonSaveChecked() else { return }
+        PlatonUndoCenter.shared.show(message: "Activated \(program.name)") {
+            ProgramGuardrail.restoreActiveFlags(priorActiveIDs, among: allPrograms)
+            return context.platonSaveChecked()
+        }
     }
 
     /// Patch 295: the full cost of deleting the staged
