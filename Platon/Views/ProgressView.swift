@@ -4749,7 +4749,7 @@ private struct ProgressEntryFormView: View {
                 measurementField(label: "Hip", text: $hipText)
             }
             if let estimate = navyEstimate {
-                Text("Estimated body fat: \(String(format: \"%.1f\", estimate))%")
+                Text("Estimated body fat: \(String(format: "%.1f", estimate))%")
                     .platonFont(PlatonType.body, weight: .bold)
                     .foregroundStyle(PlatonColor.accent)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -6354,7 +6354,7 @@ private struct BodyMeasurementsSection: View {
                       hip: hip,
                       isFemale: profile?.sex == .female)
             else { return "—" }
-            return "~\(String(format: \"%.1f\", estimate))%"
+            return "~\(String(format: "%.1f", estimate))%"
         }()
         return HStack(alignment: .top, spacing: PlatonLayout.space8) {
             waistHipMiniStat(
@@ -7721,7 +7721,7 @@ private struct ProgressPhotoCompareCard: View {
                 .aspectRatio(3 / 3.3, contentMode: .fit)
             }
             if let bodyFatPct = set?.bodyFatPct {
-                Text("Body fat \(String(format: \"%.1f\", bodyFatPct))%")
+                Text("Body fat \(String(format: "%.1f", bodyFatPct))%")
                     .platonFont(PlatonType.sub, weight: .medium)
                     .foregroundStyle(PlatonColor.muted)
             }
