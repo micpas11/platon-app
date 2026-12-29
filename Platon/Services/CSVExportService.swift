@@ -1002,7 +1002,10 @@ enum CSVExportService {
         // DEXA seed flag, so restoring a pre-cutoff profile
         // (or one whose scans were deleted) never re-seeds
         // the compiled-in scans.
-        "platon.calibratedLoggedTDEE", "platon.dexaSeededV1",
+        // Patch 637: the due-week stamp rides along, or a
+        // restore re-blends the recorded week once.
+        "platon.calibratedLoggedTDEE", "platon.calibratedLoggedTDEEWeek",
+        "platon.dexaSeededV1",
     ]
 
     /// One row per stored record: `kind,key,unit,value`.

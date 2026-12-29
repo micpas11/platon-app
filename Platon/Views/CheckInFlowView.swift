@@ -225,6 +225,18 @@ struct CheckInFlowView: View {
             // re-anchoring weekly re-blended the same 28 days
             // and ratcheted 300/week regardless of confidence.
             let storedPrior = UserDefaults.standard.double(forKey: "platon.calibratedLoggedTDEE")
+            // Patch 637: the prior advances once per
+            // due-week. If this due-week already recorded
+            // (stamp matches), re-opening shows the same
+            // recommendation — the same data never blends
+            // twice. Next due-week blends again from the
+            // advanced prior.
+            let dueWeekStart = recordWeekStart
+                ?? Calendar.current.startOfWeek(for: Date(), weekStart: profile.weekStart)
+            let priorStamp = UserDefaults.standard.double(
+                forKey: "platon.calibratedLoggedTDEEWeek")
+            let alreadyCalibrated = storedPrior > 0 && priorStamp > 0
+                && Date(timeIntervalSince1970: priorStamp).isSameDay(as: dueWeekStart)
             calibration = checkInCalibration(
                 dailyIntake: dailyIntake,
                 currentCentre: centre,
@@ -232,7 +244,8 @@ struct CheckInFlowView: View {
                 goal: profile.goal,
                 paceLbsPerWeek: pace,
                 ratePerWeek: rate28,
-                sex: profile.sex
+                sex: profile.sex,
+                alreadyCalibrated: alreadyCalibrated
             )
             if calibration == nil {
                 calibrationNote = rate28 == nil
@@ -1352,7 +1365,20 @@ struct CheckInFlowView: View {
         }
         let saved = modelContext.platonSaveChecked()
         if saved, let calibration {
-            UserDefaults.standard.set(calibration.calibratedTDEE, forKey: "platon.calibratedLoggedTDEE")
+            // Patch 637: advance the prior once per
+            // due-week only, stamped with that week. A
+            // same-week re-record (upsert above) must not
+            // persist a second blend of the same data —
+            // that is what ratcheted the centre down after
+            // a rejected recommendation.
+            let priorStamp = UserDefaults.standard.double(
+                forKey: "platon.calibratedLoggedTDEEWeek")
+            let alreadyAdvanced = priorStamp > 0
+                && Date(timeIntervalSince1970: priorStamp).isSameDay(as: weekStart)
+            if !alreadyAdvanced {
+                UserDefaults.standard.set(calibration.calibratedTDEE, forKey: "platon.calibratedLoggedTDEE")
+                UserDefaults.standard.set(weekStart.timeIntervalSince1970, forKey: "platon.calibratedLoggedTDEEWeek")
+            }
         }
         return saved
     }

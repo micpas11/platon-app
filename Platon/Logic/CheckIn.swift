@@ -663,7 +663,15 @@ public func checkInCalibration(
     goal: Goal,
     paceLbsPerWeek: Double,
     ratePerWeek: Double?,
-    sex: Sex? = nil
+    sex: Sex? = nil,
+    // Patch 637: the prior already advanced for this
+    // due-week (a check-in was recorded and the flow was
+    // re-opened). The same 28 days must not blend a second
+    // time — Dec 29 the re-blend moved the centre
+    // 1,860 → 1,830 on identical data after he had rejected
+    // the drop. Calibrated = prior as-is; observed is still
+    // reported for the evidence text.
+    alreadyCalibrated: Bool = false
 ) -> CheckInCalibration? {
     guard currentCentre.isFinite, currentCentre > 0,
           priorTDEE.isFinite, priorTDEE > 0,
@@ -680,7 +688,9 @@ public func checkInCalibration(
     // now persists the calibrated value as the prior, so
     // this weight is a proper update gain.
     let observedWeight = min(0.6, 0.15 + 0.45 * Double(eligibleCount - 10) / 18)
-    let calibrated = observedWeight * observed + (1 - observedWeight) * priorTDEE
+    let calibrated = alreadyCalibrated
+        ? priorTDEE
+        : observedWeight * observed + (1 - observedWeight) * priorTDEE
     let pace = paceLbsPerWeek.isFinite
         ? min(max(paceLbsPerWeek, 0), paceCeilingLbsPerWeek(for: goal))
         : 0

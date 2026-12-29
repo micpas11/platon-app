@@ -1419,6 +1419,25 @@ final class CheckInTests: XCTestCase {
         XCTAssertNil(loggedTDEE(dailyIntake: Array(intake.prefix(9)), ratePerWeek: 0))
     }
 
+    // Patch 637: a prior that already advanced this
+    // due-week does not blend the same data again.
+    // Prior 1,858, observed 1,748: fresh blend centres
+    // 1,790; already-calibrated holds 1,860.
+    func testCalibrationPriorAdvancesOncePerWeek() throws {
+        let intake = (0..<28).map { (daysAgo: $0, kcal: 1748.0) }
+        let fresh = try XCTUnwrap(checkInCalibration(
+            dailyIntake: intake, currentCentre: 1900, priorTDEE: 1858,
+            goal: .maintain, paceLbsPerWeek: 0, ratePerWeek: 0))
+        XCTAssertEqual(fresh.desiredCentre, 1790)
+        let again = try XCTUnwrap(checkInCalibration(
+            dailyIntake: intake, currentCentre: 1900, priorTDEE: 1858,
+            goal: .maintain, paceLbsPerWeek: 0, ratePerWeek: 0,
+            alreadyCalibrated: true))
+        XCTAssertEqual(again.calibratedTDEE, 1858, accuracy: 0.001)
+        XCTAssertEqual(again.observedTDEE, 1748, accuracy: 0.001)
+        XCTAssertEqual(again.desiredCentre, 1860)
+    }
+
     // Patch 255 (rec 4): days below 80% of the range lower end
     // (centre 1800 -> threshold 1400) count at reduced weight.
     func testCheckInWeightedIntake() {
