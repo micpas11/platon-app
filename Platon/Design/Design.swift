@@ -44,9 +44,8 @@ enum PlatonType {
     /// Patch 573: the tab-root large title (Apple Mail /
     /// Settings scale, one step under Apple's 34 so it
     /// sits in Platón's locked scale; the ONLY new size —
-    /// every other role is untouched). Dynamic Type caps
-    /// it through `maxScale` like every role (Patch 560):
-    /// 32 falls in the 1.32 band, topping out near 42.
+    /// every other role is untouched). Patch 619: type is
+    /// fully locked — iPhone Text Size never changes it.
     static let largeTitle: CGFloat = 32
     static let timer: CGFloat = 29.5
     static let hero: CGFloat = 26.5
@@ -77,54 +76,25 @@ enum PlatonType {
     static let trackingHero: CGFloat = -0.71
     static let trackingCaption: CGFloat = 0.46
 
-    /// Patch 560 (Apple-feel #5, Dynamic Type): how far a
-    /// role may grow past its locked Patch 296 size when
-    /// the user raises the system text size. Smaller
-    /// roles grow most (they are the ones that were hard
-    /// to read); hero/timer/display sizes grow least, so
-    /// the one-window tabs and fixed chrome survive the
-    /// accessibility sizes and simply scroll. The caps
-    /// keep the hierarchy in order at every size: body
-    /// tops out at 23.5, title3 at 24, title at 29.4,
-    /// hero at 35. Below the default size the same scale
-    /// shrinks text, exactly like Apple's own apps.
-    static func maxScale(for baseSize: CGFloat) -> CGFloat {
-        switch baseSize {
-        case ..<13: return 1.7
-        case ..<16: return 1.6
-        case ..<18: return 1.5
-        case ..<21: return 1.45
-        case ..<26.5: return 1.4
-        case ..<40: return 1.32
-        default: return 1.15
-        }
-    }
 }
 
-/// Patch 560 (Apple-feel #5, Dynamic Type): the ONE way
-/// text gets its font. Every `.font(.system(size:))` in
-/// the app became `.platonFont(<role>, weight:)` — same
-/// locked size at the default text size, so the app
-/// looks identical until the user changes Settings →
-/// Display & Brightness → Text Size (or Accessibility →
-/// Larger Text). `@ScaledMetric(relativeTo: .body)`
-/// tracks that setting live, including while the app is
-/// open; `PlatonType.maxScale` caps the growth (see
-/// above). Glyphs (chevrons, tile icons) pass a tighter
-/// `maxScale` at the call site so they stay inside
-/// their fixed circles/tiles. New text uses this, never
-/// `.font(.system(size:))` — a fixed size opts out of
-/// Dynamic Type entirely.
+/// Patch 619 (user, Dec 28, 2026): type is FULLY LOCKED.
+/// Patch 560 made Platón follow the iPhone Text Size
+/// setting; Michael rejected that both ways — "remove it
+/// I don't want it to change Even if the person has a
+/// small or the big font I don't want the app to change
+/// just because someone has a big font." So the one
+/// shared mechanism always renders the locked Patch 296
+/// role size, whatever Settings → Display & Brightness
+/// → Text Size (or Accessibility → Larger Text) says.
+/// `maxScale` stays in the signature only so the ~100
+/// glyph call sites that pass it need no edit; it is
+/// ignored. New text uses this, never a hand size.
 struct PlatonScaledFont: ViewModifier {
     private let baseSize: CGFloat
     private let weight: Font.Weight
     private let design: Font.Design
     private let monospacedDigit: Bool
-    private let maxScale: CGFloat
-    // Patch 560.1: a wrapped value is required at the
-    // declaration; `init` immediately re-seeds it with
-    // the role's base size.
-    @ScaledMetric(relativeTo: .body) private var scaledSize: CGFloat = PlatonType.body
 
     init(
         baseSize: CGFloat,
@@ -137,19 +107,17 @@ struct PlatonScaledFont: ViewModifier {
         self.weight = weight
         self.design = design
         self.monospacedDigit = monospacedDigit
-        self.maxScale = maxScale ?? PlatonType.maxScale(for: baseSize)
-        _scaledSize = ScaledMetric(wrappedValue: baseSize, relativeTo: .body)
+        _ = maxScale // Patch 619: locked type, ignored.
     }
 
     func body(content: Content) -> some View {
-        let size = min(scaledSize, baseSize * maxScale)
-        let font = Font.system(size: size, weight: weight, design: design)
+        let font = Font.system(size: baseSize, weight: weight, design: design)
         return content.font(monospacedDigit ? font.monospacedDigit() : font)
     }
 }
 
 extension View {
-    /// Patch 560: scaled role font (see `PlatonScaledFont`).
+    /// Patch 619: locked role font (see `PlatonScaledFont`).
     func platonFont(
         _ baseSize: CGFloat,
         weight: Font.Weight = .regular,
@@ -7260,12 +7228,6 @@ struct PlatonTextInput: View {
     /// is an example instead of a name.
     var accessibilityName: String? = nil
 
-    /// Patch 560: the field's font scales with Dynamic
-    /// Type, so the fitted-width measurement must too —
-    /// same cap rule as `platonFont`.
-    @ScaledMetric(relativeTo: .body)
-    private var scaledBodySize: CGFloat = PlatonType.body
-
     /// Patch 571 (#17): Next inside a multi-field form,
     /// Done everywhere else, explicit label always wins.
     @Environment(\.platonReturnAdvances) private var returnAdvances
@@ -7284,11 +7246,8 @@ struct PlatonTextInput: View {
     /// both sides, floored at 84 and capped at 230.
     private var fittedWidth: CGFloat {
         let shown = text.isEmpty ? placeholder : text
-        let measuredSize = min(
-            scaledBodySize,
-            PlatonType.body * PlatonType.maxScale(for: PlatonType.body)
-        )
-        let font = UIFont.systemFont(ofSize: measuredSize, weight: .semibold)
+        // Patch 619: locked type — measure at the locked size.
+        let font = UIFont.systemFont(ofSize: PlatonType.body, weight: .semibold)
         let textWidth = (shown as NSString).size(withAttributes: [.font: font]).width
         return min(max(ceil(textWidth) + PlatonLayout.pillPadH * 2, 84), 230)
     }
