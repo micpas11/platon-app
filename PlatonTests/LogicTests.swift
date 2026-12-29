@@ -2631,6 +2631,33 @@ final class CombinedEndToEndTests: XCTestCase {
         }
     }
 
+    // Patch 631: ChatGPT-style presentation.
+    func testPhilosopherStatusReportFormatting() {
+        let cal = Calendar.current
+        let now = cal.date(bySettingHour: 12, minute: 0, second: 0, of: Date())!
+        var data = PhilosopherData()
+        data.food = (0..<8).map { offset in
+            FoodEntry(date: cal.date(byAdding: .day, value: -offset, to: now)!,
+                      meal: .lunch, foodName: "Chicken",
+                      calories: 2190, protein: 144, carbs: 251, fat: 56,
+                      servingAmount: 1, servingUnit: "serving")
+        }
+        let answer = PhilosopherEngine.answer(
+            question: "Give me a status report of the last 8 days",
+            data: data, now: now)
+        XCTAssertTrue(answer.hasPrefix("**Status report"), answer)
+        XCTAssertTrue(answer.contains("**Verdict**"), answer)
+        XCTAssertTrue(answer.contains("\n\n**Food**"), answer)
+        XCTAssertTrue(answer.contains("| Calories | **2190 Cal** |"), answer)
+        XCTAssertTrue(answer.contains("**Workouts**"), answer)
+        XCTAssertFalse(answer.contains("• Food: logged"), answer)
+        let guidance = PhilosopherEngine.answer(
+            question: "What is progressive overload?",
+            data: PhilosopherData(), now: now)
+        XCTAssertTrue(guidance.hasPrefix("**Progressive overload**"), guidance)
+        XCTAssertTrue(guidance.contains("\n• "), guidance)
+    }
+
     func testPhilosopherBasicPhrasingsNeverHitTheWall() {
         let now = Date()
         let questions = [

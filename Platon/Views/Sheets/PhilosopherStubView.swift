@@ -273,7 +273,16 @@ struct PhilosopherStubView: View {
                 philosopherAvatar
             }
 
-            Text(message.text)
+            Group {
+                if message.isUser {
+                    Text(message.text)
+                } else {
+                    // Patch 631: ChatGPT-style presentation —
+                    // bold headings, blank lines, short
+                    // bullets, clean tables. No walls.
+                    PhilosopherFormattedText(text: message.text)
+                }
+            }
                 .platonFont(PlatonType.body, weight: .medium)
                 .foregroundStyle(message.isUser ? PlatonColor.buttonInk : PlatonColor.text)
                 .padding(.vertical, PlatonLayout.space11)
@@ -283,16 +292,16 @@ struct PhilosopherStubView: View {
                         ? AnyShapeStyle(PlatonGradient.primaryButton)
                         : AnyShapeStyle(PlatonColor.surface3),
                     in: RoundedRectangle(cornerRadius: 20, style: .continuous))
-                .frame(maxWidth: 300, alignment: message.isUser ? .trailing : .leading)
+                .frame(maxWidth: message.isUser ? 300 : 332, alignment: message.isUser ? .trailing : .leading)
 
             if !message.isUser {
-                Spacer(minLength: 48)
+                Spacer(minLength: 20)
             }
         }
         .frame(maxWidth: .infinity,
                alignment: message.isUser ? .trailing : .leading)
         .accessibilityElement(children: .combine)
-        .accessibilityLabel(message.isUser ? "You: \(message.text)" : "Philosopher: \(message.text)")
+        .accessibilityLabel(message.isUser ? "You: \(message.text)" : "Philosopher: \(message.text.replacingOccurrences(of: "**", with: "").replacingOccurrences(of: "|", with: " "))")
     }
 
     private var philosopherAvatar: some View {
@@ -371,6 +380,73 @@ private struct PhilosopherChatMessage: Identifiable {
     let id = UUID()
     let isUser: Bool
     let text: String
+}
+
+/// Patch 631 (user, Dec 29, 2026: "I like how chat gpt
+/// does their responses" / "Presentation matters"): renders
+/// the philosopher's markdown subset — **bold** headings,
+/// blank-line section breaks, • bullets, and | tables | —
+/// inside the bubble. Plain answers render unchanged.
+private struct PhilosopherFormattedText: View {
+    let text: String
+
+    private var lines: [String] {
+        text.components(separatedBy: "\n")
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 3) {
+            ForEach(Array(lines.enumerated()), id: \.offset) { _, line in
+                row(line)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func row(_ line: String) -> some View {
+        let trimmed = line.trimmingCharacters(in: .whitespaces)
+        if trimmed.isEmpty {
+            Spacer().frame(height: 7)
+        } else if trimmed.hasPrefix("|") {
+            tableRow(trimmed)
+        } else if trimmed.hasPrefix("• ") || trimmed.hasPrefix("- ") {
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                Text("•").foregroundStyle(PlatonColor.muted)
+                inline(String(trimmed.dropFirst(2)))
+            }
+        } else {
+            inline(trimmed)
+        }
+    }
+
+    private func tableRow(_ line: String) -> some View {
+        let cells = line.split(separator: "|", omittingEmptySubsequences: false)
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+            .filter { !$0.isEmpty || line.contains("||") }
+        let isSeparator = cells.allSatisfy { $0.allSatisfy { $0 == "-" || $0 == ":" } }
+        return Group {
+            if isSeparator {
+                Divider().padding(.vertical, 2)
+            } else {
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    ForEach(Array(cells.enumerated()), id: \.offset) { index, cell in
+                        inline(cell)
+                            .frame(maxWidth: .infinity,
+                                   alignment: index == 0 ? .leading : .trailing)
+                    }
+                }
+            }
+        }
+    }
+
+    private func inline(_ text: String) -> Text {
+        if let attributed = try? AttributedString(
+            markdown: text,
+            options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace)) {
+            return Text(attributed)
+        }
+        return Text(text)
+    }
 }
 
 /// Everything the philosopher may read. Plain arrays so the engine
@@ -467,11 +543,27 @@ enum PhilosopherEngine {
         // this gate, so personal-data answers keep priority.
         if isGeneralKnowledgeQuestion(ctx),
            let reply = guidanceAnswer(ctx) { return reply }
-        if let reply = dataAnswer(ctx) { return reply }
+        if let reply = dataAnswer(ctx) { return presented(reply) }
         if let reply = guidanceAnswer(ctx) { return reply }
         // Patch 630: short fallback. The old wall listed
         // ten example questions; three is enough to retry.
         return "I didn’t catch that one. Try “Status report for the last 7 days”, “How much protein yesterday?”, or “What is progressive overload?”"
+    }
+
+    /// Patch 631: presentation pass for long plain answers —
+    /// first sentence as the lead, the rest as short
+    /// bullets. Short or already-structured answers pass
+    /// through untouched; numbers never change.
+    static func presented(_ answer: String) -> String {
+        guard answer.count > 240, !answer.contains("\n") else { return answer }
+        let sentences = answer
+            .replacingOccurrences(of: ". ", with: ".\u{1}")
+            .components(separatedBy: "\u{1}")
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+            .filter { !$0.isEmpty }
+        guard sentences.count >= 3 else { return answer }
+        return ([sentences[0], ""] + sentences.dropFirst().map { "• \($0)" })
+            .joined(separator: "\n")
     }
 
     static func tokenize(_ text: String) -> [String] {
@@ -2448,7 +2540,33 @@ extension PhilosopherEngine {
         let cal = ctx.calendar
         var lines: [String] = []
         let endDay = cal.date(byAdding: .day, value: -1, to: window.end) ?? window.start
-        lines.append("Status report — \(window.label) (\(dateLabel(window.start)) to \(dateLabel(endDay))):")
+        // Patch 631: verdict first, then bold sections
+        // with blank lines — ChatGPT-style, no wall.
+        lines.append("**Status report — \(window.label)**")
+        lines.append("\(dateLabel(window.start)) – \(dateLabel(endDay))")
+        lines.append("")
+        lines.append("**Verdict**")
+        let verdictFood = ctx.data.food.filter { window.contains($0.date) }
+        let verdictSessions = ctx.data.sessions.filter { window.contains($0.date) && !$0.exercises.isEmpty }
+        if verdictFood.isEmpty && verdictSessions.isEmpty {
+            lines.append("• Nothing logged in this window yet.")
+        } else {
+            if !verdictFood.isEmpty {
+                let days = max(1, Set(verdictFood.map { cal.startOfDay(for: $0.date) }).count)
+                let avg = verdictFood.reduce(0) { $0 + $1.calories } / Double(days)
+                var verdict = "• Averaging **\(whole(avg)) Cal** over \(countLabel(days, "logged day", "logged days"))"
+                if let profile = ctx.profile,
+                   let center = PlatonTargets.calorieCenter(profile: profile, weightLbs: latestWeightLbs(ctx)) {
+                    verdict += avg > center + 50 ? " — over your range."
+                        : avg < center - 50 ? " — under your range."
+                        : " — inside your range."
+                } else { verdict += "." }
+                lines.append(verdict)
+            }
+            lines.append("• **\(countLabel(verdictSessions.count, "workout", "workouts"))** logged.")
+        }
+        lines.append("")
+        lines.append("**Weight**")
 
         // Weight: latest in window, change across it, and
         // the app trend (median last 7 vs prior 7).
@@ -2456,7 +2574,7 @@ extension PhilosopherEngine {
             .filter { window.contains($0.date) }
             .sorted { $0.date < $1.date }
         if let latest = weighIns.last {
-            var line = "• Weight: latest \(weightLabel(latest.weightLbs, ctx)) on \(dateLabel(latest.date))"
+            var line = "• Latest **\(weightLabel(latest.weightLbs, ctx))** on \(dateLabel(latest.date))"
             if let first = weighIns.first, weighIns.count > 1 {
                 let change = latest.weightLbs - first.weightLbs
                 line += ", \(change >= 0 ? "+" : "")\(oneDecimal(change)) lbs across \(countLabel(weighIns.count, "weigh-in", "weigh-ins")) in the window"
@@ -2469,7 +2587,7 @@ extension PhilosopherEngine {
             let recent = ctx.data.weighIns.filter { $0.date >= recentStart && $0.date < window.end }
             let recentDays = Set(recent.map { cal.startOfDay(for: $0.date) }).count
             if recentDays >= 3, let trend = median(recent.map(\.weightLbs)) {
-                var trendLine = "• Trend: \(weightLabel(trend, ctx)) (median, last 7 days)"
+                var trendLine = "• Trend **\(weightLabel(trend, ctx))** (median, last 7 days)"
                 let prior = ctx.data.weighIns
                     .filter { $0.date >= priorStart && $0.date < recentStart }
                     .map(\.weightLbs)
@@ -2480,7 +2598,7 @@ extension PhilosopherEngine {
                 lines.append(trendLine + ".")
             }
         } else {
-            lines.append("• Weight: no weigh-ins logged in the window.")
+            lines.append("• No weigh-ins logged.")
         }
 
         // Food: logged days, averages per logged day, and
@@ -2488,66 +2606,80 @@ extension PhilosopherEngine {
         // protein target. Averages divide by logged days,
         // never by the whole window — an unlogged day is
         // unknown, not zero.
+        lines.append("")
+        lines.append("**Food**")
         let food = ctx.data.food.filter { window.contains($0.date) }
         if food.isEmpty {
-            lines.append("• Food: nothing logged in the window.")
+            lines.append("• Nothing logged.")
         } else {
             let loggedDays = max(1, Set(food.map { cal.startOfDay(for: $0.date) }).count)
             let calories = food.reduce(0) { $0 + $1.calories }
             let protein = food.reduce(0) { $0 + $1.protein }
             let carbs = food.reduce(0) { $0 + $1.carbs }
             let fat = food.reduce(0) { $0 + $1.fat }
-            var line = "• Food: logged \(loggedDays) of \(window.dayCount) days — average \(whole(calories / Double(loggedDays))) Cal, \(whole(protein / Double(loggedDays)))g protein, \(whole(carbs / Double(loggedDays)))g carbs, \(whole(fat / Double(loggedDays)))g fat per logged day (\(whole(calories)) Cal total)."
+            lines.append("Logged \(loggedDays) of \(window.dayCount) days · \(whole(calories)) Cal total")
+            lines.append("")
+            lines.append("| Per logged day | Average |")
+            lines.append("|---|---|")
+            lines.append("| Calories | **\(whole(calories / Double(loggedDays))) Cal** |")
+            lines.append("| Protein | **\(whole(protein / Double(loggedDays)))g protein** |")
+            lines.append("| Carbs | \(whole(carbs / Double(loggedDays)))g |")
+            lines.append("| Fat | \(whole(fat / Double(loggedDays)))g |")
             if let profile = ctx.profile,
                let center = PlatonTargets.calorieCenter(profile: profile, weightLbs: latestWeightLbs(ctx)) {
                 let average = calories / Double(loggedDays)
                 let low = center - 50
                 let high = center + 50
+                lines.append("")
                 if average < low {
-                    line += " That average is \(whole(low - average)) Cal under your \(whole(low))–\(whole(high)) Cal range."
+                    lines.append("• **\(whole(low - average)) Cal under** your \(whole(low))–\(whole(high)) Cal range.")
                 } else if average > high {
-                    line += " That average is \(whole(average - high)) Cal over your \(whole(low))–\(whole(high)) Cal range."
+                    lines.append("• **\(whole(average - high)) Cal over** your \(whole(low))–\(whole(high)) Cal range.")
                 } else {
-                    line += " That average is inside your \(whole(low))–\(whole(high)) Cal range."
+                    lines.append("• Inside your \(whole(low))–\(whole(high)) Cal range.")
                 }
                 if let macros = PlatonTargets.macroTargets(profile: profile, weightLbs: latestWeightLbs(ctx)) {
                     let proteinAverage = protein / Double(loggedDays)
-                    line += proteinAverage >= macros.protein
-                        ? " Protein average meets your \(whole(macros.protein))g target."
-                        : " Protein average is \(whole(macros.protein - proteinAverage))g under your \(whole(macros.protein))g target."
+                    lines.append(proteinAverage >= macros.protein
+                        ? "• Protein meets your **\(whole(macros.protein))g** target."
+                        : "• Protein **\(whole(macros.protein - proteinAverage))g under** your \(whole(macros.protein))g target.")
                 }
             }
-            lines.append(line)
         }
 
         // Workouts + cardio in the window.
+        lines.append("")
+        lines.append("**Workouts**")
         let sessions = ctx.data.sessions
             .filter { window.contains($0.date) && !$0.exercises.isEmpty }
             .sorted { $0.date < $1.date }
         if sessions.isEmpty {
-            lines.append("• Workouts: none logged in the window.")
+            lines.append("• None logged.")
         } else {
-            let names = sessions.map { "\($0.workoutName) (\(dateLabel($0.date)))" }
-            var line = "• Workouts: \(countLabel(sessions.count, "session", "sessions")) — \(names.joined(separator: ", "))."
+            lines.append("**\(countLabel(sessions.count, "session", "sessions"))**")
+            for session in sessions {
+                lines.append("• \(session.workoutName) — \(dateLabel(session.date))")
+            }
             let volume = sessions.reduce(0) { $0 + $1.workingVolume }
             if volume > 0 {
-                line += " Working volume \(whole(volume)) lbs total."
+                lines.append("• Working volume **\(whole(volume)) lbs** total.")
             }
-            lines.append(line)
         }
         let cardio = ctx.data.activities.filter { window.contains($0.date) }
         if !cardio.isEmpty {
-            lines.append("• Cardio/activity: \(countLabel(cardio.count, "entry", "entries")) — \(cardio.map { activitySummary($0) }.joined(separator: "; ")).")
+            lines.append("• Cardio: **\(countLabel(cardio.count, "entry", "entries"))** — \(cardio.map { activitySummary($0) }.joined(separator: "; ")).")
         }
 
         // Water versus goal.
+        lines.append("")
+        lines.append("**Water**")
         let drinks = ctx.data.hydration.filter { window.contains($0.date) }
         if drinks.isEmpty {
-            lines.append("• Water: no drinks logged in the window.")
+            lines.append("• No drinks logged.")
         } else {
             let loggedDays = max(1, Set(drinks.map { cal.startOfDay(for: $0.date) }).count)
             let total = drinks.reduce(0) { $0 + $1.amountOz }
-            var line = "• Water: \(whole(total)) oz total, average \(whole(total / Double(loggedDays))) oz per logged day (\(loggedDays) of \(window.dayCount) days logged)"
+            var line = "• Average **\(whole(total / Double(loggedDays))) oz/day** (\(whole(total)) oz total, \(loggedDays) of \(window.dayCount) days logged)"
             if let goal = ctx.profile?.hydrationGoalOz, goal > 0 {
                 let average = total / Double(loggedDays)
                 line += average >= goal
@@ -2561,11 +2693,13 @@ extension PhilosopherEngine {
 
         // Check-ins: daily count + averages in window, and
         // the latest weekly verdict.
+        lines.append("")
+        lines.append("**Check-ins**")
         let daily = ctx.data.dailyCheckIns.filter { entry in
             entry.date.map { window.contains($0) } ?? false
         }
         if daily.isEmpty {
-            lines.append("• Daily check-ins: none in the window.")
+            lines.append("• Daily: none in the window.")
         } else {
             var parts = ["\(countLabel(daily.count, "check-in", "check-ins"))"]
             let soreness = daily.map(\.soreness).filter { $0 > 0 }
@@ -2576,10 +2710,10 @@ extension PhilosopherEngine {
             if !sleeps.isEmpty {
                 parts.append("average sleep \(oneDecimal(sleeps.reduce(0, +) / Double(sleeps.count))) hours")
             }
-            lines.append("• Daily check-ins: \(parts.joined(separator: ", ")).")
+            lines.append("• Daily: \(parts.joined(separator: " · ")).")
         }
         if let weekly = ctx.data.checkIns.max(by: { $0.weekStartDate < $1.weekStartDate }) {
-            lines.append("• Latest weekly check-in (\(dateLabel(weekly.weekStartDate))): \(weekly.verdict)")
+            lines.append("• Weekly (\(dateLabel(weekly.weekStartDate))): \(weekly.verdict)")
         }
 
         // DEXA: latest scan, labelled with its date so an
@@ -2588,7 +2722,7 @@ extension PhilosopherEngine {
             var parts = [weightLabel(dexa.weightLbs, ctx)]
             if let bf = dexa.bodyFatPct { parts.append("\(oneDecimal(bf))% body fat") }
             if let lean = dexa.leanMassLbs { parts.append("lean \(weightLabel(lean, ctx))") }
-            lines.append("• DEXA: last scan \(dateLabel(dexa.date)) — \(parts.joined(separator: ", ")).")
+            lines.append(""); lines.append("**DEXA**"); lines.append("• Last scan \(dateLabel(dexa.date)) — \(parts.joined(separator: ", ")).")
         }
 
         return lines.joined(separator: "\n")
@@ -2645,28 +2779,33 @@ extension PhilosopherEngine {
                     "food", "eat", "ate", "meal", "meals", "macro", "macros"]),
            !food.isEmpty {
             let cal = ctx.calendar
-            lines.append("Detailed — \(window.label), day by day:")
+            lines.append("**Detailed — \(window.label), day by day**")
+            lines.append("")
+            lines.append("| Day | Cal | Protein | Carbs | Fat |")
+            lines.append("|---|---|---|---|---|")
             var day = window.start
             while day < window.end {
                 let next = cal.date(byAdding: .day, value: 1, to: day) ?? window.end
                 let entries = food.filter { $0.date >= day && $0.date < next }
                 if entries.isEmpty {
-                    lines.append("• \(dateLabel(day)): nothing logged.")
+                    lines.append("| \(dateLabel(day)) | — | — | — | — |")
                 } else {
                     let calories = entries.reduce(0) { $0 + $1.calories }
                     let protein = entries.reduce(0) { $0 + $1.protein }
                     let carbs = entries.reduce(0) { $0 + $1.carbs }
                     let fat = entries.reduce(0) { $0 + $1.fat }
-                    lines.append("• \(dateLabel(day)): \(whole(calories)) Cal — \(whole(protein))g protein, \(whole(carbs))g carbs, \(whole(fat))g fat (\(countLabel(entries.count, "food", "foods"))).")
+                    lines.append("| \(dateLabel(day)) | \(whole(calories)) | \(whole(protein))g protein | \(whole(carbs))g | \(whole(fat))g |")
                 }
                 day = next
             }
+            lines.append("")
             lines.append(statusReportAnswer(ctx))
             return lines.joined(separator: "\n")
         }
         if let reply = dataAnswer(ctx) ?? guidanceAnswer(ctx) {
             lines.append(reply)
         }
+        lines.append("")
         lines.append(statusReportAnswer(ctx))
         return lines.joined(separator: "\n")
     }
@@ -2752,7 +2891,25 @@ extension PhilosopherEngine {
              "For exercise form, open the exercise in the Workout tab or the exercise library and read its Form Guide, which lists the steps and coaching cues. You can also ask me about a named exercise, for example “How do I do a Romanian deadlift?”"),
         ]
         for entry in answers where ctx.has(entry.keywords) {
-            return entry.answer
+            // Patch 631: bold title, lead sentence, short
+            // bullets — same words, readable presentation.
+            let titles: [String: String] = [
+                "timing": "Meal timing", "rir": "RIR & failure",
+                "overload": "Progressive overload",
+                "deload": "Mesocycle & deload", "volume": "Volume & frequency",
+                "warmup": "Warm-up", "stretch": "Stretching & mobility",
+                "cardio": "Cardio", "caffeine": "Caffeine",
+                "creatine": "Creatine", "fiber": "Fiber",
+                "hydration": "Hydration", "protein": "Protein",
+                "deficit": "Fat loss", "surplus": "Muscle gain",
+                "calories": "Calories & maintenance", "sleep": "Sleep",
+                "recovery": "Recovery", "plateau": "Plateaus",
+                "sore": "Soreness", "motivation": "Motivation",
+                "form": "Form",
+            ]
+            let title = titles[entry.keywords[0]] ?? "Guidance"
+            let body = presented(entry.answer)
+            return "**\(title)**\n\n\(body)"
         }
         return nil
     }
