@@ -67,6 +67,10 @@ struct PhilosopherStubView: View {
         ("DEXA", "What was my last DEXA?"),
         ("Streak", "What is my streak?"),
         ("Targets", "What are my targets?"),
+        // Patch 629: general-knowledge chips, so the built-in
+        // science answers are discoverable, not hidden.
+        ("Protein", "How much protein per pound?"),
+        ("Overload", "What is progressive overload?"),
     ]
 
     /// Patch 376: the Cycle chip exists only while cycle
@@ -87,7 +91,7 @@ struct PhilosopherStubView: View {
         ScrollViewReader { proxy in
             ScrollView {
                 VStack(alignment: .leading, spacing: PlatonLayout.gap) {
-                    Text("Answers are read from your logged data on this phone. There is no AI service and no network connection here.")
+                    Text("Answers come from your logged data and built-in general guidance on this phone. There is no AI service and no network connection here.")
                         .platonFont(PlatonType.sub, weight: .medium)
                         .foregroundStyle(PlatonColor.muted)
 
@@ -349,9 +353,18 @@ enum PhilosopherEngine {
         // never a confident answer for today.
         if let reply = vagueDateAnswer(ctx) { return reply }
 
+        // Patch 629: a clearly general question ("What is
+        // progressive overload?", "How much protein per
+        // pound?") gets the built-in science answer before a
+        // broad data keyword (workout, protein, water) can
+        // claim it and read back a log. Anything carrying a
+        // personal marker (my, today, logged, trend…) skips
+        // this gate, so personal-data answers keep priority.
+        if isGeneralKnowledgeQuestion(ctx),
+           let reply = guidanceAnswer(ctx) { return reply }
         if let reply = dataAnswer(ctx) { return reply }
         if let reply = guidanceAnswer(ctx) { return reply }
-        return "I could not match that to anything in the app. I can answer from your data — try “How much did I eat yesterday?”, “How much protein this week?”, “What is my weight trend?”, “What was my last workout?”, “How much water today?”, “What was my last DEXA?”, or “What are my targets?”"
+        return "I could not match that to anything in the app. I can answer from your data — try “How much did I eat yesterday?”, “How much protein this week?”, “What is my weight trend?”, “What was my last workout?”, “How much water today?”, “What was my last DEXA?”, or “What are my targets?” I also know general topics — try “What is progressive overload?”, “How much protein per pound?”, or “What is RIR?”"
     }
 
     static func tokenize(_ text: String) -> [String] {
@@ -2187,14 +2200,82 @@ extension PhilosopherEngine {
 
     // MARK: Fixed guidance (general topics, no data)
 
+    /// Patch 629: strong general phrasing with no personal
+    /// marker. "What is my weight trend?" carries "my" and
+    /// "trend", so it stays a data answer; "What is
+    /// progressive overload?" carries neither, so it reaches
+    /// the science answer instead of a workout read-back.
+    static func isGeneralKnowledgeQuestion(_ ctx: Context) -> Bool {
+        let personalMarkers = ["my", "today", "yesterday", "tomorrow",
+                               "logged", "trend", "streak", "dexa",
+                               "remaining", "left"]
+        if ctx.has(personalMarkers) { return false }
+        let raw = " " + ctx.raw + " "
+        let phrases = [" what is ", " what are ", " what does ",
+                       " why is ", " why do ", " why does ",
+                       " how does ", " how do ", " explain ",
+                       " generally ", " in general ",
+                       " per pound ", " per lb ", " per kg ",
+                       " how many sets ", " how often should ",
+                       " should i train ", " should i do ",
+                       " should i take ", " should i stretch ",
+                       " should i warm "]
+        return phrases.contains { raw.contains($0) }
+    }
+
+    /// Patch 629: built-in general knowledge, science-based
+    /// and on-device. Ranges, not prescriptions; no medical
+    /// diagnosis (the clinician gate above still runs
+    /// first), and personal-data answers keep priority via
+    /// the routing in `answer(...)`. Specific topics sit
+    /// before broad ones, so "protein timing" is timing and
+    /// "how fast should I lose fat" is a rate, not a deficit.
     static func guidanceAnswer(_ ctx: Context) -> String? {
         let answers: [(keywords: [String], answer: String)] = [
-            (["sleep"], "Most adults do best on roughly 7 to 9 hours of sleep a night, and training recovery is one of the first things short sleep costs. Your daily check-in tracks how you actually slept — ask me about your check-in to see the recent average."),
-            (["sore", "soreness"], "Soreness after hard training is common; sharp or persistent pain is different. Rest, and ask a clinician about pain that does not settle."),
-            (["creatine"], "Creatine is one of the most studied supplements. Any decision about supplements is yours, and worth discussing with a clinician."),
-            (["plateau", "stuck"], "A plateau is a signal to check the trend, not one day. Ask me “What is my weight trend?” and check the weekly check-in before changing anything."),
-            (["motivation", "motivated", "motivate"], "Motivation follows action more often than it precedes it. A short session kept is worth more than a perfect session skipped."),
-            (["form", "technique"], "For exercise form, open the exercise in the Workout tab or the exercise library and read its Form Guide, which lists the steps and coaching cues. You can also ask me about a named exercise, for example “How do I do a Romanian deadlift?”"),
+            (["timing", "window", "preworkout", "postworkout"],
+             "Meal timing matters far less than daily totals. Hit your calories and protein for the day first; spreading protein over 3 to 5 meals helps a little, and eating some carbs and protein in the few hours before and after training is plenty — there is no narrow anabolic window you must catch."),
+            (["rir", "failure", "reserve"],
+             "RIR means reps in reserve: how many more reps you could have done before failure. Most working sets do best around 0 to 3 RIR — hard, but not every set to failure. Save true failure for the last set of safer isolation work, and keep a rep or two in reserve on heavy compounds."),
+            (["overload", "progressive", "progression"],
+             "Progressive overload means asking a little more over time: an extra rep, a little more weight, or an extra set at the same effort. Small, repeatable jumps beat heroic ones — when you reach the top of your rep range on every set, add the smallest weight step and build the reps back up."),
+            (["deload", "mesocycle", "meso"],
+             "A mesocycle is a block of training weeks that build in effort, followed by a deload week of easier work so fatigue clears and progress shows. A deload usually cuts sets roughly in half and keeps weights moderate, around 50 to 60 percent of your usual reps. Platón runs 5 hard weeks and 1 deload by default; ask me about your program to see where you are in the cycle."),
+            (["volume", "sets", "frequency", "often"],
+             "For most muscles, roughly 10 to 20 hard sets per week is the productive range, spread over at least 2 sessions when you can. Start near the low end, add a set when you are recovering well and progress stalls, and let soreness, performance, and sleep — not a fixed number — tell you when it is too much."),
+            (["warmup", "warm"],
+             "Warm up with 5 minutes of easy movement to raise temperature, then ramp-up sets on your first lift: start light and add weight in steps toward your working weight. The goal is warm, practiced, and ready — not tired before the work starts."),
+            (["stretch", "stretching", "mobility", "flexibility"],
+             "Stretching improves range of motion, and the range you train through matters more than stretching alone. Brief dynamic movement before training is fine; save long static holds for after training or separate sessions, and train muscles through a full, comfortable range of motion."),
+            (["cardio", "aerobic", "conditioning"],
+             "Cardio supports heart health and work capacity, and it does not kill muscle when calories and protein are covered. A common target is around 150 minutes a week of moderate effort, or less at higher intensity. Keep hard cardio away from leg day when you can, and build up gradually."),
+            (["caffeine", "coffee", "pre"],
+             "Caffeine can improve performance at roughly 3 to 6 mg per kg of body weight before training, but more is not better — jitters and ruined sleep cost more than the boost gains. Keep it earlier in the day so it does not steal the sleep your recovery depends on."),
+            (["creatine"],
+             "Creatine monohydrate is one of the most studied supplements: 3 to 5 grams a day, any time, no loading phase needed. It helps you squeeze out a little more work over time. Any decision about supplements is yours, and worth discussing with a clinician."),
+            (["fiber", "fibre"],
+             "Fiber supports digestion and fullness. A common target is about 14 grams per 1,000 Cal, which lands near 25 to 38 grams a day for most adults. Raise it gradually and drink enough water alongside it."),
+            (["hydration", "water", "drink", "thirst"],
+             "For most people, drinking to thirst and keeping urine pale yellow covers hydration. Needs rise with heat, long sessions, and heavy sweating, so drink more around those. Ask me “How much water today?” to see your logged total against your goal."),
+            (["protein"],
+             "For building or keeping muscle, research supports roughly 0.7 to 1.0 grams of protein per pound of body weight a day (about 1.6 to 2.2 g/kg), with the higher end helping most in a calorie deficit. Daily total matters more than timing. Ask me “What are my targets?” for your personal number."),
+            (["deficit", "cutting", "cut", "lose", "losing"],
+             "Fat loss needs a calorie deficit: eating less than you burn. A moderate deficit of roughly 300 to 500 Cal a day, losing about 0.5 to 1 percent of body weight a week, protects muscle and training far better than crash dieting. Keep protein high and keep lifting heavy."),
+            (["surplus", "bulk", "bulking", "gain", "gaining"],
+             "Muscle gain needs a small calorie surplus plus progressive training. Roughly 100 to 300 Cal a day above maintenance is enough for most people; bigger surpluses mostly add fat. Expect the scale to rise slowly — beginners can gain around 1 to 2 lbs of muscle a month, and that rate tapers with experience."),
+            (["calories", "calorie", "maintenance", "tdee"],
+             "Maintenance is the intake where your weight trend holds steady; eat below it to lose, above it to gain. Formulas only estimate it — your logged intake against your weight trend is the real measure, which is how Platón estimates your TDEE. Judge by the weekly trend, never one morning."),
+            (["sleep"],
+             "Most adults do best on roughly 7 to 9 hours of sleep a night, and training recovery is one of the first things short sleep costs. Your daily check-in tracks how you actually slept — ask me about your check-in to see the recent average."),
+            (["recovery", "recover", "rest"],
+             "Recovery is where adaptation happens: enough sleep, enough food and protein, and training stress you can actually bounce back from. If performance, motivation, and soreness all slide for a week or more, that is fatigue talking — an easier week usually fixes it."),
+            (["plateau", "stuck"],
+             "A plateau is a signal to check the trend, not one day. Confirm calories, protein, sleep, and effort are consistent for 2 to 3 weeks, then change one thing: a small calorie step, an added set, or a deload if fatigue is high. Ask me “What is my weight trend?” and check the weekly check-in before changing anything."),
+            (["sore", "soreness"],
+             "Soreness after hard training is common; sharp or persistent pain is different. Rest, and ask a clinician about pain that does not settle."),
+            (["motivation", "motivated", "motivate"],
+             "Motivation follows action more often than it precedes it. A short session kept is worth more than a perfect session skipped."),
+            (["form", "technique"],
+             "For exercise form, open the exercise in the Workout tab or the exercise library and read its Form Guide, which lists the steps and coaching cues. You can also ask me about a named exercise, for example “How do I do a Romanian deadlift?”"),
         ]
         for entry in answers where ctx.has(entry.keywords) {
             return entry.answer
