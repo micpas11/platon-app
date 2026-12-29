@@ -1042,6 +1042,16 @@ struct CheckInFlowView: View {
             }
             .padding(.horizontal, PlatonLayout.margin)
             .padding(.bottom, PlatonLayout.space12)
+            // Patch 633: this footer never read the
+            // pushed-page reserve, so the floating tab
+            // pill (top 108.5pt above the screen bottom)
+            // sat over the stacked actions — Keep fully
+            // behind it, Adjust half-clipped (Dec 29).
+            // Same floor as Patch 613.1's Preview/Edit-day
+            // footers: 118 = pill top + one gap, so Accept,
+            // Keep and Adjust all rest fully above the pill
+            // even when the environment reserve reads 0.
+            .platonPushedFooterClearance(floor: 118)
         }
         .platonSheetTopChrome(title: "Weekly check-in", onBack: { step = .summary }) { EmptyView() }
     }
