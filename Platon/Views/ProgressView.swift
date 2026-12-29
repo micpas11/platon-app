@@ -4360,7 +4360,7 @@ private struct ProgressEntryFormView: View {
         _neckText = State(initialValue: tapeNumber("Neck"))
         _heightText = State(initialValue: {
             // Patch 623 (user, Dec 29, 2026): height reads
-            // feet/inches (73 in -> 6'1"), never total
+            // feet/inches (73 in -> 6 ft 1 in), never total
             // inches — the same Patch 342 format profile
             // uses. Metric stays centimetres. Stored
             // inches unchanged.
@@ -4405,7 +4405,7 @@ private struct ProgressEntryFormView: View {
 
     /// Patch 623: height text back to stored inches.
     /// Imperial parses the Patch 342 feet/inches field
-    /// (6'1", 6 1, 6ft 1in, bare 73 all work); inches
+    /// (6 ft 1 in, 6 1, 6ft 1in, bare 73 all work); inches
     /// part must be under 12. Metric is centimetres.
     /// The Navy formula and stored tape see the same
     /// total inches as before — display only changed.
@@ -4763,7 +4763,7 @@ private struct ProgressEntryFormView: View {
     }
 
     /// Patch 623: imperial height is one feet/inches
-    /// field (6'1") with no "in" suffix; metric keeps
+    /// field (6 ft 1 in) with no "in" suffix; metric keeps
     /// the centimetre field and suffix.
     private var heightField: some View {
         HStack(spacing: PlatonLayout.gap) {
@@ -4776,7 +4776,7 @@ private struct ProgressEntryFormView: View {
                     .platonFont(PlatonType.sub, weight: .medium)
                     .foregroundStyle(PlatonColor.muted)
             } else {
-                PlatonTextInput(placeholder: "6'1\"", text: $heightText, keyboardType: .numbersAndPunctuation)
+                PlatonTextInput(placeholder: "6 ft 1 in", text: $heightText, keyboardType: .numbersAndPunctuation)
             }
         }
     }
@@ -4911,7 +4911,7 @@ private struct ProgressEntryFormView: View {
            heightInchesValue == nil {
             saveError = useMetricLength
                 ? "The height measurement can't be read — type it like 185, or clear the field. Nothing was saved."
-                : "The height measurement can't be read — type it like 6'1\", or clear the field. Nothing was saved."
+                : "The height measurement can't be read — type it like 6 ft 1 in, or clear the field. Nothing was saved."
             return
         }
         // Patch 206 (F146, P0): write replacement photos FIRST.
