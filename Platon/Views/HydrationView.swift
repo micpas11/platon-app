@@ -742,12 +742,22 @@ struct HydrationView: View {
                 - PlatonLayout.cardPadV * 2
                 - PlatonLayout.hitTarget
         )
+        // Patch 616 (mockup A, user pick Dec 28, 2026):
+        // collapsed Drinks leaves a dead gap under the
+        // cards, so the hero area spreads taller around
+        // the bottle. The bottle itself is unchanged
+        // (96x180, same design, user-directed) — it
+        // simply centres in the taller area, stats stay
+        // top-aligned either side. Expanded returns to
+        // the Nutrition-parity height, where the list
+        // fills the screen itself.
         .frame(
             height: dynamicTypeSize.isAccessibilitySize
                 ? nil
                 : PlatonLayout.tabHeroCardHeight
                     - PlatonLayout.cardPadV * 2
                     - PlatonLayout.hitTarget
+                    + (drinksExpanded ? 0 : 150)
         )
         .accessibilityElement(children: .combine)
         .accessibilityLabel("\(totalText) oz, \(snap.goalCaption)")
@@ -785,7 +795,9 @@ struct HydrationView: View {
                     // live scrolled, mockups B/C.
                     PlatonTabHeader(title: "Hydration")
                     heroCard(snap)
+                        .animation(PlatonMotion.spring, value: drinksExpanded)
                     drinksCard(snap)
+                        .animation(PlatonMotion.spring, value: drinksExpanded)
 
                     // The Drinks log is the single log for the day:
                     // tap-to-edit, swipe delete. (A second "Log"
@@ -1293,7 +1305,13 @@ struct HydrationView: View {
         // (`.swipe + .swipe`), footer margin-top 14px
         // (inline style) — hence spacing 0 plus
         // explicit gaps, not a uniform VStack spacing.
-        PlatonCard {
+        // Patch 616: collapsed card spreads with the
+        // hero (mockup A) so the pair fills the screen
+        // and ends above the tab pill; expanded keeps
+        // the regular padding, list fills the rest.
+        PlatonCard(verticalPadding: drinksExpanded
+            ? PlatonLayout.cardPadV
+            : PlatonLayout.cardPadV + 24) {
             VStack(alignment: .leading, spacing: 0) {
                 // Patch 110.1 (F48): the whole pill toggles. The toggle
                 // Button's label spans the full header row and the "+"
@@ -2515,7 +2533,9 @@ private struct BeverageDetailPage: View {
                     }
                     .accessibilityLabel("Unit, \(unit)")
                 }
-                .padding(.vertical, PlatonLayout.cardPadV)
+                // Patch 616 (mockup A): taller amount
+                // card, part of filling the Log page.
+                .padding(.vertical, PlatonLayout.cardPadV + 36)
                 .padding(.horizontal, PlatonLayout.cardPadH)
                 .background(PlatonColor.surface)
                 .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS, style: .continuous))
@@ -2524,6 +2544,12 @@ private struct BeverageDetailPage: View {
                         .platonFont(PlatonType.sub, weight: .semibold)
                         .foregroundStyle(PlatonColor.danger)
                 }
+                // Patch 616 (mockup A): Log anchors
+                // above the tab pill instead of floating
+                // mid-screen with dead space below; the
+                // amount card above spreads taller too.
+                // Keyboard-up floating copy unchanged.
+                Spacer(minLength: 150)
                 beverageSaveButton
                     // Patch 105: one combined disabled call (a
                     // second `.disabled` would be shadowed) — the

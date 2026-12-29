@@ -1576,8 +1576,12 @@ extension PhilosopherEngine {
             let usualPhrase = baseline.map { "your usual \($0) reps" }
                 ?? "the middle of the \(range.lowerBound)–\(range.upperBound) range, since no earlier performance anchors it yet"
             maths = "\(pctLabel(pct)) of \(usualPhrase)\(pct >= 0.999 ? ", plus 1 overload rep" : "")"
-            if computed != raw {
+            if let computed, computed < raw {
                 maths = (maths ?? "") + ", capped by what you demonstrated earlier this cycle"
+            } else if let computed, computed > raw {
+                // Patch 617: beating an earlier ramp week
+                // re-anchored the usual upward.
+                maths = (maths ?? "") + ", raised because you beat an earlier ramp week, which implies a higher usual"
             }
         } else {
             computed = singleRepTarget(

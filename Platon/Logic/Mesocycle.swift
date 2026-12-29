@@ -365,7 +365,7 @@ public func singleRepTarget(
 /// range guess outranked Monday's actual performance and
 /// asked for +3 reps three days later.
 ///
-/// Rules, downward only (this never raises a target):
+/// Rules:
 /// - Demonstrated earlier in the SAME mesocycle week: cap
 ///   at the demonstrated best. Monday's 8 caps Wednesday
 ///   at 8, whatever the baseline or midpoint said. The
@@ -382,9 +382,21 @@ public func singleRepTarget(
 ///   a jump back to the midpoint number. Hitting the
 ///   target exactly implies a usual that reproduces the
 ///   raw target, so a met target still progresses.
-/// - A real pre-cycle baseline in an earlier week is left
-///   alone: the baseline is measured usual performance,
-///   and one under-target session does not rewrite it.
+/// - Patch 617 (Michael's pick A, Dec 28, 2026): a real
+///   pre-cycle baseline re-anchors UP when an earlier
+///   ramp week BEAT its target. Smith Incline usual 8:
+///   week 1 at 70% asked 6, he did 7, and week 2 at
+///   77.5% still asked 6 with a down arrow — a ramp
+///   asking for less than he just did. Beating the
+///   percentage implies a higher usual (7 / 70% = 10),
+///   so later weeks scale the re-anchored usual (77.5%
+///   of 10 = 8). Meeting or missing the target leaves
+///   the baseline alone: Cable Lateral Raise usual 12,
+///   week 1 asked 8, he did 8, week 2 stays 77.5% of
+///   12 = 9. One under-target session never rewrites
+///   the baseline down, and the re-anchor never lowers
+///   a target — it only replaces a stale usual with the
+///   one the demonstrated reps imply, nothing beyond.
 public func mesocycleRampTargetAdjusted(
     rawTarget: Int,
     baselineBestReps: Int?,
@@ -399,14 +411,28 @@ public func mesocycleRampTargetAdjusted(
     if demonstratedInSameWeek {
         return max(1, min(rawTarget, demonstratedBestReps))
     }
-    guard baselineBestReps == nil,
-          let demonstratedRepsPct,
+    guard let demonstratedRepsPct,
           demonstratedRepsPct > 0, demonstratedRepsPct <= 1
     else { return rawTarget }
     let impliedUsual = Double(demonstratedBestReps) / demonstratedRepsPct
     let overload = currentRepsPct >= 0.999 ? 1 : 0
     let adjusted = Int((impliedUsual * currentRepsPct).rounded()) + overload
-    return max(1, min(rawTarget, adjusted))
+    guard let baselineBestReps, baselineBestReps > 0 else {
+        // No baseline: the midpoint guess only ever
+        // corrects down to demonstrated performance.
+        return max(1, min(rawTarget, adjusted))
+    }
+    // Patch 617: re-anchor up only on a beaten target —
+    // demonstrated reps above what that week's ramp %
+    // asked of the frozen usual (peak weeks carry the
+    // +1 overload term in what they ask).
+    let demonstratedWeekTarget = max(1,
+        Int((Double(baselineBestReps) * demonstratedRepsPct).rounded())
+        + (demonstratedRepsPct >= 0.999 ? 1 : 0))
+    guard demonstratedBestReps > demonstratedWeekTarget else {
+        return rawTarget
+    }
+    return max(rawTarget, adjusted)
 }
 
 /// Patch 500: the deload twin of the same-week cap above —
