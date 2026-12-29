@@ -170,44 +170,24 @@ struct CheckInFlowView: View {
             case .maintain: return 0
             }
         }
-        // Patch 374 calibration inputs: trend rate between the
-        // current window and the window ending 21 days earlier
-        // (centres ~21 days apart, both 3+ weigh-in days), and
-        // daily intake over the trailing 28 days.
+        // Patch 374 calibration inputs: trend rate (Patch
+        // 638: regression-first, see below) and daily intake
+        // over the trailing 28 days.
         var calibration: CheckInCalibration? = nil
         var calibrationNote: String? = nil
         if let profile, let centre = currentCalorieCenter {
-            let oldWindows = checkInTrailingWindows(
-                weighIns: weighIns,
-                endingOn: Calendar.current.date(byAdding: .day, value: -21, to: dueDay) ?? dueDay
-            )
-            var rate28: Double? = nil
-            if windows.current.loggedDays >= 3, oldWindows.current.loggedDays >= 3,
-               let currentMedian = windows.current.medianLbs,
-               let oldMedian = oldWindows.current.medianLbs,
-               let currentCentre = windows.current.centreDate,
-               let oldCentre = oldWindows.current.centreDate {
-                let separation = currentCentre.timeIntervalSince(oldCentre) / 86_400
-                if separation >= 14 {
-                    rate28 = checkInWeeklyRate(
-                        lastWeekMedian: currentMedian,
-                        priorWeekMedian: oldMedian,
-                        separationDays: separation
-                    )
-                }
-            }
+            // Patch 638: one estimator — the regression
+            // rate every TDEE surface uses, median windows
+            // only as the sparse fallback (Logic helper).
+            // Calibration previously priced the median rate
+            // first and disagreed with Estimated TDEE on
+            // the same logs (~1,748 vs ~1,877, Dec 29).
+            let rate28 = checkInCalibrationRate(weighIns: weighIns, endingOn: dueDay)
             let dailyIntake: [(daysAgo: Int, kcal: Double)] = totals.compactMap { day, kcal in
                 guard let daysAgo = Calendar.current.dateComponents(
                     [.day], from: day, to: windows.current.end
                 ).day else { return nil }
                 return (daysAgo: daysAgo, kcal: kcal)
-            }
-            // Patch 482: the 21-day regression rate is the
-            // fallback when the older median window is thin
-            // (that gate silently killed calibration on
-            // Dec 22 while the verdict showed +0.3/week).
-            if rate28 == nil {
-                rate28 = checkInRegressionRate(weighIns: weighIns, endingOn: dueDay)
             }
             // Prior expenditure implied by the live centre and
             // goal, so a hand-set target calibrates from itself,

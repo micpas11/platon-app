@@ -286,6 +286,47 @@ public func checkInRegressionRate(
     return median * 7
 }
 
+/// Patch 638: ONE estimator for every calibration/TDEE
+/// rate. The 21-day regression rate (`checkInRegressionRate`)
+/// is primary — the same rate the logged-TDEE surfaces use
+/// (Patch 482: average intake − 500 × trend rate) and the
+/// verdict already preferred. Calibration alone priced its
+/// rate from two 7-day medians ~21 days apart, so on the
+/// same logs it observed ~1,748 Cal while Estimated TDEE
+/// read ~1,877 and Settings ~1,880 (Dec 29) — three numbers,
+/// one data set. The median-window rate remains only as the
+/// sparse fallback (regression needs 10 weigh-in days over
+/// a 14-day span; medians need 3 + 3), exactly the verdict's
+/// ordering. The weight trend DISPLAY stays the median,
+/// worded "trend" (standing rule) — this unifies only the
+/// rate estimator behind calibration/TDEE.
+public func checkInCalibrationRate(
+    weighIns: [(date: Date, weightLbs: Double)],
+    endingOn: Date
+) -> Double? {
+    if let regression = checkInRegressionRate(weighIns: weighIns, endingOn: endingOn) {
+        return regression
+    }
+    let calendar = Calendar(identifier: .gregorian)
+    let current = checkInTrailingWindows(weighIns: weighIns, endingOn: endingOn).current
+    let old = checkInTrailingWindows(
+        weighIns: weighIns,
+        endingOn: calendar.date(byAdding: .day, value: -21, to: endingOn) ?? endingOn
+    ).current
+    guard current.loggedDays >= 3, old.loggedDays >= 3,
+          let currentMedian = current.medianLbs,
+          let oldMedian = old.medianLbs,
+          let currentCentre = current.centreDate,
+          let oldCentre = old.centreDate else { return nil }
+    let separation = currentCentre.timeIntervalSince(oldCentre) / 86_400
+    guard separation >= 14 else { return nil }
+    return checkInWeeklyRate(
+        lastWeekMedian: currentMedian,
+        priorWeekMedian: oldMedian,
+        separationDays: separation
+    )
+}
+
 /// Patch 343: what the check-in may recommend once intake data
 /// is considered. The verdict alone assumed the target was
 /// eaten; guidance now checks that assumption.

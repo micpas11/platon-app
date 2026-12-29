@@ -1438,6 +1438,33 @@ final class CheckInTests: XCTestCase {
         XCTAssertEqual(again.desiredCentre, 1860)
     }
 
+    // Patch 638: calibration rate = regression rate when
+    // data supports it; median windows only when sparse.
+    func testCalibrationRateIsRegressionFirst() throws {
+        let end = Date(timeIntervalSince1970: 1_767_225_600)
+        func day(_ offset: Int) -> Date { end.addingTimeInterval(Double(offset) * 86_400) }
+        // 21 daily weigh-ins losing 0.1 lb/day, last 3 days
+        // spiked +5 (holiday water): regression stays near
+        // -0.7 lb/week; the current-window median jumps.
+        var dense: [(date: Date, weightLbs: Double)] = (0..<21).map { i in
+            (date: day(i - 20), weightLbs: 150 - 0.1 * Double(i) + (i >= 18 ? 5 : 0))
+        }
+        let regression = try XCTUnwrap(checkInRegressionRate(weighIns: dense, endingOn: end))
+        let rate = try XCTUnwrap(checkInCalibrationRate(weighIns: dense, endingOn: end))
+        XCTAssertEqual(rate, regression, accuracy: 0.0001)
+        XCTAssertEqual(rate, -0.7, accuracy: 0.2)
+        // Sparse: 3 + 3 days, centres 25 days apart,
+        // 150 → 147 = -0.84 lb/week by medians; regression
+        // cannot run (needs 10 days), so the fallback does.
+        dense = [(-27, 150.0), (-26, 150.0), (-25, 150.0),
+                 (-2, 147.0), (-1, 147.0), (0, 147.0)]
+            .map { (date: day($0.0), weightLbs: $0.1) }
+        XCTAssertNil(checkInRegressionRate(weighIns: dense, endingOn: end))
+        XCTAssertEqual(
+            try XCTUnwrap(checkInCalibrationRate(weighIns: dense, endingOn: end)),
+            -0.84, accuracy: 0.001)
+    }
+
     // Patch 255 (rec 4): days below 80% of the range lower end
     // (centre 1800 -> threshold 1400) count at reduced weight.
     func testCheckInWeightedIntake() {
