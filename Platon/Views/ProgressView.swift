@@ -4358,10 +4358,22 @@ private struct ProgressEntryFormView: View {
         _waistText = State(initialValue: tapeNumber("Waist"))
         _neckText = State(initialValue: tapeNumber("Neck"))
         _heightText = State(initialValue: {
-            let fromTape = tapeNumber("Height")
-            if !fromTape.isEmpty { return fromTape }
+            // Patch 623 (user, Dec 29, 2026): height reads
+            // feet/inches (73 in -> 6'1"), never total
+            // inches — the same Patch 342 format profile
+            // uses. Metric stays centimetres. Stored
+            // inches unchanged.
+            func display(_ inches: Double) -> String {
+                metricLength ? inchesToCm(inches).cleanNumber
+                    : formatHeightFeetInches(totalInches: inches)
+            }
+            if let tape = editingSet?.tapeMeasurements.first(where: { $0.site == "Height" }) {
+                let average = (tape.first + tape.second) / 2
+                let inches = tape.unit == "cm" ? cmToInches(average) : average
+                if inches > 0 { return display(inches) }
+            }
             if editingSet == nil, let inches = profile?.heightInches {
-                return (metricLength ? inchesToCm(inches) : inches).cleanNumber
+                return display(inches)
             }
             return ""
         }())
@@ -4390,10 +4402,31 @@ private struct ProgressEntryFormView: View {
         return useMetricLength ? cmToInches(value) : value
     }
 
+    /// Patch 623: height text back to stored inches.
+    /// Imperial parses the Patch 342 feet/inches field
+    /// (6'1", 6 1, 6ft 1in, bare 73 all work); inches
+    /// part must be under 12. Metric is centimetres.
+    /// The Navy formula and stored tape see the same
+    /// total inches as before — display only changed.
+    private var heightInchesValue: Double? {
+        let trimmed = heightText.trimmingCharacters(in: .whitespaces)
+        guard !trimmed.isEmpty else { return nil }
+        if useMetricLength {
+            guard let cm = Double(trimmed) else { return nil }
+            return cmToInches(cm)
+        }
+        guard let parts = parseHeightFeetInches(trimmed),
+              let feet = Double(parts.feet) else { return nil }
+        let inches = parts.inches.isEmpty ? 0 : Double(parts.inches)
+        guard let inches, feet >= 0, inches >= 0, inches < 12 else { return nil }
+        let total = feet * 12 + inches
+        return total > 0 ? total : nil
+    }
+
     private var navyEstimate: Double? {
         guard let waist = inchesValue(waistText),
               let neck = inchesValue(neckText),
-              let height = inchesValue(heightText) else { return nil }
+              let height = heightInchesValue else { return nil }
         let hip = isFemale ? inchesValue(hipText) : nil
         return navyBodyFatPercent(waist: waist, neck: neck, height: height, hip: hip, isFemale: isFemale)
     }
@@ -4710,7 +4743,7 @@ private struct ProgressEntryFormView: View {
         VStack(spacing: PlatonLayout.gap) {
             measurementField(label: "Waist", text: $waistText)
             measurementField(label: "Neck", text: $neckText)
-            measurementField(label: "Height", text: $heightText)
+            heightField
             if isFemale {
                 measurementField(label: "Hip", text: $hipText)
             }
@@ -4724,6 +4757,25 @@ private struct ProgressEntryFormView: View {
                     .platonFont(PlatonType.sub, weight: .medium)
                     .foregroundStyle(PlatonColor.muted)
                     .frame(maxWidth: .infinity, alignment: .leading)
+            }
+        }
+    }
+
+    /// Patch 623: imperial height is one feet/inches
+    /// field (6'1") with no "in" suffix; metric keeps
+    /// the centimetre field and suffix.
+    private var heightField: some View {
+        HStack(spacing: PlatonLayout.gap) {
+            Text("Height")
+                .platonFont(PlatonType.body, weight: .semibold)
+                .frame(width: 64, alignment: .leading)
+            if useMetricLength {
+                PlatonTextInput(placeholder: "—", text: $heightText, keyboardType: .decimalPad)
+                Text("cm")
+                    .platonFont(PlatonType.sub, weight: .medium)
+                    .foregroundStyle(PlatonColor.muted)
+            } else {
+                PlatonTextInput(placeholder: "6'1\"", text: $heightText, keyboardType: .numbersAndPunctuation)
             }
         }
     }
@@ -4842,7 +4894,7 @@ private struct ProgressEntryFormView: View {
         // be silently dropped at save (the entry saved
         // without it). Validate BEFORE writing any photo
         // files, naming the offending field.
-        let measurementFields: [(String, String)] = [("Waist", waistText), ("Neck", neckText), ("Height", heightText)]
+        let measurementFields: [(String, String)] = [("Waist", waistText), ("Neck", neckText)]
             + (isFemale ? [("Hip", hipText)] : [])
         for (site, text) in measurementFields {
             let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -4851,6 +4903,15 @@ private struct ProgressEntryFormView: View {
                 saveError = "The \(site.lowercased()) measurement can't be read — type it like 32 or 32.5, or clear the field. Nothing was saved."
                 return
             }
+        }
+        // Patch 623: height validates through the
+        // feet/inches parser (or centimetres metric).
+        if !heightText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+           heightInchesValue == nil {
+            saveError = useMetricLength
+                ? "The height measurement can't be read — type it like 185, or clear the field. Nothing was saved."
+                : "The height measurement can't be read — type it like 6'1\", or clear the field. Nothing was saved."
+            return
         }
         // Patch 206 (F146, P0): write replacement photos FIRST.
         // Any failed write aborts the save with an error, removes
@@ -4926,7 +4987,8 @@ private struct ProgressEntryFormView: View {
             // metric entry converts back to the stored inches
             // here, so the stored unit stays "in" either way.
             // (Validity was checked at the top of save().)
-            if let value = inchesValue(text), value > 0 {
+            let parsedValue = site == "Height" ? heightInchesValue : inchesValue(text)
+            if let value = parsedValue, value > 0 {
                 // One entered reading: first == second, so the
                 // average is exactly the entered value. No
                 // second reading is invented.
