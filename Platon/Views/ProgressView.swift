@@ -1271,6 +1271,16 @@ struct ProgressView: View {
                             .platonFont(PlatonLayout.glyphChevron, weight: .medium, maxScale: 1.3)
                             .foregroundStyle(PlatonColor.faint)
                     }
+                    // Patch 646: the whole header rectangle is
+                    // the tap target. Without a content shape
+                    // only the drawn glyphs (icon, text, pill,
+                    // chevron) received taps — the empty centre
+                    // and gaps fell through, so the Weight card
+                    // only opened from its chevron. Shared
+                    // header, so Nutrition and Workouts get
+                    // the same fix. Look at rest unchanged.
+                    .frame(maxWidth: .infinity, minHeight: PlatonLayout.hitTarget, alignment: .leading)
+                    .contentShape(Rectangle())
                 }
                 .buttonStyle(PlatonPressOpacityStyle())
                 // Patch 206 (W4-25): expansion state announced.
