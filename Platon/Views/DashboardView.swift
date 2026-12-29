@@ -962,8 +962,9 @@ struct DashboardView: View {
                     // origin 50%/6% — the old 2.3x at 23%
                     // cropped the hair and laurel off the top.
                     // Patch 78 (D-17): the shared `.gear-btn`
-                    // chrome — 1px glass-line ring + card shadow
-                    // — on top of the filled circle.
+                    // chrome — 1px glass-line ring + shadow
+                    // (Patch 642: small header shadow, fits the
+                    // 5pt top padding) — on the filled circle.
                     Group {
                         if let uiImage = UIImage(named: "philosopher") {
                             Image(uiImage: uiImage)
@@ -983,7 +984,7 @@ struct DashboardView: View {
                         Circle()
                             .stroke(PlatonColor.glassLine, lineWidth: 1)
                     }
-                    .platonShadow(.card)
+                    .platonShadow(.header)
                 }
                 .accessibilityLabel("Ask the philosopher")
                 .frame(minWidth: 44, minHeight: 44)
@@ -1006,7 +1007,7 @@ struct DashboardView: View {
                             Circle()
                                 .stroke(PlatonColor.glassLine, lineWidth: 1)
                         }
-                        .platonShadow(.card)
+                        .platonShadow(.header)
                 }
                 .accessibilityLabel("Settings")
                 .frame(minWidth: 44, minHeight: 44)

@@ -1556,12 +1556,18 @@ enum PlatonOpacity {
     static let pressed: Double = 0.8
 }
 
-/// Patch 206 (W7-32): the three shadow recipes, named once.
+/// Patch 206 (W7-32): the shadow recipes, named once.
 /// Apply with `.platonShadow(.card)` (etc.) — surfaces do not
 /// hand-roll shadow color/radius/offset triples.
-/// - `card`: navy 0.13 / radius 34 / y 14 in Light, black
-///   0.35 / 40 / 18 in Dark (scheme-aware, via
+/// - `card`: card-shadow color / radius 14 / y 6 in Light,
+///   radius 18 / y 8 in Dark (scheme-aware, via
 ///   `PlatonColor.cardShadow`).
+/// - `header`: Patch 642 — pinned-bar circles (Dashboard
+///   avatar + gear, live-workout avatar). Same card-shadow
+///   color, radius 6 / y 3 in Light, radius 8 / y 4 in Dark,
+///   so the shadow fits the 5pt top padding and 12pt side
+///   margin instead of being sliced flat by the opaque
+///   status strip / screen edge.
 /// - `menu`: black 0.45 / 24 / 12 (kebab/popover cards).
 /// - `pop`: black 0.45 / 60 / 24 (centred dialogs).
 /// The floating tab bar keeps its own documented recipe
@@ -1569,6 +1575,7 @@ enum PlatonOpacity {
 /// card/menu/dialog.
 enum PlatonShadowKind {
     case card
+    case header
     case menu
     case pop
 }
@@ -1585,6 +1592,13 @@ private struct PlatonShadowModifier: ViewModifier {
                 x: 0,
                 y: colorScheme == .dark ? 8 : 6
             )
+        case .header:
+            content.shadow(
+                color: PlatonColor.cardShadow,
+                radius: colorScheme == .dark ? 8 : 6,
+                x: 0,
+                y: colorScheme == .dark ? 4 : 3
+            )
         case .menu:
             content.shadow(color: .black.opacity(0.45), radius: 24, x: 0, y: 12)
         case .pop:
@@ -1594,7 +1608,7 @@ private struct PlatonShadowModifier: ViewModifier {
 }
 
 extension View {
-    /// Patch 206 (W7-32): apply one of the three shared shadow
+    /// Patch 206 (W7-32): apply one of the shared shadow
     /// recipes (`PlatonShadowKind`).
     func platonShadow(_ kind: PlatonShadowKind) -> some View {
         modifier(PlatonShadowModifier(kind: kind))

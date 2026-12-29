@@ -8139,7 +8139,8 @@ struct LiveWorkoutView: View {
     /// the reference. Rendering mirrors the Dashboard header
     /// button exactly (44pt; Patch 636 wider crop A: 1.85× zoom,
     /// 50%/6% origin, hair/laurel no longer cropped; Patch 78
-    /// glass-line ring + card shadow). No top nudge here — this
+    /// glass-line ring + shadow; Patch 642 small header
+    /// shadow, matching Dashboard). No top nudge here — this
     /// avatar sits in the live header row beside Finish, and
     /// Patch 636's 5pt drop is for the Dashboard avatar + gear
     /// pair at the safe-area top.
@@ -8167,7 +8168,7 @@ struct LiveWorkoutView: View {
                 Circle()
                     .stroke(PlatonColor.glassLine, lineWidth: 1)
             }
-            .platonShadow(.card)
+            .platonShadow(.header)
             .overlay(alignment: .bottomTrailing) {
                 Circle()
                     .fill(PlatonColor.volt)
