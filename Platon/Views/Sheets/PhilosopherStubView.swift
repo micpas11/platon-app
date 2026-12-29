@@ -439,13 +439,20 @@ private struct PhilosopherFormattedText: View {
         }
     }
 
+    /// Patch 632: explicit **bold** parsing. The bubble's
+    /// outer platonFont (a plain .font) flattened
+    /// AttributedString's bold intent, so headings like
+    /// Check-ins/DEXA rendered medium on the phone
+    /// (Dec 29 screenshot). Concatenated Text with
+    /// .bold() on the marked runs survives the outer font.
     private func inline(_ text: String) -> Text {
-        if let attributed = try? AttributedString(
-            markdown: text,
-            options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace)) {
-            return Text(attributed)
+        let parts = text.components(separatedBy: "**")
+        guard parts.count > 1 else { return Text(text) }
+        var result = Text("")
+        for (index, part) in parts.enumerated() where !part.isEmpty {
+            result = result + (index % 2 == 1 ? Text(part).bold() : Text(part))
         }
-        return Text(text)
+        return result
     }
 }
 
@@ -522,6 +529,11 @@ enum PhilosopherEngine {
         // Patch 630: greetings and "what can you do" are
         // basic questions too; they get a short hello and
         // examples, never the wall.
+        // Patch 632: meta questions about the philosopher
+        // himself ("Why didn't you give me the response
+        // exactly how I asked it?") get an honest answer
+        // about the on-device router, not the fallback.
+        if let reply = metaAnswer(ctx) { return reply }
         if let reply = greetingAnswer(words) { return reply }
         // Patch 630: status-report intent before broad
         // keywords — "status report of the last 8 days"
@@ -2499,6 +2511,60 @@ extension PhilosopherEngine {
             || words.contains("detail")
     }
 
+    /// Patch 632: honest meta answers. He is a keyword
+    /// router over logged data plus built-in guidance —
+    /// not an AI service — so exact-format requests,
+    /// open-ended reasoning, and anything outside the
+    /// logged data are real limits, said plainly.
+    static func metaAnswer(_ ctx: Context) -> String? {
+        // Words, not raw: "didn’t" tokenizes to didn + t.
+        let raw = " " + ctx.words.joined(separator: " ") + " "
+        let whyPhrases = [" why didn t you ", " why did you not ",
+                          " why can t you ", " why cant you ",
+                          " exactly how i asked ", " exactly as i asked ",
+                          " not what i asked ", " you didn t answer ",
+                          " you did not answer ", " wrong answer ",
+                          " that s not right ", " thats not right "]
+        if whyPhrases.contains(where: { raw.contains($0) }) {
+            return """
+            **Fair question — here's the honest limit**
+
+            • I'm not an AI service like ChatGPT. I'm a keyword router on this phone: I match your words to topics, then read your logged data and built-in guidance.
+            • So I can miss the exact format or sections you asked for, and I can't reason freely or browse anything.
+            • What I do honor: named sections (weight, macros, fiber, micronutrients), named periods (last 8 days), and "be detailed" follow-ups.
+            • If I get it wrong, name the section and period again — "Status report, last 8 days, weight and fiber only" — and I'll stick to that.
+            """
+        }
+        let limitPhrases = [" your limitations ", " limitations ",
+                            " what are your limits ", " what can t you do ",
+                            " what cant you do ", " are you ai ",
+                            " are you chatgpt ", " are you an ai ",
+                            " how do you work ", " how does this work "]
+        if limitPhrases.contains(where: { raw.contains($0) }) {
+            return """
+            **What I am — and my limits**
+
+            • On-device only: no AI service, no network, nothing leaves this phone.
+            • I answer from your logged data (food, weight, workouts, water, DEXA, check-ins) plus built-in training/nutrition guidance.
+            • I match keywords, so unusual phrasing can miss; I can't diagnose, guess unlogged food, or invent numbers that weren't listed.
+            • Named sections and periods I honor exactly; open-ended advice beyond the built-in guidance is beyond me.
+            """
+        }
+        if raw.contains(" what can you do ") || raw.contains(" what do you know ") {
+            return """
+            **What I can do**
+
+            • **Status reports** — "Status report, last 8 days, weight, macros, fiber and micronutrients"
+            • **Your logs** — protein yesterday, weight trend, last workout, water today, last DEXA, targets
+            • **Follow-ups** — "Be detailed", "And yesterday?"
+            • **General guidance** — progressive overload, protein per pound, RIR, deloads, sleep
+
+            All from your logged data and built-in guidance, on this phone. No AI service, no network.
+            """
+        }
+        return nil
+    }
+
     /// Patch 630: greetings / help / who-are-you. Short,
     /// friendly, three examples — never the wall.
     static func greetingAnswer(_ words: [String]) -> String? {
@@ -2535,6 +2601,27 @@ extension PhilosopherEngine {
     /// when one exists. Every number is summed from the
     /// records in the window; a section with no records
     /// says so instead of vanishing or guessing.
+    /// Patch 632: sections named in a status ask.
+    /// Empty means the full report; non-empty means
+    /// exactly those sections, in report order.
+    static func requestedStatusSections(_ ctx: Context) -> Set<String> {
+        var sections: Set<String> = []
+        if ctx.has(["weight", "weigh", "weighins", "weighin"]) { sections.insert("weight") }
+        if ctx.has(["nutrition", "macro", "macros", "food", "calories",
+                    "protein", "carbs", "carb", "fat", "fiber", "fibre",
+                    "micronutrient", "micronutrients", "micros",
+                    "vitamin", "vitamins", "mineral", "minerals",
+                    "sugar", "sodium"]) { sections.insert("food") }
+        if ctx.has(["workout", "training", "exercise", "exercises", "cardio"]) {
+            sections.insert("workouts")
+        }
+        if ctx.has(["water", "hydration", "drink", "drinks"]) { sections.insert("water") }
+        if ctx.has(["checkin", "checkins", "sleep", "soreness"]) { sections.insert("checkins") }
+        if ctx.has(["dexa", "scan", "bodyfat"]) { sections.insert("dexa") }
+        // A bare "status report last 8 days" names none.
+        return sections
+    }
+
     static func statusReportAnswer(_ ctx: Context) -> String {
         let window = statusWindow(ctx)
         let cal = ctx.calendar
@@ -2542,8 +2629,15 @@ extension PhilosopherEngine {
         let endDay = cal.date(byAdding: .day, value: -1, to: window.end) ?? window.start
         // Patch 631: verdict first, then bold sections
         // with blank lines — ChatGPT-style, no wall.
+        // Patch 632: honor named sections exactly. The
+        // Dec 29 ask named Weight, Nutrition macros,
+        // Fiber and micronutrients; the report gave every
+        // section and omitted fiber/micros. When sections
+        // are named, only those print (no verdict either).
+        let requested = requestedStatusSections(ctx)
         lines.append("**Status report — \(window.label)**")
         lines.append("\(dateLabel(window.start)) – \(dateLabel(endDay))")
+        if requested.isEmpty {
         lines.append("")
         lines.append("**Verdict**")
         let verdictFood = ctx.data.food.filter { window.contains($0.date) }
@@ -2565,6 +2659,8 @@ extension PhilosopherEngine {
             }
             lines.append("• **\(countLabel(verdictSessions.count, "workout", "workouts"))** logged.")
         }
+        }
+        if requested.isEmpty || requested.contains("weight") {
         lines.append("")
         lines.append("**Weight**")
 
@@ -2600,12 +2696,24 @@ extension PhilosopherEngine {
         } else {
             lines.append("• No weigh-ins logged.")
         }
+        // Patch 632: weight named in the ask lists every
+        // weigh-in in the window, date + weight.
+        if requested.contains("weight"), !weighIns.isEmpty {
+            lines.append("")
+            lines.append("| Date | Weight |")
+            lines.append("|---|---|")
+            for entry in weighIns {
+                lines.append("| \(dateLabel(entry.date)) | **\(weightLabel(entry.weightLbs, ctx))** |")
+            }
+        }
+        }
 
         // Food: logged days, averages per logged day, and
         // the verdict against the calorie range and the
         // protein target. Averages divide by logged days,
         // never by the whole window — an unlogged day is
         // unknown, not zero.
+        if requested.isEmpty || requested.contains("food") {
         lines.append("")
         lines.append("**Food**")
         let food = ctx.data.food.filter { window.contains($0.date) }
@@ -2625,6 +2733,41 @@ extension PhilosopherEngine {
             lines.append("| Protein | **\(whole(protein / Double(loggedDays)))g protein** |")
             lines.append("| Carbs | \(whole(carbs / Double(loggedDays)))g |")
             lines.append("| Fat | \(whole(fat / Double(loggedDays)))g |")
+            // Patch 632: fiber + micronutrients, listed
+            // values only. Nil means not listed, never
+            // zero — averages are listed totals per logged
+            // day with completeness, so a partial average
+            // reads as a floor, not a fact. Nothing invented.
+            let fiberListed = food.compactMap(\.fiber)
+            if fiberListed.isEmpty {
+                lines.append("| Fiber | not listed |")
+            } else {
+                lines.append("| Fiber | **\(whole(fiberListed.reduce(0, +) / Double(loggedDays)))g** |")
+            }
+            lines.append("")
+            lines.append("**Fiber & micronutrients**")
+            lines.append("Listed on \(fiberListed.count) of \(food.count) foods for fiber; averages below are listed totals per logged day.")
+            lines.append("")
+            lines.append("| Nutrient | Avg/day | Listed |")
+            lines.append("|---|---|---|")
+            let nutrients: [(String, KeyPath<FoodEntry, Double?>, String)] = [
+                ("Fiber", \.fiber, "g"), ("Sugar", \.sugar, "g"),
+                ("Sodium", \.sodium, "mg"), ("Cholesterol", \.cholesterol, "mg"),
+                ("Vitamin C", \.vitaminC, "mg"), ("Vitamin D", \.vitaminD, "mcg"),
+                ("Vitamin B12", \.vitaminB12, "mcg"), ("Calcium", \.calcium, "mg"),
+                ("Iron", \.iron, "mg"), ("Magnesium", \.magnesium, "mg"),
+                ("Potassium", \.potassium, "mg"), ("Zinc", \.zinc, "mg"),
+            ]
+            for (name, keyPath, unit) in nutrients {
+                let listed = food.compactMap { $0[keyPath: keyPath] }
+                if listed.isEmpty {
+                    lines.append("| \(name) | not listed | 0/\(food.count) |")
+                } else {
+                    let average = listed.reduce(0, +) / Double(loggedDays)
+                    let value = average < 10 ? oneDecimal(average) : whole(average)
+                    lines.append("| \(name) | **\(value) \(unit)** | \(listed.count)/\(food.count) |")
+                }
+            }
             if let profile = ctx.profile,
                let center = PlatonTargets.calorieCenter(profile: profile, weightLbs: latestWeightLbs(ctx)) {
                 let average = calories / Double(loggedDays)
@@ -2646,8 +2789,10 @@ extension PhilosopherEngine {
                 }
             }
         }
+        }
 
         // Workouts + cardio in the window.
+        if requested.isEmpty || requested.contains("workouts") {
         lines.append("")
         lines.append("**Workouts**")
         let sessions = ctx.data.sessions
@@ -2670,7 +2815,10 @@ extension PhilosopherEngine {
             lines.append("• Cardio: **\(countLabel(cardio.count, "entry", "entries"))** — \(cardio.map { activitySummary($0) }.joined(separator: "; ")).")
         }
 
+        }
+
         // Water versus goal.
+        if requested.isEmpty || requested.contains("water") {
         lines.append("")
         lines.append("**Water**")
         let drinks = ctx.data.hydration.filter { window.contains($0.date) }
@@ -2691,8 +2839,11 @@ extension PhilosopherEngine {
             lines.append(line)
         }
 
+        }
+
         // Check-ins: daily count + averages in window, and
         // the latest weekly verdict.
+        if requested.isEmpty || requested.contains("checkins") {
         lines.append("")
         lines.append("**Check-ins**")
         let daily = ctx.data.dailyCheckIns.filter { entry in
@@ -2716,9 +2867,12 @@ extension PhilosopherEngine {
             lines.append("• Weekly (\(dateLabel(weekly.weekStartDate))): \(weekly.verdict)")
         }
 
+        }
+
         // DEXA: latest scan, labelled with its date so an
         // older scan is never read as this window's result.
-        if let dexa = ctx.data.dexa.max(by: { $0.date < $1.date }) {
+        if requested.isEmpty || requested.contains("dexa"),
+           let dexa = ctx.data.dexa.max(by: { $0.date < $1.date }) {
             var parts = [weightLabel(dexa.weightLbs, ctx)]
             if let bf = dexa.bodyFatPct { parts.append("\(oneDecimal(bf))% body fat") }
             if let lean = dexa.leanMassLbs { parts.append("lean \(weightLabel(lean, ctx))") }

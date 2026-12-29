@@ -2658,6 +2658,48 @@ final class CombinedEndToEndTests: XCTestCase {
         XCTAssertTrue(guidance.contains("\n• "), guidance)
     }
 
+    // Patch 632: meta honesty, requested sections,
+    // fiber/micros, weigh-in list.
+    func testPhilosopherMetaAndRequestedSections() {
+        let cal = Calendar.current
+        let now = cal.date(bySettingHour: 12, minute: 0, second: 0, of: Date())!
+        var data = PhilosopherData()
+        data.food = (0..<8).map { offset in
+            FoodEntry(date: cal.date(byAdding: .day, value: -offset, to: now)!,
+                      meal: .lunch, foodName: "Chicken",
+                      calories: 1950, protein: 160, carbs: 200, fat: 55,
+                      fiber: 24, sugar: 30, sodium: 1800,
+                      servingAmount: 1, servingUnit: "serving",
+                      calcium: 900, iron: 12, potassium: 3200)
+        }
+        data.weighIns = (0..<8).map { offset in
+            WeighIn(date: cal.date(byAdding: .day, value: -offset, to: now)!,
+                    weightLbs: 146 + Double(offset) * 0.1)
+        }
+        let meta = PhilosopherEngine.answer(
+            question: "Why didn’t you give me the response exactly how I asked it?",
+            data: data, now: now)
+        XCTAssertTrue(meta.contains("keyword router"), meta)
+        XCTAssertFalse(meta.contains("didn’t catch"), meta)
+        for q in ["What can you do?", "What are your limitations?", "Are you ChatGPT?"] {
+            let a = PhilosopherEngine.answer(question: q, data: data, now: now)
+            XCTAssertTrue(a.contains("on this phone") || a.contains("On-device"), "\(q): \(a)")
+        }
+        let report = PhilosopherEngine.answer(
+            question: "Status report last 8 days: Weight, Nutrition macros, Fiber, micronutrients",
+            data: data, now: now)
+        XCTAssertTrue(report.contains("**Weight**"), report)
+        XCTAssertTrue(report.contains("| Fiber | **24g** |"), report)
+        XCTAssertTrue(report.contains("**Fiber & micronutrients**"), report)
+        XCTAssertTrue(report.contains("| Potassium | **3200 mg** | 8/8 |"), report)
+        XCTAssertTrue(report.contains("| Vitamin D | not listed | 0/8 |"), report)
+        XCTAssertFalse(report.contains("**Workouts**"), report)
+        XCTAssertFalse(report.contains("**Water**"), report)
+        XCTAssertFalse(report.contains("**Verdict**"), report)
+        // Each weigh-in listed: 8 dated rows.
+        XCTAssertEqual(report.components(separatedBy: " lbs** |").count - 1, 8, report)
+    }
+
     func testPhilosopherBasicPhrasingsNeverHitTheWall() {
         let now = Date()
         let questions = [
