@@ -14810,6 +14810,11 @@ struct ExerciseBrowserView: View {
 
     var body: some View {
         VStack(spacing: 0) {
+            // Patch 627: the pinned header as one unit, so
+            // the opaque band below it (overlay) covers the
+            // full width in every mode — browse, pick/swap,
+            // and drill-down (search only, no pill).
+            VStack(spacing: 0) {
             if drillBucket == nil, showHeader, mode != .browse {
                 headerView
             }
@@ -14849,6 +14854,24 @@ struct ExerciseBrowserView: View {
                     .padding(.top, PlatonLayout.space6)
                     .padding(.bottom, 0)
             }
+            }
+            // Patch 627 (user screenshot Dec 29, 2026): a
+            // thin full-width sliver of the scrolling card
+            // showed between the pill row's bottom edge
+            // and the scroll clip. The opaque header band
+            // extends over the 12pt rest gap below the
+            // header (the create row's top padding), so
+            // scrolling cards disappear under the pinned
+            // header like Apple's lists; at rest it paints
+            // the exact field slice and is invisible, and
+            // the gap is unchanged. zIndex keeps the band
+            // above the ScrollView sibling it overlaps.
+            .overlay(alignment: .bottom) {
+                PlatonHeaderBand()
+                    .frame(height: PlatonLayout.space12)
+                    .offset(y: PlatonLayout.space12)
+            }
+            .zIndex(1)
             ScrollViewReader { scrollProxy in
             ZStack(alignment: .trailing) {
             ScrollView {

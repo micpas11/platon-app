@@ -3184,6 +3184,34 @@ struct PlatonField: View {
     }
 }
 
+/// Patch 627 (user, Dec 29, 2026): the opaque pinned-header
+/// band. A header pinned above a ScrollView (Exercise
+/// Library search + All/Muscle/Health pill) left a thin
+/// full-width sliver of the scrolling card visible in the
+/// few points between the pill row's bottom edge and the
+/// scroll clip — the card sliced at the clip, detached
+/// under the pill. This band paints the exact slice of
+/// the window field that belongs at its own frame (the
+/// field drawn at window size, offset back to the window
+/// origin), so it is invisible at rest in Light and Dark
+/// and scrolling content disappears under it, the way
+/// Apple's pinned list headers clip. Size it with
+/// `.frame(height:)` at the call site; it never takes
+/// touches.
+struct PlatonHeaderBand: View {
+    var body: some View {
+        GeometryReader { geo in
+            let window = UIScreen.main.bounds.size
+            let origin = geo.frame(in: .global).origin
+            PlatonField(expandsIntoSafeArea: false)
+                .frame(width: window.width, height: window.height)
+                .offset(x: -origin.x, y: -origin.y)
+        }
+        .clipped()
+        .allowsHitTesting(false)
+    }
+}
+
 // MARK: - Shared components (one primary + one secondary button hierarchy everywhere; the compact row size below shares the same fills)
 
 /// The shared card gradient (`--card-bg`, §1.4) on its own, for
