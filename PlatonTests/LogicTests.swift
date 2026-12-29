@@ -1365,18 +1365,37 @@ final class CheckInTests: XCTestCase {
     }
 
     // Patch 374: coherent macro point sums to the centre.
-    // Maintain 2840 at 145 lb: protein 0.85*145=123, fat
-    // 0.375*145=54, carbs (2840-492-486)/4=466 (rounded).
+    // Patch 639: maintain protein 1.0*145=145, fat
+    // 0.375*145=54, carbs (2840-580-486)/4=444 (rounded).
     func testRecommendedMacroTargetsCoherent() {
         let point = recommendedMacroTargets(calorieCenter: 2840, weightLbs: 145, goal: .maintain)
-        XCTAssertEqual(point.protein, 123)
+        XCTAssertEqual(point.protein, 145)
         XCTAssertEqual(point.fat, 54)
-        XCTAssertEqual(point.carbs, 466)
+        XCTAssertEqual(point.carbs, 444)
         XCTAssertLessThanOrEqual(abs(point.protein * 4 + point.carbs * 4 + point.fat * 9 - 2840), 2)
         // Low centre / high weight: scaled, carbs stay positive.
         let tight = recommendedMacroTargets(calorieCenter: 1200, weightLbs: 200, goal: .loseFat)
         XCTAssertGreaterThan(tight.carbs, 0)
         XCTAssertLessThanOrEqual(abs(tight.protein * 4 + tight.carbs * 4 + tight.fat * 9 - 1200), 2)
+    }
+
+    // Patch 639: 146 lb / 1,950 Cal maintain = 146P/218C/55F;
+    // raising to 2,050 Cal adds carbs only (243C), protein
+    // and fat points are weight-based and do not move.
+    func testProteinPointOneGramPerLbCarbsAbsorbRaises() {
+        let base = recommendedMacroTargets(calorieCenter: 1950, weightLbs: 146, goal: .maintain)
+        XCTAssertEqual(base.protein, 146)
+        XCTAssertEqual(base.carbs, 218)
+        XCTAssertEqual(base.fat, 55)
+        let raised = recommendedMacroTargets(calorieCenter: 2050, weightLbs: 146, goal: .maintain)
+        XCTAssertEqual(raised.protein, 146)
+        XCTAssertEqual(raised.fat, 55)
+        XCTAssertEqual(raised.carbs, 243)
+        // Lean bulk joins maintenance at 1.0; cut stays 1.05.
+        XCTAssertEqual(
+            recommendedMacroTargets(calorieCenter: 2500, weightLbs: 146, goal: .leanBulk).protein, 146)
+        XCTAssertEqual(
+            recommendedMacroTargets(calorieCenter: 1800, weightLbs: 146, goal: .loseFat).protein, 153)
     }
 
     // Patch 374 calibration: 28 complete days at 2500 Cal,

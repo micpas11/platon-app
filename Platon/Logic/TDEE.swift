@@ -545,8 +545,10 @@ public func macroTargets(
 }
 
 /// Patch 374: ONE coherent macro point target that sums to the
-/// calorie centre — protein and fat at the midpoints of their
-/// goal ranges, carbs filling the remainder. The ranges from
+/// calorie centre — protein at its goal point (Patch 639:
+/// 1.0 g/lb maintain/bulk, 1.05 cut) and fat at 0.375 g/lb,
+/// both weight-based only, carbs filling the remainder — so
+/// raising calories raises carbs, not protein or fat. The ranges from
 /// `macroTargets` are a trade-off frontier (carbs high only when
 /// protein/fat are low); taking all three range TOPS as targets
 /// summed to 3,201 Cal against a 2,840 centre, so filling every
@@ -568,11 +570,20 @@ public func recommendedMacroTargets(
 ) -> (protein: Int, carbs: Int, fat: Int) {
     let centre = max(0, calorieCenter)
     let weight = weightLbs.isFinite ? max(0, weightLbs) : 0
+    // Patch 639 (Michael, Dec 29): protein point target
+    // 1.0 g/lb — top of the science range 0.7-1.0 g/lb for
+    // maintenance/bulk, so extra calories land in carbs
+    // (the remainder below), never in a rising protein
+    // point. Maintenance 0.85 → 1.0, lean bulk 0.9 → 1.0;
+    // a cut already sat above it (1.05, lean-mass
+    // protection) and stays. Each point remains inside its
+    // Patch 526 display range (maintain 0.7-1.2, bulk
+    // 0.8-1.2, cut 0.9-1.2), so range logic is unchanged.
     let proteinPerLb: Double
     switch goal {
     case .loseFat: proteinPerLb = 1.05
-    case .leanBulk: proteinPerLb = 0.9
-    case .maintain: proteinPerLb = 0.85
+    case .leanBulk: proteinPerLb = 1.0
+    case .maintain: proteinPerLb = 1.0
     }
     var protein = Int((proteinPerLb * weight).rounded())
     // Patch 420: protein by lean mass when DEXA lean mass
