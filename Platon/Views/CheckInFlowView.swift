@@ -807,10 +807,19 @@ struct CheckInFlowView: View {
         }) {
             if let profile {
                 PlatonInstantNavigationStack {
-                    CheckInManualTargetsSheet(profile: profile, onSaved: {
-                        manualTargetsSaved = true
-                        recordManualSaveOnce()
-                    })
+                    CheckInManualTargetsSheet(
+                        profile: profile,
+                        // Patch 634: on a verdict week a manual
+                        // save concludes the check-in (Michael,
+                        // Dec 29) — the editor labels it so.
+                        // No-verdict/no-target weeks keep
+                        // Patch 295: target only, stays due.
+                        completesCheckIn: recommendationState == .adjustment
+                            || recommendationState == .keep,
+                        onSaved: {
+                            manualTargetsSaved = true
+                            recordManualSaveOnce()
+                        })
                 }
             }
         }
@@ -1039,6 +1048,17 @@ struct CheckInFlowView: View {
                     .foregroundStyle(PlatonColor.accent)
                     .frame(maxWidth: .infinity, minHeight: 44)
                     .disabled(profile == nil)
+                // Patch 634: any decision here concludes the
+                // check-in (Michael, Dec 29) — said out loud
+                // under the buttons, never silent. No-verdict
+                // weeks record nothing (Patch 295), so no
+                // caption there.
+                if recommendationState == .adjustment || recommendationState == .keep {
+                    Text("Any choice here completes this week's check-in.")
+                        .platonFont(PlatonType.sub, weight: .medium)
+                        .foregroundStyle(PlatonColor.muted)
+                        .frame(maxWidth: .infinity, alignment: .center)
+                }
             }
             .padding(.horizontal, PlatonLayout.margin)
             .padding(.bottom, PlatonLayout.space12)
@@ -1618,6 +1638,9 @@ private struct CheckInSummaryCard: View {
 /// FoodSearchView destinations).
 private struct CheckInManualTargetsSheet: View {
     var profile: Profile
+    /// Patch 634: forwarded to the editor so its save
+    /// wording says the check-in completes.
+    var completesCheckIn: Bool = false
     var onSaved: (() -> Void)? = nil
 
     @Environment(\.dismiss) private var dismiss
@@ -1627,7 +1650,7 @@ private struct CheckInManualTargetsSheet: View {
     var body: some View {
         PlatonInstantNavigationStack {
             ScrollView {
-                NutritionTargetsDetailView(profile: profile, dirty: $dirty, onSaved: onSaved)
+                NutritionTargetsDetailView(profile: profile, dirty: $dirty, onSaved: onSaved, completesCheckIn: completesCheckIn)
                     .padding(PlatonLayout.margin)
                     .padding(.bottom, PlatonLayout.bottomClearance)
             }

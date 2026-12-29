@@ -3783,6 +3783,15 @@ struct NutritionTargetsDetailView: View {
     /// the check-in on save instead of on opening the editor.
     /// Nil from Settings — behaviour there is unchanged.
     var onSaved: (() -> Void)? = nil
+    /// Patch 634: true when this editor was opened from the
+    /// weekly check-in and saving concludes it (Michael,
+    /// Dec 29: any decision — Accept, Keep, or a manual
+    /// save — completes the check-in). The save/clear
+    /// wording says so plainly, so recording is never
+    /// silent. False from Settings, and false on a
+    /// no-verdict check-in week, where a manual save still
+    /// changes the target only (Patch 295).
+    var completesCheckIn: Bool = false
 
     @Environment(\.modelContext) private var modelContext
 
@@ -3845,8 +3854,12 @@ struct NutritionTargetsDetailView: View {
     /// kind — the tap path asks, the hold path confirms.
     private var targetsAlertTitle: String {
         switch targetsAlert {
-        case .confirmOverride: return "Save this override?"
-        case .confirmClear: return "Use the recommendation instead?"
+        // Patch 634: from the check-in, saving concludes
+        // the week — the dialog title says so.
+        case .confirmOverride:
+            return completesCheckIn ? "Save & complete check-in?" : "Save this override?"
+        case .confirmClear:
+            return completesCheckIn ? "Use the recommendation & complete check-in?" : "Use the recommendation instead?"
         case nil: return ""
         }
     }
@@ -3933,8 +3946,26 @@ struct NutritionTargetsDetailView: View {
     /// text, so a merely reformatted number still prompts; save and
     /// clear rewrite the fields to their canonical form, which
     /// clears this again.
+    /// Patch 634: the field holds the centre already stored
+    /// as the override. Retyping it used to recompute the
+    /// macros at today's weight (e.g. 123/231/54 became
+    /// 124/227/55 under the same 1,900 Cal), which made the
+    /// form dirty, defeated Patch 374's no-edit guard, and
+    /// let a same-centre save silently rewrite the split —
+    /// and, from the check-in, silently record the week.
+    /// Same centre = no edit: not dirty, save disabled, no
+    /// macro rewrite, no check-in record. (Entering the
+    /// RECOMMENDATION centre with no override stored is
+    /// still a real edit — it pins the target.)
+    private var sameCentreAsStored: Bool {
+        guard hasOverride, let stored = profile.customCalorieCenter,
+              let entered = parsed(calorieText) else { return false }
+        return abs(entered - stored) < 0.5
+    }
+
     private var isDirty: Bool {
-        calorieText.trimmingCharacters(in: .whitespaces) != (profile.customCalorieCenter.map { $0.cleanNumber } ?? "")
+        if sameCentreAsStored { return false }
+        return calorieText.trimmingCharacters(in: .whitespaces) != (profile.customCalorieCenter.map { $0.cleanNumber } ?? "")
             || proteinText.trimmingCharacters(in: .whitespaces) != (profile.customProteinTop.map { $0.cleanNumber } ?? "")
             || carbsText.trimmingCharacters(in: .whitespaces) != (profile.customCarbsTop.map { $0.cleanNumber } ?? "")
             || fatText.trimmingCharacters(in: .whitespaces) != (profile.customFatTop.map { $0.cleanNumber } ?? "")
@@ -4002,7 +4033,17 @@ struct NutritionTargetsDetailView: View {
             // message stale — clear it.
             savedMessage = nil
             savedMessageIsError = false
-            applySplitComputedMacros()
+            // Patch 634: back at the stored centre, the
+            // macro texts return to the STORED split —
+            // recomputing them at today's weight is what
+            // made a same-centre retype look like an edit.
+            if sameCentreAsStored {
+                proteinText = profile.customProteinTop.map { $0.cleanNumber } ?? proteinText
+                carbsText = profile.customCarbsTop.map { $0.cleanNumber } ?? carbsText
+                fatText = profile.customFatTop.map { $0.cleanNumber } ?? fatText
+            } else {
+                applySplitComputedMacros()
+            }
         })
     }
 
@@ -4052,6 +4093,11 @@ struct NutritionTargetsDetailView: View {
     }
 
     private var saveHint: String? {
+        // Patch 634: say why Save is disabled at the stored
+        // centre instead of leaving it silently dim.
+        if sameCentreAsStored {
+            return "That's your current target — nothing to save. Change the calories to set a different target."
+        }
         if calorieOutOfRange {
             return "Enter calories between 800 and 8,000, or leave the field blank to use the recommendation."
         }
@@ -4190,7 +4236,9 @@ struct NutritionTargetsDetailView: View {
                 // Apple way. The confirmation dialog lives
                 // on the outer view (see the body chain).
                 .disabled(!canSave)
-            Text("Press and hold to save, or tap and then confirm, so an accidental tap cannot change your targets.")
+            Text(completesCheckIn
+                ? "Press and hold to save, or tap and then confirm. Saving completes this week's check-in."
+                : "Press and hold to save, or tap and then confirm, so an accidental tap cannot change your targets.")
                 .platonFont(PlatonType.sub, weight: .medium)
                 .foregroundStyle(PlatonColor.muted)
 
@@ -4205,7 +4253,7 @@ struct NutritionTargetsDetailView: View {
                 // Patch 206 (F201): confirmation first — this
                 // page is exempt from auto-save precisely so one
                 // tap cannot change targets.
-                Button("Use the recommendation instead") {
+                Button(completesCheckIn ? "Use the recommendation & complete check-in" : "Use the recommendation instead") {
                     targetsAlert = .confirmClear
                 }
                 .buttonStyle(PlatonButtonStyle(isPrimary: false, isGhost: true))
@@ -4262,9 +4310,9 @@ struct NutritionTargetsDetailView: View {
                     isPresented: platonAlertBinding($targetsAlert),
                     title: targetsAlertTitle,
                     message: targetsAlert == .confirmClear
-                        ? "Your hand-set override will be cleared and the recommendation used again. Unsaved edits in the field will also be discarded."
-                        : "Your nutrition targets on the Nutrition tab will use these values.",
-                    confirmLabel: targetsAlert == .confirmClear ? "Use recommendation" : "Save",
+                        ? "Your hand-set override will be cleared and the recommendation used again. Unsaved edits in the field will also be discarded." + (completesCheckIn ? " This completes this week's check-in." : "")
+                        : "Your nutrition targets on the Nutrition tab will use these values." + (completesCheckIn ? " This completes this week's check-in." : ""),
+                    confirmLabel: targetsAlert == .confirmClear ? "Use recommendation" : (completesCheckIn ? "Save & complete" : "Save"),
                     destructive: false,
                     onConfirm: {
                         switch targetsAlert {
@@ -4325,7 +4373,9 @@ struct NutritionTargetsDetailView: View {
                 targetsAlert = calorieBlank ? .confirmClear : .confirmOverride
             }
         }) {
-            Text(isHolding ? "Keep holding…" : "Save changes (hold)")
+            // Patch 634: from the check-in the button itself
+            // says saving completes the week — never silent.
+            Text(isHolding ? "Keep holding…" : (completesCheckIn ? "Save & complete check-in (hold)" : "Save changes (hold)"))
                 .frame(maxWidth: .infinity)
         }
         .platonPrimary()
@@ -4348,7 +4398,7 @@ struct NutritionTargetsDetailView: View {
             .clipShape(Capsule())
             .allowsHitTesting(false)
         }
-        .accessibilityLabel("Save changes")
+        .accessibilityLabel(completesCheckIn ? "Save and complete check-in" : "Save changes")
         .accessibilityHint("Press and hold for 0.8 seconds to save, or tap once and confirm in the dialog that follows.")
         .onLongPressGesture(minimumDuration: Self.holdToSaveDuration, pressing: { pressing in
             // Patch 118 (F52): the `pressing` callback is the
@@ -4454,6 +4504,10 @@ struct NutritionTargetsDetailView: View {
 
     @discardableResult
     private func save() -> Bool {
+        // Patch 634: same centre as stored is a no-op even
+        // if a caller reaches here — no macro rewrite, and
+        // onSaved never fires, so no check-in records.
+        if sameCentreAsStored { return false }
         if calorieBlank {
             return clearOverride()
         }
