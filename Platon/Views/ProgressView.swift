@@ -67,6 +67,7 @@ struct ProgressView: View {
     @Query(sort: \WorkoutSession.date, order: .reverse) private var sessions: [WorkoutSession]
     @Query(sort: \CheckInRecord.weekStartDate, order: .reverse) private var checkIns: [CheckInRecord]
     @Query(sort: \ProgressPhotoSet.date, order: .reverse) private var photoSets: [ProgressPhotoSet]
+
     @Query(sort: \StepEntry.date) private var stepEntries: [StepEntry]
     @Query(sort: \ActivityLog.date, order: .reverse) private var activities: [ActivityLog]
     @Query(ProgressView.cycleProbeDescriptor) private var cycleStates: [CycleState]
@@ -705,7 +706,7 @@ struct ProgressView: View {
                     }
                 case .progressEntries:
                     ProgressEntriesListView(onOpenForm: { id in path.append(.progressEntryForm(id)) })
-                        .platonSheetTopChrome(title: "Progress entries")
+                        .platonSheetTopChrome(title: "Progress photos")
                 case .bodyMeasurements:
                     // Patch 475: the measurements page —
                     // Patch 471's section behind its Bonus
@@ -3993,16 +3994,26 @@ private enum BodyFatMethod: Hashable {
     case measurements
 }
 
-/// "Progress entries" pushed page (Patch 102): the photo/tape
-/// history behind the Progress tab's Progress Photos row.
-/// Photo sets newest-first; the create button stays on top
-/// even when the list is empty. Check-in records stay on the
-/// tab itself. A separate struct, never inline in the
-/// destination switch: view-type depth (Patch 100.8).
+/// "Progress photos" pushed page (Patch 102; Patch 621,
+/// user Dec 29, 2026): photos only. Only entries carrying
+/// photos show here, newest-first, with no measurement
+/// rows — measurements live in Body measurements and its
+/// History, which read the same stored entries, so no
+/// data moves or is deleted. The create button stays on
+/// top even when the list is empty. A separate struct,
+/// never inline in the destination switch: view-type
+/// depth (Patch 100.8).
 private struct ProgressEntriesListView: View {
     var onOpenForm: (PersistentIdentifier?) -> Void
 
     @Query(sort: \ProgressPhotoSet.date, order: .reverse) private var photoSets: [ProgressPhotoSet]
+
+    /// Patch 621: this page is photos only — a
+    /// measurements-only entry (his Dec 23, 2026 entry)
+    /// belongs in Body measurements History, not here.
+    private var photoEntries: [ProgressPhotoSet] {
+        photoSets.filter { !$0.photoFilenames.isEmpty }
+    }
 
     var body: some View {
         // Patch 364 (ghost sweep): plain VStack — lazy
@@ -4021,7 +4032,7 @@ private struct ProgressEntriesListView: View {
                             .platonFont(PlatonType.sub, weight: .bold)
                             .foregroundStyle(PlatonColor.buttonInk)
                     }
-                    Text("Create new progress entry")
+                    Text("Add progress photos")
                         .platonFont(PlatonType.body, weight: .semibold)
                         .foregroundStyle(PlatonColor.linkLight)
                 }
@@ -4043,38 +4054,24 @@ private struct ProgressEntriesListView: View {
             // Patch 100.8 view-depth).
             AnyView(VisualCheckInPromptCard(
                 photoSets: photoSets, onCreate: { onOpenForm(nil) }))
-            if photoSets.filter({ !$0.photoFilenames.isEmpty }).count >= 2 {
+            if photoEntries.count >= 2 {
                 AnyView(ProgressPhotoCompareCard(photoSets: photoSets))
             }
 
-            // Patch 275: tape/body-fat trend summary.
-            if let trend = progressTrendText {
-                PlatonCard(density: .flat, flatFill: PlatonColor.surface, verticalPadding: 16, horizontalPadding: 16) {
-                    VStack(alignment: .leading, spacing: PlatonLayout.space4) {
-                        Text("Trend")
-                            .platonFont(PlatonType.body, weight: .bold)
-                            .foregroundStyle(PlatonColor.text)
-                        Text(trend)
-                            .platonFont(PlatonType.sub, weight: .medium)
-                            .foregroundStyle(PlatonColor.muted)
-                    }
-                }
-            }
-
-            if photoSets.isEmpty {
+            if photoEntries.isEmpty {
                 // Patch 535: proper empty state.
                 PlatonEmptyState(
                     icon: "camera",
-                    title: "No progress entries yet",
-                    message: "Your photos and measurements will show up here once you add a progress entry."
+                    title: "No progress photos yet",
+                    message: "Your progress photos will show up here once you add some. Measurements live in Body measurements."
                 )
                 .padding(.top, PlatonLayout.space8)
             } else {
-                ForEach(photoSets) { set in
+                ForEach(photoEntries) { set in
                     PlatonCard(density: .flat, flatFill: PlatonColor.surface, verticalPadding: 16, horizontalPadding: 16) {
                         VStack(alignment: .leading, spacing: PlatonLayout.space2) {
                             HStack(spacing: PlatonLayout.space10) {
-                                Text("\(set.date.formatted(date: .abbreviated, time: .omitted)) Progress Entry")
+                                Text(set.date.formatted(date: .abbreviated, time: .omitted))
                                     .platonFont(PlatonType.body, weight: .semibold)
                                     .foregroundStyle(PlatonColor.muted)
                                     .lineLimit(1)
@@ -4087,7 +4084,7 @@ private struct ProgressEntriesListView: View {
                                         .contentShape(Rectangle())
                                 }
                                 .buttonStyle(PlatonPressOpacityStyle())
-                                .accessibilityLabel("Edit progress entry")
+                                .accessibilityLabel("Edit progress photos")
                             }
                             if !set.photoFilenames.isEmpty {
                                 HStack(spacing: PlatonLayout.gapRow) {
@@ -4104,91 +4101,12 @@ private struct ProgressEntriesListView: View {
                                 }
                                 .padding(.top, PlatonLayout.space15)
                             }
-                            if let bodyFatPct = set.bodyFatPct {
-                                measurementRow(label: "Body fat", value: "\(bodyFatPct.cleanNumber)%")
-                            }
-                            if let waist = tapeAverageText(set, site: "Waist") {
-                                measurementRow(label: "Waist measurement", value: waist)
-                            }
-                            if let neck = tapeAverageText(set, site: "Neck") {
-                                measurementRow(label: "Neck measurement", value: neck)
-                            }
-                            if let height = tapeAverageText(set, site: "Height") {
-                                measurementRow(label: "Height measurement", value: height)
-                            }
-                            if let hip = tapeAverageText(set, site: "Hip") {
-                                measurementRow(label: "Hip measurement", value: hip)
-                            }
-                            // Patch 471: body-measurement sites
-                            // beyond the estimator's four show
-                            // here too, so a saved measurement
-                            // is never invisible in history.
-                            ForEach(set.tapeMeasurements.filter {
-                                !["Waist", "Neck", "Height", "Hip"].contains($0.site)
-                            }) { tape in
-                                measurementRow(
-                                    label: "\(tape.site) measurement",
-                                    value: "\(((tape.first + tape.second) / 2).cleanNumber) \(tape.unit)")
-                            }
                         }
                     }
                 }
             }
         }
         .platonPushedPage()
-    }
-
-    /// One measurement row (reference): accent label left,
-    /// value right — the same row shape the tab's old tape
-    /// rows used.
-    private func measurementRow(label: String, value: String) -> some View {
-        HStack(spacing: PlatonLayout.space11) {
-            Text(label)
-                .platonFont(PlatonType.body, weight: .semibold)
-                .foregroundStyle(PlatonColor.accent)
-                .lineLimit(1)
-            Spacer(minLength: 0)
-            Text(value)
-                .platonFont(PlatonType.body, weight: .semibold)
-                .monospacedDigit()
-                .lineLimit(1)
-                .fixedSize(horizontal: true, vertical: false)
-        }
-        .padding(.top, PlatonLayout.space15)
-    }
-
-    /// Average of a site's two readings, or nil when the set
-    /// has no such site.
-    /// Patch 275: first → latest body-fat / waist / hip.
-    private var progressTrendText: String? {
-        let sorted = photoSets.sorted { $0.date < $1.date }
-        func series(_ value: (ProgressPhotoSet) -> Double?) -> (Double, Double)? {
-            let values = sorted.compactMap(value)
-            guard values.count >= 2, let first = values.first, let last = values.last else { return nil }
-            return (first, last)
-        }
-        func tape(_ site: String) -> (ProgressPhotoSet) -> Double? {
-            { set in
-                set.tapeMeasurements.first { $0.site == site }
-                    .map { ($0.first + $0.second) / 2 }
-            }
-        }
-        var parts: [String] = []
-        if let (first, last) = series({ $0.bodyFatPct }) {
-            parts.append("Body fat \(first.cleanNumber)% → \(last.cleanNumber)%")
-        }
-        if let (first, last) = series(tape("Waist")) {
-            parts.append("Waist \(first.cleanNumber) → \(last.cleanNumber)")
-        }
-        if let (first, last) = series(tape("Hip")) {
-            parts.append("Hip \(first.cleanNumber) → \(last.cleanNumber)")
-        }
-        return parts.isEmpty ? nil : parts.joined(separator: " · ")
-    }
-
-    private func tapeAverageText(_ set: ProgressPhotoSet, site: String) -> String? {
-        guard let tape = set.tapeMeasurements.first(where: { $0.site == site }) else { return nil }
-        return "\(((tape.first + tape.second) / 2).cleanNumber) \(tape.unit)"
     }
 }
 
