@@ -5427,6 +5427,13 @@ private struct ProgressCameraPreview: UIViewRepresentable {
         private var session: AVCaptureSession?
         private var photoOutput: AVCapturePhotoOutput?
         private var device: AVCaptureDevice?
+        /// Patch 622: Apple's rotation coordinator owns
+        /// preview/capture angles for the active camera;
+        /// recreated on every camera switch because it is
+        /// bound to one device + preview layer pair.
+        private var rotationCoordinator: AVCaptureDevice.RotationCoordinator?
+        private var rotationObservations: [NSKeyValueObservation] = []
+        private weak var previewLayer: AVCaptureVideoPreviewLayer?
         private var currentPosition: AVCaptureDevice.Position = .back
         private var cancelled = false
         private var lastCaptureRequest = 0
@@ -5485,6 +5492,10 @@ private struct ProgressCameraPreview: UIViewRepresentable {
 
         func teardown() {
             cancelled = true
+            rotationObservations.forEach { $0.invalidate() }
+            rotationObservations = []
+            rotationCoordinator = nil
+            previewLayer = nil
             guard let running = session else { return }
             session = nil
             photoOutput = nil
@@ -5515,11 +5526,13 @@ private struct ProgressCameraPreview: UIViewRepresentable {
             session.addOutput(photoOutput)
             previewLayer.session = session
             previewLayer.videoGravity = .resizeAspectFill
-            applyOrientation(previewLayer.connection, mirrored: position == .front)
-            applyOrientation(photoOutput.connection(with: .video), mirrored: position == .front)
             self.session = session
             self.photoOutput = photoOutput
             self.device = device
+            self.previewLayer = previewLayer
+            installRotationCoordinator(device: device, previewLayer: previewLayer)
+            applyMirroring(previewLayer.connection, mirrored: position == .front)
+            applyMirroring(photoOutput.connection(with: .video), mirrored: position == .front)
             sessionQueue.async { [weak self] in
                 guard let self, session === self.session else { return }
                 session.startRunning()
@@ -5553,25 +5566,78 @@ private struct ProgressCameraPreview: UIViewRepresentable {
                 DispatchQueue.main.async { [weak self] in
                     guard let self, !cancelled else { return }
                     device = newDevice
-                    applyOrientation(view.previewLayer?.connection, mirrored: position == .front)
-                    applyOrientation(photoOutput?.connection(with: .video), mirrored: position == .front)
+                    if let previewLayer = view.previewLayer {
+                        self.previewLayer = previewLayer
+                        installRotationCoordinator(
+                            device: newDevice, previewLayer: previewLayer)
+                    }
+                    applyMirroring(view.previewLayer?.connection, mirrored: position == .front)
+                    applyMirroring(photoOutput?.connection(with: .video), mirrored: position == .front)
                 }
             }
         }
 
-        /// Portrait-only app: the preview and the captured
-        /// photo are both upright, and the front camera
-        /// mirrors like a mirror — what you frame is what
-        /// lands in the slot.
-        private func applyOrientation(_ connection: AVCaptureConnection?, mirrored: Bool) {
-            guard let connection else { return }
-            if connection.isVideoRotationAngleSupported(90) {
-                connection.videoRotationAngle = 90
-            }
-            if connection.isVideoMirroringSupported {
-                connection.automaticallyAdjustsVideoMirroring = false
-                connection.isVideoMirrored = mirrored
-            }
+        /// Patch 622 (user, Dec 29, 2026): back-camera
+        /// preview arrived rotated 90 degrees — the person
+        /// sideways in a portrait frame. The old code set
+        /// a hardcoded 90-degree angle once during setup,
+        /// before the preview connection was live, so it
+        /// never landed. Apple's rotation coordinator
+        /// reports the correct preview and capture angles
+        /// for the active camera and keeps reporting them
+        /// as they change; observing it (initial value
+        /// included) applies the angle whenever the
+        /// connection exists, front and back alike, so
+        /// the preview and the captured photo are both
+        /// upright in this portrait-only app.
+        private func installRotationCoordinator(
+            device: AVCaptureDevice,
+            previewLayer: AVCaptureVideoPreviewLayer
+        ) {
+            rotationObservations.forEach { $0.invalidate() }
+            let coordinator = AVCaptureDevice.RotationCoordinator(
+                device: device, previewLayer: previewLayer)
+            rotationCoordinator = coordinator
+            rotationObservations = [
+                coordinator.observe(
+                    \.videoRotationAngleForHorizonLevelPreview,
+                    options: [.initial, .new]
+                ) { [weak self] _, change in
+                    guard let angle = change.newValue else { return }
+                    DispatchQueue.main.async { [weak self] in
+                        guard let self, !cancelled else { return }
+                        applyRotationAngle(angle, to: previewLayer?.connection)
+                    }
+                },
+                coordinator.observe(
+                    \.videoRotationAngleForHorizonLevelCapture,
+                    options: [.initial, .new]
+                ) { [weak self] _, change in
+                    guard let angle = change.newValue else { return }
+                    DispatchQueue.main.async { [weak self] in
+                        guard let self, !cancelled else { return }
+                        applyRotationAngle(
+                            angle, to: photoOutput?.connection(with: .video))
+                    }
+                },
+            ]
+        }
+
+        private func applyRotationAngle(
+            _ angle: CGFloat, to connection: AVCaptureConnection?
+        ) {
+            guard let connection,
+                  connection.isVideoRotationAngleSupported(angle) else { return }
+            connection.videoRotationAngle = angle
+        }
+
+        /// The front camera mirrors like a mirror — what
+        /// you frame is what lands in the slot; the back
+        /// camera never mirrors.
+        private func applyMirroring(_ connection: AVCaptureConnection?, mirrored: Bool) {
+            guard let connection, connection.isVideoMirroringSupported else { return }
+            connection.automaticallyAdjustsVideoMirroring = false
+            connection.isVideoMirrored = mirrored
         }
 
         private func focus(at layerPoint: CGPoint, in view: ProgressPreviewView) {
