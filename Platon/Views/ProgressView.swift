@@ -5669,7 +5669,7 @@ private struct ProgressCameraPreview: UIViewRepresentable {
                     guard let angle = change.newValue else { return }
                     DispatchQueue.main.async { [weak self] in
                         guard let self, !cancelled else { return }
-                        applyRotationAngle(angle, to: previewLayer?.connection)
+                        applyRotationAngle(angle, to: previewLayer.connection)
                     }
                 },
                 coordinator.observe(
