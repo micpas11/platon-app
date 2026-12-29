@@ -1490,7 +1490,10 @@ struct CheckInFlowView: View {
             return
         }
         let prior = (profile.customCalorieCenter, profile.customProteinTop,
-                     profile.customCarbsTop, profile.customFatTop)
+                     profile.customCarbsTop, profile.customFatTop,
+                     profile.customTargetsSourceRaw,
+                     profile.customMacroEngineVersion,
+                     profile.customTargetsRefreshDismissedKey)
         let priorTransition = (profile.transitionOriginGoalRaw,
                                profile.transitionStartedAt,
                                profile.transitionDestinationCentre)
@@ -1498,6 +1501,12 @@ struct CheckInFlowView: View {
         profile.customProteinTop = Double(macros.protein)
         profile.customCarbsTop = Double(macros.carbs)
         profile.customFatTop = Double(macros.fat)
+        // Patch 644: provenance — app-derived split, current
+        // macro rule. (Keep at the same centre returns above
+        // and stamps nothing: it rewrites nothing, Patch 374.)
+        profile.customTargetsSourceRaw = CustomTargetsSource.checkIn.rawValue
+        profile.customMacroEngineVersion = customMacroEngineVersionCurrent
+        profile.customTargetsRefreshDismissedKey = nil
         if completesTransition {
             profile.transitionOriginGoalRaw = nil
             profile.transitionStartedAt = nil
@@ -1510,6 +1519,9 @@ struct CheckInFlowView: View {
             profile.customProteinTop = prior.1
             profile.customCarbsTop = prior.2
             profile.customFatTop = prior.3
+            profile.customTargetsSourceRaw = prior.4
+            profile.customMacroEngineVersion = prior.5
+            profile.customTargetsRefreshDismissedKey = prior.6
             profile.transitionOriginGoalRaw = priorTransition.0
             profile.transitionStartedAt = priorTransition.1
             profile.transitionDestinationCentre = priorTransition.2

@@ -2312,6 +2312,11 @@ private struct GoalPickerPage: View {
                 profile.customProteinTop = Double(macros.protein)
                 profile.customCarbsTop = Double(macros.carbs)
                 profile.customFatTop = Double(macros.fat)
+                // Patch 644: provenance — app-derived split,
+                // current macro rule.
+                profile.customTargetsSourceRaw = CustomTargetsSource.goalTransition.rawValue
+                profile.customMacroEngineVersion = customMacroEngineVersionCurrent
+                profile.customTargetsRefreshDismissedKey = nil
             }
             profile.transitionOriginGoalRaw = plan.origin.rawValue
             profile.transitionStartedAt = Date()

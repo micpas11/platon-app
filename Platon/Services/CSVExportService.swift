@@ -451,7 +451,7 @@ enum CSVExportService {
         // so older exports (without them) still parse — import
         // reads by header name and an absent column leaves the
         // stored value untouched.
-        var rows = ["first_name,sex,age_years,height_inches,weight_lbs,goal,pace_lbs_per_week,activity_level,units_weight,units_length,units_distance,week_start,check_in_weekday,hydration_goal_oz,custom_calorie_center,custom_protein_top,custom_carbs_top,custom_fat_top,mesocycle_enabled,mesocycle_hard_weeks,mesocycle_deload_reps_pct,mesocycle_deload_sets_pct,mesocycle_deload_weight_pct,dexa_enabled,dexa_date,cycle_tracking_enabled,cycle_discreet_mode,health_sync_enabled,created_at,mesocycle_start_date,mesocycle_deload_extension_weeks,mesocycle_deload_weeks,daily_step_goal,mesocycle_ramp_enabled,mesocycle_ramp_start_reps_pct,mesocycle_ramp_end_reps_pct,peloton_enabled,peloton_account_email,peloton_last_sync_at,equipment_profile_tags,injury_areas,age_recorded_at,rest_seconds_preference,goal_changed_at,transition_origin_goal,transition_started_at,transition_destination_centre"]
+        var rows = ["first_name,sex,age_years,height_inches,weight_lbs,goal,pace_lbs_per_week,activity_level,units_weight,units_length,units_distance,week_start,check_in_weekday,hydration_goal_oz,custom_calorie_center,custom_protein_top,custom_carbs_top,custom_fat_top,mesocycle_enabled,mesocycle_hard_weeks,mesocycle_deload_reps_pct,mesocycle_deload_sets_pct,mesocycle_deload_weight_pct,dexa_enabled,dexa_date,cycle_tracking_enabled,cycle_discreet_mode,health_sync_enabled,created_at,mesocycle_start_date,mesocycle_deload_extension_weeks,mesocycle_deload_weeks,daily_step_goal,mesocycle_ramp_enabled,mesocycle_ramp_start_reps_pct,mesocycle_ramp_end_reps_pct,peloton_enabled,peloton_account_email,peloton_last_sync_at,equipment_profile_tags,injury_areas,age_recorded_at,rest_seconds_preference,goal_changed_at,transition_origin_goal,transition_started_at,transition_destination_centre,custom_targets_source,custom_macro_engine_version,custom_targets_refresh_dismissed_key"]
         for profile in profiles.sorted(by: { $0.createdAt < $1.createdAt }) {
             rows.append([
                 profile.firstName,
@@ -511,6 +511,13 @@ enum CSVExportService {
                 profile.transitionOriginGoalRaw ?? "",
                 optionalDate(profile.transitionStartedAt),
                 optionalNumber(profile.transitionDestinationCentre),
+                // Patch 644: saved-split provenance + refresh
+                // dismissal, append-only like the columns above
+                // — a restore keeps both, so it cannot resurrect
+                // the update offer or lose who wrote the split.
+                profile.customTargetsSourceRaw ?? "",
+                optionalInt(profile.customMacroEngineVersion),
+                profile.customTargetsRefreshDismissedKey ?? "",
             ].map(escape).joined(separator: ","))
         }
         return rows.joined(separator: "\n")
@@ -3419,6 +3426,13 @@ enum CSVImportService {
             let transitionOriginGoal: Goal? = try optionalEnum(row, "transition_origin_goal")
             let transitionStartedAt = try validatedDate(row, "transition_started_at")
             let transitionDestinationCentre = try validatedDouble(row, "transition_destination_centre")
+            // Patch 644: saved-split provenance, append-only.
+            // Absent in older exports -> untouched below, except
+            // the imported stamp applied when the file writes a
+            // split without provenance (see apply).
+            let customTargetsSource = nonEmptyString(row, "custom_targets_source")
+            let customMacroEngineVersion = try validatedInt(row, "custom_macro_engine_version")
+            let customTargetsRefreshDismissedKey = nonEmptyString(row, "custom_targets_refresh_dismissed_key")
             // Patch 206 (W6-14, incl. F145's import half):
             // range-check every numeric field before applying
             // any of it. The exporter cannot produce these
@@ -3462,6 +3476,7 @@ enum CSVImportService {
             try requireSane(mesocycleRampEndRepsPct, 0...2, "mesocycle_ramp_end_reps_pct")
             try requireSaneInt(restSecondsPreference, 0...3600, "rest_seconds_preference")
             try requireSane(transitionDestinationCentre, 0...20_000, "transition_destination_centre")
+            try requireSaneInt(customMacroEngineVersion, 0...100, "custom_macro_engine_version")
             // Patch 295: a column PRESENT in the file with an
             // empty value clears that optional (the exporter
             // writes empty for "never set", and a restore must
@@ -3518,6 +3533,27 @@ enum CSVImportService {
                 if let transitionOriginGoal { profile.transitionOriginGoalRaw = transitionOriginGoal.rawValue }
                 if let transitionStartedAt { profile.transitionStartedAt = transitionStartedAt }
                 if let transitionDestinationCentre { profile.transitionDestinationCentre = transitionDestinationCentre }
+                // Patch 644: restore provenance when the file
+                // carries it; a file that writes a split with
+                // NO provenance columns (older export / hand
+                // file) stamps imported/unknown, so the split
+                // is prompted about, never auto-rewritten and
+                // never claimed as app-derived.
+                if let customTargetsSource { profile.customTargetsSourceRaw = customTargetsSource }
+                if let customMacroEngineVersion { profile.customMacroEngineVersion = customMacroEngineVersion }
+                if let customTargetsRefreshDismissedKey { profile.customTargetsRefreshDismissedKey = customTargetsRefreshDismissedKey }
+                if customCalorieCenter != nil || customProteinTop != nil
+                    || customCarbsTop != nil || customFatTop != nil {
+                    if row["custom_targets_source"] == nil {
+                        profile.customTargetsSourceRaw = CustomTargetsSource.imported.rawValue
+                    }
+                    if row["custom_macro_engine_version"] == nil {
+                        profile.customMacroEngineVersion = nil
+                    }
+                    if row["custom_targets_refresh_dismissed_key"] == nil {
+                        profile.customTargetsRefreshDismissedKey = nil
+                    }
+                }
                 // Patch 154 (G11): restore `createdAt` onto an
                 // existing profile too, not only on the
                 // fresh-insert path below, so ordering by
@@ -3553,6 +3589,23 @@ enum CSVImportService {
                 clearIfPresentEmpty("transition_origin_goal") { profile.transitionOriginGoalRaw = nil }
                 clearIfPresentEmpty("transition_started_at") { profile.transitionStartedAt = nil }
                 clearIfPresentEmpty("transition_destination_centre") { profile.transitionDestinationCentre = nil }
+                // Patch 644: present-but-empty provenance clears.
+                clearIfPresentEmpty("custom_targets_source") { profile.customTargetsSourceRaw = nil }
+                clearIfPresentEmpty("custom_macro_engine_version") { profile.customMacroEngineVersion = nil }
+                clearIfPresentEmpty("custom_targets_refresh_dismissed_key") { profile.customTargetsRefreshDismissedKey = nil }
+                // Patch 644: no split, no stamps — an older
+                // export that clears the split (present-empty
+                // custom columns, no provenance columns) must
+                // not leave provenance describing a split that
+                // no longer exists.
+                if profile.customCalorieCenter == nil,
+                   profile.customProteinTop == nil,
+                   profile.customCarbsTop == nil,
+                   profile.customFatTop == nil {
+                    profile.customTargetsSourceRaw = nil
+                    profile.customMacroEngineVersion = nil
+                    profile.customTargetsRefreshDismissedKey = nil
+                }
                 // Patch 376: an imported profile can never land
                 // with cycle tracking on for a non-female sex.
                 if profile.sex != .female {

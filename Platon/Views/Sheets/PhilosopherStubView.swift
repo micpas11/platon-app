@@ -2367,7 +2367,26 @@ extension PhilosopherEngine {
             lines.append("Calorie target: \(whole(center - 50))–\(whole(center + 50)) Cal a day (center \(whole(center))).")
         }
         if let macros = PlatonTargets.macroTargets(profile: profile, weightLbs: weight) {
-            lines.append("Macro targets: \(whole(macros.protein))g protein, \(whole(macros.carbs))g carbs, \(whole(macros.fat))g fat.")
+            // Patch 644: when the saved split differs from the
+            // current rule at the SAME centre, say both and
+            // where to update — Ask must not report the stale
+            // 124g as if it were the chosen 146g, nor quote
+            // recommendation-centre macros as the refresh.
+            // Dismissal silences only the Settings card; Ask
+            // still states the facts (dismissedKey: nil here).
+            if let offer = customMacroRefreshOffer(
+                centre: profile.customCalorieCenter,
+                protein: profile.customProteinTop,
+                carbs: profile.customCarbsTop,
+                fat: profile.customFatTop,
+                engineVersion: profile.customMacroEngineVersion,
+                dismissedKey: nil,
+                weightLbs: weight,
+                goal: profile.goal) {
+                lines.append("Macro targets in use: \(whole(macros.protein))g protein, \(whole(macros.carbs))g carbs, \(whole(macros.fat))g fat — your saved split. At the same \(offer.centre) Cal centre the current protein rule gives \(offer.freshProtein)g / \(offer.freshCarbs)g / \(offer.freshFat)g; Settings → Nutrition targets can update the split without moving your centre.")
+            } else {
+                lines.append("Macro targets: \(whole(macros.protein))g protein, \(whole(macros.carbs))g carbs, \(whole(macros.fat))g fat.")
+            }
         }
         if profile.goal == .maintain {
             lines.append("Goal: maintain, activity \(profile.activityLevel.label.lowercased()).")

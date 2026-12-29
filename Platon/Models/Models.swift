@@ -721,6 +721,17 @@ final class Profile {
     var customProteinTop: Double?
     var customCarbsTop: Double?
     var customFatTop: Double?
+    /// Patch 644: provenance of the saved split above — who
+    /// wrote it (`CustomTargetsSource` raw value) and which
+    /// macro rule priced it (`customMacroEngineVersionCurrent`
+    /// at write time). All optional so existing stores migrate;
+    /// nil = predates stamping / unknown origin, which prompts
+    /// for the explicit split refresh and never auto-rewrites.
+    /// The dismissal key remembers "Keep saved split" for one
+    /// exact (centre, split, engine version) state.
+    var customTargetsSourceRaw: String? = nil
+    var customMacroEngineVersion: Int? = nil
+    var customTargetsRefreshDismissedKey: String? = nil
     /// Extra deload weeks added by applying fatigue check-ins
     /// ("extend deload"). Optional so existing on-device stores
     /// migrate without a custom migration plan; nil means 0.
@@ -796,7 +807,10 @@ final class Profile {
          cycleDiscreetMode: Bool = false, hydrationGoalOz: Double = 128,
          createdAt: Date = Date(), customCalorieCenter: Double? = nil,
          customProteinTop: Double? = nil, customCarbsTop: Double? = nil,
-         customFatTop: Double? = nil, mesocycleDeloadExtensionWeeks: Int? = nil,
+         customFatTop: Double? = nil, customTargetsSourceRaw: String? = nil,
+         customMacroEngineVersion: Int? = nil,
+         customTargetsRefreshDismissedKey: String? = nil,
+         mesocycleDeloadExtensionWeeks: Int? = nil,
          pelotonEnabled: Bool = false, pelotonAccountEmail: String? = nil,
          pelotonLastSyncAt: Date? = nil, dailyStepGoal: Int = 9000,
          equipmentProfileTags: String = "", injuryAreasRaw: String = "",
@@ -838,6 +852,9 @@ final class Profile {
         self.customProteinTop = customProteinTop
         self.customCarbsTop = customCarbsTop
         self.customFatTop = customFatTop
+        self.customTargetsSourceRaw = customTargetsSourceRaw
+        self.customMacroEngineVersion = customMacroEngineVersion
+        self.customTargetsRefreshDismissedKey = customTargetsRefreshDismissedKey
         self.mesocycleDeloadExtensionWeeks = mesocycleDeloadExtensionWeeks
         self.pelotonEnabled = pelotonEnabled
         self.pelotonAccountEmail = pelotonAccountEmail

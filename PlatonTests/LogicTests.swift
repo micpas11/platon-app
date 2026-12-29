@@ -1398,6 +1398,158 @@ final class CheckInTests: XCTestCase {
             recommendedMacroTargets(calorieCenter: 1800, weightLbs: 146, goal: .loseFat).protein, 153)
     }
 
+    // Patch 644: Michael's stale split — stored 1,900 Cal /
+    // 124P / 227C / 55F (old 0.85 g/lb at 146 lbs), unknown
+    // provenance — offers 146/205/55 at the SAME centre.
+    func testCustomMacroRefreshOfferStaleSplitSameCentre() throws {
+        let offer = try XCTUnwrap(customMacroRefreshOffer(
+            centre: 1900, protein: 124, carbs: 227, fat: 55,
+            engineVersion: nil, dismissedKey: nil,
+            weightLbs: 146, goal: .maintain))
+        XCTAssertEqual(offer.centre, 1900)
+        XCTAssertEqual(offer.storedProtein, 124)
+        XCTAssertEqual(offer.storedCarbs, 227)
+        XCTAssertEqual(offer.storedFat, 55)
+        XCTAssertEqual(offer.freshProtein, 146)
+        XCTAssertEqual(offer.freshCarbs, 205)
+        XCTAssertEqual(offer.freshFat, 55)
+        // Dismissal silences exactly this state…
+        XCTAssertNil(customMacroRefreshOffer(
+            centre: 1900, protein: 124, carbs: 227, fat: 55,
+            engineVersion: nil, dismissedKey: offer.dismissalKey,
+            weightLbs: 146, goal: .maintain))
+        // …not a different centre/split under the same rule.
+        XCTAssertNotNil(customMacroRefreshOffer(
+            centre: 1950, protein: 124, carbs: 240, fat: 55,
+            engineVersion: nil, dismissedKey: offer.dismissalKey,
+            weightLbs: 146, goal: .maintain))
+        // An older stamped version prompts the same way; an
+        // imported split that merely differs prompts too —
+        // the decision never writes anything itself.
+        XCTAssertNotNil(customMacroRefreshOffer(
+            centre: 1900, protein: 124, carbs: 227, fat: 55,
+            engineVersion: 1, dismissedKey: nil,
+            weightLbs: 146, goal: .maintain))
+        XCTAssertNotNil(customMacroRefreshOffer(
+            centre: 1900, protein: 100, carbs: 250, fat: 56,
+            engineVersion: nil, dismissedKey: nil,
+            weightLbs: 146, goal: .maintain))
+    }
+
+    // Patch 644: a split already priced by the current rule
+    // never prompts — not even when weight drift makes the
+    // fresh point differ (the override is pinned on purpose;
+    // retype stays a no-op, Keep stays non-rewriting). A
+    // split already matching the rule, a partial/insane
+    // override, and no trend weight offer nothing either.
+    func testCustomMacroRefreshOfferPinnedAndInvalidStates() {
+        XCTAssertNil(customMacroRefreshOffer(
+            centre: 1900, protein: 146, carbs: 205, fat: 55,
+            engineVersion: customMacroEngineVersionCurrent,
+            dismissedKey: nil, weightLbs: 150, goal: .maintain))
+        XCTAssertNil(customMacroRefreshOffer(
+            centre: 1900, protein: 146, carbs: 205, fat: 55,
+            engineVersion: nil, dismissedKey: nil,
+            weightLbs: 146, goal: .maintain))
+        XCTAssertNil(customMacroRefreshOffer(
+            centre: 1900, protein: nil, carbs: 227, fat: 55,
+            engineVersion: nil, dismissedKey: nil,
+            weightLbs: 146, goal: .maintain))
+        XCTAssertNil(customMacroRefreshOffer(
+            centre: 1900, protein: 124, carbs: 227, fat: 55,
+            engineVersion: nil, dismissedKey: nil,
+            weightLbs: nil, goal: .maintain))
+        XCTAssertNil(customMacroRefreshOffer(
+            centre: 100, protein: 124, carbs: 227, fat: 55,
+            engineVersion: nil, dismissedKey: nil,
+            weightLbs: 146, goal: .maintain))
+    }
+
+    // Patch 644: protein Remaining — floor 102, point 146.
+    // 132g is "14 / ✓ in range", never "0 / ✓ hit"; the
+    // point and above hit; below the floor is the range
+    // numeral's job (nil here).
+    func testProteinRemainingInRangeVsHit() {
+        XCTAssertNil(proteinRemainingReading(
+            value: 90, rangeFloor: 102, pointTarget: 146))
+        let inRange = proteinRemainingReading(
+            value: 132, rangeFloor: 102, pointTarget: 146)
+        XCTAssertEqual(inRange?.numeral, "14")
+        XCTAssertEqual(inRange?.caption, "✓ in range")
+        XCTAssertEqual(proteinRemainingReading(
+            value: 102, rangeFloor: 102, pointTarget: 146)?.caption,
+            "✓ in range")
+        XCTAssertEqual(proteinRemainingReading(
+            value: 146, rangeFloor: 102, pointTarget: 146)?.numeral, "0")
+        XCTAssertEqual(proteinRemainingReading(
+            value: 146, rangeFloor: 102, pointTarget: 146)?.caption,
+            "✓ hit")
+        XCTAssertEqual(proteinRemainingReading(
+            value: 180, rangeFloor: 102, pointTarget: 146)?.caption,
+            "✓ hit")
+        // Point at/below the floor (or none): floor is hit,
+        // no empty in-range band.
+        XCTAssertEqual(proteinRemainingReading(
+            value: 110, rangeFloor: 102, pointTarget: 100)?.caption,
+            "✓ hit")
+        XCTAssertEqual(proteinRemainingReading(
+            value: 110, rangeFloor: 102, pointTarget: nil)?.caption,
+            "✓ hit")
+    }
+
+    // Patch 644: provenance + dismissal ride the profile CSV
+    // (append-only columns); an older file writing a split
+    // without them stamps imported/unknown instead of
+    // claiming app provenance.
+    func testCustomTargetsProvenanceCSVRoundTrip() {
+        let profile = Profile()
+        profile.customCalorieCenter = 1900
+        profile.customProteinTop = 124
+        profile.customCarbsTop = 227
+        profile.customFatTop = 55
+        profile.customTargetsSourceRaw = CustomTargetsSource.settings.rawValue
+        profile.customMacroEngineVersion = 1
+        profile.customTargetsRefreshDismissedKey = "1900|124|227|55|v2"
+        let csv = CSVExportService.profileCSV([profile])
+        XCTAssertTrue(csv.contains("custom_targets_source"))
+        XCTAssertTrue(csv.contains("custom_macro_engine_version"))
+        XCTAssertTrue(csv.contains("custom_targets_refresh_dismissed_key"))
+        XCTAssertTrue(csv.contains("1900|124|227|55|v2"))
+
+        let restored = Profile()
+        let outcome = CSVImportService.importProfile(
+            [[
+                "custom_calorie_center": "1900",
+                "custom_protein_top": "124",
+                "custom_carbs_top": "227",
+                "custom_fat_top": "55",
+                "custom_targets_source": "settings",
+                "custom_macro_engine_version": "1",
+                "custom_targets_refresh_dismissed_key": "1900|124|227|55|v2",
+            ]], existing: [restored])
+        outcome.toUpdate.first?.apply(restored)
+        XCTAssertEqual(restored.customTargetsSourceRaw, "settings")
+        XCTAssertEqual(restored.customMacroEngineVersion, 1)
+        XCTAssertEqual(restored.customTargetsRefreshDismissedKey,
+                       "1900|124|227|55|v2")
+
+        let legacy = Profile()
+        legacy.customTargetsSourceRaw = CustomTargetsSource.checkIn.rawValue
+        legacy.customMacroEngineVersion = customMacroEngineVersionCurrent
+        let legacyOutcome = CSVImportService.importProfile(
+            [[
+                "custom_calorie_center": "1900",
+                "custom_protein_top": "124",
+                "custom_carbs_top": "227",
+                "custom_fat_top": "55",
+            ]], existing: [legacy])
+        legacyOutcome.toUpdate.first?.apply(legacy)
+        XCTAssertEqual(legacy.customTargetsSourceRaw,
+                       CustomTargetsSource.imported.rawValue)
+        XCTAssertNil(legacy.customMacroEngineVersion)
+        XCTAssertNil(legacy.customTargetsRefreshDismissedKey)
+    }
+
     // Patch 374 calibration: 28 complete days at 2500 Cal,
     // stable trend, centre/prior 2840 maintain. Observed TDEE
     // 2500, confidence 75%, calibrated 2585, desired 2590

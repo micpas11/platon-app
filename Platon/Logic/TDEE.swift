@@ -621,3 +621,137 @@ public func recommendedMacroTargets(
     let carbs = max(0, Int((Double(centre - protein * 4 - fat * 9) / 4).rounded()))
     return (protein: protein, carbs: carbs, fat: fat)
 }
+
+/// Patch 644: version of the macro point rule above. 1 was the
+/// pre-639 points (0.85 g/lb maintain / 0.9 bulk protein); 2 is
+/// Patch 639 (1.0 g/lb maintain/bulk, cut 1.05). A saved
+/// override split carries the version that priced it
+/// (`Profile.customMacroEngineVersion`); nil means the split
+/// predates stamping or arrived without provenance, so its
+/// origin is unknown — never assumed app-derived.
+public let customMacroEngineVersionCurrent = 2
+
+/// Patch 644: provenance stamps for a saved override split.
+/// Raw strings stored on `Profile`; the three app writers
+/// (Settings save, check-in Accept, goal-transition accept)
+/// stamp their own source with the current engine version,
+/// CSV import stamps `imported` (version unknown unless the
+/// file carries one). A future engine bump can then tell an
+/// app-derived split from an imported/hand one.
+public enum CustomTargetsSource: String {
+    case settings
+    case checkIn
+    case goalTransition
+    case imported
+}
+
+/// Patch 644: the one-time saved-split refresh offer, or nil
+/// when there is nothing to offer. Pure decision so Settings,
+/// Ask, and tests share it: a sane stored override whose split
+/// differs from the current rule at the SAME centre, priced by
+/// an older/unknown engine version, and not dismissed for this
+/// exact (centre, split, engine version) state.
+///
+/// Deliberately NOT offered when the split already carries the
+/// current version: weight drift alone never prompts, because
+/// the override is pinned on purpose — retyping the centre
+/// stays a no-op (Patch 634) and check-in Keep stays
+/// non-rewriting (Patch 374). This function only DECIDES; the
+/// write happens on the user's explicit hold in Settings, so
+/// an imported split that merely resembles the old formula is
+/// prompted about, never auto-rewritten.
+public struct CustomMacroRefreshOffer: Equatable {
+    /// Stored centre, rounded — preserved exactly by the update.
+    public let centre: Int
+    public let storedProtein: Int
+    public let storedCarbs: Int
+    public let storedFat: Int
+    /// Current-rule split at the stored centre.
+    public let freshProtein: Int
+    public let freshCarbs: Int
+    public let freshFat: Int
+    /// Dismissal identity for this exact state; storing it
+    /// ("Keep saved split") silences this offer and only this
+    /// offer — a new centre/split or engine version re-asks.
+    public let dismissalKey: String
+
+    public init(centre: Int, storedProtein: Int, storedCarbs: Int,
+                storedFat: Int, freshProtein: Int, freshCarbs: Int,
+                freshFat: Int, dismissalKey: String) {
+        self.centre = centre
+        self.storedProtein = storedProtein
+        self.storedCarbs = storedCarbs
+        self.storedFat = storedFat
+        self.freshProtein = freshProtein
+        self.freshCarbs = freshCarbs
+        self.freshFat = freshFat
+        self.dismissalKey = dismissalKey
+    }
+}
+
+public func customMacroRefreshOffer(
+    centre: Double?,
+    protein: Double?,
+    carbs: Double?,
+    fat: Double?,
+    engineVersion: Int?,
+    dismissedKey: String?,
+    weightLbs: Double?,
+    goal: Goal
+) -> CustomMacroRefreshOffer? {
+    // Same sane-override test PlatonTargets applies, so the
+    // offer never appears for a split the live surfaces ignore.
+    guard let centre, centre.isFinite, (800...8000).contains(centre),
+          let protein, protein.isFinite, protein > 0,
+          let carbs, carbs.isFinite, carbs > 0,
+          let fat, fat.isFinite, fat > 0,
+          let weightLbs, weightLbs.isFinite, weightLbs > 0 else { return nil }
+    // Already priced by the current rule: pinned, no prompt.
+    if let engineVersion, engineVersion >= customMacroEngineVersionCurrent {
+        return nil
+    }
+    let centreInt = Int(centre.rounded())
+    let stored = (protein: Int(protein.rounded()),
+                  carbs: Int(carbs.rounded()),
+                  fat: Int(fat.rounded()))
+    let fresh = recommendedMacroTargets(
+        calorieCenter: centreInt, weightLbs: weightLbs, goal: goal)
+    guard stored.protein != fresh.protein
+            || stored.carbs != fresh.carbs
+            || stored.fat != fresh.fat else { return nil }
+    let key = "\(centreInt)|\(stored.protein)|\(stored.carbs)|\(stored.fat)"
+        + "|v\(customMacroEngineVersionCurrent)"
+    guard dismissedKey != key else { return nil }
+    return CustomMacroRefreshOffer(
+        centre: centreInt,
+        storedProtein: stored.protein, storedCarbs: stored.carbs,
+        storedFat: stored.fat,
+        freshProtein: fresh.protein, freshCarbs: fresh.carbs,
+        freshFat: fresh.fat,
+        dismissalKey: key)
+}
+
+/// Patch 644: protein Remaining wording against the Patch 526
+/// range floor and the point target in use. Reaching the floor
+/// (102g at 146 lbs maintain) used to read "✓ hit" even 14g
+/// under the 146g point Michael chose in Patch 639; now
+/// floor-to-point reads "✓ in range" with the grams still to
+/// the point, and only at/above the point reads "✓ hit".
+/// Nil below the floor (the existing range numeral applies)
+/// and nil for a non-finite value. A point at/below the floor
+/// (or no point) keeps the old floor-is-hit reading — there is
+/// no in-range band to name. Soft top: over is never "over".
+public func proteinRemainingReading(
+    value: Double,
+    rangeFloor: Int,
+    pointTarget: Double?
+) -> (numeral: String, caption: String)? {
+    guard value.isFinite else { return nil }
+    let floor = Double(rangeFloor)
+    guard value >= floor else { return nil }
+    if let pointTarget, pointTarget.isFinite, pointTarget > floor,
+       value < pointTarget {
+        return ("\(Int((pointTarget - value).rounded()))", "✓ in range")
+    }
+    return ("0", "✓ hit")
+}

@@ -4809,7 +4809,8 @@ private struct NutMealAddButtonStyle: ButtonStyle {
 /// / "48–70g" for carbs/fat — and the bar fills toward the
 /// range top, so fat 41g against a 48–70g range no longer
 /// looks almost done. Remaining mode flips to the mockup's
-/// room/needed reading: protein hit reads "0g / ✓ hit", carbs
+/// room/needed reading: protein at its point reads "0g / ✓ hit"
+/// (Patch 644: floor-to-point reads "14g / ✓ in range"), carbs
 /// in range read "0–33g / of room", fat below its floor reads
 /// just "7–29g" (Patch 598: the "still needed" caption is
 /// gone — the numeral already says it), and over a hard top
@@ -4824,8 +4825,9 @@ private struct MacroColumn: View {
     /// present with user-picked tops too; nil only when no
     /// centre/trend weight can compute one.
     var range: ClosedRange<Int>? = nil
-    /// Patch 526: protein's top is soft ("166g+") — reaching
-    /// the floor is "hit", going over is never "over".
+    /// Patch 526: protein's top is soft ("166g+") — going over
+    /// is never "over". Patch 644: reaching the FLOOR is
+    /// "✓ in range"; "✓ hit" waits for the point target.
     var softTop: Bool = false
     var color: Color
     /// Show the "No target yet" caption when there is no usable
@@ -4858,9 +4860,16 @@ private struct MacroColumn: View {
         let low = Double(range.lowerBound)
         let high = Double(range.upperBound)
         if softTop {
-            // Protein: floor reached is hit, over is fine.
-            if value >= low {
-                return ("0", "g", "✓ hit", false)
+            // Patch 644: floor-to-point is "✓ in range" with
+            // the grams still to the point (132g vs the 146g
+            // point reads "14g / ✓ in range", not "0g ✓ hit"
+            // at the 102g floor); at/above the point, "✓ hit".
+            // `top` is the point in use (saved split or
+            // recommendation). Pure Logic decides.
+            if let reading = proteinRemainingReading(
+                value: value, rangeFloor: range.lowerBound,
+                pointTarget: top) {
+                return (reading.numeral, "g", reading.caption, false)
             }
             // Patch 598: no caption below the floor.
             return ("\(Int((low - value).rounded()))–\(Int((high - value).rounded()))",
@@ -4895,7 +4904,7 @@ private struct MacroColumn: View {
 
     /// Patch 526: the line under the bar. Consumed mode shows
     /// the range itself ("98–166g+"); Remaining mode shows the
-    /// reading's caption ("✓ hit" / "of room" / "over
+    /// reading's caption ("✓ in range" / "✓ hit" / "of room" / "over
     /// range"; below the floor, Patch 598 removed the
     /// caption). Nil with no range or below the floor.
     private var rangeCaption: String? {
