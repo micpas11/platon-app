@@ -7359,7 +7359,9 @@ struct LiveWorkoutView: View {
         let index = exercises.firstIndex { !isExerciseDone($0) }
             ?? (exercises.isEmpty ? nil : 0)
         guard let index else {
-            return PhilosopherStubView()
+            // Patch 628.1: live-workout cover has no tab
+            // pill, so no 118pt footer clearance there.
+            return PhilosopherStubView(footerClearsTabBar: false)
         }
         let exercise = exercises[index]
         let entry = LiveExerciseLookup.entry(forId: exercise.exerciseId)
@@ -7385,7 +7387,10 @@ struct LiveWorkoutView: View {
         }()
         return PhilosopherStubView(
             contextExerciseName: entry?.name ?? exercise.exerciseName,
-            contextTargetReps: targetReps)
+            contextTargetReps: targetReps,
+            // Patch 628.1: see above — no tab pill in
+            // the live-workout cover.
+            footerClearsTabBar: false)
     }
 
     private var liveOverlays: some View {

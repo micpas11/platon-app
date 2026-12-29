@@ -1,5 +1,6 @@
 import SwiftUI
 import SwiftData
+import UIKit
 
 /// Patch 341: the philosopher answers from the app's own data,
 /// on-device. "How much did I eat yesterday?" reads yesterday's
@@ -22,6 +23,44 @@ struct PhilosopherStubView: View {
     /// unchanged until that one line is wired.
     var contextExerciseName: String? = nil
     var contextTargetReps: Int? = nil
+    /// Patch 628.1: the Dashboard push sits under the
+    /// floating tab pill, so the chat footer clears it
+    /// (118pt floor, below). The live-workout push is
+    /// inside a full-screen cover with no tab pill, so
+    /// that caller passes false and the composer rests
+    /// at the screen bottom instead of floating 118pt
+    /// above it over a blank strip.
+    var footerClearsTabBar: Bool = true
+
+    /// Patch 628.1: the pushed-page bottom reserve
+    /// (Patch 600 environment; 118pt under the tab
+    /// pill, 175.5 with the return-to-workout pill up,
+    /// 0 while the keyboard is up). Read here so the
+    /// return-pill extra still lifts the composer.
+    @Environment(\.platonPushedBottomReserve) private var pushedReserve
+    /// Patch 628.1: keyboard state from the same
+    /// notifications MainTabView reads, so the 118pt
+    /// floor stands down exactly when the reserve
+    /// does and the composer rides the keyboard top
+    /// with no blank strip stacked above the keys.
+    @State private var keyboardVisible = false
+
+    /// Patch 628.1: bottom clearance under the chips +
+    /// composer stack. Patch 628 pinned the composer
+    /// in a bottom safe-area inset but never read the
+    /// pushed-page reserve, so on the phone (Dec 29
+    /// screenshot) the chips were sliced by the tab
+    /// pill and the composer sat underneath it. The
+    /// floor is 118pt by construction (Patch 613.1:
+    /// pill top 108.5pt above the screen bottom +
+    /// one gap), `max` keeps the larger return-pill
+    /// reserve when the environment delivers it, and
+    /// the whole clearance stands down while the
+    /// keyboard is up so the footer rides the keys.
+    private var composerBottomClearance: CGFloat {
+        guard footerClearsTabBar, !keyboardVisible else { return 0 }
+        return max(pushedReserve, 118)
+    }
 
     @Query private var profiles: [Profile]
     @Query(sort: \FoodEntry.date, order: .reverse) private var foodEntries: [FoodEntry]
@@ -88,45 +127,80 @@ struct PhilosopherStubView: View {
     }
 
     var body: some View {
-        ScrollViewReader { proxy in
-            ScrollView {
-                VStack(alignment: .leading, spacing: PlatonLayout.gap) {
-                    Text("Answers come from your logged data and built-in general guidance on this phone. There is no AI service and no network connection here.")
-                        .platonFont(PlatonType.sub, weight: .medium)
-                        .foregroundStyle(PlatonColor.muted)
+        // Patch 628.1: scroll + pinned footer in one
+        // VStack (the WorkoutPreview footer pattern),
+        // NOT a bottom safe-area inset — the inset sat
+        // at the screen bottom under the floating tab
+        // pill (Dec 29 phone screenshot: chips sliced
+        // by the pill, composer underneath it). As the
+        // last child of the root VStack the footer pads
+        // itself clear of the pill by construction, and
+        // the keyboard safe area still shrinks the
+        // stack so it rides the keys, Messages style.
+        VStack(spacing: 0) {
+            ScrollViewReader { proxy in
+                ScrollView {
+                    VStack(alignment: .leading, spacing: PlatonLayout.gap) {
+                        Text("Answers come from your logged data and built-in general guidance on this phone. There is no AI service and no network connection here.")
+                            .platonFont(PlatonType.sub, weight: .medium)
+                            .foregroundStyle(PlatonColor.muted)
 
-                    if messages.isEmpty {
-                        PlatonEmptyState(
-                            icon: "philosopher",
-                            title: "No question yet",
-                            message: "Try “How much did I eat yesterday?”"
-                        )
-                        .frame(maxWidth: .infinity)
+                        if messages.isEmpty {
+                            PlatonEmptyState(
+                                icon: "philosopher",
+                                title: "No question yet",
+                                message: "Try “How much did I eat yesterday?”"
+                            )
+                            .frame(maxWidth: .infinity)
+                        }
+
+                        ForEach(messages) { message in
+                            chatBubble(message)
+                                .id(message.id)
+                        }
                     }
-
-                    ForEach(messages) { message in
-                        chatBubble(message)
-                            .id(message.id)
+                    .padding(PlatonLayout.margin)
+                    .padding(.bottom, PlatonLayout.margin)
+                }
+                .scrollDismissesKeyboard(.interactively)
+                .onChange(of: messages.count) { _, _ in
+                    guard let last = messages.last else { return }
+                    withAnimation(PlatonMotion.spring) {
+                        proxy.scrollTo(last.id, anchor: .bottom)
                     }
                 }
-                .padding(PlatonLayout.margin)
-                .padding(.bottom, PlatonLayout.margin)
             }
-            .scrollDismissesKeyboard(.interactively)
-            .onChange(of: messages.count) { _, _ in
-                guard let last = messages.last else { return }
-                withAnimation(PlatonMotion.spring) {
-                    proxy.scrollTo(last.id, anchor: .bottom)
-                }
-            }
+
+            composerStack
         }
-        // Patch 628: composer pinned above the tab pill (the
-        // pushed-page reserve already holds the bar's
-        // footprint) and riding above the keyboard when it
-        // opens, Messages style. The topic chips sit right
-        // above it as follow-ups once the chat has started.
-        .safeAreaInset(edge: .bottom, spacing: 0) {
-            VStack(spacing: PlatonLayout.gapRow) {
+        // Patch 628.1: keyboard state for the clearance
+        // stand-down above, same notifications (and
+        // 0.25s ease) MainTabView uses for the reserve,
+        // so the floor drops as the keys rise and
+        // returns as they fall — never a 118pt blank
+        // strip stacked above the keyboard.
+        .animation(.easeInOut(duration: 0.25), value: keyboardVisible)
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in
+            keyboardVisible = true
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in
+            keyboardVisible = false
+        }
+        .platonSheetTopChrome(title: "Ask the philosopher")
+    }
+
+    /// Patch 628: chips + composer, pinned as the root
+    /// VStack's footer. Patch 628.1: the stack pads
+    /// itself by `composerBottomClearance` before its
+    /// background, so the sheet background paints the
+    /// reserved strip and the whole stack — chips and
+    /// composer both — rests fully above the floating
+    /// tab pill; keyboard up, the clearance stands
+    /// down and the stack rides the keys. The topic
+    /// chips sit right above the composer as
+    /// follow-ups once the chat has started.
+    private var composerStack: some View {
+        VStack(spacing: PlatonLayout.gapRow) {
                 PlatonHorizontalRail {
                     ForEach(topicChips, id: \.label) { chip in
                         Button { send(chip.question) } label: {
@@ -174,9 +248,12 @@ struct PhilosopherStubView: View {
                 .padding(.horizontal, PlatonLayout.margin)
                 .padding(.bottom, PlatonLayout.gap)
             }
+            // Patch 628.1: clearance before the
+            // background, so sheetBg paints the strip
+            // the tab pill floats over (Patch 600/613
+            // footer pattern).
+            .padding(.bottom, composerBottomClearance)
             .background(PlatonColor.sheetBg)
-        }
-        .platonSheetTopChrome(title: "Ask the philosopher")
     }
 
     /// Patch 628: one iMessage-style bubble. His side is the
