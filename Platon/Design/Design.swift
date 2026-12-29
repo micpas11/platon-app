@@ -3198,16 +3198,54 @@ struct PlatonField: View {
 /// Apple's pinned list headers clip. Size it with
 /// `.frame(height:)` at the call site; it never takes
 /// touches.
+///
+/// Patch 640 (Dec 29, 2026, sliver mockup panel 3): the
+/// band is now a fade band pinned to the ScrollView's own
+/// top edge. 627's fully opaque band hung below the
+/// header, moving the effective clip edge 12pt down to an
+/// invisible edge 16pt below the visual pill — a scrolling
+/// card's slice reappeared hard-edged there, full card
+/// width (wider than the centred pill), a detached
+/// floating strip. The band now stays opaque for its
+/// first 12pt (the rest gap) and fades to clear over the
+/// next 8pt, so slices dissolve into the field under the
+/// pill — Apple's scroll-edge handling — instead of
+/// reappearing at a hard invisible edge. The slice uses
+/// the phone-proven large-title-bar shape (Patch 588):
+/// explicit slice frame INSIDE the GeometryReader, then
+/// `.clipped()`; no reliance on a call-site offset.
 struct PlatonHeaderBand: View {
     var body: some View {
         GeometryReader { geo in
             let window = UIScreen.main.bounds.size
             let origin = geo.frame(in: .global).origin
+            // Opaque through the 12pt rest gap, clear by
+            // the band's bottom edge (20pt at the call
+            // site): the fade is the last 8pt, whatever
+            // height the caller gives the band.
+            let height = max(geo.size.height, 1)
+            let fadeStart = max(
+                (height - PlatonLayout.space8) / height, 0)
             PlatonField(expandsIntoSafeArea: false)
                 .frame(width: window.width, height: window.height)
                 .offset(x: -origin.x, y: -origin.y)
+                .frame(
+                    width: geo.size.width,
+                    height: geo.size.height,
+                    alignment: .top)
+                .clipped()
+                .mask {
+                    LinearGradient(
+                        stops: [
+                            .init(color: .black, location: 0),
+                            .init(color: .black, location: fadeStart),
+                            .init(color: .clear, location: 1),
+                        ],
+                        startPoint: .top,
+                        endPoint: .bottom
+                    )
+                }
         }
-        .clipped()
         .allowsHitTesting(false)
     }
 }

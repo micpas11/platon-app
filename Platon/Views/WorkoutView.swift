@@ -14820,9 +14820,11 @@ struct ExerciseBrowserView: View {
     var body: some View {
         VStack(spacing: 0) {
             // Patch 627: the pinned header as one unit, so
-            // the opaque band below it (overlay) covers the
-            // full width in every mode — browse, pick/swap,
-            // and drill-down (search only, no pill).
+            // it covers the full width in every mode —
+            // browse, pick/swap, and drill-down (search
+            // only, no pill). Patch 640: the fade band
+            // that hides scrolling slices under it now
+            // lives on the ScrollView below, not here.
             VStack(spacing: 0) {
             if drillBucket == nil, showHeader, mode != .browse {
                 headerView
@@ -14864,23 +14866,6 @@ struct ExerciseBrowserView: View {
                     .padding(.bottom, 0)
             }
             }
-            // Patch 627 (user screenshot Dec 29, 2026): a
-            // thin full-width sliver of the scrolling card
-            // showed between the pill row's bottom edge
-            // and the scroll clip. The opaque header band
-            // extends over the 12pt rest gap below the
-            // header (the create row's top padding), so
-            // scrolling cards disappear under the pinned
-            // header like Apple's lists; at rest it paints
-            // the exact field slice and is invisible, and
-            // the gap is unchanged. zIndex keeps the band
-            // above the ScrollView sibling it overlaps.
-            .overlay(alignment: .bottom) {
-                PlatonHeaderBand()
-                    .frame(height: PlatonLayout.space12)
-                    .offset(y: PlatonLayout.space12)
-            }
-            .zIndex(1)
             ScrollViewReader { scrollProxy in
             ZStack(alignment: .trailing) {
             ScrollView {
@@ -14902,6 +14887,26 @@ struct ExerciseBrowserView: View {
                     contentView
                 }
                 .padding(.bottom, bottomPadding)
+            }
+            // Patch 640 (Dec 29, 2026, sliver mockup
+            // panel 3): fade band pinned to the
+            // ScrollView's own top edge — opaque over
+            // the 12pt rest gap, fading to clear over
+            // the next 8pt. Replaces 627's opaque band
+            // hung below the header, whose invisible
+            // bottom edge stranded a hard full-width
+            // card slice under the narrower pill.
+            // Overlay on the ScrollView frame does not
+            // scroll with content and sits above it by
+            // construction; inside this ZStack the A–Z
+            // rail still draws above the band. At rest
+            // the band covers only the empty create-row
+            // gap, so the look is unchanged.
+            .overlay(alignment: .top) {
+                PlatonHeaderBand()
+                    .frame(
+                        height: PlatonLayout.space12
+                            + PlatonLayout.space8)
             }
             .scrollDismissesKeyboard(.interactively)
             // Patch 571 (#21): letter headers report their
