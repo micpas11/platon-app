@@ -1276,7 +1276,15 @@ extension PhilosopherEngine {
         }
         if window.dayCount > 1 {
             let loggedDays = Set(entries.map { ctx.calendar.startOfDay(for: $0.date) }).count
-            lines.append("That is \(whole(calories / Double(max(1, loggedDays)))) Cal per logged day (\(countLabel(loggedDays, "day", "days")) with food logged).")
+            // Patch 647: an explicit trailing question keeps
+            // its calendar window (today included), but prints
+            // its dates and says so — it must never be mistaken
+            // for the Average-calories metric, which counts
+            // complete logged days only (Patch 609).
+            let windowEndDay = ctx.calendar.date(
+                byAdding: .day, value: -1, to: window.end) ?? window.start
+            let includesToday = windowEndDay >= ctx.today
+            lines.append("That is \(whole(calories / Double(max(1, loggedDays)))) Cal per logged day (\(countLabel(loggedDays, "day", "days")) with food logged, \(dateLabel(window.start)) – \(dateLabel(windowEndDay))\(includesToday ? ", including today so far" : "")).")
         }
         if mealFilter == nil, window.dayCount == 1 {
             let byMeal = Meal.allCases.compactMap { meal -> String? in
@@ -2665,18 +2673,61 @@ extension PhilosopherEngine {
         let requested = requestedStatusSections(ctx)
         lines.append("**Status report — \(window.label)**")
         lines.append("\(dateLabel(window.start)) – \(dateLabel(endDay))")
+        // Patch 647: the food average is the Patch 609
+        // Average-calories metric, not a calendar-window
+        // average. A trailing "last N days" report (the
+        // default last 7 included) reads its food — verdict,
+        // table, fiber/micros, range and protein verdicts —
+        // from the shared lastCompleteLoggedDays selection:
+        // today excluded, 0-Cal and unlogged days skipped,
+        // reaching back for N logged days. That is why this
+        // now matches Progress exactly (Dec 29: 2,216 over
+        // Dec 22-28, not 2,237 over Dec 23-29 with today in).
+        // The header window still drives weight, workouts,
+        // water, and check-ins, where today belongs. An
+        // explicit calendar period (today, yesterday, this /
+        // last week or month) keeps its calendar food window.
+        let usesCompleteLoggedDays = window.label.hasPrefix("the last ")
+            && window.label.hasSuffix(" days")
+        let completeFood: CompleteLoggedDays?
+        let statusFood: [FoodEntry]
+        if usesCompleteLoggedDays {
+            var totalsByDay: [Date: Double] = [:]
+            for entry in ctx.data.food {
+                totalsByDay[cal.startOfDay(for: entry.date), default: 0]
+                    += entry.calories
+            }
+            let selection = lastCompleteLoggedDays(
+                dayTotals: totalsByDay, today: ctx.today,
+                count: window.dayCount, calendar: cal)
+            completeFood = selection
+            let selectedDays = Set(selection.dates)
+            statusFood = ctx.data.food.filter {
+                selectedDays.contains(cal.startOfDay(for: $0.date))
+            }
+        } else {
+            completeFood = nil
+            statusFood = ctx.data.food.filter { window.contains($0.date) }
+        }
+        let statusFoodDays = completeFood?.days
+            ?? Set(statusFood.map { cal.startOfDay(for: $0.date) }).count
         if requested.isEmpty {
         lines.append("")
         lines.append("**Verdict**")
-        let verdictFood = ctx.data.food.filter { window.contains($0.date) }
         let verdictSessions = ctx.data.sessions.filter { window.contains($0.date) && !$0.exercises.isEmpty }
-        if verdictFood.isEmpty && verdictSessions.isEmpty {
-            lines.append("• Nothing logged in this window yet.")
+        if statusFood.isEmpty && verdictSessions.isEmpty {
+            lines.append(completeFood != nil
+                && ctx.data.food.contains { window.contains($0.date) }
+                ? "• No complete logged days yet — today is not counted until the day is over."
+                : "• Nothing logged in this window yet.")
         } else {
-            if !verdictFood.isEmpty {
-                let days = max(1, Set(verdictFood.map { cal.startOfDay(for: $0.date) }).count)
-                let avg = verdictFood.reduce(0) { $0 + $1.calories } / Double(days)
-                var verdict = "• Averaging **\(whole(avg)) Cal** over \(countLabel(days, "logged day", "logged days"))"
+            if !statusFood.isEmpty {
+                let days = max(1, statusFoodDays)
+                let avg = completeFood?.averageCalories
+                    ?? statusFood.reduce(0) { $0 + $1.calories } / Double(days)
+                var verdict = completeFood != nil
+                    ? "• Averaging **\(whole(avg)) Cal** over \(countLabel(days, "complete logged day", "complete logged days"))"
+                    : "• Averaging **\(whole(avg)) Cal** over \(countLabel(days, "logged day", "logged days"))"
                 if let profile = ctx.profile,
                    let center = PlatonTargets.calorieCenter(profile: profile, weightLbs: latestWeightLbs(ctx)) {
                     verdict += avg > center + 50 ? " — over your range."
@@ -2744,16 +2795,29 @@ extension PhilosopherEngine {
         if requested.isEmpty || requested.contains("food") {
         lines.append("")
         lines.append("**Food**")
-        let food = ctx.data.food.filter { window.contains($0.date) }
+        let food = statusFood
         if food.isEmpty {
-            lines.append("• Nothing logged.")
+            lines.append(completeFood != nil
+                && ctx.data.food.contains { window.contains($0.date) }
+                ? "• No complete logged days yet — today is not counted until the day is over."
+                : "• Nothing logged.")
         } else {
-            let loggedDays = max(1, Set(food.map { cal.startOfDay(for: $0.date) }).count)
+            let loggedDays = max(1, statusFoodDays)
             let calories = food.reduce(0) { $0 + $1.calories }
             let protein = food.reduce(0) { $0 + $1.protein }
             let carbs = food.reduce(0) { $0 + $1.carbs }
             let fat = food.reduce(0) { $0 + $1.fat }
-            lines.append("Logged \(loggedDays) of \(window.dayCount) days · \(whole(calories)) Cal total")
+            if let selection = completeFood,
+               let firstDay = selection.dates.first,
+               let lastDay = selection.dates.last {
+                // Patch 647: the Food section names its own
+                // complete days, which differ from the header
+                // window by design (today excluded).
+                lines.append("Last \(countLabel(selection.days, "complete logged day", "complete logged days")) (\(dateLabel(firstDay)) – \(dateLabel(lastDay)); today not counted until the day is over, days with no food skipped)")
+                lines.append("Logged \(countLabel(selection.days, "complete day", "complete days")) · \(whole(calories)) Cal total")
+            } else {
+                lines.append("Logged \(loggedDays) of \(window.dayCount) days · \(whole(calories)) Cal total")
+            }
             lines.append("")
             lines.append("| Per logged day | Average |")
             lines.append("|---|---|")
@@ -2969,14 +3033,19 @@ extension PhilosopherEngine {
             while day < window.end {
                 let next = cal.date(byAdding: .day, value: 1, to: day) ?? window.end
                 let entries = food.filter { $0.date >= day && $0.date < next }
+                // Patch 647: today's calendar row stays, but
+                // says "today so far" so it cannot be read as
+                // a complete day in the average below.
+                let dayLabel = day >= ctx.today
+                    ? "\(dateLabel(day)) (today so far)" : dateLabel(day)
                 if entries.isEmpty {
-                    lines.append("| \(dateLabel(day)) | — | — | — | — |")
+                    lines.append("| \(dayLabel) | — | — | — | — |")
                 } else {
                     let calories = entries.reduce(0) { $0 + $1.calories }
                     let protein = entries.reduce(0) { $0 + $1.protein }
                     let carbs = entries.reduce(0) { $0 + $1.carbs }
                     let fat = entries.reduce(0) { $0 + $1.fat }
-                    lines.append("| \(dateLabel(day)) | \(whole(calories)) | \(whole(protein))g protein | \(whole(carbs))g | \(whole(fat))g |")
+                    lines.append("| \(dayLabel) | \(whole(calories)) | \(whole(protein))g protein | \(whole(carbs))g | \(whole(fat))g |")
                 }
                 day = next
             }

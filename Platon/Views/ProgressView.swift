@@ -235,18 +235,17 @@ struct ProgressView: View {
     }
 
     private var averageCalories: AverageCalories {
-        let todayStart = Date().dayStart
+        // Patch 647: shared selection (lastCompleteLoggedDays
+        // in TDEE.swift) — tile, pill, and philosopher status
+        // report all read the same complete logged days.
         var totalsByDay: [Date: Double] = [:]
-        for entry in foodEntries where entry.date.dayStart < todayStart {
+        for entry in foodEntries {
             totalsByDay[entry.date.dayStart, default: 0] += entry.calories
         }
-        let lastSeven = totalsByDay
-            .filter { $0.value > 0 }
-            .sorted { $0.key > $1.key }
-            .prefix(7)
-        guard !lastSeven.isEmpty else { return AverageCalories() }
-        let total = lastSeven.reduce(0) { $0 + $1.value }
-        return AverageCalories(value: total / Double(lastSeven.count), days: lastSeven.count)
+        let selection = lastCompleteLoggedDays(
+            dayTotals: totalsByDay, today: Date(), count: 7)
+        return AverageCalories(
+            value: selection.averageCalories, days: selection.days)
     }
 
     // MARK: Summary-card display values (Patch 41, layout only)
@@ -308,19 +307,17 @@ struct ProgressView: View {
         let loggedDays = totalsByDay.values.filter { $0 > 0 }.count
         summary.nutritionValue = "\(loggedDays)"
         summary.nutritionUnit = loggedDays == 1 ? "day" : "days"
-        let lastSeven = totalsByDay
-            .filter { $0.key < todayStart && $0.value > 0 }
-            .sorted { $0.key > $1.key }
-            .prefix(7)
-        if lastSeven.isEmpty {
+        // Patch 647: same shared selection as the tile.
+        let selection = lastCompleteLoggedDays(
+            dayTotals: totalsByDay, today: todayStart, count: 7)
+        if let average = selection.averageCalories {
+            summary.nutritionPill = "\(average.macroWholeNumber) Cal"
+            summary.nutritionSideSubline = selection.days == 1
+                ? "Daily avg · last 1 day"
+                : "Daily avg · last \(selection.days) days"
+        } else {
             summary.nutritionPill = "—"
             summary.nutritionSideSubline = "Daily avg · last 7 days"
-        } else {
-            let total = lastSeven.reduce(0) { $0 + $1.value }
-            summary.nutritionPill = "\((total / Double(lastSeven.count)).macroWholeNumber) Cal"
-            summary.nutritionSideSubline = lastSeven.count == 1
-                ? "Daily avg · last 1 day"
-                : "Daily avg · last \(lastSeven.count) days"
         }
         let finishedCount = finishedSessions.count
         summary.workoutsValue = "\(finishedCount)"

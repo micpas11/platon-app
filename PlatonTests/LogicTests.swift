@@ -3009,7 +3009,10 @@ final class CombinedEndToEndTests: XCTestCase {
     }
 
     // Patch 632: meta honesty, requested sections,
-    // fiber/micros, weigh-in list.
+    // fiber/micros, weigh-in list. Patch 647: the food
+    // section counts complete logged days only, so the
+    // 8 seeded days (today included) list 7/7 foods; the
+    // weigh-in list still shows all 8 window days.
     func testPhilosopherMetaAndRequestedSections() {
         let cal = Calendar.current
         let now = cal.date(bySettingHour: 12, minute: 0, second: 0, of: Date())!
@@ -3041,13 +3044,142 @@ final class CombinedEndToEndTests: XCTestCase {
         XCTAssertTrue(report.contains("**Weight**"), report)
         XCTAssertTrue(report.contains("| Fiber | **24g** |"), report)
         XCTAssertTrue(report.contains("**Fiber & micronutrients**"), report)
-        XCTAssertTrue(report.contains("| Potassium | **3200 mg** | 8/8 |"), report)
-        XCTAssertTrue(report.contains("| Vitamin D | not listed | 0/8 |"), report)
+        XCTAssertTrue(report.contains("| Potassium | **3200 mg** | 7/7 |"), report)
+        XCTAssertTrue(report.contains("| Vitamin D | not listed | 0/7 |"), report)
         XCTAssertFalse(report.contains("**Workouts**"), report)
         XCTAssertFalse(report.contains("**Water**"), report)
         XCTAssertFalse(report.contains("**Verdict**"), report)
         // Each weigh-in listed: 8 dated rows.
         XCTAssertEqual(report.components(separatedBy: " lbs** |").count - 1, 8, report)
+    }
+
+    // Patch 647: average calories = last 7 COMPLETE logged
+    // days (Patch 609) everywhere. Distinct per-day values
+    // with today different from the day that falls out —
+    // the flat-rate seeds above could never catch the
+    // one-day window shift Michael saw Dec 29, 2026
+    // (Progress 2,216 over Dec 22-28 vs philosopher 2,237
+    // over Dec 23-29 including today).
+    func testAverageCaloriesCompleteLoggedDaysDec29() {
+        let cal = Calendar.current
+        func day(_ dayOfMonth: Int, _ calories: Double) -> FoodEntry {
+            FoodEntry(
+                date: cal.date(from: DateComponents(
+                    year: 2026, month: 12, day: dayOfMonth, hour: 12))!,
+                meal: .lunch, foodName: "Chicken",
+                calories: calories, protein: 160, carbs: 200, fat: 55,
+                servingAmount: 1, servingUnit: "serving")
+        }
+        let now = cal.date(from: DateComponents(
+            year: 2026, month: 12, day: 29, hour: 12))!
+        let food = [day(22, 1903), day(23, 1856), day(24, 2705),
+                    day(25, 1851), day(26, 3199), day(27, 2091),
+                    day(28, 1907), day(29, 2050)]
+
+        // Shared helper: 15,512 / 7 = 2,216 exactly.
+        var totals: [Date: Double] = [:]
+        for entry in food {
+            totals[cal.startOfDay(for: entry.date), default: 0]
+                += entry.calories
+        }
+        let selection = lastCompleteLoggedDays(
+            dayTotals: totals, today: now, count: 7, calendar: cal)
+        XCTAssertEqual(selection.days, 7)
+        XCTAssertEqual(selection.totalCalories, 15512, accuracy: 0.001)
+        XCTAssertEqual(selection.averageCalories ?? 0,
+                       15512.0 / 7.0, accuracy: 0.001)
+        XCTAssertEqual(selection.dates.first,
+                       cal.startOfDay(for: day(22, 0).date))
+        XCTAssertEqual(selection.dates.last,
+                       cal.startOfDay(for: day(28, 0).date))
+        XCTAssertFalse(selection.dates.contains(cal.startOfDay(for: now)))
+
+        // Status report: verdict and Food table both 2216,
+        // never 2237, Food section names Dec 22-28. Today's
+        // workout and water still appear (header window).
+        var data = PhilosopherData()
+        data.food = food
+        data.sessions = [WorkoutSession(
+            date: now, workoutName: "Push", durationMinutes: 60,
+            exercises: [LoggedExercise(
+                exerciseId: "bench", exerciseName: "Bench Press",
+                sets: [LoggedSet(weight: 135, reps: 8, isComplete: true)])])]
+        data.hydration = [
+            HydrationEntry(date: now, drinkName: "Water", amountOz: 96)]
+        let report = PhilosopherEngine.answer(
+            question: "Give me a status report for the last 7 days",
+            data: data, now: now)
+        XCTAssertTrue(report.contains("2216 Cal"), report)
+        XCTAssertTrue(report.contains("| Calories | **2216 Cal** |"), report)
+        XCTAssertFalse(report.contains("2237"), report)
+        XCTAssertTrue(report.contains(
+            "Last 7 complete logged days (Dec 22, 2026 – Dec 28, 2026; today not counted"),
+            report)
+        XCTAssertTrue(report.contains("Push"), report)
+        XCTAssertTrue(report.contains("96 oz"), report)
+
+        // Explicit calendar questions are unchanged, and a
+        // trailing-span food question prints its dates with
+        // "including today so far" (2,237 there is correct
+        // for Dec 23-29 and now labelled as such).
+        let today = PhilosopherEngine.answer(
+            question: "How much did I eat today?", data: data, now: now)
+        XCTAssertTrue(today.contains("2050 Cal"), today)
+        let yesterday = PhilosopherEngine.answer(
+            question: "How much did I eat yesterday?", data: data, now: now)
+        XCTAssertTrue(yesterday.contains("1907 Cal"), yesterday)
+        let trailing = PhilosopherEngine.answer(
+            question: "How many calories in the last 7 days?",
+            data: data, now: now)
+        XCTAssertTrue(trailing.contains("2237 Cal per logged day"), trailing)
+        XCTAssertTrue(trailing.contains(
+            "Dec 23, 2026 – Dec 29, 2026, including today so far"), trailing)
+    }
+
+    func testCompleteLoggedDaysGapZeroAndFewer() {
+        let cal = Calendar.current
+        func date(_ dayOfMonth: Int) -> Date {
+            cal.date(from: DateComponents(
+                year: 2026, month: 12, day: dayOfMonth, hour: 12))!
+        }
+        let now = date(29)
+        // Gap: Dec 25 unlogged reaches back to Dec 21, still
+        // 7 days, denominator 7 not 6.
+        let gap: [Date: Double] = [
+            date(21): 1871, date(22): 1903, date(23): 1856,
+            date(24): 2705, date(26): 3199, date(27): 2091,
+            date(28): 1907, date(29): 2050]
+        let gapSelection = lastCompleteLoggedDays(
+            dayTotals: gap, today: now, count: 7, calendar: cal)
+        XCTAssertEqual(gapSelection.days, 7)
+        XCTAssertEqual(gapSelection.dates.first, cal.startOfDay(for: date(21)))
+        XCTAssertEqual(gapSelection.totalCalories,
+                       1871 + 1903 + 1856 + 2705 + 3199 + 2091 + 1907,
+                       accuracy: 0.001)
+        // Zero-Cal day: Dec 28 totals 0, so it is skipped and
+        // Dec 21 is selected instead.
+        var zero = gap
+        zero[date(25)] = 1851
+        zero[date(28)] = 0
+        let zeroSelection = lastCompleteLoggedDays(
+            dayTotals: zero, today: now, count: 7, calendar: cal)
+        XCTAssertEqual(zeroSelection.days, 7)
+        XCTAssertFalse(zeroSelection.dates.contains(
+            cal.startOfDay(for: date(28))))
+        XCTAssertEqual(zeroSelection.dates.first,
+                       cal.startOfDay(for: date(21)))
+        // Fewer than 7: average of what exists, label says 3.
+        var data = PhilosopherData()
+        data.food = [(26, 3199.0), (27, 2091.0), (28, 1907.0)].map {
+            FoodEntry(date: date($0.0), meal: .lunch, foodName: "Chicken",
+                      calories: $0.1, protein: 160, carbs: 200, fat: 55,
+                      servingAmount: 1, servingUnit: "serving")
+        }
+        let report = PhilosopherEngine.answer(
+            question: "Give me a status report for the last 7 days",
+            data: data, now: now)
+        XCTAssertTrue(report.contains("Last 3 complete logged days"), report)
+        XCTAssertTrue(report.contains("2399 Cal"), report)
     }
 
     func testPhilosopherBasicPhrasingsNeverHitTheWall() {

@@ -755,3 +755,57 @@ public func proteinRemainingReading(
     }
     return ("0", "✓ hit")
 }
+
+/// Patch 647: the ONE average-calories definition (Patch 609,
+/// Michael, Dec 28, 2026), shared by the Progress tile, the
+/// collapsed Nutrition pill, and the philosopher status
+/// report so the same-named metric can never drift again —
+/// on Dec 29 Progress read 2,216 (Dec 22-28) while the
+/// philosopher read 2,237 (Dec 23-29, today included).
+/// Selection: day totals strictly before today (a
+/// half-logged today never drags the average, future entries
+/// excluded), a day totalling 0 Cal is not a logged day (the
+/// streak rule), newest first, at most `count` days — an
+/// unlogged day is skipped and the selection reaches further
+/// back instead of shrinking the denominator. Fewer logged
+/// days than `count` selects what exists; callers say how
+/// many. `dates` is ascending (oldest selected first) so a
+/// caller can label the exact span and filter its entries
+/// (protein, fiber, micros) to exactly these days.
+public struct CompleteLoggedDays {
+    public let dates: [Date]
+    public let totalCalories: Double
+    public var days: Int { dates.count }
+    public var averageCalories: Double? {
+        dates.isEmpty ? nil : totalCalories / Double(dates.count)
+    }
+    public init(dates: [Date], totalCalories: Double) {
+        self.dates = dates
+        self.totalCalories = totalCalories
+    }
+}
+
+public func lastCompleteLoggedDays(
+    dayTotals: [Date: Double],
+    today: Date,
+    count: Int = 7,
+    calendar: Calendar = .current
+) -> CompleteLoggedDays {
+    guard count > 0 else {
+        return CompleteLoggedDays(dates: [], totalCalories: 0)
+    }
+    let todayStart = calendar.startOfDay(for: today)
+    // Normalise keys to day starts, merging any duplicates,
+    // so callers may pass raw entry dates as keys.
+    var totalsByDay: [Date: Double] = [:]
+    for (date, calories) in dayTotals {
+        totalsByDay[calendar.startOfDay(for: date), default: 0] += calories
+    }
+    let selected = totalsByDay
+        .filter { $0.key < todayStart && $0.value > 0 }
+        .sorted { $0.key > $1.key }
+        .prefix(count)
+    return CompleteLoggedDays(
+        dates: selected.map { $0.key }.sorted(),
+        totalCalories: selected.reduce(0) { $0 + $1.value })
+}
