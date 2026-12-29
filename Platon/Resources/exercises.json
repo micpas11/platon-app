@@ -5281,24 +5281,31 @@
  },
  {
   "id": "lat-focused-cable-row",
-  "name": "Lat Focused Cable Row",
+  "name": "Seated Cable Row (lat focused)",
   "group": "BACK",
   "primaryMuscles": [
    "lats"
   ],
   "secondaryMuscles": [
-   "biceps",
-   "posterior deltoid"
+   "rhomboids",
+   "posterior deltoid",
+   "biceps"
   ],
   "equipment": "Cable machine",
   "instructions": [
-   "Sit with knees slightly bent, holding the handle with arms straight, back tall.",
-   "Drive the elbow down and back to the hip, pulling the handle to the lower ribs.",
-   "Squeeze the lat at the bottom without leaning back.",
-   "Return slowly to a full stretch, shoulders reaching forward.",
-   "Tip: elbows stay tucked to the sides; flaring them turns it into an upper-back row."
+   "Close neutral-grip (V) handle on the low cable; feet on the platform, knees slightly bent, sit tall with arms straight.",
+   "Let the shoulder blades reach forward for a full lat stretch, torso still.",
+   "Drive the elbows down and back, tucked close to your sides, pulling the handle to your lower ribs/navel.",
+   "Squeeze the lats briefly without leaning back or shrugging.",
+   "Return slowly to straight arms and the full stretch.",
+   "Tip: elbows tucked and handle low keeps it lat-focused; flaring the elbows or pulling to the chest turns it into the mid/upper-back row."
   ],
-  "repRange": null
+  "repRange": null,
+  "aliases": [
+   "Lat Focused Cable Row",
+   "Lat-Focused Seated Cable Row",
+   "Close-Grip Seated Cable Row"
+  ]
  },
  {
   "id": "dumbbell-chest-supported-row-mid-upper-back",

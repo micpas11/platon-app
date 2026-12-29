@@ -436,7 +436,6 @@ public enum ExerciseLibrary {
         "landmine-reverse-lunge",
         "landmine-row",
         "landmine-squat",
-        "lat-focused-cable-row",
         "lat-pulldown-cable-crunch-facing-away",
         "lat-pulldown-cable-crunch-facing-machine",
         "lateral-neck-flexion-plate-dumbbell",
@@ -844,9 +843,11 @@ public enum ExerciseLibrary {
     /// Patch 527: the count uses the SAME filter as the
     /// listed library (`combined()` drops removed ids), so
     /// the card number can never disagree with the rows
-    /// listed. Bundled listed = 749 (874 in exercises.json
-    /// minus the 125 Patch 510 removed ids, verified in
-    /// code and data); a 750th on the card is the user's
+    /// listed. Bundled listed = 750 (874 in exercises.json
+    /// minus the 124 remaining Patch 510 removed ids —
+    /// Patch 620 re-added the lat-focused seated cable row
+    /// once its start/peak pictures were wired, verified in
+    /// code and data); a 751st on the card is the user's
     /// own custom exercise, which IS listed and searched
     /// like any other row — not a phantom entry.
     public static var count: Int {

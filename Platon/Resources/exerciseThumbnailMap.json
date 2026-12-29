@@ -1984,6 +1984,11 @@
   "peak": "landmine-single-arm-overhead-hold-main.jpg",
   "start": null
  },
+ "lat-focused-cable-row": {
+  "muscle": "Lats",
+  "peak": "seated-cable-row-lat-focused-peak.jpg",
+  "start": "seated-cable-row-lat-focused-start.jpg"
+ },
  "lat-pulldown": {
   "muscle": "Lats",
   "peak": "lat-pulldown-peak.jpg",
