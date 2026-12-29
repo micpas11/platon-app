@@ -9132,7 +9132,7 @@ struct LiveWorkoutView: View {
         // (expanded only, Patch 180's rule kept), so the
         // separate notes row no longer costs a full line.
         return VStack(alignment: .leading, spacing: PlatonLayout.space4) {
-            exerciseCardHeader(index: index, groupLetter: groupLetter, showNotes: !isCollapsed, fingerprint: fingerprint, dragHandle: dragHandle)
+            exerciseCardHeader(index: index, groupLetter: groupLetter, showNotes: !isCollapsed, fingerprint: fingerprint, dragHandle: dragHandle, onHeaderTap: groupLetter == nil ? { toggleExerciseCollapse(id: exercise.id) } : nil)
             if !isCollapsed {
                 exerciseBody(index: index, groupLetter: groupLetter, fingerprint: fingerprint)
                 exerciseFoot(index: index)
@@ -9538,6 +9538,16 @@ struct LiveWorkoutView: View {
                         toggleGroupCollapse(groupKey: groupKey, isCollapsed: isCollapsed)
                     }
                 }
+                // Patch 618: whole SUPERSET header row
+                // toggles, not just pill/chevron. Child
+                // buttons keep their own taps; the
+                // hold-drag recogniser cancels touches
+                // on lift, so reorder never toggles.
+                .contentShape(Rectangle())
+                .onTapGesture {
+                    guard !liveReorderDragging else { return }
+                    toggleGroupCollapse(groupKey: groupKey, isCollapsed: isCollapsed)
+                }
                 if !isCollapsed {
                     // Patch 181: member headers + notes only —
                     // the sets live in ONE shared interleaved
@@ -9557,7 +9567,7 @@ struct LiveWorkoutView: View {
                         let letter = supersetLetter(at: indices.firstIndex(of: itemIndex) ?? 0)
                         // Patch 537: NOTES inline in the
                         // member header, as on singles.
-                        exerciseCardHeader(index: itemIndex, groupLetter: letter, showNotes: true, fingerprint: fingerprint, dragHandle: dragHandle)
+                        exerciseCardHeader(index: itemIndex, groupLetter: letter, showNotes: true, fingerprint: fingerprint, dragHandle: dragHandle, onHeaderTap: { toggleGroupCollapse(groupKey: groupKey, isCollapsed: false) })
                     }
                     groupSetsTable(indices: indices, fingerprint: fingerprint)
                     groupSharedFoot(indices: indices)
@@ -9575,7 +9585,7 @@ struct LiveWorkoutView: View {
                     // gaps (T3) are untouched.
                     VStack(alignment: .leading, spacing: PlatonLayout.space8) {
                         ForEach(indices, id: \.self) { itemIndex in
-                            exerciseCardHeader(index: itemIndex, groupLetter: nil, headerOnly: true, fingerprint: fingerprint, dragHandle: dragHandle)
+                            exerciseCardHeader(index: itemIndex, groupLetter: nil, headerOnly: true, fingerprint: fingerprint, dragHandle: dragHandle, onHeaderTap: { toggleGroupCollapse(groupKey: groupKey, isCollapsed: true) })
                         }
                     }
                 }
@@ -9585,6 +9595,18 @@ struct LiveWorkoutView: View {
 
     /// Patch 378: one toggle for the group chevron and the
     /// SUPERSET pill, so both surfaces fold/unfold identically.
+    /// Patch 618: one toggle for a single card's
+    /// chevron and whole header tap.
+    private func toggleExerciseCollapse(id: UUID) {
+        PlatonDisclosure.toggle {
+            if collapsedExerciseIDs.contains(id) {
+                collapsedExerciseIDs.remove(id)
+            } else {
+                collapsedExerciseIDs.insert(id)
+            }
+        }
+    }
+
     private func toggleGroupCollapse(groupKey: UUID, isCollapsed: Bool) {
         // Patch 569 (#12): shared disclosure — sprang
         // already, now ticks like every expand/collapse.
@@ -9911,7 +9933,7 @@ struct LiveWorkoutView: View {
     /// member variant: thumbnail, name, DONE pill, kebab —
     /// no letter badge, badge row, notes row, or per-item
     /// chevron (reference collapsed-group crop).
-    private func exerciseCardHeader(index: Int, groupLetter: String?, headerOnly: Bool = false, showNotes: Bool = false, fingerprint: Int, dragHandle: HoldDragHandle? = nil) -> some View {
+    private func exerciseCardHeader(index: Int, groupLetter: String?, headerOnly: Bool = false, showNotes: Bool = false, fingerprint: Int, dragHandle: HoldDragHandle? = nil, onHeaderTap: (() -> Void)? = nil) -> some View {
         let exercise = exercises[index]
         let entry = LiveExerciseLookup.entry(forId: exercise.exerciseId)
         let history = historyEntry(for: exercise, fingerprint: fingerprint)
@@ -9948,7 +9970,13 @@ struct LiveWorkoutView: View {
             // ~6–8pt reference estimate, veto-flagged).
             VStack(alignment: .leading, spacing: PlatonLayout.space3) {
                 Button {
-                    if let entry { detailEntry = entry } else { showMissingFormGuide = true }
+                    // Patch 618: the name is part of
+                    // the header, so it toggles like
+                    // the rest of the card; Form
+                    // guide stays in the kebab menu.
+                    if let onHeaderTap {
+                        onHeaderTap()
+                    } else if let entry { detailEntry = entry } else { showMissingFormGuide = true }
                 } label: {
                     Text(exercise.exerciseName)
                         // Patch 206 (F229): title3 bold, text ink.
@@ -10050,17 +10078,26 @@ struct LiveWorkoutView: View {
             // singles (and never to header-only variants).
             if groupLetter == nil && !headerOnly {
                 collapseChevronButton(isCollapsed: collapsedExerciseIDs.contains(exercise.id)) {
-                    // Patch 569 (#12): shared disclosure.
-                    PlatonDisclosure.toggle {
-                        if collapsedExerciseIDs.contains(exercise.id) {
-                            collapsedExerciseIDs.remove(exercise.id)
-                        } else {
-                            collapsedExerciseIDs.insert(exercise.id)
-                        }
-                    }
+                    toggleExerciseCollapse(id: exercise.id)
                 }
                 .accessibilityLabel(collapsedExerciseIDs.contains(exercise.id) ? "Expand exercise" : "Collapse exercise")
             }
+        }
+        // Patch 618: tapping anywhere on the header
+        // (thumbnail, name, subline, badges, empty
+        // space) toggles expand/collapse, not just
+        // the chevron. Child buttons — kebab menu,
+        // NOTES, chevron — keep their own taps and
+        // win over this gesture; body inputs are
+        // outside the header and never toggle.
+        // Scroll drags cancel the tap, and the
+        // hold-drag recogniser cancels touches on
+        // lift (Patch 585), so reorder/long-press
+        // never toggle on release.
+        .contentShape(Rectangle())
+        .onTapGesture {
+            guard !liveReorderDragging, let onHeaderTap else { return }
+            onHeaderTap()
         }
         // Patch 553: hold the header and drag the card.
         // Header only, so set fields below never start
