@@ -633,6 +633,85 @@ public struct CheckInCalibration: Equatable {
     public let desiredCentre: Int
 }
 
+/// Patch 643: the estimator that priced the persisted
+/// calibration prior. Version 2 is Patch 638's
+/// regression-first rate; version 1 (never written — the
+/// stamp simply did not exist) is the old median-window
+/// rate. The week stamp (Patch 637) said WHICH week
+/// advanced the prior but not which estimator priced it,
+/// so a prior advanced under the median estimator stayed
+/// frozen at ~1,830 all week while the evidence line
+/// truthfully said "burn about 1,877". Recording writes
+/// this version beside the prior + week stamp; a prior
+/// priced by an older estimator is repriced once (below).
+public let checkInCalibrationEstimatorVersion = 2
+
+/// Patch 643: how the persisted prior may be used for
+/// this due-week's calibration.
+public struct CheckInCalibrationPriorDecision: Equatable {
+    /// The prior to blend from: the stored prior, or the
+    /// no-prior anchor (centre − goal delta) when there is
+    /// no stored prior or the stored one is stale.
+    public let priorTDEE: Double
+    /// Patch 637: this due-week already advanced a
+    /// current-version prior — calibrated = prior as-is,
+    /// the same data never blends twice.
+    public let alreadyCalibrated: Bool
+    /// A stale stored prior was discarded for one fresh
+    /// blend from the anchor; the evidence line labels it
+    /// ("Burn estimate repriced with the updated method.").
+    public let repriced: Bool
+}
+
+/// Patch 643: decide the prior for this due-week.
+///
+/// Stale (discard for one blend from `anchorTDEE`) when
+/// the stored prior was priced by an older estimator:
+/// an explicit older version, or no version beside a week
+/// stamp (advanced under Patch 637 before Patch 638
+/// changed the estimator — any week, not just this one),
+/// or no week stamp while a check-in record already
+/// exists for the due week (recorded before Patch 637,
+/// so the prior may already include this week's
+/// median-priced blend — the record is the provenance
+/// the stamp lacked). No stamp and no record is
+/// legitimately last week's prior: blend from it
+/// normally, no reprice. Nothing persists here — the
+/// reprice lands only when the check-in records, which
+/// overwrites prior + week + version; re-opening without
+/// recording recomputes the same anchor blend, no
+/// ratchet.
+public func checkInCalibrationPrior(
+    storedPrior: Double,
+    stampWeekStart: Date?,
+    estimatorVersion: Int,
+    dueWeekStart: Date,
+    hasRecordForDueWeek: Bool,
+    anchorTDEE: Double
+) -> CheckInCalibrationPriorDecision {
+    guard storedPrior.isFinite, storedPrior > 0 else {
+        return CheckInCalibrationPriorDecision(
+            priorTDEE: anchorTDEE, alreadyCalibrated: false, repriced: false)
+    }
+    let calendar = Calendar(identifier: .gregorian)
+    let stampedThisWeek = stampWeekStart.map {
+        calendar.isDate($0, inSameDayAs: dueWeekStart)
+    } ?? false
+    let stale = (estimatorVersion > 0
+                    && estimatorVersion < checkInCalibrationEstimatorVersion)
+        || (estimatorVersion <= 0 && stampWeekStart != nil)
+        || (stampWeekStart == nil && hasRecordForDueWeek)
+    if stale {
+        return CheckInCalibrationPriorDecision(
+            priorTDEE: anchorTDEE, alreadyCalibrated: false, repriced: true)
+    }
+    return CheckInCalibrationPriorDecision(
+        priorTDEE: storedPrior,
+        alreadyCalibrated: stampedThisWeek
+            && estimatorVersion >= checkInCalibrationEstimatorVersion,
+        repriced: false)
+}
+
 /// Patch 482: the logged TDEE itself — average intake
 /// minus 500 x trend rate (lb/week). Eating ~1,850 with a
 /// flat trend burns ~1,850, whatever the activity picker

@@ -71,6 +71,14 @@ struct CheckInFlowView: View {
     /// The due DAY (Patch 255.1): the trailing 7-day window
     /// ends here even when recorded late. Nil = today.
     var windowEndDate: Date? = nil
+    /// Patch 643: a check-in record already exists for the
+    /// due week. Passed in because the snapshot is computed
+    /// in init, before the @Query below can be read; the
+    /// presenting tab owns that query. With no week stamp
+    /// beside the calibration prior, this record is the
+    /// provenance that the prior may already include this
+    /// week's blend under the old estimator.
+    var hasRecordForDueWeek: Bool = false
 
     @Environment(\.dismiss) private var dismiss
     @Environment(\.modelContext) private var modelContext
@@ -124,6 +132,11 @@ struct CheckInFlowView: View {
         /// Patch 482: why calibration could not run, named
         /// in the evidence instead of silence.
         var calibrationNote: String?
+        /// Patch 643: the stored prior was priced by the
+        /// old estimator and discarded for one fresh blend
+        /// from the centre anchor; the evidence line says
+        /// so — the change is labelled, never silent.
+        var calibrationRepriced: Bool
     }
     private let snapshot: Snapshot
 
@@ -135,7 +148,8 @@ struct CheckInFlowView: View {
          tdeeUsedBlend: Bool = false,
          currentCalorieCenter: Double? = nil,
          recordWeekStart: Date? = nil,
-         windowEndDate: Date? = nil) {
+         windowEndDate: Date? = nil,
+         hasRecordForDueWeek: Bool = false) {
         self.profile = profile
         self.weighIns = weighIns
         self.weighInDates = weighInDates
@@ -145,6 +159,7 @@ struct CheckInFlowView: View {
         self.currentCalorieCenter = currentCalorieCenter
         self.recordWeekStart = recordWeekStart
         self.windowEndDate = windowEndDate
+        self.hasRecordForDueWeek = hasRecordForDueWeek
         let dueDay = windowEndDate ?? Date()
         let windows = checkInTrailingWindows(weighIns: weighIns, endingOn: dueDay)
         let start = windows.current.start
@@ -175,6 +190,7 @@ struct CheckInFlowView: View {
         // over the trailing 28 days.
         var calibration: CheckInCalibration? = nil
         var calibrationNote: String? = nil
+        var calibrationRepriced = false
         if let profile, let centre = currentCalorieCenter {
             // Patch 638: one estimator — the regression
             // rate every TDEE surface uses, median windows
@@ -211,22 +227,47 @@ struct CheckInFlowView: View {
             // recommendation — the same data never blends
             // twice. Next due-week blends again from the
             // advanced prior.
+            // Patch 643: the stamp now carries the estimator
+            // version that priced the prior (2 = Patch 638
+            // regression-first; absent = the old median
+            // estimator). A stale prior — priced before 638,
+            // whenever it advanced, or unstamped beside an
+            // existing record for this due week — is
+            // discarded for ONE fresh blend from the
+            // no-prior anchor (centre − goal delta: 1,900
+            // for Michael, blending observed ~1,877 to a
+            // centre of about 1,890) instead of freezing
+            // the contaminated ~1,830 or decaying toward it
+            // for weeks. Decision logic lives in Logic
+            // (`checkInCalibrationPrior`) so it is testable;
+            // nothing persists until the check-in records.
             let dueWeekStart = recordWeekStart
                 ?? Calendar.current.startOfWeek(for: Date(), weekStart: profile.weekStart)
             let priorStamp = UserDefaults.standard.double(
                 forKey: "platon.calibratedLoggedTDEEWeek")
-            let alreadyCalibrated = storedPrior > 0 && priorStamp > 0
-                && Date(timeIntervalSince1970: priorStamp).isSameDay(as: dueWeekStart)
+            let priorDecision = checkInCalibrationPrior(
+                storedPrior: storedPrior,
+                stampWeekStart: priorStamp > 0
+                    ? Date(timeIntervalSince1970: priorStamp) : nil,
+                estimatorVersion: UserDefaults.standard.integer(
+                    forKey: "platon.calibratedLoggedTDEEEstimatorVersion"),
+                dueWeekStart: dueWeekStart,
+                hasRecordForDueWeek: hasRecordForDueWeek,
+                anchorTDEE: centre - goalDelta)
             calibration = checkInCalibration(
                 dailyIntake: dailyIntake,
                 currentCentre: centre,
-                priorTDEE: storedPrior > 0 ? storedPrior : centre - goalDelta,
+                priorTDEE: priorDecision.priorTDEE,
                 goal: profile.goal,
                 paceLbsPerWeek: pace,
                 ratePerWeek: rate28,
                 sex: profile.sex,
-                alreadyCalibrated: alreadyCalibrated
+                alreadyCalibrated: priorDecision.alreadyCalibrated
             )
+            // Label the reprice only when a calibration
+            // actually priced from the anchor; with no
+            // calibration the formula note below speaks.
+            calibrationRepriced = priorDecision.repriced && calibration != nil
             if calibration == nil {
                 calibrationNote = rate28 == nil
                     ? "Your burn estimate still uses the starting formula: it needs weigh-ins on 10 or more days over the last 3 weeks before your logs can set it."
@@ -261,7 +302,8 @@ struct CheckInFlowView: View {
                 return CheckInEvaluation(verdict: verdict, block: nil, ratePerWeek: baseRate, separationDays: base.separationDays)
             }(),
             calibration: calibration,
-            calibrationNote: calibrationNote
+            calibrationNote: calibrationNote,
+            calibrationRepriced: calibrationRepriced
         )
     }
 
@@ -307,6 +349,7 @@ struct CheckInFlowView: View {
 
     private var calibration: CheckInCalibration? { snapshot.calibration }
     private var calibrationNote: String? { snapshot.calibrationNote }
+    private var calibrationRepriced: Bool { snapshot.calibrationRepriced }
 
     private var verdict: CheckInVerdict { evaluation.verdict }
 
@@ -453,6 +496,12 @@ struct CheckInFlowView: View {
             // calibrated LOGGED TDEE — the right target in
             // logged calories, not measured expenditure.
             text += " Based on your logs, you burn about \(cappedInt(calibration.observedTDEE)) Cal a day. That's from \(calibration.eligibleDays) days of complete food logging over the last 28 days, where you ate an average of \(cappedInt(calibration.averageIntake)) Cal a day."
+            // Patch 643: a repriced prior names itself —
+            // the centre moved because the estimator
+            // changed, not because the logs did.
+            if calibrationRepriced {
+                text += " Burn estimate repriced with the updated method."
+            }
         }
         if calibration == nil, let calibrationNote {
             text += " \(calibrationNote)"
@@ -1351,13 +1400,25 @@ struct CheckInFlowView: View {
             // persist a second blend of the same data —
             // that is what ratcheted the centre down after
             // a rejected recommendation.
+            // Patch 643: "already advanced" also needs the
+            // current estimator version. A same-week stamp
+            // priced by the old estimator is stale: this
+            // record overwrites prior + week + version
+            // with the repriced blend, so the next open is
+            // frozen at the repriced centre, not the
+            // contaminated one. The three keys are written
+            // together, every advance.
             let priorStamp = UserDefaults.standard.double(
                 forKey: "platon.calibratedLoggedTDEEWeek")
             let alreadyAdvanced = priorStamp > 0
                 && Date(timeIntervalSince1970: priorStamp).isSameDay(as: weekStart)
+                && UserDefaults.standard.integer(
+                    forKey: "platon.calibratedLoggedTDEEEstimatorVersion")
+                    >= checkInCalibrationEstimatorVersion
             if !alreadyAdvanced {
                 UserDefaults.standard.set(calibration.calibratedTDEE, forKey: "platon.calibratedLoggedTDEE")
                 UserDefaults.standard.set(weekStart.timeIntervalSince1970, forKey: "platon.calibratedLoggedTDEEWeek")
+                UserDefaults.standard.set(checkInCalibrationEstimatorVersion, forKey: "platon.calibratedLoggedTDEEEstimatorVersion")
             }
         }
         return saved

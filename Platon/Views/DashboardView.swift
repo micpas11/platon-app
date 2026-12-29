@@ -562,6 +562,18 @@ struct DashboardView: View {
         return checkInDueWeekStart(today: Date(), checkInWeekday: profile.checkInWeekday, weekStart: profile.weekStart)
     }
 
+    /// Patch 643: whether the due week already has a
+    /// recorded check-in. The flow's snapshot is computed
+    /// in its init, before its own @Query can be read, so
+    /// Dashboard (which owns this query) passes it in: an
+    /// unstamped calibration prior beside an existing
+    /// record may already include this week's blend under
+    /// the old estimator and must reprice, not re-blend.
+    private var checkInRecordedForDueWeek: Bool {
+        guard let weekStart = checkInRecordWeekStart else { return false }
+        return checkIns.contains { $0.weekStartDate.isSameDay(as: weekStart) }
+    }
+
     // MARK: - Weekly check-in flow inputs (Patch 254)
     //
     // The exact inputs the Progress tab used to pass the flow
@@ -1766,7 +1778,10 @@ struct DashboardView: View {
                 recordWeekStart: checkInRecordWeekStart,
                 // Patch 255.1: trailing window ends on the
                 // due day, even when recorded late.
-                windowEndDate: profile.map { checkInDueDate(today: Date(), checkInWeekday: $0.checkInWeekday) }
+                windowEndDate: profile.map { checkInDueDate(today: Date(), checkInWeekday: $0.checkInWeekday) },
+                // Patch 643: due-week record provenance for
+                // the calibration-prior reprice (see above).
+                hasRecordForDueWeek: checkInRecordedForDueWeek
             )
         }
     }

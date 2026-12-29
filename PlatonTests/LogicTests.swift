@@ -1457,6 +1457,139 @@ final class CheckInTests: XCTestCase {
         XCTAssertEqual(again.desiredCentre, 1860)
     }
 
+    // Patch 643: a prior priced by the old (median)
+    // estimator is discarded for one fresh blend from the
+    // centre anchor. Michael's numbers: centre/pin 1,900
+    // maintain (anchor 1,900), contaminated prior ~1,830
+    // stamped this week with no estimator version,
+    // regression observed 1,877. Repriced centre is about
+    // 1,890 at any plausible eligible-day count (1,900
+    // only near the 10-day minimum, weight 0.15).
+    func testStalePriorRepricesFromCentreAnchor() throws {
+        let dueWeek = Date(timeIntervalSince1970: 1_767_225_600)
+        let decision = checkInCalibrationPrior(
+            storedPrior: 1830, stampWeekStart: dueWeek,
+            estimatorVersion: 0, dueWeekStart: dueWeek,
+            hasRecordForDueWeek: true, anchorTDEE: 1900)
+        XCTAssertTrue(decision.repriced)
+        XCTAssertFalse(decision.alreadyCalibrated)
+        XCTAssertEqual(decision.priorTDEE, 1900, accuracy: 0.001)
+        // Eating 2,015 with the trend up 0.276 lb/week:
+        // observed = 2,015 − 500×0.276 = 1,877, and intake
+        // above the centre keeps the Patch 259 intake
+        // floor out of the arithmetic. 28 eligible days:
+        // weight 0.60, calibrated 1,886.2 → 1,890.
+        let full = (0..<28).map { (daysAgo: $0, kcal: 2015.0) }
+        let repriced = try XCTUnwrap(checkInCalibration(
+            dailyIntake: full, currentCentre: 1900,
+            priorTDEE: decision.priorTDEE, goal: .maintain,
+            paceLbsPerWeek: 0, ratePerWeek: 0.276,
+            alreadyCalibrated: decision.alreadyCalibrated))
+        XCTAssertEqual(repriced.observedTDEE, 1877, accuracy: 0.001)
+        XCTAssertEqual(repriced.calibratedTDEE, 1886.2, accuracy: 0.001)
+        XCTAssertEqual(repriced.desiredCentre, 1890)
+        // 14 eligible days: weight 0.25, calibrated
+        // 1,894.25 → still 1,890.
+        let sparse = stride(from: 0, through: 26, by: 2)
+            .map { (daysAgo: $0, kcal: 2015.0) }
+        let sparseRepriced = try XCTUnwrap(checkInCalibration(
+            dailyIntake: sparse, currentCentre: 1900,
+            priorTDEE: decision.priorTDEE, goal: .maintain,
+            paceLbsPerWeek: 0, ratePerWeek: 0.276))
+        XCTAssertEqual(sparseRepriced.eligibleDays, 14)
+        XCTAssertEqual(sparseRepriced.calibratedTDEE, 1894.25, accuracy: 0.001)
+        XCTAssertEqual(sparseRepriced.desiredCentre, 1890)
+        // Blending the contaminated prior instead would
+        // centre 1,840 — the decay this patch rejects.
+        let decayed = try XCTUnwrap(checkInCalibration(
+            dailyIntake: sparse, currentCentre: 1900,
+            priorTDEE: 1830, goal: .maintain,
+            paceLbsPerWeek: 0, ratePerWeek: 0.276))
+        XCTAssertEqual(decayed.desiredCentre, 1840)
+    }
+
+    // Patch 643: stale is stale any week, and the record
+    // that lands the reprice stamps the current version —
+    // from then on the same week is frozen (Patch 637)
+    // at the repriced value, and recording does not
+    // overwrite it. A stale stamp is the opposite:
+    // alreadyCalibrated false is what lets the record
+    // path overwrite prior + week + version.
+    func testStalePriorLaterWeekRepricesOnceThenStampsCurrent() {
+        let dueWeek = Date(timeIntervalSince1970: 1_767_225_600)
+        let lastWeek = dueWeek.addingTimeInterval(-7 * 86_400)
+        let stale = checkInCalibrationPrior(
+            storedPrior: 1830, stampWeekStart: lastWeek,
+            estimatorVersion: 1, dueWeekStart: dueWeek,
+            hasRecordForDueWeek: false, anchorTDEE: 1900)
+        XCTAssertTrue(stale.repriced)
+        XCTAssertFalse(stale.alreadyCalibrated)
+        XCTAssertEqual(stale.priorTDEE, 1900, accuracy: 0.001)
+        // After recording the repriced blend (prior
+        // 1,894.25, stamp = due week, version 2):
+        let stamped = checkInCalibrationPrior(
+            storedPrior: 1894.25, stampWeekStart: dueWeek,
+            estimatorVersion: checkInCalibrationEstimatorVersion,
+            dueWeekStart: dueWeek,
+            hasRecordForDueWeek: true, anchorTDEE: 1900)
+        XCTAssertFalse(stamped.repriced)
+        XCTAssertTrue(stamped.alreadyCalibrated)
+        XCTAssertEqual(stamped.priorTDEE, 1894.25, accuracy: 0.001)
+        XCTAssertEqual(checkInCalibrationEstimatorVersion, 2)
+    }
+
+    // Patch 643, Path B: no week stamp but a record
+    // already exists for the due week (recorded before
+    // Patch 637) — the prior may already include this
+    // week's median-priced blend, so it reprices. No
+    // stamp and no record is last week's prior: blend
+    // from it normally, no reprice, not frozen.
+    func testAbsentStampRepricesOnlyWithExistingRecord() {
+        let dueWeek = Date(timeIntervalSince1970: 1_767_225_600)
+        let withRecord = checkInCalibrationPrior(
+            storedPrior: 1830, stampWeekStart: nil,
+            estimatorVersion: 0, dueWeekStart: dueWeek,
+            hasRecordForDueWeek: true, anchorTDEE: 1900)
+        XCTAssertTrue(withRecord.repriced)
+        XCTAssertEqual(withRecord.priorTDEE, 1900, accuracy: 0.001)
+        let withoutRecord = checkInCalibrationPrior(
+            storedPrior: 1858, stampWeekStart: nil,
+            estimatorVersion: 0, dueWeekStart: dueWeek,
+            hasRecordForDueWeek: false, anchorTDEE: 1900)
+        XCTAssertFalse(withoutRecord.repriced)
+        XCTAssertFalse(withoutRecord.alreadyCalibrated)
+        XCTAssertEqual(withoutRecord.priorTDEE, 1858, accuracy: 0.001)
+        // No stored prior at all: plain anchor, no label.
+        let none = checkInCalibrationPrior(
+            storedPrior: 0, stampWeekStart: nil,
+            estimatorVersion: 0, dueWeekStart: dueWeek,
+            hasRecordForDueWeek: true, anchorTDEE: 1900)
+        XCTAssertFalse(none.repriced)
+        XCTAssertEqual(none.priorTDEE, 1900, accuracy: 0.001)
+    }
+
+    // Patch 643: the estimator version rides Export All
+    // beside the prior + week stamp, so a restore keeps
+    // the three keys consistent.
+    func testEstimatorVersionRidesExportBackup() throws {
+        XCTAssertTrue(CSVExportService.appStorageBackupKeys
+            .contains("platon.calibratedLoggedTDEEEstimatorVersion"))
+        XCTAssertTrue(CSVExportService.appStorageBackupKeys
+            .contains("platon.calibratedLoggedTDEE"))
+        XCTAssertTrue(CSVExportService.appStorageBackupKeys
+            .contains("platon.calibratedLoggedTDEEWeek"))
+        let suiteName = "Patch643Tests-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+        defaults.set(1894.25, forKey: "platon.calibratedLoggedTDEE")
+        defaults.set(1_767_225_600.0, forKey: "platon.calibratedLoggedTDEEWeek")
+        defaults.set(checkInCalibrationEstimatorVersion,
+                     forKey: "platon.calibratedLoggedTDEEEstimatorVersion")
+        let csv = CSVExportService.userDefaultsCSV(defaults)
+        XCTAssertTrue(csv.contains(
+            "app_storage,platon.calibratedLoggedTDEEEstimatorVersion,number,2"))
+    }
+
     // Patch 638: calibration rate = regression rate when
     // data supports it; median windows only when sparse.
     func testCalibrationRateIsRegressionFirst() throws {

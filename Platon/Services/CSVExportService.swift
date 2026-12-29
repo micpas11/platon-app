@@ -1004,7 +1004,14 @@ enum CSVExportService {
         // the compiled-in scans.
         // Patch 637: the due-week stamp rides along, or a
         // restore re-blends the recorded week once.
+        // Patch 643: the estimator version rides along
+        // too, or a restore of a repriced prior reads as
+        // stale and reprices again (and a restore of a
+        // contaminated pair stays contaminated either
+        // way — no version beside the stamp is exactly
+        // the stale signal).
         "platon.calibratedLoggedTDEE", "platon.calibratedLoggedTDEEWeek",
+        "platon.calibratedLoggedTDEEEstimatorVersion",
         "platon.dexaSeededV1",
     ]
 
