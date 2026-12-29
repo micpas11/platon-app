@@ -1654,6 +1654,12 @@ private struct CheckInManualTargetsSheet: View {
                     .padding(PlatonLayout.margin)
                     .padding(.bottom, PlatonLayout.bottomClearance)
             }
+            // Patch 635: this sheet bypasses PlatonSheet, so
+            // it never inherited interactive keyboard
+            // dismissal — the decimal pad (no Return) could
+            // only be escaped by saving. Scroll now dismisses
+            // it, Apple way; no Done pill (Patch 602).
+            .scrollDismissesKeyboard(.interactively)
             // Patch 570 (#14): sheet root — X/Cancel; the
             // dirty discard guard on the tap is unchanged.
             .platonSheetTopChrome(title: "Nutrition targets", onBack: {

@@ -3192,6 +3192,9 @@ private struct NutritionDetailPage: View {
                 .padding(PlatonLayout.margin)
                 .padding(.bottom, PlatonLayout.margin)
         }
+        // Patch 635: swipe the keyboard down, the Apple way
+        // (same editor as the check-in sheet).
+        .scrollDismissesKeyboard(.interactively)
         // Patch 73 (SH-02): the shared `.sheet-top` chrome.
         // Patch 93.4: the back circle carries the discard guard
         // (it asks before discarding unsaved edits). Patch
@@ -4515,6 +4518,13 @@ struct NutritionTargetsDetailView: View {
         // macros always follow the goal split at the entered
         // calories (or the recommendation centre). Typed macro
         // values are never read.
+        // Patch 635: saving resigns the keyboard — the
+        // decimal pad has no Return, and focus used to
+        // survive save/clear, leaving the pad up over the
+        // Saved pill / dismissing sheet. No floating Done
+        // pill (removed Patch 602, Michael explicit):
+        // resign on save/clear + scroll-dismiss below.
+        calorieFocused = false
         guard let center = parsed(calorieText) ?? recommendationCenter,
               let derived = derivedMacros else {
             // Never return silently: the button is disabled in this
@@ -4563,6 +4573,7 @@ struct NutritionTargetsDetailView: View {
 
     @discardableResult
     private func clearOverride() -> Bool {
+        calorieFocused = false // Patch 635: see save()
         let prior = (profile.customCalorieCenter, profile.customProteinTop,
                      profile.customCarbsTop, profile.customFatTop)
         profile.customCalorieCenter = nil
