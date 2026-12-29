@@ -40,8 +40,17 @@ struct PhilosopherStubView: View {
     @Query private var cycleStates: [CycleState]
     @AppStorage(dailyCheckInHistoryStorageKey) private var dailyCheckInHistoryRaw = ""
 
+    /// Patch 628 (user, Dec 29, 2026, mockup A): the page is
+    /// a chat now — iMessage bubbles, his questions right in
+    /// blue, the philosopher's answers left with the avatar.
+    /// History lives in memory for this visit only; nothing
+    /// is stored, and every answer still comes from the same
+    /// on-device engine over his logged data. No AI service,
+    /// no network — the chat look changes, the honesty does
+    /// not.
     @State private var question = ""
-    @State private var answer: String?
+    @State private var messages: [PhilosopherChatMessage] = []
+    @FocusState private var composerFocused: Bool
     /// Patch 515: one-question memory, so "And yesterday?"
     /// after a protein answer reuses the protein topic. Only
     /// the previous question text is kept, in memory only.
@@ -75,17 +84,48 @@ struct PhilosopherStubView: View {
     }
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: PlatonLayout.gap) {
-                Text("Ask about anything in the app — food, weight, workouts, water, DEXA, streaks, targets. Answers are read from your logged data on this phone. There is no AI service and no network connection here.")
-                    .platonFont(PlatonType.sub, weight: .medium)
-                    .foregroundStyle(PlatonColor.muted)
+        ScrollViewReader { proxy in
+            ScrollView {
+                VStack(alignment: .leading, spacing: PlatonLayout.gap) {
+                    Text("Answers are read from your logged data on this phone. There is no AI service and no network connection here.")
+                        .platonFont(PlatonType.sub, weight: .medium)
+                        .foregroundStyle(PlatonColor.muted)
 
-                // Patch 571 (#23): the one horizontal rail
-                // — edge fade, peek, view-aligned snap.
+                    if messages.isEmpty {
+                        PlatonEmptyState(
+                            icon: "philosopher",
+                            title: "No question yet",
+                            message: "Try “How much did I eat yesterday?”"
+                        )
+                        .frame(maxWidth: .infinity)
+                    }
+
+                    ForEach(messages) { message in
+                        chatBubble(message)
+                            .id(message.id)
+                    }
+                }
+                .padding(PlatonLayout.margin)
+                .padding(.bottom, PlatonLayout.margin)
+            }
+            .scrollDismissesKeyboard(.interactively)
+            .onChange(of: messages.count) { _, _ in
+                guard let last = messages.last else { return }
+                withAnimation(PlatonMotion.spring) {
+                    proxy.scrollTo(last.id, anchor: .bottom)
+                }
+            }
+        }
+        // Patch 628: composer pinned above the tab pill (the
+        // pushed-page reserve already holds the bar's
+        // footprint) and riding above the keyboard when it
+        // opens, Messages style. The topic chips sit right
+        // above it as follow-ups once the chat has started.
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            VStack(spacing: PlatonLayout.gapRow) {
                 PlatonHorizontalRail {
                     ForEach(topicChips, id: \.label) { chip in
-                        Button { question = chip.question; answerQuestion() } label: {
+                        Button { send(chip.question) } label: {
                             PlatonChip(text: chip.label)
                                 .frame(minHeight: 44)
                                 .contentShape(Rectangle())
@@ -94,33 +134,102 @@ struct PhilosopherStubView: View {
                     }
                 }
 
-                PlatonTextInput(placeholder: "Ask a question", text: $question)
+                HStack(alignment: .bottom, spacing: PlatonLayout.gapRow) {
+                    TextField("", text: $question,
+                              prompt: Text("Ask a question")
+                                  .foregroundStyle(PlatonColor.muted))
+                        .accessibilityLabel("Ask a question")
+                        .platonFont(PlatonType.body, weight: .medium)
+                        .foregroundStyle(PlatonColor.text)
+                        .submitLabel(.send)
+                        .focused($composerFocused)
+                        .onSubmit { send(question) }
+                        .padding(.vertical, PlatonLayout.space11)
+                        .padding(.horizontal, PlatonLayout.pillPadH)
+                        .background(PlatonColor.surface3, in: Capsule())
 
-                Button("Ask") { answerQuestion() }
-                    .platonPrimary()
-
-                if let answer {
-                    PlatonCard {
-                        Text(answer)
-                            .platonFont(PlatonType.body, weight: .medium)
-                            .foregroundStyle(PlatonColor.text)
-                            .frame(maxWidth: .infinity, alignment: .leading)
+                    Button { send(question) } label: {
+                        Image(systemName: "arrow.up")
+                            .platonFont(PlatonLayout.glyphIconButton, weight: .bold)
+                            .foregroundStyle(
+                                question.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                                    ? PlatonColor.muted
+                                    : PlatonColor.buttonInk)
+                            .frame(width: PlatonLayout.hitTarget,
+                                   height: PlatonLayout.hitTarget)
+                            .background(
+                                question.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                                    ? PlatonColor.surface2
+                                    : PlatonColor.accent,
+                                in: Circle())
                     }
-                } else {
-                    PlatonEmptyState(
-                        icon: "philosopher",
-                        title: "No question yet",
-                        message: "Try “How much did I eat yesterday?”"
-                    )
+                    .buttonStyle(PlatonPressOpacityStyle())
+                    .disabled(question.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    .accessibilityLabel("Send")
                 }
+                .padding(.horizontal, PlatonLayout.margin)
+                .padding(.bottom, PlatonLayout.gap)
             }
-            .padding(PlatonLayout.margin)
-            .padding(.bottom, PlatonLayout.margin)
+            .background(PlatonColor.sheetBg)
         }
         .platonSheetTopChrome(title: "Ask the philosopher")
     }
 
-    private func answerQuestion() {
+    /// Patch 628: one iMessage-style bubble. His side is the
+    /// primary blue with button ink; the philosopher's side
+    /// is the opaque surface-3 fill (Patch 364: no
+    /// translucent fills scrolling) with the avatar at the
+    /// bubble's foot, the way Messages seats a contact photo.
+    @ViewBuilder
+    private func chatBubble(_ message: PhilosopherChatMessage) -> some View {
+        HStack(alignment: .bottom, spacing: PlatonLayout.gapRow) {
+            if message.isUser {
+                Spacer(minLength: 48)
+            } else {
+                philosopherAvatar
+            }
+
+            Text(message.text)
+                .platonFont(PlatonType.body, weight: .medium)
+                .foregroundStyle(message.isUser ? PlatonColor.buttonInk : PlatonColor.text)
+                .padding(.vertical, PlatonLayout.space11)
+                .padding(.horizontal, PlatonLayout.pillPadH)
+                .background(
+                    message.isUser
+                        ? AnyShapeStyle(PlatonGradient.primaryButton)
+                        : AnyShapeStyle(PlatonColor.surface3),
+                    in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+                .frame(maxWidth: 300, alignment: message.isUser ? .trailing : .leading)
+
+            if !message.isUser {
+                Spacer(minLength: 48)
+            }
+        }
+        .frame(maxWidth: .infinity,
+               alignment: message.isUser ? .trailing : .leading)
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel(message.isUser ? "You: \(message.text)" : "Philosopher: \(message.text)")
+    }
+
+    private var philosopherAvatar: some View {
+        Group {
+            if let uiImage = UIImage(named: "philosopher") {
+                Image(uiImage: uiImage)
+                    .resizable()
+                    .scaledToFill()
+            } else {
+                Image(systemName: "person.crop.circle")
+                    .resizable()
+                    .scaledToFit()
+                    .foregroundStyle(PlatonColor.accent)
+            }
+        }
+        .frame(width: 28, height: 28)
+        .clipShape(Circle())
+        .accessibilityHidden(true)
+    }
+
+    private func send(_ rawQuestion: String) {
         var data = PhilosopherData()
         data.profiles = profiles
         data.food = foodEntries
@@ -141,18 +250,36 @@ struct PhilosopherStubView: View {
         data.exercises = ExerciseLibrary.loadAll()
         data.contextExerciseName = contextExerciseName
         data.contextTargetReps = contextTargetReps
-        answer = PhilosopherEngine.answer(
-            question: question, data: data, now: Date(),
+        let asked = rawQuestion.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !asked.isEmpty else { return }
+        let reply = PhilosopherEngine.answer(
+            question: asked, data: data, now: Date(),
             previousQuestion: previousQuestion)
+        withAnimation(PlatonMotion.spring) {
+            messages.append(PhilosopherChatMessage(isUser: true, text: asked))
+            messages.append(PhilosopherChatMessage(isUser: false, text: reply))
+        }
+        question = ""
+        // Keep the keyboard up only if it already was — a
+        // chip tap with the keyboard down must not pop it.
+        if composerFocused { composerFocused = true }
         // A follow-up keeps the original topic question, so a
         // chain ("And yesterday?" then "And Monday?") still
         // resolves against the same topic.
-        let lowered = question.lowercased()
+        let lowered = asked.lowercased()
         if !lowered.hasPrefix("and "), !lowered.hasPrefix("what about"),
            !lowered.hasPrefix("how about") {
-            previousQuestion = question
+            previousQuestion = asked
         }
     }
+}
+
+/// Patch 628: one chat bubble's worth of history. Session
+/// only — held in the view's @State, never stored.
+private struct PhilosopherChatMessage: Identifiable {
+    let id = UUID()
+    let isUser: Bool
+    let text: String
 }
 
 /// Everything the philosopher may read. Plain arrays so the engine
