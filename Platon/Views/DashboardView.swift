@@ -2766,14 +2766,16 @@ private struct DayCircle: View {
             ZStack {
                 Circle()
                     .fill(ballFill)
-                // D08, User Decision 1: today stays RING-ONLY
-                // (accent 2pt ring + accent number, clear
-                // fill) — the reference solid volt fill for
-                // today is NOT applied, even when today is
-                // done. FLAG: see fix log.
+                // Patch 645 (supersedes D08 ring-only): a
+                // DONE today reads exactly like a done past
+                // day — volt ring + voltSoftStrong fill +
+                // volt number. Only a not-yet-done today
+                // stays ring-only (accent 2pt ring + accent
+                // number, clear fill). The blue outer ring
+                // below still means "selected".
                 if isToday {
                     Circle()
-                        .stroke(PlatonColor.accent, lineWidth: 2)
+                        .stroke(isDone ? PlatonColor.volt : PlatonColor.accent, lineWidth: 2)
                 }
                 // D10: selected double-ring — 2pt bg gap +
                 // link ring out to 4.5pt from the ball edge
@@ -2812,8 +2814,10 @@ private struct DayCircle: View {
     private var ballFill: Color {
         // Patch 93.2: DONE beats REST — a completed rest day
         // fills green, exactly like a completed
-        // training day. Today stays ring-only first (D08
-        // decision, unchanged). Item 5: a MISSED day (past,
+        // training day. Patch 645: DONE also beats today —
+        // a done today fills green like a done past day;
+        // only a not-yet-done today stays ring-only (clear).
+        // Item 5: a MISSED day (past,
         // nothing completed) fills salmon (`deleteFill`, the
         // same #ff8a73 as the Delete fills — second meaning
         // approved by the user Dec 2, 2026; see fix log).
@@ -2826,8 +2830,8 @@ private struct DayCircle: View {
         // (not the salmon lightened: `deleteFill` is the
         // shared Delete fill and must not change). Strip-local
         // only: the Workout day cards keep their 16% fill.
-        if isToday { return Color.clear }
         if isDone { return PlatonColor.voltSoftStrong }
+        if isToday { return Color.clear }
         if isMissed { return PlatonColor.deleteFill }
         return PlatonColor.surface2
     }
@@ -2845,8 +2849,10 @@ private struct DayCircle: View {
         // with today or done, so the order against those two
         // is unreachable either way.
         if isMissed { return PlatonColor.deleteInk }
-        if isToday { return PlatonColor.accent }
+        // Patch 645: done beats today, so a done today's
+        // number is volt like a done past day's.
         if isDone { return PlatonColor.volt }
+        if isToday { return PlatonColor.accent }
         return PlatonColor.text
     }
 }
