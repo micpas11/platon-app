@@ -439,18 +439,27 @@ private struct PhilosopherFormattedText: View {
         }
     }
 
-    /// Patch 632: explicit **bold** parsing. The bubble's
-    /// outer platonFont (a plain .font) flattened
-    /// AttributedString's bold intent, so headings like
-    /// Check-ins/DEXA rendered medium on the phone
-    /// (Dec 29 screenshot). Concatenated Text with
-    /// .bold() on the marked runs survives the outer font.
+    /// Patch 632: explicit **bold** parsing. Patch 641:
+    /// .bold() is only a trait — the bubble's outer
+    /// platonFont (an explicit-weight .font, .medium)
+    /// flattened it, so headings like Weight/Check-ins/
+    /// DEXA still rendered medium on the phone. Each run
+    /// now carries its own explicit segment font, which
+    /// wins over the ancestor environment font: bold for
+    /// **marked** runs, medium otherwise, both at the
+    /// locked body size. The outer font stays — it still
+    /// styles the user bubble and the • markers.
     private func inline(_ text: String) -> Text {
         let parts = text.components(separatedBy: "**")
-        guard parts.count > 1 else { return Text(text) }
+        guard parts.count > 1 else {
+            return Text(text)
+                .font(.system(size: PlatonType.body, weight: .medium))
+        }
         var result = Text("")
         for (index, part) in parts.enumerated() where !part.isEmpty {
-            result = result + (index % 2 == 1 ? Text(part).bold() : Text(part))
+            result = result + Text(part)
+                .font(.system(size: PlatonType.body,
+                              weight: index % 2 == 1 ? .bold : .medium))
         }
         return result
     }
