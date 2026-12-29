@@ -106,6 +106,9 @@ struct PhilosopherStubView: View {
         ("DEXA", "What was my last DEXA?"),
         ("Streak", "What is my streak?"),
         ("Targets", "What are my targets?"),
+        // Patch 630: the status report Michael asked for
+        // by name (Dec 29) — discoverable, not hidden.
+        ("Status", "Give me a status report for the last 7 days"),
         // Patch 629: general-knowledge chips, so the built-in
         // science answers are discoverable, not hidden.
         ("Protein", "How much protein per pound?"),
@@ -348,8 +351,15 @@ struct PhilosopherStubView: View {
         // chain ("And yesterday?" then "And Monday?") still
         // resolves against the same topic.
         let lowered = asked.lowercased()
+        // Patch 630: "Be detailed" / "more detail" are
+        // follow-ups too — they must not replace the topic
+        // they expand, or a second "more detail" loses it.
+        let detailFollowUp = ["be detailed", "more detail", "more details",
+                              "explain more", "break it down", "go deeper",
+                              "elaborate", "expand on that"]
+            .contains { lowered.hasPrefix($0) }
         if !lowered.hasPrefix("and "), !lowered.hasPrefix("what about"),
-           !lowered.hasPrefix("how about") {
+           !lowered.hasPrefix("how about"), !detailFollowUp {
             previousQuestion = asked
         }
     }
@@ -425,6 +435,24 @@ enum PhilosopherEngine {
         // diagnoses anything. "No pain" no longer triggers it.
         if let reply = medicalAnswer(ctx) { return reply }
 
+        // Patch 630: "Be detailed" / "more detail" expands
+        // the previous topic. It used to fall through every
+        // route to the could-not-match wall (Dec 29 phone
+        // screenshot) — the exact opposite of detailed.
+        if isDetailRequest(words) {
+            return detailedAnswer(words: words, data: data, now: now,
+                                  previousQuestion: previousQuestion)
+        }
+        // Patch 630: greetings and "what can you do" are
+        // basic questions too; they get a short hello and
+        // examples, never the wall.
+        if let reply = greetingAnswer(words) { return reply }
+        // Patch 630: status-report intent before broad
+        // keywords — "status report of the last 8 days"
+        // carries no topic word the old router knew, so it
+        // fell to the wall too.
+        if isStatusRequest(ctx) { return statusReportAnswer(ctx) }
+
         // Patch 515: a date he cannot pin down ("a few days
         // ago", "last weekend") gets an honest clarification,
         // never a confident answer for today.
@@ -441,7 +469,9 @@ enum PhilosopherEngine {
            let reply = guidanceAnswer(ctx) { return reply }
         if let reply = dataAnswer(ctx) { return reply }
         if let reply = guidanceAnswer(ctx) { return reply }
-        return "I could not match that to anything in the app. I can answer from your data — try “How much did I eat yesterday?”, “How much protein this week?”, “What is my weight trend?”, “What was my last workout?”, “How much water today?”, “What was my last DEXA?”, or “What are my targets?” I also know general topics — try “What is progressive overload?”, “How much protein per pound?”, or “What is RIR?”"
+        // Patch 630: short fallback. The old wall listed
+        // ten example questions; three is enough to retry.
+        return "I didn’t catch that one. Try “Status report for the last 7 days”, “How much protein yesterday?”, or “What is progressive overload?”"
     }
 
     static func tokenize(_ text: String) -> [String] {
@@ -462,6 +492,8 @@ enum PhilosopherEngine {
             "intake": "eat", "burnt": "burned",
             "hydrating": "hydration", "weighin": "weigh", "weighins": "weigh",
             "checkins": "checkin", "workouts": "workout",
+            "hitting": "hit", "drinking": "drink",
+            "weighing": "weigh", "details": "detail",
             "reps": "reps", "rep": "reps",
         ]
         return words.map { synonyms[$0] ?? $0 }
@@ -866,6 +898,25 @@ extension PhilosopherEngine {
         // A plateau question wants the guidance, not a
         // read-back of the trend numbers.
         if ctx.has(["plateau", "stuck"]) { return guidanceAnswer(ctx) }
+        // Patch 630: "What should I train today?" is the
+        // program, not the last workout. The old router
+        // claimed "train" for workoutAnswer, which read
+        // back yesterday's session as today's plan.
+        if ctx.has(["should", "supposed", "planned", "scheduled"]),
+           ctx.has(["train", "training", "workout", "lift", "exercise"]) {
+            return programAnswer(ctx)
+        }
+        if ctx.has(["what", "whats"]), ctx.has(["today"]),
+           ctx.has(["train", "training", "workout"]) {
+            return programAnswer(ctx)
+        }
+        // Patch 630: "How much water should I drink?" is
+        // general guidance, not today's logged total.
+        if ctx.has(["water", "hydration"]), ctx.has(["should", "need", "enough"]),
+           !ctx.has(["today", "yesterday", "logged", "goal", "my"]),
+           !ctx.raw.contains("am i") {
+            return guidanceAnswer(ctx)
+        }
         let nutrientWords = ["protein", "calories", "carbs", "carb", "fat",
                              "fiber", "sugar", "sodium", "macro", "macros"]
         // "Did I hit my protein goal yesterday?" and "protein
@@ -1146,6 +1197,21 @@ extension PhilosopherEngine {
            let remaining = remainingLine(ctx, calories: calories, protein: protein, carbs: carbs, fat: fat) {
             lines.append(remaining)
         }
+        // Patch 630: "Am I hitting my protein?" over a
+        // span gets an average-versus-target verdict, not
+        // just a total to divide in his head.
+        if window.dayCount > 1, ctx.has(["protein"]),
+           ctx.has(["goal", "hit", "reached", "met", "enough", "average", "avg"]),
+           let profile = ctx.profile,
+           let macros = PlatonTargets.macroTargets(profile: profile, weightLbs: latestWeightLbs(ctx)) {
+            let loggedDays = max(1, Set(entries.map { ctx.calendar.startOfDay(for: $0.date) }).count)
+            let average = protein / Double(loggedDays)
+            if average >= macros.protein {
+                lines.append("Average \(whole(average))g protein per logged day — at or above your \(whole(macros.protein))g target.")
+            } else {
+                lines.append("Average \(whole(average))g protein per logged day — \(whole(macros.protein - average))g under your \(whole(macros.protein))g target.")
+            }
+        }
         return lines.joined(separator: " ")
     }
 
@@ -1325,9 +1391,27 @@ extension PhilosopherEngine {
         // are not workouts — they carried an old schedule
         // name and inflated the count.
         let scoped = ctx.data.sessions.filter { window.contains($0.date) && !$0.exercises.isEmpty }
+        // Patch 630: an explicit period with no sessions
+        // says so for that period. "How many workouts this
+        // week?" used to read back the last workout from
+        // whenever, as if it were this week's answer.
+        let explicitPeriod = window.dayCount > 1
+            || ctx.has(["week", "month", "today", "yesterday"])
+        if scoped.isEmpty, explicitPeriod,
+           !ctx.has(["latest", "recent"]) {
+            var line = "No workouts logged \(window.label)."
+            if let last = ctx.data.sessions.filter({ !$0.exercises.isEmpty }).max(by: { $0.date < $1.date }) {
+                line += " " + sessionSummary(ctx, session: last, prefix: "Last workout")
+            }
+            return line
+        }
         // "Last workout" and a bare workout question read the most
-        // recent session even when it is not today.
-        if ctx.has(["last", "latest", "recent"]) || scoped.isEmpty {
+        // recent session even when it is not today. Patch
+        // 630: but a multi-day window with sessions lists
+        // them — "workouts last 7 days" is not "last
+        // workout", even though both carry "last".
+        if (ctx.has(["last", "latest", "recent"]) && window.dayCount == 1)
+            || scoped.isEmpty {
             guard let last = ctx.data.sessions.filter({ !$0.exercises.isEmpty }).max(by: { $0.date < $1.date }) else {
                 return "No workouts are logged yet. Finish one on the Workout tab and I can read it back."
             }
@@ -2275,6 +2359,318 @@ extension PhilosopherEngine {
         return "\(window.label.philosopherCapitalizedFirst) so far: " + lines.joined(separator: " ")
     }
 
+
+    // MARK: Status report + detailed follow-up (Patch 630)
+
+    /// Patch 630: status intent — the words Michael
+    /// actually used ("status report of the last 8 days",
+    /// "be detailed") plus the natural neighbours (recap,
+    /// how am I doing, on track, overview, summary over a
+    /// span). None of these carried a topic word the old
+    /// router knew, so all of them hit the wall.
+    static func isStatusRequest(_ ctx: Context) -> Bool {
+        let raw = " " + ctx.raw + " "
+        let phrases = [" status report ", " status update ",
+                       " how am i doing ", " how is it going ",
+                       " how s it going ", " am i on track ",
+                       " on track ", " recap ", " overview ",
+                       " report card ", " progress report ",
+                       " show me everything ", " everything ",
+                       " how is my progress ", " my progress "]
+        if phrases.contains(where: { raw.contains($0) }) { return true }
+        if ctx.has(["status", "recap", "overview"]) { return true }
+        // "Summary" over a span is a report; a bare
+        // "summary today" stays the day summary.
+        if ctx.has(["summary", "report"]),
+           ctx.has(["week", "month", "last", "past", "days"]) {
+            return true
+        }
+        if ctx.has(["doing"]), ctx.has(["week", "month", "last", "past"]) {
+            return true
+        }
+        return false
+    }
+
+    static func isDetailRequest(_ words: [String]) -> Bool {
+        let raw = " " + words.joined(separator: " ") + " "
+        let phrases = [" be detailed ", " more detail ",
+                       " in detail ", " detailed ",
+                       " explain more ", " break it down ",
+                       " breakdown ", " go deeper ",
+                       " elaborate ", " expand on that ",
+                       " tell me more ", " more info ",
+                       " full detail ", " all the details "]
+        // A detail word with its own topic ("detailed
+        // protein breakdown last week") still counts: the
+        // topic rides along in the same question.
+        return phrases.contains { raw.contains($0) }
+            || words.contains("detail")
+    }
+
+    /// Patch 630: greetings / help / who-are-you. Short,
+    /// friendly, three examples — never the wall.
+    static func greetingAnswer(_ words: [String]) -> String? {
+        let raw = " " + words.joined(separator: " ") + " "
+        let greetings = [" hi ", " hello ", " hey ",
+                         " good morning ", " good afternoon ",
+                         " good evening ", " thanks ",
+                         " thank you ", " who are you ",
+                         " what can you do ", " help ",
+                         " what do you know "]
+        guard greetings.contains(where: { raw.contains($0) }),
+              words.count <= 6 else { return nil }
+        return "Hey — I answer from your logged data and built-in training/nutrition guidance, right on this phone. Try “Status report for the last 7 days”, “How much protein yesterday?”, or “What should I train today?”"
+    }
+
+    /// Patch 630: the status window. An explicit span
+    /// ("last 8 days", "this week", "last month") is
+    /// honoured; no period named means the last 7 days,
+    /// never just today.
+    static func statusWindow(_ ctx: Context) -> Scope {
+        let window = scope(ctx)
+        if window.dayCount > 1 { return window }
+        if ctx.has(["today", "yesterday", "tomorrow"]) { return window }
+        let cal = ctx.calendar
+        let end = cal.date(byAdding: .day, value: 1, to: ctx.today) ?? ctx.today
+        let start = cal.date(byAdding: .day, value: -7, to: end) ?? ctx.today
+        return Scope(start: start, end: end,
+                     label: "the last 7 days", dayCount: 7)
+    }
+
+    /// Patch 630: detailed multi-line status report —
+    /// weight trend, intake/protein versus target,
+    /// workouts, water, check-ins, and the latest DEXA
+    /// when one exists. Every number is summed from the
+    /// records in the window; a section with no records
+    /// says so instead of vanishing or guessing.
+    static func statusReportAnswer(_ ctx: Context) -> String {
+        let window = statusWindow(ctx)
+        let cal = ctx.calendar
+        var lines: [String] = []
+        let endDay = cal.date(byAdding: .day, value: -1, to: window.end) ?? window.start
+        lines.append("Status report — \(window.label) (\(dateLabel(window.start)) to \(dateLabel(endDay))):")
+
+        // Weight: latest in window, change across it, and
+        // the app trend (median last 7 vs prior 7).
+        let weighIns = ctx.data.weighIns
+            .filter { window.contains($0.date) }
+            .sorted { $0.date < $1.date }
+        if let latest = weighIns.last {
+            var line = "• Weight: latest \(weightLabel(latest.weightLbs, ctx)) on \(dateLabel(latest.date))"
+            if let first = weighIns.first, weighIns.count > 1 {
+                let change = latest.weightLbs - first.weightLbs
+                line += ", \(change >= 0 ? "+" : "")\(oneDecimal(change)) lbs across \(countLabel(weighIns.count, "weigh-in", "weigh-ins")) in the window"
+            } else {
+                line += " (\(countLabel(weighIns.count, "weigh-in", "weigh-ins")) in the window)"
+            }
+            lines.append(line + ".")
+            let recentStart = cal.date(byAdding: .day, value: -6, to: ctx.today) ?? ctx.today
+            let priorStart = cal.date(byAdding: .day, value: -13, to: ctx.today) ?? ctx.today
+            let recent = ctx.data.weighIns.filter { $0.date >= recentStart && $0.date < window.end }
+            let recentDays = Set(recent.map { cal.startOfDay(for: $0.date) }).count
+            if recentDays >= 3, let trend = median(recent.map(\.weightLbs)) {
+                var trendLine = "• Trend: \(weightLabel(trend, ctx)) (median, last 7 days)"
+                let prior = ctx.data.weighIns
+                    .filter { $0.date >= priorStart && $0.date < recentStart }
+                    .map(\.weightLbs)
+                if let priorMedian = median(prior) {
+                    let change = trend - priorMedian
+                    trendLine += ", \(abs(change) < 0.05 ? "flat" : (change > 0 ? "up" : "down") + " " + weightLabel(abs(change), ctx)) versus the prior 7 days (\(weightLabel(priorMedian, ctx)))"
+                }
+                lines.append(trendLine + ".")
+            }
+        } else {
+            lines.append("• Weight: no weigh-ins logged in the window.")
+        }
+
+        // Food: logged days, averages per logged day, and
+        // the verdict against the calorie range and the
+        // protein target. Averages divide by logged days,
+        // never by the whole window — an unlogged day is
+        // unknown, not zero.
+        let food = ctx.data.food.filter { window.contains($0.date) }
+        if food.isEmpty {
+            lines.append("• Food: nothing logged in the window.")
+        } else {
+            let loggedDays = max(1, Set(food.map { cal.startOfDay(for: $0.date) }).count)
+            let calories = food.reduce(0) { $0 + $1.calories }
+            let protein = food.reduce(0) { $0 + $1.protein }
+            let carbs = food.reduce(0) { $0 + $1.carbs }
+            let fat = food.reduce(0) { $0 + $1.fat }
+            var line = "• Food: logged \(loggedDays) of \(window.dayCount) days — average \(whole(calories / Double(loggedDays))) Cal, \(whole(protein / Double(loggedDays)))g protein, \(whole(carbs / Double(loggedDays)))g carbs, \(whole(fat / Double(loggedDays)))g fat per logged day (\(whole(calories)) Cal total)."
+            if let profile = ctx.profile,
+               let center = PlatonTargets.calorieCenter(profile: profile, weightLbs: latestWeightLbs(ctx)) {
+                let average = calories / Double(loggedDays)
+                let low = center - 50
+                let high = center + 50
+                if average < low {
+                    line += " That average is \(whole(low - average)) Cal under your \(whole(low))–\(whole(high)) Cal range."
+                } else if average > high {
+                    line += " That average is \(whole(average - high)) Cal over your \(whole(low))–\(whole(high)) Cal range."
+                } else {
+                    line += " That average is inside your \(whole(low))–\(whole(high)) Cal range."
+                }
+                if let macros = PlatonTargets.macroTargets(profile: profile, weightLbs: latestWeightLbs(ctx)) {
+                    let proteinAverage = protein / Double(loggedDays)
+                    line += proteinAverage >= macros.protein
+                        ? " Protein average meets your \(whole(macros.protein))g target."
+                        : " Protein average is \(whole(macros.protein - proteinAverage))g under your \(whole(macros.protein))g target."
+                }
+            }
+            lines.append(line)
+        }
+
+        // Workouts + cardio in the window.
+        let sessions = ctx.data.sessions
+            .filter { window.contains($0.date) && !$0.exercises.isEmpty }
+            .sorted { $0.date < $1.date }
+        if sessions.isEmpty {
+            lines.append("• Workouts: none logged in the window.")
+        } else {
+            let names = sessions.map { "\($0.workoutName) (\(dateLabel($0.date)))" }
+            var line = "• Workouts: \(countLabel(sessions.count, "session", "sessions")) — \(names.joined(separator: ", "))."
+            let volume = sessions.reduce(0) { $0 + $1.workingVolume }
+            if volume > 0 {
+                line += " Working volume \(whole(volume)) lbs total."
+            }
+            lines.append(line)
+        }
+        let cardio = ctx.data.activities.filter { window.contains($0.date) }
+        if !cardio.isEmpty {
+            lines.append("• Cardio/activity: \(countLabel(cardio.count, "entry", "entries")) — \(cardio.map { activitySummary($0) }.joined(separator: "; ")).")
+        }
+
+        // Water versus goal.
+        let drinks = ctx.data.hydration.filter { window.contains($0.date) }
+        if drinks.isEmpty {
+            lines.append("• Water: no drinks logged in the window.")
+        } else {
+            let loggedDays = max(1, Set(drinks.map { cal.startOfDay(for: $0.date) }).count)
+            let total = drinks.reduce(0) { $0 + $1.amountOz }
+            var line = "• Water: \(whole(total)) oz total, average \(whole(total / Double(loggedDays))) oz per logged day (\(loggedDays) of \(window.dayCount) days logged)"
+            if let goal = ctx.profile?.hydrationGoalOz, goal > 0 {
+                let average = total / Double(loggedDays)
+                line += average >= goal
+                    ? ", at or above your \(whole(goal)) oz goal."
+                    : ", \(whole(goal - average)) oz under your \(whole(goal)) oz goal."
+            } else {
+                line += "."
+            }
+            lines.append(line)
+        }
+
+        // Check-ins: daily count + averages in window, and
+        // the latest weekly verdict.
+        let daily = ctx.data.dailyCheckIns.filter { entry in
+            entry.date.map { window.contains($0) } ?? false
+        }
+        if daily.isEmpty {
+            lines.append("• Daily check-ins: none in the window.")
+        } else {
+            var parts = ["\(countLabel(daily.count, "check-in", "check-ins"))"]
+            let soreness = daily.map(\.soreness).filter { $0 > 0 }
+            if !soreness.isEmpty {
+                parts.append("average soreness \(oneDecimal(Double(soreness.reduce(0, +)) / Double(soreness.count)))/5")
+            }
+            let sleeps = daily.compactMap(\.sleepHours).filter { $0 > 0 }
+            if !sleeps.isEmpty {
+                parts.append("average sleep \(oneDecimal(sleeps.reduce(0, +) / Double(sleeps.count))) hours")
+            }
+            lines.append("• Daily check-ins: \(parts.joined(separator: ", ")).")
+        }
+        if let weekly = ctx.data.checkIns.max(by: { $0.weekStartDate < $1.weekStartDate }) {
+            lines.append("• Latest weekly check-in (\(dateLabel(weekly.weekStartDate))): \(weekly.verdict)")
+        }
+
+        // DEXA: latest scan, labelled with its date so an
+        // older scan is never read as this window's result.
+        if let dexa = ctx.data.dexa.max(by: { $0.date < $1.date }) {
+            var parts = [weightLabel(dexa.weightLbs, ctx)]
+            if let bf = dexa.bodyFatPct { parts.append("\(oneDecimal(bf))% body fat") }
+            if let lean = dexa.leanMassLbs { parts.append("lean \(weightLabel(lean, ctx))") }
+            lines.append("• DEXA: last scan \(dateLabel(dexa.date)) — \(parts.joined(separator: ", ")).")
+        }
+
+        return lines.joined(separator: "\n")
+    }
+
+    /// Patch 630: "Be detailed" expands the previous
+    /// topic instead of starting over. A food/protein
+    /// topic gets the per-day breakdown plus the status
+    /// context; a status topic re-runs the report; any
+    /// other topic re-answers in full and appends the
+    /// status report for its window. No previous topic
+    /// means a detailed status report for the last 7
+    /// days — still never the wall.
+    static func detailedAnswer(
+        words: [String], data: PhilosopherData, now: Date,
+        previousQuestion: String?
+    ) -> String {
+        // A topic named in the same breath wins
+        // ("be detailed about my protein last week").
+        let topicWords = words.filter {
+            !["be", "detailed", "detail", "more", "explain",
+              "break", "it", "down", "breakdown", "go",
+              "deeper", "elaborate", "expand", "on", "that",
+              "tell", "me", "full", "all", "the", "info",
+              "about", "please"].contains($0)
+        }
+        let source: String?
+        if topicWords.count >= 2 {
+            source = topicWords.joined(separator: " ")
+        } else {
+            source = previousQuestion
+        }
+        guard let source, !source.isEmpty else {
+            let ctx = Context(words: ["status", "report", "last", "7", "days"],
+                              raw: "status report last 7 days",
+                              data: data, now: now)
+            return statusReportAnswer(ctx)
+        }
+        let sourceWords = normalizedWords(tokenize(source))
+        let ctx = Context(words: sourceWords,
+                          raw: source.lowercased(),
+                          data: data, now: now)
+        if isStatusRequest(ctx) {
+            return statusReportAnswer(ctx)
+        }
+        var lines: [String] = []
+        // Per-day food breakdown: the Dec 29 case was
+        // protein over 8 days, answered with one total.
+        // Detailed means each day's number, then the
+        // average against target.
+        let window = statusWindow(ctx)
+        let food = data.food.filter { window.contains($0.date) }
+        if ctx.has(["protein", "calories", "carbs", "carb", "fat",
+                    "food", "eat", "ate", "meal", "meals", "macro", "macros"]),
+           !food.isEmpty {
+            let cal = ctx.calendar
+            lines.append("Detailed — \(window.label), day by day:")
+            var day = window.start
+            while day < window.end {
+                let next = cal.date(byAdding: .day, value: 1, to: day) ?? window.end
+                let entries = food.filter { $0.date >= day && $0.date < next }
+                if entries.isEmpty {
+                    lines.append("• \(dateLabel(day)): nothing logged.")
+                } else {
+                    let calories = entries.reduce(0) { $0 + $1.calories }
+                    let protein = entries.reduce(0) { $0 + $1.protein }
+                    let carbs = entries.reduce(0) { $0 + $1.carbs }
+                    let fat = entries.reduce(0) { $0 + $1.fat }
+                    lines.append("• \(dateLabel(day)): \(whole(calories)) Cal — \(whole(protein))g protein, \(whole(carbs))g carbs, \(whole(fat))g fat (\(countLabel(entries.count, "food", "foods"))).")
+                }
+                day = next
+            }
+            lines.append(statusReportAnswer(ctx))
+            return lines.joined(separator: "\n")
+        }
+        if let reply = dataAnswer(ctx) ?? guidanceAnswer(ctx) {
+            lines.append(reply)
+        }
+        lines.append(statusReportAnswer(ctx))
+        return lines.joined(separator: "\n")
+    }
+
     // MARK: Fixed guidance (general topics, no data)
 
     /// Patch 629: strong general phrasing with no personal
@@ -2296,7 +2692,8 @@ extension PhilosopherEngine {
                        " how many sets ", " how often should ",
                        " should i train ", " should i do ",
                        " should i take ", " should i stretch ",
-                       " should i warm "]
+                       " should i warm ", " should i deload ",
+                       " when should i ", " how much water should "]
         return phrases.contains { raw.contains($0) }
     }
 

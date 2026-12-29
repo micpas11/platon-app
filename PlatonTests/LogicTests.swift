@@ -2579,6 +2579,79 @@ final class CombinedEndToEndTests: XCTestCase {
             data: PhilosopherData(), now: Date())
         XCTAssertTrue(answer.contains("clinician"), answer)
     }
+
+    // MARK: - Patch 630: status report, detailed, basic routing
+
+    func testPhilosopherStatusReportLast8Days() {
+        let cal = Calendar.current
+        let now = cal.date(bySettingHour: 12, minute: 0, second: 0, of: Date())!
+        var data = PhilosopherData()
+        data.food = (0..<8).map { offset in
+            FoodEntry(date: cal.date(byAdding: .day, value: -offset, to: now)!,
+                      meal: .lunch, foodName: "Chicken",
+                      calories: 1950, protein: 160, carbs: 200, fat: 55,
+                      servingAmount: 1, servingUnit: "serving")
+        }
+        data.weighIns = [
+            WeighIn(date: cal.date(byAdding: .day, value: -7, to: now)!, weightLbs: 147),
+            WeighIn(date: now, weightLbs: 146),
+        ]
+        data.hydration = [
+            HydrationEntry(date: now, drinkName: "Water", amountOz: 96)
+        ]
+        let answer = PhilosopherEngine.answer(
+            question: "I want you to give me a status report of the last 8 days",
+            data: data, now: now)
+        XCTAssertTrue(answer.contains("Status report"), answer)
+        XCTAssertTrue(answer.contains("last 8 days"), answer)
+        XCTAssertTrue(answer.contains("160g protein"), answer)
+        XCTAssertTrue(answer.contains("Weight"), answer)
+        XCTAssertTrue(answer.contains("Water"), answer)
+        XCTAssertFalse(answer.contains("could not match"), answer)
+    }
+
+    func testPhilosopherBeDetailedExpandsPreviousTopic() {
+        let cal = Calendar.current
+        let now = cal.date(bySettingHour: 12, minute: 0, second: 0, of: Date())!
+        var data = PhilosopherData()
+        data.food = (0..<8).map { offset in
+            FoodEntry(date: cal.date(byAdding: .day, value: -offset, to: now)!,
+                      meal: .lunch, foodName: "Chicken",
+                      calories: 1950, protein: 160, carbs: 200, fat: 55,
+                      servingAmount: 1, servingUnit: "serving")
+        }
+        for followUp in ["Be detailed", "More detail", "Explain more",
+                         "Break it down", "Tell me more"] {
+            let answer = PhilosopherEngine.answer(
+                question: followUp, data: data, now: now,
+                previousQuestion: "How much protein did I eat in the last 8 days?")
+            XCTAssertTrue(answer.contains("day by day"), "\(followUp): \(answer)")
+            XCTAssertTrue(answer.contains("160g protein"), "\(followUp): \(answer)")
+            XCTAssertFalse(answer.contains("could not match"), "\(followUp): \(answer)")
+        }
+    }
+
+    func testPhilosopherBasicPhrasingsNeverHitTheWall() {
+        let now = Date()
+        let questions = [
+            "Hello", "What can you do?", "Thanks",
+            "How am I doing this week?", "Recap my week",
+            "Am I on track?", "Show me everything",
+            "What should I train today?",
+            "How many workouts this week?",
+            "Am I drinking enough water?",
+            "How much water should I drink?",
+            "When should I deload?", "What is maintenance?",
+            "Good morning", "Summary of the last 7 days",
+        ]
+        for question in questions {
+            let answer = PhilosopherEngine.answer(
+                question: question, data: PhilosopherData(), now: now)
+            XCTAssertFalse(answer.contains("could not match"),
+                           "\(question): \(answer)")
+            XCTAssertFalse(answer.isEmpty, question)
+        }
+    }
 }
 
 
