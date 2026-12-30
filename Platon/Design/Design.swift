@@ -190,12 +190,6 @@ enum PlatonLayout {
     /// pushed pages using this token gain the same 24pt
     /// of scroll room; fixed footers are unaffected.
     static let bottomClearance: CGFloat = 106
-    /// Patch 681: the full scroll-end clearance under
-    /// the floating tab pill — page margin + the token
-    /// above = 118 (pill top 108.5 + one `gap`, Patch
-    /// 615). Named once so clip/dead-gap fixes stop
-    /// re-deriving it per surface.
-    static var tabPillClearance: CGFloat { bottomClearance + margin }
     /// Patch 575: extra scroll room a tab root carries
     /// while multi-selecting, so the last row can scroll
     /// clear of the floating selection action bar (its
@@ -651,98 +645,6 @@ extension EnvironmentValues {
     var platonPushedBottomReserve: CGFloat {
         get { self[PlatonPushedBottomReserveKey.self] }
         set { self[PlatonPushedBottomReserveKey.self] = newValue }
-    }
-}
-
-/// Patch 681: viewport-fill for short scroll pages.
-/// Dead gaps (Hydration expanded, Log beverage, live
-/// workout, Progress root, Dashboard, Change goal,
-/// Warmup, Programs, Profile, Check-in, Ask) all had
-/// the same shape: content shorter than the screen
-/// stranded at the top with blank field down to the
-/// tab pill, while long pages clipped their last row
-/// behind the pill for want of the 118pt clearance.
-/// One mechanism, both ends: `platonViewportFill()`
-/// on the ScrollView measures its exact frame (the
-/// Patch 671 Programs GeometryReader pattern, via a
-/// background preference so the scroll frame itself
-/// is what is measured, safe areas included as laid
-/// out) and publishes the height; the scroll content
-/// takes `platonFillMinHeight(top:bottom:)` so its
-/// minimum height is the viewport minus the paddings
-/// it already carries. A `Spacer` (or a growing card)
-/// inside then spreads the content to end one `gap`
-/// above the pill instead of stranding it, and
-/// taller content simply grows past the minimum and
-/// scrolls clear on the same bottom padding. No
-/// surface invents its own height math again.
-struct PlatonViewportHeightKey: PreferenceKey {
-    static let defaultValue: CGFloat = 0
-    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
-        value = max(value, nextValue())
-    }
-}
-
-private struct PlatonViewportHeightEnvironmentKey: EnvironmentKey {
-    static let defaultValue: CGFloat = 0
-}
-
-extension EnvironmentValues {
-    var platonViewportHeight: CGFloat {
-        get { self[PlatonViewportHeightEnvironmentKey.self] }
-        set { self[PlatonViewportHeightEnvironmentKey.self] = newValue }
-    }
-}
-
-private struct PlatonViewportFillModifier: ViewModifier {
-    @State private var viewportHeight: CGFloat = 0
-
-    func body(content: Content) -> some View {
-        content
-            .background {
-                GeometryReader { geo in
-                    Color.clear.preference(
-                        key: PlatonViewportHeightKey.self,
-                        value: geo.size.height)
-                }
-            }
-            .onPreferenceChange(PlatonViewportHeightKey.self) { height in
-                viewportHeight = height
-            }
-            .environment(\.platonViewportHeight, viewportHeight)
-    }
-}
-
-private struct PlatonFillMinHeightModifier: ViewModifier {
-    @Environment(\.platonViewportHeight) private var viewportHeight
-    let top: CGFloat
-    let bottom: CGFloat
-    let isEnabled: Bool
-
-    func body(content: Content) -> some View {
-        content.frame(
-            minHeight: isEnabled && viewportHeight > 0
-                ? max(0, viewportHeight - top - bottom)
-                : nil,
-            alignment: .top)
-    }
-}
-
-extension View {
-    /// Patch 681: measure this scroll view's viewport
-    /// for `platonFillMinHeight` inside it (above).
-    func platonViewportFill() -> some View {
-        modifier(PlatonViewportFillModifier())
-    }
-
-    /// Patch 681: minimum height = viewport minus the
-    /// top/bottom padding the content already carries,
-    /// so a Spacer/growing card inside spreads short
-    /// content to the tab pill. `isEnabled: false`
-    /// leaves the content exactly as it was (Hydration
-    /// collapsed, Patch 625 — accepted, not reverted).
-    func platonFillMinHeight(top: CGFloat = 0, bottom: CGFloat, isEnabled: Bool = true) -> some View {
-        modifier(PlatonFillMinHeightModifier(top: top, bottom: bottom, isEnabled: isEnabled))
     }
 }
 
@@ -5786,14 +5688,16 @@ extension View {
 
     /// The ONE shared pushed-page chrome (Patch 31, UH-1/UH-9):
     /// a `ScrollView` whose content carries the page margin.
-    /// Patch 681 supersedes Patch 206/570 here: the
-    /// reserve MainTabView publishes is read only by
-    /// fixed footers (Patch 600), never by this scroll
-    /// view, so margin-only bottom padding clipped the
-    /// last row behind the pill (Patch 679) and short
-    /// pages stranded over blank field. The helper now
-    /// carries the full 118pt clearance + viewport
-    /// fill itself (see the body). The glass field
+    /// Patch 206 (F170): the bottom padding is `margin`, NOT
+    /// `bottomClearance`. Patch 570 (#10): the tab bar now
+    /// persists on pushed pages, and MainTabView reserves
+    /// the bar's footprint under the whole tab frame while
+    /// pushed, so this page's bottom already sits one `gap`
+    /// above the bar — adding `bottomClearance` here would
+    /// double-count it and strand a screenful of empty
+    /// field below the last card.
+    /// (`bottomClearance` remains only where a surface truly
+    /// scrolls under the visible bar at a tab root.) The glass field
     /// background is painted by `platonSheetTopChrome`
     /// (Patch 73, SH-02), NOT here: painting it in both places
     /// would seam at the ScrollView's frame edge, so this helper
@@ -5808,24 +5712,11 @@ extension View {
     /// pushed pages — Done lives in the chrome bar's trailing
     /// slot.
     func platonPushedPage() -> some View {
-        // Patch 681: bottom padding is the full 118pt
-        // tab-pill clearance (margin + bottomClearance),
-        // not margin+margin — Patch 679 proved the 24pt
-        // total left a pushed page's last row behind
-        // the pill at full scroll, and every pushed
-        // scroll page shared the clip. The fill minimum
-        // (above) spreads short pages to the same line
-        // instead of stranding them over blank field;
-        // long pages grow past it and scroll clear.
         ScrollView {
             self
-                .platonFillMinHeight(
-                    top: PlatonLayout.margin,
-                    bottom: PlatonLayout.tabPillClearance)
                 .padding(PlatonLayout.margin)
-                .padding(.bottom, PlatonLayout.bottomClearance)
+                .padding(.bottom, PlatonLayout.margin)
         }
-        .platonViewportFill()
         .platonNoScrollEdgeGhost()
         // Patch 557: drag-to-dismiss the keyboard on every
         // pushed page, interactively like the system.

@@ -977,20 +977,14 @@ struct CheckInFlowView: View {
 
                 visualCheckInPrompt
 
-                // Patch 681: actions rest above the pill
-                // (fill below), not stranded mid-page.
-                Spacer(minLength: 0)
                 Button("See recommendation") { step = .recommendation }
                     .platonPrimary()
                 Button("Review food logs") { openFoodLogs() }
                     .platonSecondary()
             }
-            .platonFillMinHeight(top: PlatonLayout.margin,
-                                 bottom: PlatonLayout.tabPillClearance)
             .padding(PlatonLayout.margin)
             .padding(.bottom, PlatonLayout.bottomClearance)
         }
-        .platonViewportFill()
         .platonSheetTopChrome(title: "Weekly check-in", onBack: { dismiss() }) { EmptyView() }
     }
 
@@ -1078,14 +1072,10 @@ struct CheckInFlowView: View {
                     .foregroundStyle(PlatonColor.muted)
 
                 recommendationCard
-                Spacer(minLength: 0)
             }
-            .platonFillMinHeight(top: PlatonLayout.margin,
-                                 bottom: PlatonLayout.tabPillClearance)
             .padding(PlatonLayout.margin)
             .padding(.bottom, PlatonLayout.bottomClearance)
         }
-        .platonViewportFill()
         // Patch 255 (rec 1/5): actions pin to the bottom
         // instead of floating mid-screen on the half-empty
         // no-verdict page (Dec 15 screenshot).

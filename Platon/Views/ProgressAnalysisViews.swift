@@ -3623,44 +3623,14 @@ struct LastCompletedCardView: View {
         return "\(display.cleanNumber) \(isMetric ? "kg" : "lbs")·reps"
     }
 
-    /// Patch 681: the pill names its basis. A bare
-    /// "+243% vs. previous" read as a strength jump
-    /// when the previous session was simply smaller
-    /// (fewer exercises, a deload/ramp week, a partial
-    /// log) — percent of a small base misleads. The
-    /// label now says WORKING VOLUME, gives both
-    /// totals, and past ±100% uses plain multiple
-    /// words instead of a three-digit percent.
     private var changePillText: String? {
-        Self.volumeChangePillText(
-            current: session.workingVolume,
-            previous: previousSession?.workingVolume ?? 0,
-            currentText: volumeText(session.workingVolume),
-            previousText: previousSession.map { volumeText($0.workingVolume) } ?? "")
-    }
-
-    static func volumeChangePillText(
-        current: Double, previous: Double,
-        currentText: String, previousText: String
-    ) -> String? {
-        guard previous > 0, current >= 0 else { return nil }
-        let pct = (current - previous) / previous * 100
-        let basis = "\(previousText) → \(currentText)"
-        if pct >= 100 {
-            return String(format: "Working volume %.1f× previous · %@", current / previous, basis)
+        guard let previous = previousSession, previous.workingVolume > 0 else { return nil }
+        let pct = (session.workingVolume - previous.workingVolume) / previous.workingVolume * 100
+        let rounded = pct.rounded()
+        if rounded == 0, pct != 0 {
+            return String(format: "%+.1f%% vs. previous", pct)
         }
-        if pct <= -50 {
-            return String(format: "Working volume %.1f× previous · %@", current / previous, basis)
-        }
-        if pct.rounded() == 0, pct != 0 {
-            return String(format: "Working volume %+.1f%% vs. previous · %@", pct, basis)
-        }
-        return String(format: "Working volume %+.0f%% vs. previous · %@", pct, basis)
-    }
-
-    private var changePillIsUp: Bool {
-        guard let previous = previousSession else { return true }
-        return session.workingVolume >= previous.workingVolume
+        return String(format: "%+.0f%% vs. previous", pct)
     }
 
     var body: some View {
@@ -3679,16 +3649,10 @@ struct LastCompletedCardView: View {
                         Text(changePillText)
                             .platonFont(PlatonType.footnote, weight: .bold)
                             .monospacedDigit()
-                            // Patch 681: down is not green —
-                            // direction colours the pill, and
-                            // the longer basis label wraps
-                            // instead of squeezing the name.
-                            .multilineTextAlignment(.trailing)
-                            .fixedSize(horizontal: false, vertical: true)
                             .padding(.horizontal, PlatonLayout.compactPadH)
                             .padding(.vertical, PlatonLayout.space4)
-                            .background(changePillIsUp ? PlatonColor.voltSoft : PlatonColor.surfaceSecondary)
-                            .foregroundStyle(changePillIsUp ? PlatonColor.volt : PlatonColor.muted)
+                            .background(PlatonColor.voltSoft)
+                            .foregroundStyle(PlatonColor.volt)
                             .clipShape(Capsule())
                     }
                 }

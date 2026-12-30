@@ -562,12 +562,6 @@ struct ProgressView: View {
                         AnyView(workoutsSection)
                     }
 
-                    // Patch 681: short collapsed root
-                    // spreads to the pill instead of
-                    // stranding Bonus tracking over blank
-                    // field; expanded sections grow past
-                    // the fill minimum and scroll clear.
-                    Spacer(minLength: 0)
                     // Bonus Tracking: eyebrow header (reference),
                     // then Steps, Progress photos, Body
                     // measurements, and Check-ins rows
@@ -623,10 +617,6 @@ struct ProgressView: View {
                         }
                     }
                 }
-                // Patch 681: fill to the pill (Spacer
-                // above Bonus tracking spreads it).
-                .platonFillMinHeight(top: PlatonLayout.tabRootTopInset,
-                                     bottom: PlatonLayout.tabPillClearance)
                 .padding(.horizontal, PlatonLayout.margin)
                 // Patch 573: large title rests under the
                 // pinned bar (see `tabRootTopInset`).
@@ -644,8 +634,6 @@ struct ProgressView: View {
                 // Patch 562: re-tap scroll-to-top anchor.
                 .id(PlatonTabRetap.topAnchorID)
             }
-            // Patch 681: viewport fill (Design.swift).
-            .platonViewportFill()
             // Patch 573: pinned large-title bar, no
             // trailing controls on this tab.
             .platonLargeTitleBar()
@@ -1522,18 +1510,11 @@ struct ProgressView: View {
                     Text(title)
                         .platonFont(PlatonType.body, weight: .bold)
                         .foregroundStyle(PlatonColor.text)
-                        .lineLimit(1)
-                    // Patch 681: the subtitle wraps to a
-                    // second line instead of truncating
-                    // ("See how your measurements change
-                    // over time" clipped mid-word under
-                    // the shared one-line limit).
                     Text(subtitle)
                         .platonFont(PlatonType.sub, weight: .medium)
                         .foregroundStyle(PlatonColor.muted)
-                        .lineLimit(2)
-                        .fixedSize(horizontal: false, vertical: true)
                 }
+                .lineLimit(1)
                 Spacer()
                 Image(systemName: chevronSystemImage)
                     .platonFont(PlatonLayout.glyphChevron, weight: .medium, maxScale: 1.3)
@@ -2459,7 +2440,6 @@ private struct GoalPickerPage: View {
                     checkmarkColor: PlatonColor.voltInk
                 )
             }
-            Spacer(minLength: 0)
             Button("Next") { step = 1 }
                 .platonPrimary()
                 .padding(.top, PlatonLayout.space6)
@@ -2518,7 +2498,6 @@ private struct GoalPickerPage: View {
             Text(suggestionWhy)
                 .platonFont(PlatonType.body, weight: .medium)
                 .foregroundStyle(PlatonColor.muted)
-            Spacer(minLength: 0)
             Button(suggestionPrimaryLabel) { chooseGoal(suggestedGoal) }
                 .platonPrimary()
                 .padding(.top, PlatonLayout.space6)
@@ -2595,7 +2574,6 @@ private struct GoalPickerPage: View {
                     .platonFont(PlatonType.sub, weight: .semibold)
                     .foregroundStyle(PlatonColor.danger)
             }
-            Spacer(minLength: 0)
             paceNextButton
                 .disabled(paceInvalid || isGoalKeyboardUp)
                 .opacity(isGoalKeyboardUp ? 0 : 1)
@@ -2674,7 +2652,6 @@ private struct GoalPickerPage: View {
                 : "Your workouts don't change. At each weekly check-in, we'll suggest the next 100-Cal step. Nothing changes unless you accept.")
                 .platonFont(PlatonType.sub, weight: .medium)
                 .foregroundStyle(PlatonColor.muted)
-            Spacer(minLength: 0)
             Button("Accept new goal") { acceptGoal() }
                 .platonPrimary()
                 .padding(.top, PlatonLayout.space6)
@@ -4630,11 +4607,8 @@ private struct ProgressEntryFormView: View {
         // pill up, 175.5) — floor holds if the reserve
         // reads 0 (Patch 613). Always tab-pushed, so no
         // sheet dead gap (Patch 657 stands).
-        // Patch 681: platonPushedPage now carries the
-        // 118pt clearance itself, so only the reserve
-        // EXTRA above 118 (return pill up) pads here.
-        .padding(.bottom, max(0, pushedBottomReserve
-                              - PlatonLayout.tabPillClearance))
+        .padding(.bottom, max(PlatonLayout.bottomClearance + PlatonLayout.margin,
+                              pushedBottomReserve) - PlatonLayout.margin * 2)
         .platonPushedPage()
         // Patch 105: the keyboard's overlap with this page and
         // whether the keyboard is up at all, reported by

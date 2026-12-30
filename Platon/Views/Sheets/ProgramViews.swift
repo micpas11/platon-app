@@ -389,21 +389,8 @@ struct ProgramSetupWizardView: View {
             // the header. The ScrollView takes the remaining
             // space; long steps scroll as before.
             ScrollView {
-                // Patch 681: step content fills the
-                // space above the pinned footer (spacer
-                // spreads short steps; the summary
-                // step's buttons rest above the pill
-                // instead of stranding mid-page).
-                VStack(alignment: .leading, spacing: 0) {
-                    stepContent
-                    Spacer(minLength: 0)
-                }
-                .platonFillMinHeight(
-                    top: 0,
-                    bottom: step == .summary && footerClearsTabBar
-                        ? PlatonLayout.margin + PlatonLayout.bottomClearance
-                        : PlatonLayout.margin)
-                .padding(.horizontal, PlatonLayout.margin)
+                stepContent
+                    .padding(.horizontal, PlatonLayout.margin)
                     // Patch 679: the summary step has no
                     // pinned footer — its Start/Save
                     // buttons are the scroll's last rows,
@@ -414,7 +401,6 @@ struct ProgramSetupWizardView: View {
                              ? PlatonLayout.margin + PlatonLayout.bottomClearance
                              : PlatonLayout.margin)
             }
-            .platonViewportFill()
 
             // `.pgm-foot` (v.126 L2969–2972): gap 10, Back ghost
             // 110×52, Continue flex-1. HIDDEN on the summary step
@@ -1146,9 +1132,6 @@ struct ProgramSetupWizardView: View {
                     }
                 }
             }
-            // Patch 681: summary actions rest at the
-            // bottom of the fill (wizardContent).
-            Spacer(minLength: 0)
             Button("Start this program") { saveProgram(start: true) }
                 .platonPrimary()
                 .padding(.top, PlatonLayout.space11)
@@ -1501,22 +1484,6 @@ struct ProgramsView: View {
         PlatonSheet {
             PlatonInstantNavigationStack {
                 VStack(spacing: 0) {
-                    // Patch 671: the list fills the sheet
-                    // height it is given (no detent change,
-                    // so pushing the week editor never
-                    // jumps heights) — the empty state
-                    // centres in the space instead of
-                    // stranding at the top, and the scroll
-                    // extent ends one margin above the
-                    // sticky footer. The old
-                    // `bottomClearance` (106pt, sized for
-                    // the tab pill) sat inside this sheet
-                    // above a footer that is already
-                    // outside the scroll view, stranding
-                    // ~118pt of dead scroll under the last
-                    // card (the Patch 657 week-editor fix,
-                    // applied here).
-                    GeometryReader { proxy in
                     ScrollView {
                         VStack(alignment: .leading, spacing: PlatonLayout.gap) {
                             // Reference `renderPgmList` (v.126
@@ -1541,23 +1508,14 @@ struct ProgramsView: View {
                                 // footer below is the action — no
                                 // new destination. Message split so
                                 // the title carries the headline.
-                                // Patch 671: centred in the
-                                // filled height (spacers above
-                                // and below), not top-stranded.
-                                Spacer(minLength: 0)
                                 PlatonEmptyState(icon: "philosopher", title: "No programs yet", message: "Build your first with the setup wizard and it will live here.")
-                                Spacer(minLength: 0)
                             }
                             ForEach(programs) { program in
                                 programCard(program)
                             }
-                            if !programs.isEmpty {
-                                Spacer(minLength: 0)
-                            }
                         }
-                        .frame(minHeight: max(0, proxy.size.height - PlatonLayout.margin * 2), alignment: .top)
                         .padding(PlatonLayout.margin)
-                    }
+                        .padding(.bottom, PlatonLayout.bottomClearance)
                     }
                     // ONE sticky `.logbtn` "New program" in `.logwrap`
                     // (v.126 L939 + L43166): 18pt top padding, 2pt
@@ -1695,22 +1653,12 @@ struct ProgramsView: View {
                     viewingProgram = program
                 } label: {
                     VStack(alignment: .leading, spacing: 0) {
-                        HStack(alignment: .top, spacing: PlatonLayout.gapRow) {
-                            // Patch 671: a long program name
-                            // wraps to a second line instead
-                            // of truncating against the
-                            // Active chip / kebab; the chip
-                            // keeps its full size. Locked
-                            // type — wrap, never shrink.
+                        HStack(spacing: PlatonLayout.gapRow) {
                             Text(program.name)
                                 .platonFont(PlatonType.body, weight: .semibold)
                                 .foregroundStyle(PlatonColor.text)
-                                .lineLimit(2)
-                                .fixedSize(horizontal: false, vertical: true)
-                                .layoutPriority(1)
                             if program.isActive {
                                 PlatonChip(text: "Active", kind: .solid)
-                                    .fixedSize(horizontal: true, vertical: false)
                             }
                         }
                         // Patch 648: count the week the
@@ -1721,15 +1669,12 @@ struct ProgramsView: View {
                         Text("\(trainingDays) training day\(trainingDays == 1 ? "" : "s") · Created \(program.createdAt, format: .dateTime.month().day())")
                             .platonFont(PlatonType.sub, weight: .medium)
                             .foregroundStyle(PlatonColor.muted)
-                            .lineLimit(2)
-                            .fixedSize(horizontal: false, vertical: true)
                             .padding(.top, PlatonLayout.space3)
                     }
                 }
                 .buttonStyle(PlatonPressOpacityStyle())
                 Spacer()
                 programKebabButton(program)
-                    .fixedSize(horizontal: true, vertical: false)
             }
             // Patch 648: the card shows its week — Mon–Sun
             // strip under the meta line, training names in
@@ -1793,37 +1738,18 @@ struct ProgramsView: View {
         .accessibilityLabel("Program options")
     }
 
-    /// Patch 671: the strip shows a day's FIRST WORD
-    /// only ("Chest + Abs" reads "Chest", "Lower B"
-    /// reads "Lower") — seven columns at locked type
-    /// (296) cannot carry full names, and "Chest,…"
-    /// truncation said less than the first word does.
-    /// Display only, in this view: the stored name is
-    /// untouched, Models/`ProgramGuardrail` are
-    /// untouched, and VoiceOver still hears the full
-    /// week (`weekSummary` below). A single very long
-    /// word still tail-truncates as the backstop.
-    private func stripDayLabel(_ dayLabel: String) -> String {
-        let first = dayLabel.split(whereSeparator: { $0.isWhitespace }).first
-        return first.map(String.init) ?? dayLabel
-    }
-
     /// Patch 648: Mon–Sun strip — seven equal columns,
     /// caption weekday over the day's short name. Locked
     /// type (296): long names truncate, never shrink.
     /// Display only; the card title still opens the editor.
-    /// Patch 671: first-word labels (above) and a small
-    /// gutter between columns so neighbouring words
-    /// never touch.
     private func programWeekStrip(_ program: TrainingProgram) -> some View {
-        HStack(alignment: .top, spacing: PlatonLayout.space4) {
+        HStack(alignment: .top, spacing: 0) {
             ForEach(ProgramGuardrail.weekEntries(days: program.days), id: \.weekday) { entry in
                 VStack(alignment: .leading, spacing: PlatonLayout.space3) {
                     Text(entry.weekdayLabel.uppercased())
                         .platonFont(PlatonType.caption, weight: .bold)
                         .foregroundStyle(PlatonColor.muted)
-                        .lineLimit(1)
-                    Text(stripDayLabel(entry.dayLabel))
+                    Text(entry.dayLabel)
                         .platonFont(PlatonType.sub, weight: entry.isRest ? .medium : .semibold)
                         .foregroundStyle(entry.isRest ? PlatonColor.muted : PlatonColor.text)
                         .lineLimit(1)
@@ -2033,87 +1959,68 @@ struct ProgramWeekEditorView: View {
     }
 
     /// Patch 100.10: one day card — weekday label outside the
-    /// card, icon tile + name/count + ⋯ kebab inside. The
-    /// name area opens the day editor; the kebab (and
-    /// long-press, Patch 570) opens the day menu.
-    ///
-    /// Patch 671: a REST day is no longer a training card
-    /// with different words. It reads as the empty slot it
-    /// is — muted weekday and "Rest", the page's own fill
-    /// instead of the card surface, a dashed outline (the
-    /// app's existing dashed-add grammar, Patch 537) — and
-    /// it carries ONE affordance: the whole row, weekday
-    /// included, is the tap that opens the Add-workout
-    /// picker. No kebab, no long-press menu, no separate
-    /// link competing with the row: the old row offered
-    /// Rest + Add link + ⋯ (three signals, two of them the
-    /// same action), so a rest day looked like a real
-    /// workout row. "Add workout" stays as the row's
-    /// second line so the tap's destination is named, and
-    /// the two-line content keeps the row the same height
-    /// as a training row. Picking still copies into this
-    /// weekday exactly as before (`copyWorkout`, Undo and
-    /// all) — only the row's look and tap shape change.
-    @ViewBuilder
+    /// card, icon tile + name/count (or Rest + Add Workout link)
+    /// + ⋯ kebab inside. The name area opens the day editor;
+    /// the kebab opens the day menu. The icon tile is
+    /// decorative: it sits outside the name button so the
+    /// "+ Add Workout" link below it stays a separate,
+    /// unambiguous tap target (no nested buttons).
     private func dayCard(_ day: ProgramDay) -> some View {
-        if day.isRest {
-            restDayRow(day)
-        } else {
-            trainingDayCard(day)
-        }
-    }
-
-    /// Patch 671: the weekday label outside the card,
-    /// shared by both row kinds — full-strength on a
-    /// training day, muted on a rest day.
-    private func dayWeekdayLabel(_ day: ProgramDay, muted: Bool) -> some View {
-        Text(Calendar.current.shortWeekdaySymbols[day.weekday - 1].uppercased())
-            .platonFont(PlatonType.body, weight: .bold)
-            .foregroundStyle(muted ? PlatonColor.muted : PlatonColor.text)
-            .lineLimit(1)
-            // Patch 100.10.3: 38pt wrapped MON (the widest
-            // abbreviation at 16pt bold — M is the widest
-            // capital) onto two lines; 42pt fits it.
-            .frame(width: 42, alignment: .leading)
-    }
-
-    private func trainingDayCard(_ day: ProgramDay) -> some View {
         HStack(spacing: PlatonLayout.space10) {
-            dayWeekdayLabel(day, muted: false)
+            Text(Calendar.current.shortWeekdaySymbols[day.weekday - 1].uppercased())
+                .platonFont(PlatonType.body, weight: .bold)
+                .foregroundStyle(PlatonColor.text)
+                // Patch 100.10.3: 38pt wrapped MON (the widest
+                // abbreviation at 16pt bold — M is the widest
+                // capital) onto two lines; 42pt fits it.
+                .frame(width: 42, alignment: .leading)
             PlatonCard(density: .flat, flatFill: PlatonColor.surface, verticalPadding: PlatonLayout.gap, horizontalPadding: PlatonLayout.cardPadV) {
             HStack(spacing: PlatonLayout.space10) {
-                dayIconTile(isRest: false)
-                Button {
-                    editingWeekday = day.weekday
-                } label: {
-                    VStack(alignment: .leading, spacing: PlatonLayout.space2) {
-                        // Patch 144 (F86): a training day
-                        // whose stored name is blank renders
-                        // "Workout", never a blank label
-                        // (the fallback other surfaces
-                        // already use; `persist()` below
-                        // stores the same fallback).
-                        // Patch 671: a long name wraps to
-                        // a second line at locked type
-                        // instead of truncating against
-                        // the kebab.
-                        Text(day.workoutName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "Workout" : day.workoutName)
-                            .platonFont(PlatonType.body, weight: .semibold)
-                            .foregroundStyle(PlatonColor.text)
-                            .lineLimit(2)
-                            .fixedSize(horizontal: false, vertical: true)
-                            .multilineTextAlignment(.leading)
-                        Text("\(day.exercises.count) exercise\(day.exercises.count == 1 ? "" : "s")")
-                            .platonFont(PlatonType.sub, weight: .medium)
-                            .foregroundStyle(PlatonColor.muted)
-                            .lineLimit(1)
+                dayIconTile(isRest: day.isRest)
+                VStack(alignment: .leading, spacing: PlatonLayout.space2) {
+                    Button {
+                        editingWeekday = day.weekday
+                    } label: {
+                        VStack(alignment: .leading, spacing: PlatonLayout.space2) {
+                            if day.isRest {
+                                Text("Rest")
+                                    .platonFont(PlatonType.body, weight: .semibold)
+                                    .foregroundStyle(PlatonColor.muted)
+                            } else {
+                                // Patch 144 (F86): a training day
+                                // whose stored name is blank renders
+                                // "Workout", never a blank label
+                                // (the fallback other surfaces
+                                // already use; `persist()` below
+                                // stores the same fallback).
+                                Text(day.workoutName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "Workout" : day.workoutName)
+                                    .platonFont(PlatonType.body, weight: .semibold)
+                                    .foregroundStyle(PlatonColor.text)
+                                Text("\(day.exercises.count) exercise\(day.exercises.count == 1 ? "" : "s")")
+                                    .platonFont(PlatonType.sub, weight: .medium)
+                                    .foregroundStyle(PlatonColor.muted)
+                            }
+                        }
                     }
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .buttonStyle(PlatonPressOpacityStyle())
+                    if day.isRest {
+                        Button {
+                            pickerTitle = "Add workout"
+                            pickerWeekday = day.weekday
+                        } label: {
+                            HStack(spacing: PlatonLayout.space4) {
+                                Image(systemName: "plus.circle.fill")
+                                    .platonFont(PlatonLayout.glyphChevron, weight: .semibold, maxScale: 1.3)
+                                Text("Add workout")
+                                    .platonFont(PlatonType.body, weight: .semibold)
+                            }
+                            .foregroundStyle(PlatonColor.accent)
+                        }
+                        .buttonStyle(PlatonPressOpacityStyle())
+                    }
                 }
-                .buttonStyle(PlatonPressOpacityStyle())
-                .layoutPriority(1)
+                Spacer()
                 dayKebabButton(day)
-                    .fixedSize(horizontal: true, vertical: false)
             }
             }
             // Patch 570 (#16): long-press the day card for
@@ -2122,56 +2029,6 @@ struct ProgramWeekEditorView: View {
                 dayMenuItems(day)
             }
         }
-    }
-
-    /// Patch 671: the rest row — muted, dashed, no kebab,
-    /// whole row taps through to the Add-workout picker
-    /// (see `dayCard`).
-    private func restDayRow(_ day: ProgramDay) -> some View {
-        Button {
-            pickerTitle = "Add workout"
-            pickerWeekday = day.weekday
-        } label: {
-            HStack(spacing: PlatonLayout.space10) {
-                dayWeekdayLabel(day, muted: true)
-                PlatonCard(density: .flat, flatFill: PlatonColor.sheetBg, verticalPadding: PlatonLayout.gap, horizontalPadding: PlatonLayout.cardPadV) {
-                HStack(spacing: PlatonLayout.space10) {
-                    dayIconTile(isRest: true)
-                    VStack(alignment: .leading, spacing: PlatonLayout.space2) {
-                        Text("Rest")
-                            .platonFont(PlatonType.body, weight: .semibold)
-                            .foregroundStyle(PlatonColor.muted)
-                            .lineLimit(1)
-                        HStack(spacing: PlatonLayout.space4) {
-                            Image(systemName: "plus.circle.fill")
-                                .platonFont(PlatonLayout.glyphChevron, weight: .semibold, maxScale: 1.3)
-                            Text("Add workout")
-                                .platonFont(PlatonType.body, weight: .semibold)
-                                .lineLimit(1)
-                        }
-                        .foregroundStyle(PlatonColor.accent)
-                    }
-                    Spacer()
-                }
-                }
-                .overlay(
-                    RoundedRectangle(cornerRadius: PlatonLayout.radiusS, style: .continuous)
-                        .strokeBorder(PlatonColor.line, style: StrokeStyle(lineWidth: 1.5, dash: [6, 5]))
-                )
-            }
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(PlatonPressOpacityStyle())
-        .accessibilityLabel(restDayAccessibilityLabel(day))
-    }
-
-    /// Patch 671: VoiceOver hears the whole rest row as
-    /// one button naming its destination.
-    private func restDayAccessibilityLabel(_ day: ProgramDay) -> String {
-        let symbols = Calendar.current.weekdaySymbols
-        let weekday = symbols.indices.contains(day.weekday - 1)
-            ? symbols[day.weekday - 1] : "This day"
-        return "\(weekday), Rest, Add workout"
     }
 
     /// Patch 100.10: the day card's icon tile — dumbbell for a
@@ -2193,13 +2050,11 @@ struct ProgramWeekEditorView: View {
 
     /// Patch 563 (Apple-feel #8): the day-row ⋯ menu as a
     /// native `Menu` on the kebab — Swap + Delete on a
-    /// training day. Descriptions survive as item
-    /// subtitles. Patch 570 (#16): one builder for kebab
-    /// + long-press. Patch 671: rest rows have neither
-    /// kebab nor long-press (the whole row opens the
-    /// picker), so the rest branch below is unreachable
-    /// from the row; it stays so this builder still
-    /// answers Add if a rest day is ever passed to it.
+    /// training day, Add only on a rest day (the reference
+    /// shows kebabs on rest rows but never the open menu;
+    /// the link and the kebab do the same thing).
+    /// Descriptions survive as item subtitles.
+    /// Patch 570 (#16): one builder for kebab + long-press.
     @ViewBuilder
     private func dayMenuItems(_ day: ProgramDay) -> some View {
             if day.isRest {
@@ -2343,19 +2198,6 @@ struct ProgramWeekEditorView: View {
     // provides the chrome and the back circle is the exit.
     var body: some View {
         PlatonSheet {
-            // Patch 671: the editor fills the height it
-            // is given and the seven day rows spread over
-            // it (flexible spacers between rows, floored
-            // at the old `gap`), instead of stacking at
-            // the top over a dead gap at the bottom. No
-            // detent change — the sheet stays large, so
-            // pushing here from the list (or opening the
-            // picker) never jumps heights. On a short
-            // screen, with the keyboard up, or when a
-            // wrapped day name makes a row taller, the
-            // spacers floor at `gap` and the page scrolls
-            // exactly as before.
-            GeometryReader { proxy in
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
                     // Reference editor head (v.126 L43224–43226):
@@ -2408,33 +2250,20 @@ struct ProgramWeekEditorView: View {
                     // Patch 100.10: day CARDS (reference Weekly
                     // Schedule): the weekday label sits outside
                     // the card at the left; inside are an icon
-                    // tile and the workout name + count, with a
-                    // ⋯ kebab at the right (Swap/Delete).
-                    // Tapping the name area opens the day
-                    // editor. Patch 671: rest days are muted
-                    // dashed rows with no kebab — the whole
-                    // row opens the Add-workout picker (see
-                    // `dayCard`) — and the rows spread over
-                    // the available height (spacers floored
-                    // at `gap`) so no dead space strands
-                    // under Sunday.
-                    VStack(spacing: 0) {
-                        ForEach(Array(mondayFirstDays.enumerated()), id: \.element.id) { index, day in
+                    // tile, the workout name + count (or "Rest"
+                    // + an Add Workout link), and a ⋯ kebab at
+                    // the right. Tapping the name area opens the
+                    // day editor; the kebab holds Swap/Delete
+                    // (training days) or Add (rest days). No
+                    // chevron: the kebab is the row's action
+                    // affordance now.
+                    VStack(spacing: PlatonLayout.gap) {
+                        ForEach(mondayFirstDays) { day in
                             dayCard(day)
-                            if index < mondayFirstDays.count - 1 {
-                                Spacer(minLength: PlatonLayout.gap)
-                            }
                         }
                     }
-                    .frame(maxHeight: .infinity)
                     .padding(.top, PlatonLayout.gap)
                 }
-                // Height left after the margin padding
-                // below plus its extra bottom margin
-                // (three margins in total), so the spread
-                // rows end exactly at the visible bottom
-                // — Sunday never starts below the fold.
-                .frame(minHeight: max(0, proxy.size.height - PlatonLayout.margin * 3), alignment: .top)
                 .padding(PlatonLayout.margin)
                 // Patch 657: inside the programs sheet
                 // there is no tab pill to clear — the
@@ -2443,7 +2272,6 @@ struct ProgramWeekEditorView: View {
                 // sheet bottom takes the margin token
                 // (on top of the margin above, 24 total).
                 .padding(.bottom, PlatonLayout.margin)
-            }
             }
             .onDisappear { persistName() }
             // Pushed page (UM-22): the chrome back circle is
@@ -2459,9 +2287,8 @@ struct ProgramWeekEditorView: View {
                     ProgramDayEditorView(program: program, weekday: weekday, isPushed: true) {}
                 }
             }
-            // Patch 100.10: the template workout picker (Swap
-            // from a day kebab, Add from a rest row — Patch
-            // 671: the whole row). Picking
+            // Patch 100.10: the template workout picker (Swap /
+            // Add from a day kebab or a rest day's link). Picking
             // copies the chosen day into this program's day.
             .sheet(isPresented: pickerWeekdayBinding) {
                 if let weekday = pickerWeekday {
@@ -2593,16 +2420,10 @@ private struct PickerWorkoutRowLabel: View {
     var body: some View {
         HStack(spacing: PlatonLayout.space10) {
             VStack(alignment: .leading, spacing: PlatonLayout.space2) {
-                // Patch 671: a long workout name wraps
-                // to a second line at locked type instead
-                // of truncating; the source line below
-                // still tail-truncates (weekday first).
                 Text(day.workoutName)
                     .platonFont(PlatonType.sub, weight: .semibold)
                     .foregroundStyle(PlatonColor.text)
-                    .lineLimit(2)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .multilineTextAlignment(.leading)
+                    .lineLimit(1)
                 Text(PickerWorkoutSource.label(day: day, program: program))
                     .platonFont(PlatonType.sub, weight: .medium)
                     .foregroundStyle(PlatonColor.muted)

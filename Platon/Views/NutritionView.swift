@@ -1404,11 +1404,7 @@ struct NutritionView: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(PlatonPressOpacityStyle())
-            // Patch 681: 5 -> 2pt vertical — four meal
-            // headers at 54pt pushed Snacks behind the
-            // tab pill at rest; the 44pt floor below
-            // still holds the tap target.
-            .padding(.vertical, PlatonLayout.space2)
+            .padding(.vertical, PlatonLayout.space5)
             // Patch 120 (N-13): the header tap target is 54pt
             // total (5pt vertical padding included) — the
             // reference `.meal-head` height.
@@ -5610,7 +5606,7 @@ private struct FullBreakdownPage: View {
                 .platonFont(PlatonType.micro, weight: .bold)
                 .foregroundStyle(PlatonColor.voltInk)
         }
-        .accessibilityLabel("In range — the check means this macro reached its range, not just that food was logged")
+        .accessibilityLabel("In range")
     }
 
     /// One calories/macros row: name/value + 10pt bar (Patch 206, F232: one bar height app-wide, matching Hydration) (margin-top
