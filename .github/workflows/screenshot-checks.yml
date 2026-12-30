@@ -40,6 +40,13 @@ jobs:
     steps:
       - name: Check out
         uses: actions/checkout@v5
+        with:
+          # Patch 684: same LFS checkout as ios-build.yml
+          # (Patch 206) — foods.sqlite is tracked with Git
+          # LFS, and without this the simulator build ships
+          # a pointer text file and food search is silently
+          # empty in every screenshot run.
+          lfs: true
 
       - name: Pin Xcode
         uses: maxim-lobanov/setup-xcode@v1

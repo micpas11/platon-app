@@ -108,27 +108,20 @@ struct QuickOptimizationsView: View {
     @State private var decisionOutcomes: [String: Bool] = [:]
     @State private var failedDecisions: Set<String> = []
 
-    /// Best completed working/drop set per exercise, over this
-    /// workout's own recorded sessions only (other workout
-    /// names excluded). Ranked by estimated 1RM, matching the
-    /// PR/comparison pairing elsewhere. FALLBACK ONLY: rows
-    /// built by `qoCheckIn` carry their analysis best
-    /// (recent-block best, per `qoAnalysis`), which the view
-    /// prefers. This fallback spans all sessions, not the
-    /// recent block — FLAGGED, not silently equivalent.
+    /// Best counting set per exercise, over this workout's
+    /// own recorded sessions only (other workout names
+    /// excluded), on the Patch 678 history engine
+    /// (Patch 684: canonical ids, duplicate cards merged,
+    /// nothing after today, no 0-load best on a loaded
+    /// lift). FALLBACK ONLY: rows built by `qoCheckIn`
+    /// carry their analysis best (recent-block best, per
+    /// `qoAnalysis`), which the view prefers. This
+    /// fallback spans all sessions, not the recent block
+    /// — FLAGGED, not silently equivalent. Keyed by
+    /// canonical id, matching the rows `qoCheckIn` builds.
     private var bestSetByExercise: [String: (weight: Double, reps: Int)] {
-        var bests: [String: (weight: Double, reps: Int, oneRM: Double)] = [:]
-        for session in sessions where session.workoutName == workoutName {
-            for exercise in session.exercises {
-                for set in exercise.sets where set.isComplete && (set.type == .working || set.type == .drop) {
-                    let value = estimated1RM(weight: set.weight, reps: set.reps)
-                    if value > (bests[exercise.exerciseId]?.oneRM ?? 0) {
-                        bests[exercise.exerciseId] = (set.weight, set.reps, value)
-                    }
-                }
-            }
-        }
-        return bests.mapValues { (weight: $0.weight, reps: $0.reps) }
+        exerciseBestSetByExercise(
+            sessions: sessions, workoutName: workoutName)
     }
 
     var body: some View {
@@ -409,18 +402,84 @@ struct QuickOptimizationsView: View {
 // exercise, rotated deterministically by row index. Building-data
 // exercises are a footer COUNT, never rows.
 
-/// Best working/drop 1RM per exercise for one completion.
-/// Only COMPLETED sets feed the best: `bestWorkingSet`'s tuple has
-/// no completeness field, so unticked sets are filtered out here,
-/// at the call site, before the call. An unticked set never sets
-/// a plateau baseline. The best set's weight and reps ride along
-/// so `qoAnalysis` can return the `.qb` Best line.
+/// Best counting set per exercise for one completion
+/// (the just-finished session's exercises, which are not
+/// a stored session yet). Patch 684, on the Patch 678
+/// rules: duplicate cards read together under the
+/// canonical id, and only counting sets feed the best —
+/// an unticked set, a warmup/deload set, or a 0-load set
+/// on a loaded lift never sets a plateau baseline or
+/// counts as an appearance. The best set's weight and
+/// reps ride along so `qoAnalysis` can return the `.qb`
+/// Best line. First-appearance order is kept (the
+/// suggestion rotation is indexed over it).
 private func bestsForCompletion(_ exercises: [LoggedExercise], completionIndex: Int) -> [ExerciseBest] {
-    exercises.compactMap { exercise in
-        let completed = exercise.sets.filter(\.isComplete)
-        guard let best = bestWorkingSet(sets: completed.map { (weight: $0.weight, reps: $0.reps, type: $0.type) }) else { return nil }
-        return (exerciseId: exercise.exerciseId, bestSet1RM: estimated1RM(weight: best.weight, reps: best.reps), bestW: best.weight, bestR: best.reps, completionIndex: completionIndex)
+    var order: [String] = []
+    var setsById: [String: [LoggedSet]] = [:]
+    for exercise in exercises {
+        let canonicalId = ExerciseLibrary
+            .canonicalExerciseId(exercise.exerciseId)
+        if setsById[canonicalId] == nil {
+            order.append(canonicalId)
+        }
+        setsById[canonicalId, default: []]
+            .append(contentsOf: exercise.sets)
     }
+    return order.compactMap { canonicalId in
+        guard let best = exerciseBestSet(
+            sets: setsById[canonicalId] ?? [],
+            canonicalId: canonicalId) else { return nil }
+        return (exerciseId: canonicalId, bestSet1RM: estimated1RM(weight: best.weight, reps: best.reps), bestW: best.weight, bestR: best.reps, completionIndex: completionIndex)
+    }
+}
+
+/// Patch 684: per-completion bests for the recorded
+/// sessions, read through the Patch 678 history engine
+/// instead of each session's raw cards — canonical ids
+/// (a merged duplicate's appearances belong to the
+/// canonical lift, not a separate building-data count),
+/// duplicate cards in one session one appearance,
+/// future sessions not history yet, counting sets only.
+/// Completion index stays the position in
+/// `priorSessions` (oldest first, per the callers), so
+/// chronological order and the last-4 block are
+/// unchanged for ordinary history.
+private func bestsForSessions(_ priorSessions: [WorkoutSession]) -> [[ExerciseBest]] {
+    var order: [String] = []
+    for session in priorSessions {
+        for exercise in session.exercises {
+            let canonicalId = ExerciseLibrary
+                .canonicalExerciseId(exercise.exerciseId)
+            if !order.contains(canonicalId) {
+                order.append(canonicalId)
+            }
+        }
+    }
+    var completions: [[ExerciseBest]] = priorSessions.map { _ in [] }
+    for canonicalId in order {
+        let entries = exerciseHistoryEntries(
+            sessions: priorSessions, exerciseId: canonicalId,
+            throughDay: exerciseHistoryCutoffDay(contextDay: Date()))
+        for entry in entries {
+            guard let index = priorSessions.firstIndex(where: {
+                $0.persistentModelID == entry.sessionId
+            }), let best = exerciseBestSet(
+                sets: entry.logged.sets, canonicalId: canonicalId)
+            else { continue }
+            completions[index].append(
+                (exerciseId: canonicalId, bestSet1RM: estimated1RM(weight: best.weight, reps: best.reps), bestW: best.weight, bestR: best.reps, completionIndex: index))
+        }
+    }
+    // First-appearance order within each completion, as
+    // the raw card order produced before: `qoAnalysis`
+    // groups in the order completions present exercises.
+    for index in completions.indices {
+        completions[index].sort {
+            (order.firstIndex(of: $0.exerciseId) ?? 0)
+                < (order.firstIndex(of: $1.exerciseId) ?? 0)
+        }
+    }
+    return completions
 }
 
 /// The start-gate / review computation: plateaued rows plus the
@@ -444,9 +503,7 @@ func qoCheckIn(
     program: TrainingProgram?,
     weekday: Int? = nil
 ) -> (rows: [OptimizationRow], buildingCount: Int) {
-    var completions: [[ExerciseBest]] = priorSessions.enumerated().map { index, session in
-        bestsForCompletion(session.exercises, completionIndex: index)
-    }
+    var completions: [[ExerciseBest]] = bestsForSessions(priorSessions)
     if !currentExercises.isEmpty {
         completions.append(bestsForCompletion(currentExercises, completionIndex: priorSessions.count))
     }
@@ -457,7 +514,11 @@ func qoCheckIn(
     // reference indexes `qoSuggestion` over the plateaued array
     // order (first-appearance order from `qoAnalysis`).
     for (index, entry) in analysis.plateaued.enumerated() {
-        let name = library.first { $0.id == entry.exerciseId }?.name ?? entry.exerciseId
+        // Patch 684: rows carry canonical ids; resolve the
+        // name through `entry(forId:)` so a removed (but
+        // history-safe) exercise still names itself
+        // instead of showing its raw id.
+        let name = ExerciseLibrary.entry(forId: entry.exerciseId)?.name ?? entry.exerciseId
         let suggestion = optimizationSuggestion(for: entry.exerciseId, rowIndex: index, workoutName: workoutName, program: program, weekday: weekday, library: library)
         rows.append(OptimizationRow(
             exerciseId: entry.exerciseId, exerciseName: name,
@@ -497,14 +558,23 @@ func plateauReviewRows(
 /// a rename. Returns nil when no day/exercise matches.
 private func templateExercise(for exerciseId: String, workoutName: String, program: TrainingProgram?, weekday: Int?) -> ProgramExercise? {
     guard let program else { return nil }
+    // Patch 684: rows carry canonical ids; a program row
+    // still carrying a merged duplicate id is the same
+    // lift and must match, or the suggestion falls back
+    // and Confirm applies nothing.
+    let canonicalId = ExerciseLibrary.canonicalExerciseId(exerciseId)
+    func matches(_ programExercise: ProgramExercise) -> Bool {
+        ExerciseLibrary.canonicalExerciseId(programExercise.exerciseId)
+            == canonicalId
+    }
     if let weekday,
        let day = program.days.first(where: { $0.weekday == weekday }),
-       let match = day.exercises.first(where: { $0.exerciseId == exerciseId }) {
+       let match = day.exercises.first(where: matches) {
         return match
     }
     return program.days
         .first { $0.workoutName == workoutName }?
-        .exercises.first { $0.exerciseId == exerciseId }
+        .exercises.first(where: matches)
 }
 
 /// One suggested tweak for a plateaued exercise, per the
@@ -613,18 +683,26 @@ func alternativeExercise(for current: ExerciseEntry) -> String? {
 func applyOptimizationChange(_ change: OptimizationChange, row: OptimizationRow, workoutName: String, program: TrainingProgram?, context: ModelContext, weekday: Int? = nil) -> Bool {
     guard let program else { return false }
     var days = program.days
+    // Patch 684: canonical matching, as in
+    // `templateExercise` — the row id is canonical, the
+    // program row may still carry the merged duplicate.
+    let canonicalId = ExerciseLibrary.canonicalExerciseId(row.exerciseId)
+    func matches(_ programExercise: ProgramExercise) -> Bool {
+        ExerciseLibrary.canonicalExerciseId(programExercise.exerciseId)
+            == canonicalId
+    }
     var dayIndex: Int?
     if let weekday {
-        dayIndex = days.firstIndex { $0.weekday == weekday && $0.exercises.contains { $0.exerciseId == row.exerciseId } }
+        dayIndex = days.firstIndex { $0.weekday == weekday && $0.exercises.contains(where: matches) }
     }
     if dayIndex == nil {
-        dayIndex = days.firstIndex { $0.workoutName == workoutName && $0.exercises.contains { $0.exerciseId == row.exerciseId } }
+        dayIndex = days.firstIndex { $0.workoutName == workoutName && $0.exercises.contains(where: matches) }
     }
     if dayIndex == nil {
         dayIndex = days.firstIndex { $0.workoutName == workoutName }
     }
     guard let dayIndex,
-          let exerciseIndex = days[dayIndex].exercises.firstIndex(where: { $0.exerciseId == row.exerciseId })
+          let exerciseIndex = days[dayIndex].exercises.firstIndex(where: matches)
     else { return false }
     let before = days[dayIndex].exercises[exerciseIndex]
     switch change {

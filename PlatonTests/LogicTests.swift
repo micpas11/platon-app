@@ -2104,10 +2104,16 @@ final class CheckInTests: XCTestCase {
         XCTAssertNil(legacy.customTargetsRefreshDismissedKey)
     }
 
-    // Patch 374 calibration: 28 complete days at 2500 Cal,
-    // stable trend, centre/prior 2840 maintain. Observed TDEE
-    // 2500, confidence 75%, calibrated 2585, desired 2590
-    // (bounded move, floored, rounded to 10).
+    // Patch 374 calibration, Patch 420 weights: 28 complete
+    // days at 2500 Cal, stable trend, centre/prior 2840
+    // maintain. Observed TDEE 2500; Patch 420's
+    // inverse-variance weight at 28 eligible days is 0.60
+    // (not the old 75%), so calibrated = 0.6x2500 +
+    // 0.4x2840 = 2636, desired 2640 (bounded move,
+    // floored, rounded to 10). Patch 684: this test still
+    // asserted the pre-420 numbers (2585 / 2590) and the
+    // pre-420 partial-log rule — the code was right, the
+    // expectations were stale (flagged in Patch 482/673).
     func testCheckInCalibration() throws {
         let intake = (0..<28).map { (daysAgo: $0, kcal: 2500.0) }
         let calibration = try XCTUnwrap(checkInCalibration(
@@ -2115,22 +2121,34 @@ final class CheckInTests: XCTestCase {
             goal: .maintain, paceLbsPerWeek: 0, ratePerWeek: 0))
         XCTAssertEqual(calibration.eligibleDays, 28)
         XCTAssertEqual(calibration.observedTDEE, 2500, accuracy: 0.001)
-        XCTAssertEqual(calibration.calibratedTDEE, 2585, accuracy: 0.001)
-        XCTAssertEqual(calibration.desiredCentre, 2590)
-        // Partial-log days below 80% of centre are excluded;
-        // under 10 eligible days there is no calibration.
-        let partial = (0..<28).map { (daysAgo: $0, kcal: 1000.0) }
+        XCTAssertEqual(calibration.calibratedTDEE, 2636, accuracy: 0.001)
+        XCTAssertEqual(calibration.desiredCentre, 2640)
+        // Patch 420 eligibility: partial logging is judged
+        // against the user's own typical day, never distance
+        // from centre — 28 uniform 1000-Cal days under a
+        // 2840 centre are complete-enough days and DO
+        // calibrate (the old >=80%-of-centre gate made a
+        // too-high centre unfixable). Days under the 600-Cal
+        // floor are partial logs: none eligible, no
+        // calibration.
+        let uniformLow = (0..<28).map { (daysAgo: $0, kcal: 1000.0) }
+        XCTAssertNotNil(checkInCalibration(
+            dailyIntake: uniformLow, currentCentre: 2840, priorTDEE: 2840,
+            goal: .maintain, paceLbsPerWeek: 0, ratePerWeek: 0))
+        let partial = (0..<28).map { (daysAgo: $0, kcal: 500.0) }
         XCTAssertNil(checkInCalibration(
             dailyIntake: partial, currentCentre: 2840, priorTDEE: 2840,
             goal: .maintain, paceLbsPerWeek: 0, ratePerWeek: 0))
         // Losing 1 lb/week eating 1800 under an 1800 centre:
-        // observed 2300, calibrated 2175, desired 2180.
+        // observed 2300, calibrated 0.6x2300 + 0.4x1800 =
+        // 2100, desired 2100.
         let losing = (0..<28).map { (daysAgo: $0, kcal: 1800.0) }
         let up = try XCTUnwrap(checkInCalibration(
             dailyIntake: losing, currentCentre: 1800, priorTDEE: 1800,
             goal: .maintain, paceLbsPerWeek: 0, ratePerWeek: -1.0))
         XCTAssertEqual(up.observedTDEE, 2300, accuracy: 0.001)
-        XCTAssertEqual(up.desiredCentre, 2180)
+        XCTAssertEqual(up.calibratedTDEE, 2100, accuracy: 0.001)
+        XCTAssertEqual(up.desiredCentre, 2100)
     }
 
     // Patch 482: logged TDEE is intake - 500 x rate.
@@ -3409,13 +3427,19 @@ final class CombinedEndToEndTests: XCTestCase {
     /// spelling settled.
     func testCanonicalExerciseVocabulary() {
         let entries = ExerciseLibrary.loadAll()
-        // Patch 510: 875 -> 749 listed. The 125 exercises
-        // with no character card are removed from the library
+        // Patch 510: 875 -> 749 listed; Patch 620 revived
+        // the lat-focused row pictured, 750 listed
+        // (Patch 684: this assertion still said 749 —
+        // flagged in Patch 660). The exercises with no
+        // character card are removed from the library
         // (every listed row pictured); Low Incline Smith
         // Machine Press merged into the pictured Smith
-        // Machine Incline Bench Press. Removed ids still
-        // resolve for history (assertions below).
-        XCTAssertEqual(entries.count, 749)
+        // Machine Incline Bench Press, and Patch 684
+        // merged Low Incline Barbell Press into the
+        // pictured Incline Barbell Bench Press the same
+        // way (assertions below). Removed ids still
+        // resolve for history.
+        XCTAssertEqual(entries.count, 750)
         XCTAssertEqual(Set(entries.map(\.id)).count, entries.count)
         XCTAssertEqual(Set(entries.map(\.name)).count, entries.count)
         for entry in entries {
@@ -3465,6 +3489,28 @@ final class CombinedEndToEndTests: XCTestCase {
             .contains { $0.id == "smith-machine-incline-bench-press" })
         XCTAssertNotNil(ThumbnailMap.artwork(
             forExerciseId: "low-incline-smith-machine-press"))
+        // Patch 684: Low Incline Barbell Press merged into
+        // the pictured Incline Barbell Bench Press (its
+        // bench is already ~30 degrees, "keep incline
+        // low") — history resolves, the old name still
+        // finds it, artwork follows. The dumbbell pair
+        // (canonical 30-45 degrees, a real angle variant)
+        // and the cable press (no pictured cable
+        // counterpart) stay removed-but-resolvable.
+        XCTAssertEqual(
+            ExerciseLibrary.entry(forId: "low-incline-barbell-press")?.id,
+            "incline-barbell-bench-press")
+        XCTAssertFalse(entries.contains { $0.id == "low-incline-barbell-press" })
+        XCTAssertTrue(ExerciseLibrary.search("Low Incline Barbell Press")
+            .contains { $0.id == "incline-barbell-bench-press" })
+        XCTAssertNotNil(ThumbnailMap.artwork(
+            forExerciseId: "low-incline-barbell-press"))
+        XCTAssertEqual(
+            ExerciseLibrary.entry(forId: "low-incline-dumbbell-press")?.name,
+            "Low Incline Dumbbell Press")
+        XCTAssertEqual(
+            ExerciseLibrary.entry(forId: "low-incline-cable-press")?.name,
+            "Low Incline Cable Press")
     }
 
     /// Patch 260: swap ranking — progressing same-equipment
@@ -3815,6 +3861,59 @@ final class CombinedEndToEndTests: XCTestCase {
                 "barbell-bench-press-flat"]
         XCTAssertEqual(
             trophy, beat.exercises.first?.sets.first?.id)
+    }
+
+    // Patch 684: the Quick Optimizations / Progress
+    // Reviews best-set readers on the Patch 678 engine —
+    // canonical ids, duplicate cards together, future
+    // sessions excluded, 0-load never the best on a
+    // loaded lift, bodyweight best is most reps.
+    func testExerciseBestSetByExercisePatch684() {
+        func session(
+            daysAgo: Int, name: String = "Push",
+            exerciseId: String,
+            cards: [[(weight: Double, reps: Int)]]
+        ) -> WorkoutSession {
+            WorkoutSession(
+                date: Date().addingTimeInterval(-Double(daysAgo) * 86400),
+                workoutName: name, durationMinutes: 60,
+                exercises: cards.map { sets in
+                    LoggedExercise(
+                        exerciseId: exerciseId,
+                        exerciseName: exerciseId,
+                        sets: sets.map {
+                            LoggedSet(
+                                weight: $0.weight, reps: $0.reps,
+                                isComplete: true)
+                        })
+                })
+        }
+        let sessions = [
+            // Merged duplicate id: counts toward canonical.
+            session(daysAgo: 14, exerciseId: "low-incline-barbell-press",
+                    cards: [[(100, 5)]]),
+            // Duplicate cards in one session read together;
+            // the fabricated 0-load set is never the best.
+            session(daysAgo: 7, exerciseId: "incline-barbell-bench-press",
+                    cards: [[(0, 20)], [(105, 5)]]),
+            // Future: not history yet, however heavy.
+            session(daysAgo: -3, exerciseId: "incline-barbell-bench-press",
+                    cards: [[(200, 5)]]),
+            // Another workout's sessions are out of scope.
+            session(daysAgo: 1, name: "Pull",
+                    exerciseId: "incline-barbell-bench-press",
+                    cards: [[(300, 5)]]),
+            // Bodyweight: most reps at zero added weight.
+            session(daysAgo: 2, exerciseId: "push-up-bodyweight",
+                    cards: [[(0, 12), (0, 15), (0, 10)]]),
+        ]
+        let bests = exerciseBestSetByExercise(
+            sessions: sessions, workoutName: "Push")
+        XCTAssertEqual(bests["incline-barbell-bench-press"]?.weight, 105)
+        XCTAssertEqual(bests["incline-barbell-bench-press"]?.reps, 5)
+        XCTAssertNil(bests["low-incline-barbell-press"])
+        XCTAssertEqual(bests["push-up-bodyweight"]?.weight, 0)
+        XCTAssertEqual(bests["push-up-bodyweight"]?.reps, 15)
     }
 
     // Patch 678: re-saving a check-in never drops its

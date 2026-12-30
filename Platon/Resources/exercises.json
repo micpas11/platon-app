@@ -41,7 +41,10 @@
    "Press up and slightly back.",
    "Tip: keep incline low (~30°) so it stays a chest lift."
   ],
-  "repRange": null
+  "repRange": null,
+  "aliases": [
+   "Low Incline Barbell Press"
+  ]
  },
  {
   "id": "decline-barbell-bench-press",
@@ -4755,28 +4758,6 @@
    "Pause briefly at the top, wrists over elbows.",
    "Lower with control to a stretch at the sides of the chest.",
    "Tip: keep shoulder blades pulled back and down; do not let the dumbbells drift toward the face."
-  ],
-  "repRange": null
- },
- {
-  "id": "low-incline-barbell-press",
-  "name": "Low Incline Barbell Press",
-  "group": "CHEST",
-  "primaryMuscles": [
-   "pec major"
-  ],
-  "secondaryMuscles": [
-   "anterior deltoid",
-   "triceps"
-  ],
-  "equipment": "Barbell, Incline bench, Squat rack",
-  "instructions": [
-   "Set the bench to a low incline, eyes under the bar, feet flat, shoulder blades back and down.",
-   "Grip slightly wider than shoulders, wrists over forearms.",
-   "Unrack and hold the bar over the upper chest.",
-   "Lower to the upper chest with elbows about 45 degrees from the torso.",
-   "Press up and slightly back to the start.",
-   "Tip: keep a slight upper-back arch and drive the feet into the floor."
   ],
   "repRange": null
  },

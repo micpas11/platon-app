@@ -6956,6 +6956,11 @@ struct LiveWorkoutView: View {
     /// while a card is lifted (scroll freeze).
     @State private var liveReorderDragging = false
     @Query(sort: \WorkoutSession.date, order: .reverse) private var sessions: [WorkoutSession]
+    /// Patch 684 (Patch 674 flag): the readiness −1 set
+    /// suggestion's applied day, same store the Workout
+    /// tab writes — an exercise added by hand live seeds
+    /// with the same cuts a program day seeds with.
+    @AppStorage("platon.fatigue.readinessAppliedDay") private var readinessAppliedDay = ""
     // Patch 265: active programs only — the live view reads
     // nothing else from the program store (see
     // `activeProgram`), so edits to inactive saved programs
@@ -8717,9 +8722,13 @@ struct LiveWorkoutView: View {
         }
     }
 
-    /// Adds an exercise from the picker, with deload scaling
-    /// mirroring templateExercises: an exercise added by hand in
-    /// a deload week seeds the deload set count, not 3 sets.
+    /// Adds an exercise from the picker, seeded with the
+    /// same mesocycle cuts as a program day (Patch 674's
+    /// one rule): deload sets % in a deload week, and —
+    /// Patch 684, closing 674's flag — the readiness −1
+    /// when it was applied today and this workout is
+    /// today's, instead of the full 3 sets every other
+    /// surface had already cut.
     private func handleAddExercise(_ entry: ExerciseEntry) {
         // Patch 206 (F173): re-adding an exercise removed
         // earlier this session restores its sets/note from
@@ -8731,13 +8740,30 @@ struct LiveWorkoutView: View {
             exercises.append(stashed)
             return
         }
-        let isDeloadWeek: Bool = {
-            guard let profile, profile.mesocycleEnabled, let start = profile.mesocycleStartDate else { return false }
-            return phase(startDate: start, today: date, hardWeeks: profile.mesocycleHardWeeks, deloadWeeks: profile.mesocycleDeloadWeeks, extraDeloadWeeks: profile.mesocycleDeloadExtensionWeeks ?? 0) == .deload
+        let deloadSetsPct: Double? = {
+            guard let profile, profile.mesocycleEnabled,
+                  let start = profile.mesocycleStartDate,
+                  phase(startDate: start, today: date, hardWeeks: profile.mesocycleHardWeeks, deloadWeeks: profile.mesocycleDeloadWeeks, extraDeloadWeeks: profile.mesocycleDeloadExtensionWeeks ?? 0) == .deload
+            else { return nil }
+            return profile.mesocyclePercentages(on: date).deloadSetsPct
         }()
-        let setCount = isDeloadWeek
-            ? deloadSetCount(programSets: 3, setsPct: profile?.mesocyclePercentages(on: date).deloadSetsPct ?? 1)
-            : 3
+        // Patch 684: the readiness cut, same gate as
+        // `mesocycleSetCuts` — today only, applied today,
+        // never while the mesocycle is off/paused/prestart
+        // (Patch 677).
+        let readinessCut = Calendar.current.isDateInToday(date)
+            && mesocycleReadinessCutApplies(
+                enabled: profile?.mesocycleEnabled ?? false,
+                startDate: profile?.mesocycleStartDate,
+                today: Date(),
+                hardWeeks: profile?.mesocycleHardWeeks ?? 0,
+                deloadWeeks: profile?.mesocycleDeloadWeeks ?? 1,
+                extraDeloadWeeks: max(0, profile?.mesocycleDeloadExtensionWeeks ?? 0),
+                appliedDayKey: readinessAppliedDay)
+        let setCount = ExerciseReorder.seededSetCounts(
+            linkedWithNext: [false], setCounts: [3],
+            deloadSetsPct: deloadSetsPct,
+            readinessCut: readinessCut)[0]
         exercises.append(LoggedExercise(
             exerciseId: entry.id, exerciseName: entry.name,
             sets: Array(repeating: LoggedSet(), count: setCount)

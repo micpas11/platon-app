@@ -606,6 +606,18 @@ public enum ExerciseLibrary {
         // Patch 510: duplicate of the pictured Smith incline
         // press (bench ~30 degrees in its instructions).
         "low-incline-smith-machine-press": "smith-machine-incline-bench-press",
+        // Patch 684: the same duplicate one implement over.
+        // Low Incline Barbell Press matched the pictured
+        // Incline Barbell Bench Press on group, primary and
+        // secondary muscles, and equipment, and the
+        // canonical instructions already set the bench
+        // ~30 degrees ("keep incline low") — same movement,
+        // different wording, a Patch 498 merge. The
+        // dumbbell pair stays separate (canonical bench
+        // 30-45 degrees: a real angle variant) and the
+        // cable press has no pictured cable counterpart;
+        // both stay removed-but-resolvable for history.
+        "low-incline-barbell-press": "incline-barbell-bench-press",
     ]
 
     /// Patch 510 (Dec 24, 2026): the 125 exercises with no
@@ -623,7 +635,10 @@ public enum ExerciseLibrary {
     /// Smith Machine Press, was a duplicate of the pictured
     /// Smith Machine Incline Bench Press (its instructions
     /// already set the bench ~30 degrees) and merged into
-    /// it above instead.
+    /// it above instead. Since then: Patch 620 revived one
+    /// pictured, Patch 684 merged Low Incline Barbell
+    /// Press above — 123 ids remain in this set, 750
+    /// listed, every listed row pictured.
     public static let removedExerciseIds: Set<String> = [
         "3-point-dumbbell-row",
         "ab-coaster",
@@ -705,7 +720,6 @@ public enum ExerciseLibrary {
         "lat-pulldown-cable-crunch-facing-machine",
         "lateral-neck-flexion-plate-dumbbell",
         "lean-in-lateral-raise",
-        "low-incline-barbell-press",
         "low-incline-cable-press",
         "low-incline-dumbbell-press",
         "lu-raises",

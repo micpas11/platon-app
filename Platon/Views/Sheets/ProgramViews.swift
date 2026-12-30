@@ -6144,25 +6144,18 @@ struct ProgressReviewsView: View {
         recordPRDecision(workoutName: name, count: count, exerciseId: row.exerciseId, confirmed: confirmed)
     }
 
-    /// Best completed working/drop set per exercise, over this
-    /// workout's own recorded sessions only — mirroring
-    /// `bestSetByExercise` in QuickOptimizationsView.swift
-    /// (ranked by estimated 1RM). Duplicated here because that
-    /// computation is private to that file, which is outside
-    /// this patch's file list.
+    /// Best counting set per exercise, over this workout's
+    /// own recorded sessions only. Patch 684: the shared
+    /// Patch 678 history-engine reader
+    /// (`exerciseBestSetByExercise`) — canonical ids,
+    /// duplicate cards merged, nothing after today, no
+    /// 0-load best on a loaded lift — replacing the copy
+    /// of the old raw scan that lived here because the
+    /// Quick Optimizations one was private to its file.
+    /// Keyed by canonical id, matching the review rows.
     private func bestByExercise(workoutName: String) -> [String: (weight: Double, reps: Int)] {
-        var bests: [String: (weight: Double, reps: Int, oneRM: Double)] = [:]
-        for session in sessions where session.workoutName == workoutName {
-            for exercise in session.exercises {
-                for set in exercise.sets where set.isComplete && (set.type == .working || set.type == .drop) {
-                    let value = estimated1RM(weight: set.weight, reps: set.reps)
-                    if value > (bests[exercise.exerciseId]?.oneRM ?? 0) {
-                        bests[exercise.exerciseId] = (set.weight, set.reps, value)
-                    }
-                }
-            }
-        }
-        return bests.mapValues { (weight: $0.weight, reps: $0.reps) }
+        exerciseBestSetByExercise(
+            sessions: sessions, workoutName: workoutName)
     }
 }
 

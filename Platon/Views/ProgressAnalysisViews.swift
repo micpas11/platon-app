@@ -482,6 +482,75 @@ func exercisePreviousEntry(
     entries.last { $0.logged.sets.contains(where: \.isComplete) }
 }
 
+/// Patch 684: the best counting set among `sets` for one
+/// lift — the Quick Optimizations / Progress Reviews
+/// best-set readers were the Patch 678 residual, still
+/// reading raw ids, future sessions, and 0-load sets on
+/// loaded exercises their own way. Ranking matches
+/// `bestWorkingSet` (estimated 1RM, then volume); reps
+/// break the remaining tie so a bodyweight best is the
+/// most reps at zero added weight, the PR rule, instead
+/// of whichever 0-load set came first. Only counting
+/// sets (`prCountingSet`) can be the best, so a
+/// fabricated 0-load set on a loaded lift never is.
+func exerciseBestSet(
+    sets: [LoggedSet], canonicalId: String
+) -> (weight: Double, reps: Int)? {
+    let requiresLoad = prRequiresLoad(canonicalId: canonicalId)
+    var best: (weight: Double, reps: Int)?
+    var bestKey = (-1.0, -1.0, -1)
+    for set in sets where prCountingSet(set, requiresLoad: requiresLoad) {
+        let key = (
+            estimated1RM(weight: set.weight, reps: set.reps),
+            set.weight * Double(set.reps),
+            set.reps)
+        if key > bestKey {
+            bestKey = key
+            best = (weight: set.weight, reps: set.reps)
+        }
+    }
+    return best
+}
+
+/// Patch 684: best counting set per exercise over one
+/// workout's own recorded sessions, on the Patch 678
+/// history engine — canonical ids (a merged duplicate's
+/// history counts toward the canonical lift), duplicate
+/// cards in a session read together, nothing after
+/// today. Keyed by canonical id. One reader for the
+/// Quick Optimizations fallback Best line and the
+/// Progress Reviews list, which each carried their own
+/// copy of the old raw scan.
+func exerciseBestSetByExercise(
+    sessions: [WorkoutSession], workoutName: String,
+    today: Date = Date()
+) -> [String: (weight: Double, reps: Int)] {
+    let own = sessions.filter { $0.workoutName == workoutName }
+    var canonicalIds: [String] = []
+    for session in own {
+        for exercise in session.exercises {
+            let canonicalId = ExerciseLibrary
+                .canonicalExerciseId(exercise.exerciseId)
+            if !canonicalIds.contains(canonicalId) {
+                canonicalIds.append(canonicalId)
+            }
+        }
+    }
+    var bests: [String: (weight: Double, reps: Int)] = [:]
+    for canonicalId in canonicalIds {
+        let entries = exerciseHistoryEntries(
+            sessions: own, exerciseId: canonicalId,
+            throughDay: exerciseHistoryCutoffDay(
+                contextDay: today, today: today))
+        let sets = entries.flatMap(\.logged.sets)
+        if let best = exerciseBestSet(
+            sets: sets, canonicalId: canonicalId) {
+            bests[canonicalId] = best
+        }
+    }
+    return bests
+}
+
 /// Timed holds keep their own longest-time record; they
 /// never earn a weight/reps PR (Patch 185).
 func prExerciseIsTimedHold(_ exercise: LoggedExercise) -> Bool {
