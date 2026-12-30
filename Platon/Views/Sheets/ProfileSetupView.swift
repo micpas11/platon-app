@@ -269,7 +269,7 @@ struct ProfileSetupView: View {
         ageError = nil
         heightError = nil
         weightError = nil
-        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+        PlatonKeyboard.resign() // Patch 658: shared resign
         editBaseline = draftFingerprint
         isEditingProfile = false
     }
@@ -282,7 +282,7 @@ struct ProfileSetupView: View {
         guard validateStepOne() else { return }
         saveProfileFields()
         guard modelContext.platonSaveChecked() else { return }
-        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+        PlatonKeyboard.resign() // Patch 658: shared resign
         editBaseline = draftFingerprint
         isEditingProfile = false
         // Patch 524: the Saved pill (Michael's pick) floats

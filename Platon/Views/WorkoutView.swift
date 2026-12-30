@@ -7812,7 +7812,12 @@ struct LiveWorkoutView: View {
                         message: "Add the first one from the Exercise Library.",
                         compact: true,
                         actionTitle: "Add exercise",
-                        action: { showAddExercise = true }
+                        // Patch 658: resign before the
+                        // auto-focused search presents.
+                        action: {
+                            PlatonKeyboard.resign()
+                            showAddExercise = true
+                        }
                     )
                     .padding(.vertical, PlatonLayout.space2)
                 }
@@ -8104,7 +8109,13 @@ struct LiveWorkoutView: View {
     /// values belong to THIS row, not to "+ Add Set" (which
     /// is a plain `.live-foot` button inside each card).
     private var liveAddExerciseRow: some View {
-        Button("+ Add exercise") { showAddExercise = true }
+        // Patch 658: resign a focused set field
+        // before the auto-focused search presents,
+        // so Back does not resurrect its keyboard.
+        Button("+ Add exercise") {
+            PlatonKeyboard.resign()
+            showAddExercise = true
+        }
             .platonFont(PlatonType.body, weight: .bold)
             .foregroundStyle(PlatonColor.accent)
             // Patch 537: slimmer Add exercise row (the
@@ -11192,6 +11203,9 @@ struct LiveWorkoutView: View {
             }
             Button("Swap exercise") {
                 closeLiveOverlays()
+                // Patch 658: resign before the swap
+                // sheet's auto-focused search presents.
+                PlatonKeyboard.resign()
                 swapExerciseIndex = index
             }
             Button(isInSupersetGroup(index) ? "Remove from superset" : "Create superset") {
@@ -15008,6 +15022,34 @@ struct ExerciseBrowserView: View {
 
     // MARK: - Body
 
+    /// Patch 658: the pick/swap tap, one place —
+    /// resign the auto-focused search BEFORE
+    /// `onSelect` dismisses the sheet (or collapses
+    /// the accessory editor's inline list), so the
+    /// keyboard leaves with the picker instead of
+    /// UIKit restoring it onto the name field
+    /// behind. Every pick/swap path routes here:
+    /// row tap, long-press Add/Swap-in, and the
+    /// create-custom follow-on. Browse taps and
+    /// Form-guide pushes deliberately do NOT route
+    /// here — a push keeps the search state, and
+    /// resigning on push/disappear would kill the
+    /// keyboard the user is still using.
+    private func select(_ entry: ExerciseEntry) {
+        PlatonKeyboard.resign()
+        onSelect?(entry)
+    }
+
+    /// Patch 658: the sheet-root X resigns the
+    /// search on the way out, same chain as
+    /// `select` — the presentation-side resign
+    /// already cleared the field behind, this
+    /// clears the search itself.
+    private func closePicker() {
+        PlatonKeyboard.resign()
+        onClose?()
+    }
+
     /// Patch 206 (F147): typed destination binding.
     private var selectedEntryBinding: Binding<Bool> {
         Binding(
@@ -15239,9 +15281,16 @@ struct ExerciseBrowserView: View {
             pendingCreatedEntry = nil
             switch mode {
             case .browse:
+                // Patch 658: a push — no resign (the
+                // detail opens over the search state).
                 selectedEntry = entry
             case .pick, .swap:
-                onSelect?(entry)
+                // Patch 658: resign-then-select, like
+                // a row tap — the follow-on dismisses
+                // the sheet / collapses the inline
+                // list, and the keyboard must not be
+                // restored onto the page behind.
+                select(entry)
             }
         }
         .onAppear {
@@ -15277,8 +15326,8 @@ struct ExerciseBrowserView: View {
                     .lineSpacing(3)
             }
             Spacer(minLength: 0)
-            if let onClose {
-                PlatonExitCircleButton(exit: .close("Close"), action: onClose)
+            if onClose != nil { // Patch 658: action is closePicker now
+                PlatonExitCircleButton(exit: .close("Close"), action: closePicker) // Patch 658
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -15293,7 +15342,7 @@ struct ExerciseBrowserView: View {
     /// fresh query. Label names the list it returns to.
     @ViewBuilder
     private var backRow: some View {
-        if let onClose {
+        if onClose != nil { // Patch 658: action is closePicker now
             // Patch 657: sheet root — back button and X
             // as siblings (no nested buttons). The row
             // is 44 tall between the same top/bottom
@@ -15317,7 +15366,7 @@ struct ExerciseBrowserView: View {
                 }
                 .buttonStyle(PlatonPressOpacityStyle())
                 Spacer(minLength: 0)
-                PlatonExitCircleButton(exit: .close("Close"), action: onClose)
+                PlatonExitCircleButton(exit: .close("Close"), action: closePicker) // Patch 658
             }
             .padding(.horizontal, horizontalPadding)
             .padding(.top, PlatonLayout.sheetHeaderTop)
@@ -15631,7 +15680,7 @@ struct ExerciseBrowserView: View {
             }
         case .pick:
             let isAdded = addedIds.contains(entry.id)
-            Button { onSelect?(entry) } label: {
+            Button { select(entry) } label: { // Patch 658
                 ExRowView(entry: entry, showAdded: isAdded)
             }
             .buttonStyle(PlatonRowHighlightStyle(cornerRadius: PlatonLayout.radiusRow)) // Patch 567 (#1)
@@ -15646,7 +15695,7 @@ struct ExerciseBrowserView: View {
                 ExerciseLongPressPreview(entry: entry)
             }
         case .swap:
-            Button { onSelect?(entry) } label: {
+            Button { select(entry) } label: { // Patch 658
                 ExRowView(entry: entry, hideSubline: true,
                           reasonChips: swapReasonsById[entry.id] ?? [])
             }
@@ -15680,7 +15729,7 @@ struct ExerciseBrowserView: View {
         if case .pick = mode, !addedIds.contains(entry.id) {
             Button {
                 exercisePreviewTip.invalidate(reason: .actionPerformed)
-                onSelect?(entry)
+                select(entry) // Patch 658
             } label: {
                 Label("Add exercise", systemImage: "plus.circle")
             }
@@ -15688,7 +15737,7 @@ struct ExerciseBrowserView: View {
         if case .swap = mode {
             Button {
                 exercisePreviewTip.invalidate(reason: .actionPerformed)
-                onSelect?(entry)
+                select(entry) // Patch 658
             } label: {
                 Label("Swap in", systemImage: "arrow.left.arrow.right")
             }

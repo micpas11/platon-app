@@ -1016,7 +1016,14 @@ struct WorkoutPreviewView: View {
                 .tracking(PlatonType.trackingCardTitle)
                 .foregroundStyle(PlatonColor.text)
             Spacer()
-            Button { showDayPicker = true } label: {
+            // Patch 658: resign before presenting —
+            // no field behind the picker may reclaim
+            // the keyboard on dismiss (see
+            // `PlatonKeyboard`).
+            Button {
+                PlatonKeyboard.resign()
+                showDayPicker = true
+            } label: {
                 Image(systemName: "plus")
                     .platonFont(PlatonLayout.glyphIconButton, weight: .semibold, maxScale: 1.3)
                     .foregroundStyle(PlatonColor.text)
@@ -1209,7 +1216,13 @@ struct WorkoutPreviewView: View {
     private func rowMenuItems(row: PreviewRow) -> some View {
             if let planIndex = row.planIndex {
                 Section {
-                    Button("Swap") { swapPlanIndex = planIndex }
+                    // Patch 658: resign before the swap
+                    // sheet presents (kebab + long-press
+                    // share these items).
+                    Button("Swap") {
+                        PlatonKeyboard.resign()
+                        swapPlanIndex = planIndex
+                    }
                     Button("Remove", role: .destructive) { removePlanIndex = planIndex }
                     Button("Edit sets & reps") { editPlanIndex = planIndex }
                     if isPlanInSupersetGroup(planIndex) {
@@ -1225,7 +1238,10 @@ struct WorkoutPreviewView: View {
                 }
             } else if let sessionIndex = row.sessionIndex {
                 Section {
-                    Button("Swap") { swapSessionIndex = sessionIndex }
+                    Button("Swap") {
+                        PlatonKeyboard.resign()
+                        swapSessionIndex = sessionIndex
+                    }
                     Button("Remove", role: .destructive) { removeSessionIndex = sessionIndex }
                     Button("Edit sets & reps") { editSessionIndex = sessionIndex }
                     if isSessionInSupersetGroup(sessionIndex) {

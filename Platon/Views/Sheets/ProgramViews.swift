@@ -2958,7 +2958,15 @@ struct ProgramDayEditorView: View {
                         // the inline picker (W-54). Disabled while
                         // a hold-drag is lifted (Patch 553): the
                         // list must not mutate mid-drag.
-                        Button("Add exercise") { showPicker = true }
+                        // Patch 658: resign first — the
+                        // name/note field behind must not
+                        // get the keyboard back when the
+                        // picker dismisses (see
+                        // `PlatonKeyboard`).
+                        Button("Add exercise") {
+                            PlatonKeyboard.resign()
+                            showPicker = true
+                        }
                             .platonSecondary()
                             .disabled(reorderDragging)
                     }
@@ -3281,6 +3289,9 @@ struct ProgramDayEditorView: View {
     private func exerciseKebabButton(index: Int) -> some View {
         Menu {
             Button {
+                // Patch 658: same resign chain as Add
+                // exercise — name/note field included.
+                PlatonKeyboard.resign()
                 swapExerciseIndex = index
                 showSwapPicker = true
             } label: {
@@ -4550,7 +4561,13 @@ struct AddWorkoutBuilderView: View {
                     .padding(.top, PlatonLayout.space8)
                     // "+ Add exercise" opens the shared library
                     // in pick mode (the 99.11 browser).
-                    Button("+ Add exercise") { showPicker = true }
+                    // Patch 658: resign the builder name
+                    // field before the picker presents
+                    // (see `PlatonKeyboard`).
+                    Button("+ Add exercise") {
+                        PlatonKeyboard.resign()
+                        showPicker = true
+                    }
                         .platonSecondary()
                         .padding(.top, PlatonLayout.space12)
                     if exercises.isEmpty {
@@ -5976,9 +5993,10 @@ struct AccessoryRoutineEditorView: View {
                         onDraggingChanged: { dragging in
                             reorderDragging = dragging
                             if dragging {
-                                UIApplication.shared.sendAction(
-                                    #selector(UIResponder.resignFirstResponder),
-                                    to: nil, from: nil, for: nil)
+                                // Patch 658: the shared
+                                // resign (was spelled out
+                                // inline here).
+                                PlatonKeyboard.resign()
                             }
                         },
                         onCommit: { from, to, _ in
@@ -6000,7 +6018,16 @@ struct AccessoryRoutineEditorView: View {
                         PlatonEmptyState(message: "No exercises yet — add some below.", compact: true, showsIcon: false)
                             .padding(.top, PlatonLayout.space12)
                     }
+                    // Patch 658: resign on the way in AND
+                    // out. In: the routine-name (or a
+                    // Sets/Reps) field must not reclaim
+                    // the keyboard when the inline list
+                    // collapses after a pick. Out: the
+                    // list's auto-focused search resigns
+                    // with the collapse instead of handing
+                    // focus back to the name field.
                     Button(showPicker ? "Close exercise list" : "Add exercise") {
+                        PlatonKeyboard.resign()
                         showPicker.toggle()
                     }
                     .platonSecondary()

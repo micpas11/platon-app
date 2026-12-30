@@ -683,6 +683,38 @@ extension View {
     }
 }
 
+/// Patch 658: the one shared keyboard resign. The
+/// exercise pick/swap search auto-focuses on open
+/// (Patch 567, untouched), but nothing ever resigned
+/// the field behind the sheet — the day-name /
+/// builder-name / routine-name / note field
+/// (`PlatonTextInput` carries no `FocusState`, so
+/// nothing in SwiftUI owned its focus). The search
+/// field stole first responder, and when the sheet
+/// dismissed UIKit handed it straight back to the
+/// name field: the keyboard resurrected in the name
+/// field after every exercise add. The fix is a
+/// chain, both ends: resign BEFORE presenting a
+/// picker/swap (so there is no first responder
+/// behind the sheet to restore, whichever way the
+/// sheet exits — pick, X, or drag), and resign
+/// inside the browser's pick/swap tap before
+/// `onSelect` dismisses (so the search keyboard
+/// leaves with the sheet instead of being restored
+/// onto the page behind). This is the
+/// `sendAction(resignFirstResponder)` the accessory
+/// editor's drag and the profile save/discard
+/// already spelled out inline — now named once, so
+/// every surface resigns the same way. No look
+/// change; auto-focus itself is not touched.
+enum PlatonKeyboard {
+    static func resign() {
+        UIApplication.shared.sendAction(
+            #selector(UIResponder.resignFirstResponder),
+            to: nil, from: nil, for: nil)
+    }
+}
+
 enum PlatonReturnAdvance {
     /// Move focus from the current field to the next one
     /// below it (same row: the next one right), scoped to
