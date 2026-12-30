@@ -5878,8 +5878,8 @@ struct AccessoryWorkoutsView: View {
                     routineToDelete = routine
                     showDeleteConfirm = true
                 }
+                .platonDanger() // Patch 663.1: Button-only style before .tint (some View)
                 .tint(PlatonColor.danger) // Patch 663: icon/ink red, not global volt
-                .platonDanger()
             }
             .padding(.top, PlatonLayout.space12)
         }

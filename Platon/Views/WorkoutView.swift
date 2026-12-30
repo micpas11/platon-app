@@ -17063,8 +17063,8 @@ struct ExerciseDetailView: View {
                         Button("Delete custom exercise", role: .destructive) {
                             showDeleteCustomConfirm = true
                         }
+                        .platonDanger() // Patch 663.1: Button-only style before .tint (some View)
                         .tint(PlatonColor.danger) // Patch 663: icon/ink red, not global volt
-                        .platonDanger()
                     }
                     // Patch 99: add from the Library — only the
                     // standalone Library supplies destinations.
