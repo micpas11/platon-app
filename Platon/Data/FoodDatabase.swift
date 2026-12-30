@@ -1261,9 +1261,10 @@ public enum FoodDatabase {
             // ONCE per row. The comparator previously rebuilt
             // both foodKeys, favorite membership, boost/often
             // lookups, and the generic-brand trim/lowercase on
-            // EVERY comparison. Order identical (Patch 258:
-            // starred first, exact pin after favorites, boost,
-            // generic, often, alphabetical).
+            // EVERY comparison. Patch 680: plain generic exact
+            // after favorites (Patch 258 preserved), ahead of
+            // branded exact rows and boost; identical-display
+            // rows dedupe after the sort, best twin kept.
             struct Decorated {
                 let row: LightFoodRow
                 let isFavorite: Bool
@@ -1289,13 +1290,19 @@ public enum FoodDatabase {
                     if a.boost != b.boost { return a.boost > b.boost }
                     if a.often != b.often { return a.often < b.often }
                 }
+                let aPlain = a.isExact && a.isGeneric
+                let bPlain = b.isExact && b.isGeneric
+                if aPlain != bPlain { return aPlain }
                 if a.isExact != b.isExact { return a.isExact }
                 if a.boost != b.boost { return a.boost > b.boost }
                 if a.isGeneric != b.isGeneric { return a.isGeneric }
                 if a.often != b.often { return a.often < b.often }
                 return a.row.name.localizedCaseInsensitiveCompare(b.row.name) == .orderedAscending
             }.map(\.row)
-            return fetchFoodItems(db: db, rowids: ordered.prefix(100).map(\.rowid))
+            let deduped = dedupedByDisplayKey(ordered) { row in
+                foodDisplayDedupeKey(name: row.name, brand: row.brand, serving: row.serving, servingUnit: row.servingUnit, calories: row.calories, protein: row.protein)
+            }
+            return fetchFoodItems(db: db, rowids: deduped.prefix(100).map(\.rowid))
         } ?? []
     }
 }
@@ -1323,11 +1330,57 @@ func isGenericFood(_ item: FoodItem) -> Bool {
 /// The generic test on a bare brand value: the brand half of
 /// `isGenericFood`, shared with the light-row sort in
 /// `searchByTokens` (Patch 139) so the two cannot drift.
-private func isGenericBrand(_ brand: String?) -> Bool {
+func isGenericBrand(_ brand: String?) -> Bool {
     guard let brand = brand?.trimmingCharacters(in: .whitespacesAndNewlines), !brand.isEmpty else {
         return true
     }
     return brand.lowercased() == "generic"
+}
+
+/// Patch 680: the plain generic exact-name row — folded
+/// name exactly the query AND no real brand (blank or
+/// "Generic"). Typing "water" / "coffee" / "chicken
+/// breast" means the plain thing; branded exact-name rows
+/// (168 exact "Water" drinks, 99 of them unbranded
+/// duplicates; 227 "Chicken breast" foods) buried it by
+/// bundle order / boost. This row ranks first within the
+/// strong matches, AFTER favorites (Patch 258 preserved:
+/// a starred strong match still leads), ahead of branded
+/// exact rows and ahead of log-count boost.
+func isPlainGenericExact(foldedName: String, foldedQuery: String, brand: String?) -> Bool {
+    !foldedQuery.isEmpty && foldedName == foldedQuery && isGenericBrand(brand)
+}
+
+/// Patch 680: identical-display dedupe key for a food row.
+/// Display is what the search row actually shows — name,
+/// brand subline, whole Cal / P, serving amount + unit —
+/// folded, so "Water" / "water" and "Café" / "Cafe"
+/// collapse, while a row differing in any shown value
+/// (brand, serving, calories) is a different row and
+/// stays. Dedupe always runs AFTER ranking, keeping the
+/// best-ranked twin (favorite / boosted / plain first).
+func foodDisplayDedupeKey(name: String, brand: String?, serving: Double, servingUnit: String, calories: Double, protein: Double) -> String {
+    [foldedSearchText(name), foldedSearchText(brand ?? ""),
+     String(serving), foldedSearchText(servingUnit),
+     String(calories.rounded()), String(protein.rounded())]
+        .joined(separator: "|")
+}
+
+/// Patch 680: identical-display dedupe key for a drink
+/// row — name, brand, category (the subtitle shows brand
+/// and category), default ounces — folded, as above.
+func drinkDisplayDedupeKey(name: String, brand: String?, category: String?, amountOz: Double) -> String {
+    [foldedSearchText(name), foldedSearchText(brand ?? ""),
+     foldedSearchText(category ?? ""), String(amountOz)]
+        .joined(separator: "|")
+}
+
+/// Patch 680: first occurrence per display key, order
+/// otherwise untouched. Callers rank first, so the kept
+/// twin is the best-ranked one.
+func dedupedByDisplayKey<Element>(_ items: [Element], key: (Element) -> String) -> [Element] {
+    var seen = Set<String>()
+    return items.filter { seen.insert(key($0)).inserted }
 }
 
 /// One food item with its precomputed folded search text. Built
@@ -1415,6 +1468,7 @@ func rankSearchIndex(_ index: [IndexedFood], query: String, favorites: Set<Strin
         let rank: Int
         let sortName: String
         let favorite: Bool
+        let plainGenericExact: Bool
         let often: Int
     }
     var ranked: [Ranked] = []
@@ -1439,16 +1493,24 @@ func rankSearchIndex(_ index: [IndexedFood], query: String, favorites: Set<Strin
             rank: rank,
             sortName: entry.name,
             favorite: favorites.contains(entry.item.foodKey),
+            plainGenericExact: isPlainGenericExact(foldedName: entry.name, foldedQuery: q, brand: entry.item.brand),
             often: oftenIndex[entry.item.foodKey] ?? oftenIndex[entry.item.name] ?? Int.max
         ))
     }
     ranked.sort {
         if $0.rank != $1.rank { return $0.rank < $1.rank }
         if $0.favorite != $1.favorite { return $0.favorite }
+        // Patch 680: plain generic exact tops its rank
+        // after favorites, ahead of branded exact rows.
+        if $0.plainGenericExact != $1.plainGenericExact { return $0.plainGenericExact }
         if $0.often != $1.often { return $0.often < $1.often }
         return $0.sortName < $1.sortName
     }
-    return Array(ranked.prefix(100).map(\.item))
+    // Patch 680: identical-display rows show once.
+    let deduped = dedupedByDisplayKey(ranked.map(\.item)) { item in
+        foodDisplayDedupeKey(name: item.name, brand: item.brand, serving: item.serving, servingUnit: item.servingUnit, calories: item.calories, protein: item.protein)
+    }
+    return Array(deduped.prefix(100))
 }
 
 /// Words of a free-text food description, for token matching:
@@ -1494,10 +1556,16 @@ func tokenMatchingItems(_ items: [FoodItem], query: String, favorites: Set<Strin
         uniquingKeysWith: { first, _ in first }
     )
     let matched = items.filter { matchesDescriptionTokens(name: $0.name, brand: $0.brand, tokens: tokens) }
-    return Array(matched.sorted {
+    let foldedQuery = foldedSearchText(query.trimmingCharacters(in: .whitespacesAndNewlines))
+    let sorted = matched.sorted {
         let aFav = favorites.contains($0.foodKey)
         let bFav = favorites.contains($1.foodKey)
         if aFav != bFav { return aFav }
+        // Patch 680: plain generic exact after favorites,
+        // ahead of the generic tier and branded exact rows.
+        let aPlain = isPlainGenericExact(foldedName: foldedSearchText($0.name), foldedQuery: foldedQuery, brand: $0.brand)
+        let bPlain = isPlainGenericExact(foldedName: foldedSearchText($1.name), foldedQuery: foldedQuery, brand: $1.brand)
+        if aPlain != bPlain { return aPlain }
         let aGeneric = isGenericFood($0)
         let bGeneric = isGenericFood($1)
         if aGeneric != bGeneric { return aGeneric }
@@ -1508,6 +1576,10 @@ func tokenMatchingItems(_ items: [FoodItem], query: String, favorites: Set<Strin
         let bOften = oftenIndex[$1.foodKey] ?? oftenIndex[$1.name] ?? Int.max
         if aOften != bOften { return aOften < bOften }
         return $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending
+    }
+    // Patch 680: identical-display rows show once.
+    return Array(dedupedByDisplayKey(sorted) { item in
+        foodDisplayDedupeKey(name: item.name, brand: item.brand, serving: item.serving, servingUnit: item.servingUnit, calories: item.calories, protein: item.protein)
     }.prefix(100))
 }
 
@@ -1527,6 +1599,13 @@ private struct LightFoodRow {
     let barcode: String?
     let source: String
     let name: String
+    /// Patch 680: shown serving + Cal/P ride the light row
+    /// so identical-display dedupe can run on the ranked
+    /// light rows, before full rows are fetched.
+    let serving: Double
+    let servingUnit: String
+    let calories: Double
+    let protein: Double
     /// FTS5 bm25 rank, only for fuzzy-tier rows (lower is better).
     var rank: Double = 0
 }
@@ -1642,8 +1721,9 @@ extension FoodDatabase {
 
     /// Light-column list for tier fetches, in `lightFoodRow(from:)`
     /// order: 0 rowid, 1 search_name, 2 search_brand, 3 brand,
-    /// 4 barcode, 5 source, 6 name.
-    private static let lightFoodColumns = "rowid, search_name, search_brand, brand, barcode, source, name"
+    /// 4 barcode, 5 source, 6 name, 7 serving, 8 servingUnit,
+    /// 9 calories, 10 protein (Patch 680 display fields).
+    private static let lightFoodColumns = "rowid, search_name, search_brand, brand, barcode, source, name, serving, servingUnit, calories, protein"
 
     private static func lightFoodRow(from statement: OpaquePointer) -> LightFoodRow? {
         LightFoodRow(
@@ -1653,13 +1733,17 @@ extension FoodDatabase {
             brand: sqliteColumnText(statement, 3),
             barcode: sqliteColumnText(statement, 4),
             source: sqliteColumnText(statement, 5) ?? "",
-            name: sqliteColumnText(statement, 6) ?? ""
+            name: sqliteColumnText(statement, 6) ?? "",
+            serving: sqlite3_column_double(statement, 7),
+            servingUnit: sqliteColumnText(statement, 8) ?? "",
+            calories: sqlite3_column_double(statement, 9),
+            protein: sqlite3_column_double(statement, 10)
         )
     }
 
     private static func lightFoodRowWithRank(from statement: OpaquePointer) -> LightFoodRow? {
         guard var row = lightFoodRow(from: statement) else { return nil }
-        row.rank = sqlite3_column_double(statement, 7)
+        row.rank = sqlite3_column_double(statement, 11)
         return row
     }
 
@@ -1838,7 +1922,7 @@ extension FoodDatabase {
         match: String,
         cap: CappedFTSFetch? = nil
     ) -> [LightFoodRow] {
-        var sql = "SELECT foods.rowid, foods.search_name, foods.search_brand, foods.brand, foods.barcode, foods.source, foods.name FROM foods JOIN foods_fts ON foods.rowid = foods_fts.rowid WHERE foods_fts MATCH ?"
+        var sql = "SELECT foods.rowid, foods.search_name, foods.search_brand, foods.brand, foods.barcode, foods.source, foods.name, foods.serving, foods.servingUnit, foods.calories, foods.protein FROM foods JOIN foods_fts ON foods.rowid = foods_fts.rowid WHERE foods_fts MATCH ?"
         if let cap {
             sql += " ORDER BY \(cap.orderBy) LIMIT \(tierFetchLimit)"
         }
@@ -1912,7 +1996,7 @@ extension FoodDatabase {
         // Patch 206 (W2-11): promotion before rank at the cap.
         let (terms, binds) = promotion
         let orderBy = (terms + ["foods_fts.rank"]).joined(separator: ", ")
-        let sql = "SELECT foods.rowid, foods.search_name, foods.search_brand, foods.brand, foods.barcode, foods.source, foods.name, foods_fts.rank FROM foods JOIN foods_fts ON foods.rowid = foods_fts.rowid WHERE foods_fts MATCH ? ORDER BY \(orderBy) LIMIT ?"
+        let sql = "SELECT foods.rowid, foods.search_name, foods.search_brand, foods.brand, foods.barcode, foods.source, foods.name, foods.serving, foods.servingUnit, foods.calories, foods.protein, foods_fts.rank FROM foods JOIN foods_fts ON foods.rowid = foods_fts.rowid WHERE foods_fts MATCH ? ORDER BY \(orderBy) LIMIT ?"
         return sqliteQuery(db, sql: sql, bind: { statement in
             sqliteBindText(statement, 1, match)
             var index: Int32 = 2
@@ -2166,11 +2250,15 @@ extension FoodDatabase {
         // Patch 261: decorate-sort — ranking keys ONCE per
         // gathered row (comparator rebuilt foodKeys, favorite
         // membership, and boost/often lookups per comparison,
-        // over up to ~20k gathered rows). Order identical:
-        // strong before fuzzy (Patch 217), favorites within
-        // group, most-logged among favorites, exact pin after
-        // favorites (Patch 258), boost, often, tier, fuzzy
-        // score/rank or folded name, sequence.
+        // over up to ~20k gathered rows). Order: strong
+        // before fuzzy (Patch 217), favorites within group,
+        // most-logged among favorites, plain generic exact
+        // (Patch 680 — top of the strong group after
+        // favorites, ahead of branded exact rows and boost;
+        // Patch 258 starred-first preserved), exact pin,
+        // boost, often, tier, fuzzy score/rank or folded
+        // name, sequence. Identical-display rows dedupe
+        // after the sort, best-ranked twin kept.
         struct Decorated {
             let sequence: Int
             let tier: Int
@@ -2201,6 +2289,9 @@ extension FoodDatabase {
                 if a.boost != b.boost { return a.boost > b.boost }
                 if a.often != b.often { return a.often < b.often }
             }
+            let aPlain = a.tier == 0 && isGenericBrand(a.row.brand)
+            let bPlain = b.tier == 0 && isGenericBrand(b.row.brand)
+            if aPlain != bPlain { return aPlain }
             let aExact = a.tier == 0
             let bExact = b.tier == 0
             if aExact != bExact { return aExact }
@@ -2216,7 +2307,12 @@ extension FoodDatabase {
             return a.sequence < b.sequence
         }
         guard !ordered.isEmpty else { return [] }
-        return fetchFoodItems(db: db, rowids: ordered.prefix(100).map(\.row.rowid))
+        // Patch 680: identical-display rows show once; the
+        // cap fills from deeper rows instead of duplicates.
+        let deduped = dedupedByDisplayKey(ordered) { item in
+            foodDisplayDedupeKey(name: item.row.name, brand: item.row.brand, serving: item.row.serving, servingUnit: item.row.servingUnit, calories: item.row.calories, protein: item.row.protein)
+        }
+        return fetchFoodItems(db: db, rowids: deduped.prefix(100).map(\.row.rowid))
     }
 }
 
@@ -2976,7 +3072,18 @@ enum DrinkCatalog {
         }
 
         // Patch 261: decorate-sort (favorite/boost/score keys
-        // once per row; order identical).
+        // once per row). Patch 680 order, mirroring foods:
+        // strong before fuzzy, favorites within group, plain
+        // generic exact (plain Water / Coffee tops the
+        // branded exact rows instead of sitting at its
+        // bundle position), exact, boost, tier, fuzzy
+        // score/rank or bundle order. Before, boost beat
+        // tier and exact rows kept bundle order, so branded
+        // Water led and 99 identical unbranded Water rows
+        // repeated. Identical-display rows dedupe after
+        // the sort, best-ranked twin kept. Drink favorites
+        // and boost are name-keyed, so every same-name row
+        // shares them — the plain row still tops its name.
         struct Decorated {
             let sequence: Int
             let tier: Int
@@ -2996,7 +3103,16 @@ enum DrinkCatalog {
             )
         }
         let ordered = decorated.sorted { a, b in
+            let aWeak = a.tier == 4
+            let bWeak = b.tier == 4
+            if aWeak != bWeak { return bWeak }
             if a.isFavorite != b.isFavorite { return a.isFavorite }
+            let aPlain = a.tier == 0 && isGenericBrand(a.row.row.brand)
+            let bPlain = b.tier == 0 && isGenericBrand(b.row.row.brand)
+            if aPlain != bPlain { return aPlain }
+            let aExact = a.tier == 0
+            let bExact = b.tier == 0
+            if aExact != bExact { return aExact }
             if a.boost != b.boost { return a.boost > b.boost }
             if a.tier != b.tier { return a.tier < b.tier }
             if a.tier == 4, let aScore = a.fuzzyScore, let bScore = b.fuzzyScore {
@@ -3007,7 +3123,9 @@ enum DrinkCatalog {
             }
             return a.sequence < b.sequence
         }
-        return ordered.map(\.row.row)
+        return dedupedByDisplayKey(ordered.map(\.row.row)) { row in
+            drinkDisplayDedupeKey(name: row.name, brand: row.brand, category: row.category, amountOz: row.amountOz)
+        }
     }
 
     /// Legacy renames for the given old names, from

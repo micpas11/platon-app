@@ -271,6 +271,96 @@ final class NutritionHydrationTests: XCTestCase {
         XCTAssertEqual(ordered.count, 1)
     }
 
+    // MARK: - Patch 680 plain generic exact + identical-display dedupe
+
+    func testMergeRankedPlainGenericExactTopsBrandedExactAndBoost() {
+        // "chicken breast": the plain generic exact row
+        // leads the strong group even when a branded exact
+        // row is heavily logged (boost), but a starred
+        // strong match still leads it (Patch 258 preserved).
+        let brandedExact = nhFoodItem(name: "Chicken breast", brand: "Perdue", barcode: "111")
+        let plainExact = nhFoodItem(name: "Chicken breast", brand: "Generic", barcode: "222")
+        let starred = nhFoodItem(name: "Chicken breast strips", brand: "Tyson", barcode: "333")
+        let ordered = mergeRankedResults(
+            bundled: [brandedExact, plainExact, starred],
+            customs: [nhFoodItem(name: "Chicken breast snack", brand: "Deli")],
+            favorites: [starred.foodKey],
+            boost: [brandedExact.foodKey: 9],
+            oftenLogged: [brandedExact.foodKey],
+            query: "chicken breast")
+        XCTAssertEqual(ordered[0].brand, "Tyson")
+        XCTAssertEqual(ordered[1].brand, "Generic")
+        XCTAssertEqual(ordered[2].brand, "Perdue")
+    }
+
+    func testMergeRankedDedupesIdenticalDisplayDifferentBarcode() {
+        // Same shown row under two barcodes shows once;
+        // a different serving or different calories is a
+        // different shown row and stays.
+        let first = nhFoodItem(name: "Chicken", brand: "Perdue", barcode: "111")
+        let twin = nhFoodItem(name: "chicken", brand: "Perdue", barcode: "222")
+        var biggerServing = nhFoodItem(name: "Chicken", brand: "Perdue", barcode: "333")
+        biggerServing.serving = 2
+        let moreCalories = nhFoodItem(name: "Chicken", brand: "Perdue", barcode: "444", calories: 200)
+        let ordered = mergeRankedResults(
+            bundled: [first, twin, biggerServing, moreCalories],
+            customs: [nhFoodItem(name: "Chicken snack", brand: "Deli")],
+            favorites: [], boost: [:], oftenLogged: [], query: "chicken")
+        let chickens = ordered.filter { $0.name.lowercased() == "chicken" }
+        XCTAssertEqual(chickens.count, 3)
+        XCTAssertEqual(chickens.first?.barcode, "111")
+    }
+
+    func testRankSearchIndexPlainGenericExactAfterFavorite() {
+        let branded = nhFoodItem(name: "Coffee", brand: "Starbucks", barcode: "111")
+        let plain = nhFoodItem(name: "Coffee", brand: nil, barcode: "222")
+        let favorite = nhFoodItem(name: "Coffee", brand: "Nescafe", barcode: "333")
+        let matched = rankSearchIndex(
+            [branded, plain, favorite].map { IndexedFood(item: $0) },
+            query: "coffee",
+            favorites: [favorite.foodKey],
+            oftenLogged: [])
+        XCTAssertEqual(matched.map { $0.brand ?? "plain" }, ["Nescafe", "plain", "Starbucks"])
+    }
+
+    func testTokenMatchingPlainExactAndDisplayDedupe() {
+        let branded = nhFoodItem(name: "Coffee", brand: "Starbucks", barcode: "111")
+        let plain = nhFoodItem(name: "Coffee", brand: nil, barcode: "222")
+        let plainTwin = nhFoodItem(name: "coffee", brand: nil, barcode: "333")
+        let favorite = nhFoodItem(name: "Iced coffee", brand: "Deli", barcode: "444")
+        let matched = tokenMatchingItems(
+            [branded, plainTwin, plain, favorite],
+            query: "coffee",
+            favorites: [favorite.foodKey],
+            oftenLogged: [])
+        XCTAssertEqual(matched.map(\.name), ["Iced coffee", "coffee", "Coffee"])
+        XCTAssertNil(matched[1].brand)
+    }
+
+    func testPlainGenericExactAndDrinkDisplayKeysPatch680() {
+        XCTAssertTrue(isPlainGenericExact(foldedName: "water", foldedQuery: "water", brand: nil))
+        XCTAssertTrue(isPlainGenericExact(foldedName: "water", foldedQuery: "water", brand: "Generic"))
+        XCTAssertFalse(isPlainGenericExact(foldedName: "water", foldedQuery: "water", brand: "Aquafina"))
+        XCTAssertFalse(isPlainGenericExact(foldedName: "sparkling water", foldedQuery: "water", brand: nil))
+        // The 99 identical unbranded Water rows (and the 4
+        // plain Coffee rows) collapse to one shown row;
+        // branded or different-ounce rows stay distinct.
+        let waters = ["Water", "water", "WATER"].map {
+            drinkDisplayDedupeKey(name: $0, brand: nil, category: "Water", amountOz: 12)
+        }
+        XCTAssertEqual(Set(waters).count, 1)
+        XCTAssertNotEqual(
+            drinkDisplayDedupeKey(name: "Water", brand: "Aquafina", category: "Water", amountOz: 12),
+            waters[0])
+        XCTAssertNotEqual(
+            drinkDisplayDedupeKey(name: "Water", brand: nil, category: "Water", amountOz: 16),
+            waters[0])
+        let coffees = (0..<4).map { _ in
+            drinkDisplayDedupeKey(name: "Coffee", brand: nil, category: "Coffee", amountOz: 8)
+        }
+        XCTAssertEqual(dedupedByDisplayKey(coffees) { $0 }.count, 1)
+    }
+
     // MARK: - Live-result dedupe (M-18)
 
     func testDedupeLiveResultsByBarcode() {

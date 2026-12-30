@@ -3204,7 +3204,18 @@ private struct BeverageSearchView: View {
         var boosted: [(offset: Int, boost: Int, customIndex: Int?)] = []
         var restOffsets: [Int] = []
         var restCustomIndices: [Int] = []
+        // Patch 680: first plain (unbranded / "Generic")
+        // row per folded name. The idle list shows one row
+        // per name (Patch 580); before, that row was the
+        // first in bundle order — branded Aquafina for
+        // "Water", never the plain Water. The walk below
+        // substitutes the plain twin at the same position.
+        var plainOffsetByFoldedName: [String: Int] = [:]
         for (offset, row) in catalogue.rows.enumerated() {
+            if !row.foldedName.isEmpty, isGenericBrand(row.brand),
+               plainOffsetByFoldedName[row.foldedName] == nil {
+                plainOffsetByFoldedName[row.foldedName] = offset
+            }
             let boost = foldedBoost[row.foldedName] ?? 0
             if isFavorite(folded: row.foldedName) {
                 starred.append((offset: offset, boost: boost, customIndex: nil))
@@ -3282,7 +3293,11 @@ private struct BeverageSearchView: View {
                 guard seenFoldedNames.insert(foldedKey).inserted else { continue }
                 idle.append(row)
             } else {
-                let row = catalogue.rows[entry.offset]
+                // Patch 680: plain twin stands in for the
+                // first branded row of its name (position,
+                // star, and boost are name-keyed, unchanged).
+                let row = plainOffsetByFoldedName[catalogue.rows[entry.offset].foldedName]
+                    .map { catalogue.rows[$0] } ?? catalogue.rows[entry.offset]
                 guard filter.passesDrink(name: row.name, isCustom: false, favorites: favoriteSet) else { continue }
                 let key = row.foldedName.isEmpty ? row.name.lowercased() : row.foldedName
                 if !customNames.isEmpty, customNames.contains(key) { continue }
@@ -3515,9 +3530,22 @@ private struct BeverageSearchView: View {
         let filtered = deduped.filter {
             filter.passesDrink(name: $0.name, isCustom: $0.isCustom, favorites: favoriteSet)
         }
+        // Patch 680: identical-display rows (same folded
+        // name + subtitle + ounces) show once, best-ranked
+        // twin kept — the engine dedupes bundled rows, this
+        // also collapses custom/bundled display twins.
+        func dedupedDisplay(_ rows: [ResolvedDrinkRow]) -> [ResolvedDrinkRow] {
+            dedupedByDisplayKey(rows) { row in
+                drinkDisplayDedupeKey(
+                    name: row.name,
+                    brand: row.brand ?? (row.isCustom ? row.kind : nil),
+                    category: row.isCustom ? nil : row.kind,
+                    amountOz: row.defaultOz)
+            }
+        }
         if filter == .all {
             let alphabetical = filtered.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
-            return (Array(alphabetical.prefix(DrinkPickerLimits.typedDisplayedRows)), hadMatchesBeforeFilter)
+            return (Array(dedupedDisplay(alphabetical).prefix(DrinkPickerLimits.typedDisplayedRows)), hadMatchesBeforeFilter)
         }
         // Partition (Patch 206 F154 / 206.5): starred rows
         // (boost desc, then pre-sort offset), then unstarred
@@ -3547,7 +3575,7 @@ private struct BeverageSearchView: View {
         let ordered = starred.sorted(by: headOrder).map(\.row)
             + boosted.sorted(by: headOrder).map(\.row)
             + rest
-        return (Array(ordered.prefix(DrinkPickerLimits.typedDisplayedRows)), hadMatchesBeforeFilter)
+        return (Array(dedupedDisplay(ordered).prefix(DrinkPickerLimits.typedDisplayedRows)), hadMatchesBeforeFilter)
     }
 
     /// The drink-picker filter control (Patch 117): the same

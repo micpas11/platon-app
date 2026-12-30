@@ -2790,8 +2790,14 @@ struct FoodSearchView: View {
             // alphabetically. Bundled favorites need no such
             // retention — the engine ranks them first.
             let mergedIDs = Set(merged.map(\.id))
+            // Patch 680: retention must not re-add an
+            // identical-display twin the merge deduped away.
+            let mergedDisplayKeys = Set(merged.map { item in
+                foodDisplayDedupeKey(name: item.name, brand: item.brand, serving: item.serving, servingUnit: item.servingUnit, calories: item.calories, protein: item.protein)
+            })
             let retainedOwn = newCustoms.filter { item in
                 !mergedIDs.contains(item.id)
+                    && !mergedDisplayKeys.contains(foodDisplayDedupeKey(name: item.name, brand: item.brand, serving: item.serving, servingUnit: item.servingUnit, calories: item.calories, protein: item.protein))
                     && (item.source == "Custom food"
                         || favoriteSet.contains { foodKeysAreEquivalent($0, item.foodKey) })
             }
@@ -4886,13 +4892,14 @@ func orderSearchResults(_ items: [FoodItem], query: String, favoriteKeys: Set<St
 /// the same promotion keys the engine uses (Patch 206, F154):
 /// strong before fuzzy, then favorites (Patch 258 — a
 /// starred strong match leads ahead of the exact-name pin;
-/// exact still leads among non-favorites), log-count boost,
-/// often-logged order; ties keep bundled rows ahead of own
-/// foods and each list's own order (the bundled order among
-/// bundled rows is therefore unchanged, since the engine
-/// already sorted by these keys). Capped at 100 like the
-/// engine list: a favorited own food displaces the last
-/// bundled row, which is the Dec 11 rule working as intended.
+/// exact still leads among non-favorites), plain generic
+/// exact (Patch 680 — top of the strong group after
+/// favorites, ahead of branded exact rows and boost, in
+/// step with the engine), log-count boost, often-logged
+/// order; ties keep bundled rows ahead of own foods and
+/// each list's own order. Capped at 100 like the engine
+/// list: a favorited own food displaces the last bundled
+/// row, which is the Dec 11 rule working as intended.
 func mergeRankedResults(
     bundled: [FoodItem],
     customs: [FoodItem],
@@ -4904,9 +4911,23 @@ func mergeRankedResults(
     // Patch 258: identical rows (same foodKey, e.g. the
     // duplicated Zero Sugar Greek Yogurt in the Dec 15
     // screenshot) show once, first occurrence kept.
+    // Patch 680: identical-DISPLAY rows also show once
+    // (same folded name + brand + serving + whole Cal/P),
+    // even under different barcodes — the duplicate
+    // Chicken / Water walls. Runs after ranking at both
+    // call sites below, so the best-ranked twin is kept;
+    // a row differing in any shown value stays.
     func deduped(_ items: [FoodItem]) -> [FoodItem] {
         var kept: [FoodItem] = []
-        for item in items where !kept.contains(where: { foodKeysAreEquivalent($0.foodKey, item.foodKey) }) {
+        var seenDisplay = Set<String>()
+        for item in items {
+            let displayKey = foodDisplayDedupeKey(
+                name: item.name, brand: item.brand,
+                serving: item.serving, servingUnit: item.servingUnit,
+                calories: item.calories, protein: item.protein)
+            guard seenDisplay.insert(displayKey).inserted,
+                  !kept.contains(where: { foodKeysAreEquivalent($0.foodKey, item.foodKey) })
+            else { continue }
             kept.append(item)
         }
         return kept
@@ -4928,6 +4949,7 @@ func mergeRankedResults(
     struct Rank {
         let weak: Int
         let favorite: Bool
+        let plainGenericExact: Bool
         let exact: Int
         let boost: Int
         let often: Int
@@ -4944,7 +4966,9 @@ func mergeRankedResults(
         let favorite = favorites.contains { foodKeysAreEquivalent($0, key) }
         let boostCount = boost[key] ?? boost[legacyCustomName(of: key) ?? ""] ?? 0
         let often = oftenIndex[key] ?? Int.max
-        return Rank(weak: weak, favorite: favorite, exact: exact,
+        let plainGenericExact = exact == 0 && isGenericFood(item)
+        return Rank(weak: weak, favorite: favorite,
+                    plainGenericExact: plainGenericExact, exact: exact,
                     boost: boostCount, often: often, origin: origin)
     }
     let tagged = bundled.enumerated().map { (item: $0.element, rank: rank($0.element, origin: $0.offset)) }
@@ -4957,6 +4981,9 @@ func mergeRankedResults(
             if a.rank.boost != b.rank.boost { return a.rank.boost > b.rank.boost }
             if a.rank.often != b.rank.often { return a.rank.often < b.rank.often }
         }
+        // Patch 680: plain generic exact after favorites,
+        // ahead of branded exact rows and boost.
+        if a.rank.plainGenericExact != b.rank.plainGenericExact { return a.rank.plainGenericExact }
         if a.rank.exact != b.rank.exact { return a.rank.exact < b.rank.exact }
         if a.rank.boost != b.rank.boost { return a.rank.boost > b.rank.boost }
         if a.rank.often != b.rank.often { return a.rank.often < b.rank.often }
