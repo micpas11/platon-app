@@ -1390,6 +1390,17 @@ enum CSVImportService {
         var inserted = 0
         var updated = 0
         var skipped = 0
+        /// Patch 700: plain-English reasons for skipped rows,
+        /// where the importer knows them (profile, tape), so
+        /// the summary never reports a bare "1 skipped" with
+        /// no explanation. De-duplicated, first-seen order.
+        var skipReasons: [String] = []
+
+        mutating func noteSkip(_ reason: String) {
+            if !skipReasons.contains(reason) {
+                skipReasons.append(reason)
+            }
+        }
     }
 
     /// One import run's result for a single model type. `toInsert`
@@ -2154,6 +2165,22 @@ enum CSVImportService {
         return value
     }
 
+    /// Patch 700: a mesocycle percentage column, stored and
+    /// exported as a fraction (0.60 = 60%). A hand-written
+    /// file naturally writes the whole percent (60), which
+    /// the 0...2 range check used to reject — skipping the
+    /// whole profile with no reason shown (Dec 30 seed:
+    /// 60/67/100/70/100). Values above the fraction range
+    /// and up to 200 are read as whole percents and divided
+    /// by 100; a value at or below 2 keeps the exporter's
+    /// fraction meaning, so a real export round-trips
+    /// unchanged. Anything else is left for the caller's
+    /// range check to reject, with its reason reported.
+    private static func validatedPercentFraction(_ row: [String: String], _ key: String) throws -> Double? {
+        guard let value = try validatedDouble(row, key) else { return nil }
+        return value > 2 && value <= 200 ? value / 100 : value
+    }
+
     private static func validatedInt(_ row: [String: String], _ key: String) throws -> Int? {
         let text = rawText(row, key)
         guard !text.isEmpty else { return nil }
@@ -2903,6 +2930,19 @@ enum CSVImportService {
         return refs
     }
 
+    /// Patch 700: the tape site spellings the app stores and
+    /// looks up exactly (ProgressView's measuring order, plus
+    /// Height), matched case-insensitively on import.
+    private static func canonicalTapeSite(_ raw: String) -> String {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        let known = [
+            "Neck", "Shoulder", "Chest", "Waist", "Abdomen", "Hip",
+            "L-Thigh", "L-Calf", "R-Thigh", "R-Calf",
+            "L-Forearm", "L-Bicep", "R-Forearm", "R-Bicep", "Height",
+        ]
+        return known.first { $0.lowercased() == trimmed.lowercased() } ?? trimmed
+    }
+
     static func importTapeMeasurements(_ rows: [[String: String]], existing: [ProgressPhotoSet]) -> ImportOutcome<ProgressPhotoSet> {
         var outcome = ImportOutcome<ProgressPhotoSet>()
         var groups: [PendingTapeGroup] = []
@@ -2910,6 +2950,8 @@ enum CSVImportService {
         for row in rows {
             guard let date = parseDate(row["date"]) else {
                 outcome.counts.skipped += 1
+                outcome.counts.noteSkip(
+                    "A tape row was skipped: its \"date\" could not be read.")
                 continue
             }
             let day = startOfDay(date)
@@ -2939,20 +2981,49 @@ enum CSVImportService {
             where !groups[groupIndex].photoFilenames.contains(ref) {
                 groups[groupIndex].photoFilenames.append(ref)
             }
-            guard let site = nonEmptyString(row, "site") else {
+            guard let rawSite = nonEmptyString(row, "site") else {
                 groups[groupIndex].placeholderRows += 1
                 continue
             }
+            // Patch 700: a known site written in another case
+            // ("waist", "NECK") imports under the spelling the
+            // app itself stores and looks up ("Waist", "Neck")
+            // — an exact-match lookup would otherwise never
+            // see the imported reading. Unknown sites keep
+            // their own spelling, trimmed.
+            let site = Self.canonicalTapeSite(rawSite)
             guard let first = parseDouble(row["first"]),
-                  let second = parseDouble(row["second"]),
                   // Patch 206 (W6-14): tape values are positive
                   // body measurements in inches or centimetres.
-                  isSane(first, 0.000_001...1_000),
-                  isSane(second, 0.000_001...1_000) else {
+                  isSane(first, 0.000_001...1_000) else {
                 outcome.counts.skipped += 1
+                outcome.counts.noteSkip(
+                    "A \(site) tape row was skipped: its \"first\" reading is missing or not a plausible measurement.")
                 continue
             }
-            let measurement = TapeMeasurement(site: site, first: first, second: second, unit: row["unit"] ?? "")
+            // Patch 700: one reading is a complete tape entry.
+            // The app's own save stores a single entered
+            // reading as first == second, so an empty "second"
+            // means exactly that — it is not a missing value
+            // and must not skip the row (the Dec 30 three-week
+            // seed's waist/neck rows all carry one reading).
+            // A present-but-invalid second still skips, with
+            // the reason reported.
+            let second: Double
+            if rawText(row, "second").isEmpty {
+                second = first
+            } else if let parsed = parseDouble(row["second"]),
+                      isSane(parsed, 0.000_001...1_000) {
+                second = parsed
+            } else {
+                outcome.counts.skipped += 1
+                outcome.counts.noteSkip(
+                    "A \(site) tape row was skipped: its \"second\" reading is not a plausible measurement.")
+                continue
+            }
+            let unit = rawText(row, "unit").lowercased()
+            let measurement = TapeMeasurement(site: site, first: first, second: second,
+                                              unit: unit.isEmpty ? "in" : unit)
             if let found = groups[groupIndex].measurements.firstIndex(where: { $0.site == site }) {
                 let current = groups[groupIndex].measurements[found]
                 if current.first == first && current.second == second && current.unit == measurement.unit {
@@ -3362,6 +3433,10 @@ enum CSVImportService {
         guard let row = rows.first else { return outcome }
         // Normally one row: extra rows are skipped, never applied.
         outcome.counts.skipped += rows.count - 1
+        if rows.count > 1 {
+            outcome.counts.noteSkip(
+                "Only the first profile row is imported; the extra profile rows were skipped.")
+        }
         do {
             let firstName = nonEmptyString(row, "first_name")
             let sex: Sex? = try optionalEnum(row, "sex")
@@ -3394,9 +3469,9 @@ enum CSVImportService {
             let customFatTop = try validatedDouble(row, "custom_fat_top")
             let mesocycleEnabled = try validatedBool(row, "mesocycle_enabled")
             let mesocycleHardWeeks = try validatedInt(row, "mesocycle_hard_weeks")
-            let mesocycleDeloadRepsPct = try validatedDouble(row, "mesocycle_deload_reps_pct")
-            let mesocycleDeloadSetsPct = try validatedDouble(row, "mesocycle_deload_sets_pct")
-            let mesocycleDeloadWeightPct = try validatedDouble(row, "mesocycle_deload_weight_pct")
+            let mesocycleDeloadRepsPct = try validatedPercentFraction(row, "mesocycle_deload_reps_pct")
+            let mesocycleDeloadSetsPct = try validatedPercentFraction(row, "mesocycle_deload_sets_pct")
+            let mesocycleDeloadWeightPct = try validatedPercentFraction(row, "mesocycle_deload_weight_pct")
             let dexaEnabled = try validatedBool(row, "dexa_enabled")
             let dexaDate = try validatedDate(row, "dexa_date")
             let cycleTrackingEnabled = try validatedBool(row, "cycle_tracking_enabled")
@@ -3414,8 +3489,8 @@ enum CSVImportService {
             let dailyStepGoal = try validatedInt(row, "daily_step_goal")
             // Patch 268: absent in older exports -> untouched.
             let mesocycleRampEnabled = try validatedBool(row, "mesocycle_ramp_enabled")
-            let mesocycleRampStartRepsPct = try validatedDouble(row, "mesocycle_ramp_start_reps_pct")
-            let mesocycleRampEndRepsPct = try validatedDouble(row, "mesocycle_ramp_end_reps_pct")
+            let mesocycleRampStartRepsPct = try validatedPercentFraction(row, "mesocycle_ramp_start_reps_pct")
+            let mesocycleRampEndRepsPct = try validatedPercentFraction(row, "mesocycle_ramp_end_reps_pct")
             // Patch 275: Peloton + wizard/rest/age columns.
             let pelotonEnabled = try validatedBool(row, "peloton_enabled")
             let pelotonAccountEmail = nonEmptyString(row, "peloton_account_email")
@@ -3454,8 +3529,9 @@ enum CSVImportService {
             // row skipped), exactly like an unparseable field.
             // `check_in_weekday` outside 1...7 crashed the
             // Weight analysis page (weekdaySymbols index);
-            // pace is capped at 2.0 by setup, deload percents
-            // are stored as fractions (0.60), and the step
+            // pace is capped at 2.0 by setup, deload/ramp
+            // percents are stored as fractions (0.60; Patch 700
+            // reads a whole percent like 60 as 0.60 above), and the step
             // goal shares the step editor's 0-200,000 range.
             // Bounds are wide on purpose: nonsense is rejected,
             // unusual-but-real profiles are not.
@@ -3650,7 +3726,12 @@ enum CSVImportService {
         } catch {
             // Any non-empty, unparseable field skips the whole
             // row rather than applying a half-parsed profile.
+            // Patch 700: the reason is reported, not discarded
+            // — a bare "1 skipped" left the Dec 30 seed's
+            // whole-percent profile unexplained.
             outcome.counts.skipped += 1
+            outcome.counts.noteSkip(
+                "The profile row was skipped: \((error as? LocalizedError)?.errorDescription ?? "a value in it could not be read.")")
         }
         return outcome
     }

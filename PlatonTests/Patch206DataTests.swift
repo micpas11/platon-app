@@ -976,4 +976,123 @@ final class Patch206DataTests: XCTestCase {
         XCTAssertTrue(legacy.resolveReviewedSession(in: [morning]) === morning)
     }
 
+    // MARK: Patch 700 profile percents + tape single reading
+
+    /// The Dec 30 three-week seed profile row, verbatim in
+    /// the fields that matter: whole percents (60/67/100/
+    /// 70/100) where the store keeps fractions. It used to
+    /// skip whole, silently; now it imports normalized.
+    func testProfileWholePercentsImportAsFractions() {
+        let profile = Profile()
+        let outcome = CSVImportService.importProfile(
+            [[
+                "first_name": "Sim", "sex": "male", "age_years": "35",
+                "height_inches": "73", "weight_lbs": "146",
+                "goal": "maintain", "pace_lbs_per_week": "0",
+                "activity_level": "moderate", "units_weight": "pounds",
+                "units_length": "inches", "units_distance": "miles",
+                "week_start": "monday", "check_in_weekday": "2",
+                "hydration_goal_oz": "136", "custom_calorie_center": "1950",
+                "mesocycle_enabled": "true", "mesocycle_hard_weeks": "5",
+                "mesocycle_deload_reps_pct": "60",
+                "mesocycle_deload_sets_pct": "67",
+                "mesocycle_deload_weight_pct": "100",
+                "mesocycle_ramp_enabled": "true",
+                "mesocycle_ramp_start_reps_pct": "70",
+                "mesocycle_ramp_end_reps_pct": "100",
+            ]],
+            existing: [profile])
+        XCTAssertEqual(outcome.counts.updated, 1)
+        XCTAssertEqual(outcome.counts.skipped, 0)
+        outcome.toUpdate.first?.apply(profile)
+        XCTAssertEqual(profile.firstName, "Sim")
+        XCTAssertEqual(profile.sex, .male)
+        XCTAssertEqual(profile.mesocycleDeloadRepsPct, 0.60, accuracy: 0.000_001)
+        XCTAssertEqual(profile.mesocycleDeloadSetsPct, 0.67, accuracy: 0.000_001)
+        XCTAssertEqual(profile.mesocycleDeloadWeightPct, 1.0, accuracy: 0.000_001)
+        XCTAssertEqual(profile.mesocycleRampStartRepsPct, 0.70, accuracy: 0.000_001)
+        XCTAssertEqual(profile.mesocycleRampEndRepsPct, 1.0, accuracy: 0.000_001)
+    }
+
+    /// A real export writes fractions; they must round-trip
+    /// unchanged, never divided again.
+    func testProfileFractionPercentsRoundTripUnchanged() {
+        let profile = Profile()
+        let outcome = CSVImportService.importProfile(
+            [[
+                "mesocycle_deload_reps_pct": "0.6",
+                "mesocycle_ramp_start_reps_pct": "0.7",
+                "mesocycle_ramp_end_reps_pct": "1",
+            ]],
+            existing: [profile])
+        XCTAssertEqual(outcome.counts.updated, 1)
+        XCTAssertEqual(outcome.counts.skipped, 0)
+        outcome.toUpdate.first?.apply(profile)
+        XCTAssertEqual(profile.mesocycleDeloadRepsPct, 0.6, accuracy: 0.000_001)
+        XCTAssertEqual(profile.mesocycleRampStartRepsPct, 0.7, accuracy: 0.000_001)
+        XCTAssertEqual(profile.mesocycleRampEndRepsPct, 1.0, accuracy: 0.000_001)
+    }
+
+    /// Beyond whole-percent range the row still skips — but
+    /// now the summary can say which column and why.
+    func testProfileAbsurdPercentSkipsWithReason() {
+        let outcome = CSVImportService.importProfile(
+            [["mesocycle_deload_reps_pct": "250"]],
+            existing: [Profile()])
+        XCTAssertEqual(outcome.counts.updated, 0)
+        XCTAssertEqual(outcome.counts.skipped, 1)
+        XCTAssertTrue(outcome.counts.skipReasons.contains {
+            $0.contains("mesocycle_deload_reps_pct")
+        })
+    }
+
+    /// The seed's tape rows: one reading each (empty
+    /// "second"), lowercase sites. One reading is complete
+    /// (first == second, as the app itself saves), and the
+    /// site lands under the spelling Progress looks up.
+    func testTapeSingleReadingLowercaseSiteImports() {
+        let rows: [[String: String]] = [
+            ["date": "2026-12-09T12:00:00Z", "site": "waist",
+             "first": "28.5", "second": "", "unit": "in"],
+            ["date": "2026-12-09T12:00:00Z", "site": "neck",
+             "first": "13.4", "second": "", "unit": "in"],
+            ["date": "2026-12-23T12:00:00Z", "site": "waist",
+             "first": "28.4", "second": "", "unit": "in"],
+            ["date": "2026-12-23T12:00:00Z", "site": "neck",
+             "first": "13.4", "second": "", "unit": "in"],
+        ]
+        let outcome = CSVImportService.importTapeMeasurements(rows, existing: [])
+        XCTAssertEqual(outcome.counts.inserted, 2)
+        XCTAssertEqual(outcome.counts.skipped, 0)
+        let firstDay = outcome.toInsert.first
+        let waist = firstDay?.tapeMeasurements.first { $0.site == "Waist" }
+        XCTAssertEqual(waist?.first, 28.5)
+        XCTAssertEqual(waist?.second, 28.5)
+        XCTAssertNotNil(firstDay?.tapeMeasurements.first { $0.site == "Neck" })
+    }
+
+    /// A present-but-invalid reading still skips, with the
+    /// reason reported instead of a bare count.
+    func testTapeInvalidReadingsSkipWithReason() {
+        let badSecond = CSVImportService.importTapeMeasurements(
+            [["date": "2026-12-09T12:00:00Z", "site": "waist",
+              "first": "28.5", "second": "abc", "unit": "in"]],
+            existing: [])
+        XCTAssertEqual(badSecond.counts.inserted, 0)
+        XCTAssertEqual(badSecond.counts.skipped, 1)
+        XCTAssertTrue(badSecond.counts.skipReasons.contains {
+            $0.contains("\"second\"")
+        })
+
+        let badFirst = CSVImportService.importTapeMeasurements(
+            [["date": "2026-12-09T12:00:00Z", "site": "neck",
+              "first": "", "second": "", "unit": "in"]],
+            existing: [])
+        XCTAssertEqual(badFirst.counts.inserted, 0)
+        XCTAssertEqual(badFirst.counts.skipped, 1)
+        XCTAssertTrue(badFirst.counts.skipReasons.contains {
+            $0.contains("\"first\"")
+        })
+    }
+
 }

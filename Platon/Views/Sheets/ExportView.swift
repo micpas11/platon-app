@@ -1641,6 +1641,11 @@ struct ExportView: View {
                             didChange = true
                         }
                         lines.append("\(filename): [\(sectionFilename)] \(counts.inserted) added, \(counts.updated) updated, \(counts.skipped) skipped.")
+                        // Patch 700: a skip the importer can
+                        // explain says why, under its section.
+                        for reason in counts.skipReasons {
+                            lines.append("  \(reason)")
+                        }
                         if counts.inserted == 0, counts.updated == 0, counts.skipped == 0 {
                             lines.append(Self.zeroImportReason(
                                 filename: filename, bytes: fileBytes,
@@ -1678,6 +1683,11 @@ struct ExportView: View {
                 didChange = true
             }
             lines.append("\(filename): \(counts.inserted) added, \(counts.updated) updated, \(counts.skipped) skipped.")
+            // Patch 700: a skip the importer can explain
+            // says why, under its file.
+            for reason in counts.skipReasons {
+                lines.append("  \(reason)")
+            }
             // Patch 304.5: a 0/0/0 result always says why,
             // in plain English — never a bare zero.
             if counts.inserted == 0, counts.updated == 0, counts.skipped == 0 {
