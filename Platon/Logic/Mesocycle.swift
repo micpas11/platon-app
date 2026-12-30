@@ -374,7 +374,10 @@ public func singleRepTarget(
 ///   was actually done.
 /// - No pre-cycle baseline, demonstrated in an earlier
 ///   week of this cycle: the midpoint guess re-anchors to
-///   the demonstrated performance. Implied usual =
+///   the demonstrated performance, in both directions
+///   (Patch 649: beating the guess raises the target —
+///   Cable Curl 30 x 9 in Week 1 asks 10 in Week 2, not
+///   the midpoint's 8). Implied usual =
 ///   demonstrated / that week's ramp %, scaled by the
 ///   current week's %, so 8 at 70% reads 8 this week,
 ///   9 at 80% next week, 11 at 100% peak (+1 overload
@@ -397,6 +400,108 @@ public func singleRepTarget(
 ///   the baseline down, and the re-anchor never lowers
 ///   a target — it only replaces a stale usual with the
 ///   one the demonstrated reps imply, nothing beyond.
+/// Patch 649: one demonstrated session of an exercise
+/// inside the current cycle — its best completed
+/// working/drop reps, the ramp % in force that week
+/// (nil when that week carries no ramp %), and whether
+/// it sits in the current mesocycle week. The ramp rule
+/// below reads EVERY such session, not only the most
+/// recent one: Smith Incline Monday Week 1 beat its
+/// target (45 x 7 against 6), Thursday's repeat (45 x 6)
+/// became "previous", and a latest-session-only rule
+/// never saw Monday's beat, so Week 2 stayed at 6
+/// instead of re-anchoring to 8 (Simulator, Dec 29,
+/// 2026). Cable Curl is the twin case with no pre-cycle
+/// baseline at all: a new exercise added in Week 1,
+/// 30 x 9 against a midpoint-guess target of 7, read
+/// Week 2 target 8 with a down arrow — the midpoint
+/// guess only ever corrected DOWN to demonstrated
+/// performance, so beating it never raised the target.
+/// 9 at 70% implies usual ~13, and 77.5% of that is
+/// 10, which is what Week 2 must ask.
+public struct MesocycleDemonstratedSession: Equatable {
+    public var bestReps: Int
+    public var repsPct: Double?
+    public var inSameWeek: Bool
+
+    public init(bestReps: Int, repsPct: Double?, inSameWeek: Bool) {
+        self.bestReps = bestReps
+        self.repsPct = repsPct
+        self.inSameWeek = inSameWeek
+    }
+}
+
+/// Patch 649: the ramp adjustment over every
+/// demonstrated session in the current cycle.
+///
+/// - Earlier weeks: the BEST implied usual wins, never
+///   merely the latest session. With a pre-cycle
+///   baseline, only a session that BEAT its own week's
+///   target qualifies (Patch 617), and the target only
+///   ever rises to what the best beat implies —
+///   meeting or missing a later week never rewrites
+///   the baseline down. With no baseline (new exercise
+///   added mid-cycle), demonstrated performance IS the
+///   anchor and re-anchors both ways: below the
+///   midpoint guess it corrects down (Patch 500 Pec
+///   Deck), above it it raises (Patch 649 Cable Curl
+///   9 at 70% -> Week 2 target 10, not the midpoint's
+///   8). The best earlier week anchors, so a later
+///   miss cannot drag the implied usual back down.
+/// - Same week: demonstrated reps cap the rest of the
+///   week (Patch 500), at the best demonstrated this
+///   week, and the cap wins over any earlier-week
+///   raise — Monday of this week cannot raise
+///   Thursday's target, and demonstrating fewer reps
+///   this week holds the rest of the week there.
+public func mesocycleRampTargetAdjusted(
+    rawTarget: Int,
+    baselineBestReps: Int?,
+    demonstrated: [MesocycleDemonstratedSession],
+    currentRepsPct: Double
+) -> Int {
+    let overload = currentRepsPct >= 0.999 ? 1 : 0
+    var candidate = rawTarget
+    let earlierAdjusted: [Int] = demonstrated.compactMap { session in
+        guard !session.inSameWeek, session.bestReps > 0,
+              let pct = session.repsPct, pct > 0, pct <= 1
+        else { return nil }
+        if let baselineBestReps, baselineBestReps > 0 {
+            // Patch 617: re-anchor up only on a beaten
+            // target — demonstrated reps above what that
+            // week's ramp % asked of the frozen usual
+            // (peak weeks carry the +1 overload term in
+            // what they ask).
+            let weekTarget = max(1,
+                Int((Double(baselineBestReps) * pct).rounded())
+                + (pct >= 0.999 ? 1 : 0))
+            guard session.bestReps > weekTarget else { return nil }
+        }
+        let impliedUsual = Double(session.bestReps) / pct
+        return Int((impliedUsual * currentRepsPct).rounded()) + overload
+    }
+    if let bestEarlier = earlierAdjusted.max() {
+        if let baselineBestReps, baselineBestReps > 0 {
+            candidate = max(rawTarget, bestEarlier)
+        } else {
+            // No baseline: the midpoint guess gives way
+            // to demonstrated performance in both
+            // directions — never min() against the guess,
+            // which is what held Cable Curl at 8.
+            candidate = bestEarlier
+        }
+    }
+    if let sameWeekBest = demonstrated
+        .filter({ $0.inSameWeek && $0.bestReps > 0 })
+        .map(\.bestReps).max() {
+        candidate = min(candidate, sameWeekBest)
+    }
+    return max(1, candidate)
+}
+
+/// Single-session form, kept for the pinned Patch
+/// 500/617 tests; delegates to the list rule above so
+/// the two can never drift.
 public func mesocycleRampTargetAdjusted(
     rawTarget: Int,
     baselineBestReps: Int?,
@@ -408,36 +513,32 @@ public func mesocycleRampTargetAdjusted(
     guard let demonstratedBestReps, demonstratedBestReps > 0 else {
         return rawTarget
     }
-    if demonstratedInSameWeek {
-        return max(1, min(rawTarget, demonstratedBestReps))
-    }
-    guard let demonstratedRepsPct,
-          demonstratedRepsPct > 0, demonstratedRepsPct <= 1
-    else { return rawTarget }
-    let impliedUsual = Double(demonstratedBestReps) / demonstratedRepsPct
-    let overload = currentRepsPct >= 0.999 ? 1 : 0
-    let adjusted = Int((impliedUsual * currentRepsPct).rounded()) + overload
-    guard let baselineBestReps, baselineBestReps > 0 else {
-        // No baseline: the midpoint guess only ever
-        // corrects down to demonstrated performance.
-        return max(1, min(rawTarget, adjusted))
-    }
-    // Patch 617: re-anchor up only on a beaten target —
-    // demonstrated reps above what that week's ramp %
-    // asked of the frozen usual (peak weeks carry the
-    // +1 overload term in what they ask).
-    let demonstratedWeekTarget = max(1,
-        Int((Double(baselineBestReps) * demonstratedRepsPct).rounded())
-        + (demonstratedRepsPct >= 0.999 ? 1 : 0))
-    guard demonstratedBestReps > demonstratedWeekTarget else {
-        return rawTarget
-    }
-    return max(rawTarget, adjusted)
+    return mesocycleRampTargetAdjusted(
+        rawTarget: rawTarget,
+        baselineBestReps: baselineBestReps,
+        demonstrated: [MesocycleDemonstratedSession(
+            bestReps: demonstratedBestReps,
+            repsPct: demonstratedRepsPct,
+            inSameWeek: demonstratedInSameWeek)],
+        currentRepsPct: currentRepsPct)
 }
 
 /// Patch 500: the deload twin of the same-week cap above —
 /// a deload target demonstrated earlier in the same deload
 /// week caps the rest of that week, downward only.
+/// Patch 649: the cap reads the best demonstrated this
+/// deload week, not only the latest session.
+public func mesocycleDeloadTargetAdjusted(
+    rawTarget: Int,
+    demonstrated: [MesocycleDemonstratedSession]
+) -> Int {
+    guard let sameWeekBest = demonstrated
+        .filter({ $0.inSameWeek && $0.bestReps > 0 })
+        .map(\.bestReps).max()
+    else { return rawTarget }
+    return max(1, min(rawTarget, sameWeekBest))
+}
+
 public func mesocycleDeloadTargetAdjusted(
     rawTarget: Int,
     demonstratedBestReps: Int?,
@@ -446,7 +547,11 @@ public func mesocycleDeloadTargetAdjusted(
     guard demonstratedInSameWeek,
           let demonstratedBestReps, demonstratedBestReps > 0
     else { return rawTarget }
-    return max(1, min(rawTarget, demonstratedBestReps))
+    return mesocycleDeloadTargetAdjusted(
+        rawTarget: rawTarget,
+        demonstrated: [MesocycleDemonstratedSession(
+            bestReps: demonstratedBestReps, repsPct: nil,
+            inSameWeek: true)])
 }
 
 /// Patch 420: weekly volume audit — direct sets count 1,

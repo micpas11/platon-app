@@ -1949,12 +1949,21 @@ extension PhilosopherEngine {
             let raw = singleRepTarget(
                 baselineBestReps: baseline, repRange: range,
                 repsPct: profile.mesocycleDeloadRepsPct)
-            let sameWeek = previous.map {
-                ctx.calendar.startOfDay(for: $0.date) >= ctx.calendar.startOfDay(for: cutoff)
-            } ?? false
+            // Patch 649: every demonstrated session this
+            // deload week, best caps — not only the latest.
+            let demonstrated: [MesocycleDemonstratedSession] = history.compactMap { entry in
+                guard ctx.calendar.startOfDay(for: entry.date)
+                        >= ctx.calendar.startOfDay(for: cutoff),
+                      entry.date < (ctx.calendar.date(byAdding: .day, value: 1, to: ctx.today) ?? ctx.today),
+                      let best = entry.logged.sets
+                        .filter({ $0.isComplete && ($0.type == .working || $0.type == .drop) && $0.reps > 0 })
+                        .map(\.reps).max()
+                else { return nil }
+                return MesocycleDemonstratedSession(
+                    bestReps: best, repsPct: nil, inSameWeek: true)
+            }
             computed = mesocycleDeloadTargetAdjusted(
-                rawTarget: raw, demonstratedBestReps: previousBest,
-                demonstratedInSameWeek: sameWeek)
+                rawTarget: raw, demonstrated: demonstrated)
             let usualPhrase = baseline.map { "your usual \($0) reps" }
                 ?? "the middle of the \(range.lowerBound)–\(range.upperBound) range, since no earlier performance anchors it"
             maths = "deload \(pctLabel(profile.mesocycleDeloadRepsPct)) of \(usualPhrase)"
@@ -1974,29 +1983,39 @@ extension PhilosopherEngine {
                 hardWeeks: profile.mesocycleHardWeeks,
                 deloadWeeks: profile.mesocycleDeloadWeeks,
                 extraDeloadWeeks: profile.mesocycleDeloadExtensionWeeks ?? 0)
-            let sameWeek = previous.map { prev in
-                sameWeekStart.map {
-                    ctx.calendar.startOfDay(for: prev.date)
-                        >= ctx.calendar.startOfDay(for: $0)
-                } ?? false
-            } ?? false
-            let demonstratedPct: Double? = previous.flatMap { prev in
-                guard ctx.calendar.startOfDay(for: prev.date)
-                        >= ctx.calendar.startOfDay(for: cutoff) else { return nil }
-                let prevPhase = phase(
-                    startDate: start, today: prev.date,
+            // Patch 649: every demonstrated session this
+            // cycle — best earlier week re-anchors, a
+            // later repeat cannot hide it, and a new
+            // exercise with no pre-cycle baseline anchors
+            // to demonstrated performance both ways.
+            let demonstrated: [MesocycleDemonstratedSession] = history.compactMap { entry in
+                guard ctx.calendar.startOfDay(for: entry.date)
+                        >= ctx.calendar.startOfDay(for: cutoff),
+                      entry.date < (ctx.calendar.date(byAdding: .day, value: 1, to: ctx.today) ?? ctx.today),
+                      let best = entry.logged.sets
+                        .filter({ $0.isComplete && ($0.type == .working || $0.type == .drop) && $0.reps > 0 })
+                        .map(\.reps).max()
+                else { return nil }
+                let entryPhase = phase(
+                    startDate: start, today: entry.date,
                     hardWeeks: profile.mesocycleHardWeeks,
                     deloadWeeks: profile.mesocycleDeloadWeeks,
                     extraDeloadWeeks: profile.mesocycleDeloadExtensionWeeks ?? 0)
-                return rampPct(profile: profile, mesoPhase: prevPhase)
+                return MesocycleDemonstratedSession(
+                    bestReps: best,
+                    repsPct: rampPct(profile: profile, mesoPhase: entryPhase),
+                    inSameWeek: sameWeekStart.map {
+                        ctx.calendar.startOfDay(for: entry.date)
+                            >= ctx.calendar.startOfDay(for: $0)
+                    } ?? false)
             }
             computed = mesocycleRampTargetAdjusted(
                 rawTarget: raw, baselineBestReps: baseline,
-                demonstratedBestReps: previousBest,
-                demonstratedRepsPct: demonstratedPct,
-                currentRepsPct: pct, demonstratedInSameWeek: sameWeek)
+                demonstrated: demonstrated, currentRepsPct: pct)
             let usualPhrase = baseline.map { "your usual \($0) reps" }
-                ?? "the middle of the \(range.lowerBound)–\(range.upperBound) range, since no earlier performance anchors it yet"
+                ?? (demonstrated.isEmpty
+                    ? "the middle of the \(range.lowerBound)–\(range.upperBound) range, since no earlier performance anchors it yet"
+                    : "the usual your demonstrated reps this cycle imply, since \(exercise.name) has no pre-cycle baseline")
             maths = "\(pctLabel(pct)) of \(usualPhrase)\(pct >= 0.999 ? ", plus 1 overload rep" : "")"
             if let computed, computed < raw {
                 maths = (maths ?? "") + ", capped by what you demonstrated earlier this cycle"

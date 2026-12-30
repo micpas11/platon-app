@@ -899,6 +899,107 @@ final class MesocycleTests: XCTestCase {
             demonstratedInSameWeek: false), 7)
     }
 
+    // Patch 649: best earlier-week session re-anchors,
+    // app-wide — and a new exercise with no pre-cycle
+    // baseline anchors to demonstrated performance in
+    // both directions. Cable Curl (Michael, Dec 29,
+    // 2026): added in Week 1, 30 x 9 against the
+    // midpoint-guess target of 7, Week 2 read target 8
+    // with a down arrow. 9 at 70% implies usual ~13;
+    // 77.5% of that is 10. Smith Incline (Simulator,
+    // Dec 29, 2026): usual 8, Monday Week 1 beat the
+    // target of 6 with 7, Thursday's repeat of 6 became
+    // "previous" and hid the beat from the
+    // latest-session-only rule, so Week 2 stayed at 6
+    // instead of re-anchoring to 8.
+    func testMesocycleRampBestEarlierWeekReanchors() {
+        // Cable Curl: no baseline, Week 1 raw midpoint
+        // target 7, demonstrated 9, Week 2 asks 10 —
+        // never the midpoint's 8.
+        XCTAssertEqual(singleRepTarget(
+            baselineBestReps: nil, repRange: 8...12, repsPct: 0.70), 7)
+        let curlRawWeek2 = singleRepTarget(
+            baselineBestReps: nil, repRange: 8...12, repsPct: 0.775)
+        XCTAssertEqual(curlRawWeek2, 8)
+        XCTAssertEqual(mesocycleRampTargetAdjusted(
+            rawTarget: curlRawWeek2, baselineBestReps: nil,
+            demonstrated: [MesocycleDemonstratedSession(
+                bestReps: 9, repsPct: 0.70, inSameWeek: false)],
+            currentRepsPct: 0.775), 10)
+        // A later miss never drags the implied usual back
+        // down: Week 3 still scales the best earlier
+        // week (9 at 70%), not Week 2's 8 at 77.5%.
+        XCTAssertEqual(mesocycleRampTargetAdjusted(
+            rawTarget: singleRepTarget(
+                baselineBestReps: nil, repRange: 8...12, repsPct: 0.85),
+            baselineBestReps: nil,
+            demonstrated: [
+                MesocycleDemonstratedSession(
+                    bestReps: 9, repsPct: 0.70, inSameWeek: false),
+                MesocycleDemonstratedSession(
+                    bestReps: 8, repsPct: 0.775, inSameWeek: false)],
+            currentRepsPct: 0.85), 11)
+        // Smith: Monday's beat survives Thursday's repeat,
+        // in either session order. Week 2 asks 8, not 6.
+        let smithRawWeek2 = singleRepTarget(
+            baselineBestReps: 8, repRange: 8...12, repsPct: 0.775)
+        XCTAssertEqual(smithRawWeek2, 6)
+        for demonstrated in [
+            [MesocycleDemonstratedSession(
+                bestReps: 7, repsPct: 0.70, inSameWeek: false),
+             MesocycleDemonstratedSession(
+                bestReps: 6, repsPct: 0.70, inSameWeek: false)],
+            [MesocycleDemonstratedSession(
+                bestReps: 6, repsPct: 0.70, inSameWeek: false),
+             MesocycleDemonstratedSession(
+                bestReps: 7, repsPct: 0.70, inSameWeek: false)],
+        ] {
+            XCTAssertEqual(mesocycleRampTargetAdjusted(
+                rawTarget: smithRawWeek2, baselineBestReps: 8,
+                demonstrated: demonstrated,
+                currentRepsPct: 0.775), 8)
+        }
+        // Meeting the target leaves the baseline alone:
+        // usual 12, Week 1 asked 8 and got 8, Week 2
+        // stays 77.5% of 12 = 9.
+        XCTAssertEqual(mesocycleRampTargetAdjusted(
+            rawTarget: singleRepTarget(
+                baselineBestReps: 12, repRange: 8...12, repsPct: 0.775),
+            baselineBestReps: 12,
+            demonstrated: [MesocycleDemonstratedSession(
+                bestReps: 8, repsPct: 0.70, inSameWeek: false)],
+            currentRepsPct: 0.775), 9)
+        // Same-week cap wins over an earlier-week raise:
+        // demonstrated 6 earlier this week holds the rest
+        // of the week at 6, and the cap reads the best
+        // demonstrated this week, not the latest.
+        XCTAssertEqual(mesocycleRampTargetAdjusted(
+            rawTarget: curlRawWeek2, baselineBestReps: nil,
+            demonstrated: [
+                MesocycleDemonstratedSession(
+                    bestReps: 9, repsPct: 0.70, inSameWeek: false),
+                MesocycleDemonstratedSession(
+                    bestReps: 6, repsPct: 0.775, inSameWeek: true)],
+            currentRepsPct: 0.775), 6)
+        XCTAssertEqual(mesocycleRampTargetAdjusted(
+            rawTarget: 11, baselineBestReps: nil,
+            demonstrated: [
+                MesocycleDemonstratedSession(
+                    bestReps: 8, repsPct: 0.70, inSameWeek: true),
+                MesocycleDemonstratedSession(
+                    bestReps: 5, repsPct: 0.70, inSameWeek: true)],
+            currentRepsPct: 0.70), 8)
+        // Deload twin: best demonstrated this deload week
+        // caps, a later lower session does not drag it.
+        XCTAssertEqual(mesocycleDeloadTargetAdjusted(
+            rawTarget: 10,
+            demonstrated: [
+                MesocycleDemonstratedSession(
+                    bestReps: 8, repsPct: nil, inSameWeek: true),
+                MesocycleDemonstratedSession(
+                    bestReps: 5, repsPct: nil, inSameWeek: true)]), 8)
+    }
+
     // Patch 383: ramp baseline is the pre-deload usual, not
     // the deload performance scaled a second time. Michael's
     // case: pushdown best 10 before the deload, 7 during it,
