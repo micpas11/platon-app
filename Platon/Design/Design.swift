@@ -7859,6 +7859,68 @@ private struct PlatonSlideSelectFrameKey: PreferenceKey {
 /// fails, so no site can be left staged-but-invisible.
 /// Attach to an always-present host (a clear 0pt view in the
 /// old overlay slot); one alert per host.
+
+/// Patch 651: fit-content picker sheet body. The old
+/// `.medium` detent left half the effort sheet empty
+/// (Michael Dec 29, 2026). Content height is measured
+/// (preference), the detent is top bar (64) + measured
+/// content + bottom safe area, capped so tall content
+/// still scrolls and can pull to large. Every
+/// `platonPickerSheet` caller gets it: effort, set type,
+/// rest timer, copy-to-meal, import summary, TDEE.
+private struct PlatonPickerSheetBody<Content: View>: View {
+    let title: String
+    let subtitle: String?
+    let onClose: () -> Void
+    @ViewBuilder let content: () -> Content
+    @State private var contentHeight: CGFloat = 320
+
+    private var detentHeight: CGFloat {
+        min(max(64 + contentHeight + 34, 220), 560)
+    }
+
+    var body: some View {
+        PlatonSheetScaffold(title: title, onDismiss: onClose) {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 0) {
+                    if let subtitle {
+                        Text(subtitle)
+                            .platonFont(PlatonType.sub, weight: .medium)
+                            .foregroundStyle(PlatonColor.muted)
+                            .padding(.bottom, PlatonLayout.gap)
+                    }
+                    content()
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, PlatonLayout.margin)
+                .padding(.top, PlatonLayout.space8)
+                .padding(.bottom, PlatonLayout.space15)
+                .background {
+                    GeometryReader { proxy in
+                        Color.clear.preference(
+                            key: PlatonPickerSheetHeightKey.self,
+                            value: proxy.size.height)
+                    }
+                }
+            }
+        }
+        .onPreferenceChange(PlatonPickerSheetHeightKey.self) { height in
+            if height > 0, abs(height - contentHeight) > 1 {
+                contentHeight = height
+            }
+        }
+        .presentationDetents([.height(detentHeight), .large])
+        .presentationDragIndicator(.visible)
+    }
+}
+
+private struct PlatonPickerSheetHeightKey: PreferenceKey {
+    static var defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
+        value = max(value, nextValue())
+    }
+}
+
 extension View {
     func platonNativeConfirm(
         isPresented: Binding<Bool>,
@@ -7922,25 +7984,9 @@ extension View {
         @ViewBuilder content: @escaping () -> Content
     ) -> some View {
         sheet(isPresented: isPresented) {
-            PlatonSheetScaffold(title: title, onDismiss: onClose) {
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 0) {
-                        if let subtitle {
-                            Text(subtitle)
-                                .platonFont(PlatonType.sub, weight: .medium)
-                                .foregroundStyle(PlatonColor.muted)
-                                .padding(.bottom, PlatonLayout.gap)
-                        }
-                        content()
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, PlatonLayout.margin)
-                    .padding(.top, PlatonLayout.space8)
-                    .padding(.bottom, PlatonLayout.space15)
-                }
+            PlatonPickerSheetBody(title: title, subtitle: subtitle, onClose: onClose) {
+                content()
             }
-            .presentationDetents([.medium, .large])
-            .presentationDragIndicator(.visible)
         }
     }
 
@@ -7956,25 +8002,9 @@ extension View {
         @ViewBuilder content: @escaping (Item) -> Content
     ) -> some View {
         sheet(item: item) { presented in
-            PlatonSheetScaffold(title: title, onDismiss: onClose) {
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 0) {
-                        if let subtitle {
-                            Text(subtitle)
-                                .platonFont(PlatonType.sub, weight: .medium)
-                                .foregroundStyle(PlatonColor.muted)
-                                .padding(.bottom, PlatonLayout.gap)
-                        }
-                        content(presented)
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, PlatonLayout.margin)
-                    .padding(.top, PlatonLayout.space8)
-                    .padding(.bottom, PlatonLayout.space15)
-                }
+            PlatonPickerSheetBody(title: title, subtitle: subtitle, onClose: onClose) {
+                content(presented)
             }
-            .presentationDetents([.medium, .large])
-            .presentationDragIndicator(.visible)
         }
     }
 
