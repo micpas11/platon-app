@@ -170,6 +170,10 @@ struct DashboardView: View {
     /// the current week; resets wherever the selection resets
     /// to today.
     @State private var weekOffset = 0
+    /// Patch 654: tap the week range label to pick any past
+    /// day from the shared calendar (same popover Hydration
+    /// uses) instead of stepping week by week.
+    @State private var showDayJumpCalendar = false
     @State private var showProfileSetup = false
     @State private var setupOffered = false
 
@@ -252,6 +256,22 @@ struct DashboardView: View {
         if let shifted = Calendar.current.date(byAdding: .day, value: delta * 7, to: selectedDay) {
             selectedDay = shifted
         }
+    }
+
+    /// Patch 654: jump straight to a picked day — selection
+    /// and strip move together. Future days never land here
+    /// (the calendar mutes them, like Hydration).
+    private func jumpToDay(_ day: Date) {
+        let calendar = Calendar.current
+        let weekStart = profile?.weekStart ?? .monday
+        let pickedWeek = calendar.startOfWeek(for: day, weekStart: weekStart)
+        let thisWeek = calendar.startOfWeek(for: Date(), weekStart: weekStart)
+        let days = calendar.dateComponents([.day], from: thisWeek, to: pickedWeek).day ?? 0
+        weekOffset = min(0, days / 7)
+        if !day.isSameDay(as: selectedDay) {
+            PlatonHaptics.selection()
+        }
+        selectedDay = calendar.startOfDay(for: day)
     }
 
     /// The active training program, if one is saved (same rule
@@ -1157,9 +1177,26 @@ struct DashboardView: View {
                         }
                         .buttonStyle(PlatonPressOpacityStyle())
                         .accessibilityLabel("Previous week")
-                        Text(snap.weekRangeLabel)
-                            .platonFont(PlatonType.sub, weight: .medium)
-                            .foregroundStyle(PlatonColor.muted)
+                        // Patch 654: the range label is a
+                        // real button — tap it to pick any
+                        // past day from the calendar.
+                        Button { showDayJumpCalendar = true } label: {
+                            Text(snap.weekRangeLabel)
+                                .platonFont(PlatonType.sub, weight: .medium)
+                                .foregroundStyle(PlatonColor.accent)
+                                .frame(minHeight: PlatonLayout.hitTarget)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(PlatonPressOpacityStyle())
+                        .accessibilityLabel("Pick a day, showing \(snap.weekRangeLabel)")
+                        .popover(isPresented: $showDayJumpCalendar, attachmentAnchor: .point(.bottom), arrowEdge: .top) {
+                            DayJumpCalendarPopover(selectedDate: selectedDay) { day in
+                                showDayJumpCalendar = false
+                                jumpToDay(day)
+                            }
+                            .presentationCompactAdaptation(.popover)
+                            .presentationBackground(PlatonColor.sheetBg)
+                        }
                         Button { stepWeek(by: 1) } label: {
                             Image(systemName: "chevron.right")
                                 .platonFont(PlatonLayout.glyphChevron, weight: .semibold, maxScale: 1.3)
@@ -1178,31 +1215,36 @@ struct DashboardView: View {
                     ForEach(snap.weekDays.indices, id: \.self) { dayIndex in
                         let day = snap.weekDays[dayIndex]
                         let state = snap.weekStates[dayIndex]
-                        DayCircle(
-                            day: day,
-                            isSelected: day.isSameDay(as: selectedDay),
-                            isToday: day.isSameDay(as: Date()),
-                            isDone: state.isDone,
-                            isRest: state.isRest,
-                            isMissed: state.isMissed,
-                            whatLabel: state.whatLabel
-                        )
-                        .platonPressHighlight(cornerRadius: 999) // Patch 567 (#1): wash follows the circle column
-                        .onTapGesture {
-                            // Patch 569 (#6): picking a day
-                            // ticks like every selection;
-                            // re-tapping the selected day is
-                            // silent.
+                        // Patch 654: a real Button, not a tap
+                        // gesture. The old stack — press-
+                        // highlight drag(0) + onTapGesture +
+                        // card day-swipe + tab swipe + scroll
+                        // — could eat the tap, so past-week
+                        // days looked unpickable (Dec 29:
+                        // "no way to pick a day"). A Button
+                        // is how Apple builds this; picking
+                        // still ticks, re-tap stays silent.
+                        Button {
                             if !day.isSameDay(as: selectedDay) {
                                 PlatonHaptics.selection()
                             }
                             selectedDay = day
+                        } label: {
+                            DayCircle(
+                                day: day,
+                                isSelected: day.isSameDay(as: selectedDay),
+                                isToday: day.isSameDay(as: Date()),
+                                isDone: state.isDone,
+                                isRest: state.isRest,
+                                isMissed: state.isMissed,
+                                whatLabel: state.whatLabel
+                            )
                         }
+                        .buttonStyle(PlatonPressOpacityStyle())
                         // Patch 206 (W4-25): day circles announce
                         // date + state + selection to VoiceOver.
-                        .accessibilityElement(children: .ignore)
                         .accessibilityLabel(dayAccessibilityLabel(day: day, state: state))
-                        .accessibilityAddTraits(day.isSameDay(as: selectedDay) ? [.isButton, .isSelected] : [.isButton])
+                        .accessibilityAddTraits(day.isSameDay(as: selectedDay) ? [.isSelected] : [])
                     }
                 }
             }
