@@ -363,7 +363,7 @@ struct ExportView: View {
                         if isExporting && activeExportIsAll == false {
                             SwiftUI.ProgressView().controlSize(.small)
                         }
-                        Text(isExporting && activeExportIsAll == false ? "Preparing export…" : "Share selected (\(selectedFilenames.count))")
+                        Text("Share selected (\(selectedFilenames.count))") // Visual revert (Patch 697): pre-691 label; busy slot kept, see fix log
                             .platonFont(PlatonType.body, weight: .bold)
                             .tracking(PlatonType.trackingRow)
                             .foregroundStyle(PlatonColor.text)

@@ -2761,14 +2761,6 @@ struct ProgramDayEditorView: View {
     /// saved note always shows its field; an empty note stays
     /// collapsed to "+ Note" instead of the giant empty box.
     @State private var expandedNoteIds: Set<UUID> = []
-    /// Patch 659: reveal + ring the just-added exercise
-    /// once the picker sheet has dismissed (see
-    /// `PlatonNewRowReveal`). The proxy is captured on
-    /// appear, the Hydration/Nutrition root pattern
-    /// (Patch 579), so the sheet's `onDismiss` — which
-    /// lives outside the reader — can scroll this page.
-    @StateObject private var newRowReveal = PlatonNewRowReveal()
-    @State private var revealScrollProxy: ScrollViewProxy?
 
     private var library: [ExerciseEntry] { ExerciseLibrary.loadAll() }
 
@@ -2812,9 +2804,6 @@ struct ProgramDayEditorView: View {
         // Patch 100: footer pills pinned below the ScrollView
         // (same pinned-footer shape as the wizard) so they stay
         // put while the exercise list scrolls above them.
-        // Patch 659: the reader only lends its proxy to the
-        // reveal (captured below); layout is unchanged.
-        ScrollViewReader { proxy in
         VStack(spacing: 0) {
             ScrollView {
                 VStack(alignment: .leading, spacing: PlatonLayout.gap) {
@@ -2923,10 +2912,6 @@ struct ProgramDayEditorView: View {
                         }
                             .platonSecondary()
                             .disabled(reorderDragging)
-                            // Patch 659: the reveal scrolls
-                            // here — the new row sits
-                            // directly above this button.
-                            .id(PlatonRevealAnchor.addButton)
                     }
                 }
                 .padding(PlatonLayout.margin)
@@ -2991,8 +2976,6 @@ struct ProgramDayEditorView: View {
                 .animation(PlatonMotion.spring, value: exercises.count)
             }
         }
-        .onAppear { revealScrollProxy = proxy }
-        }
         // Safety net for the name field (which persists on
         // submit, not per keystroke): leaving the page writes
         // the current draft, so backing out never loses the
@@ -3007,32 +2990,19 @@ struct ProgramDayEditorView: View {
         // sheet (the reference "Select exercise" sheet),
         // reversing the Patch 24 push for this surface only —
         // the day editor itself stays a pushed page.
-        // Patch 659: reveal in `onDismiss`, after the
-        // sheet's slide — never during it.
-        .sheet(isPresented: $showPicker, onDismiss: {
-            newRowReveal.revealStaged(
-                proxy: revealScrollProxy,
-                target: .addButton,
-                isDragging: reorderDragging)
-        }) {
+        .sheet(isPresented: $showPicker) {
             ProgramExercisePickerView(onAdd: { entry in
                 // Reference dedupe (L43296–43301): an exercise
                 // already on the day is not added twice.
                 guard !exercises.contains(where: { $0.exerciseId == entry.id }) else { return }
                 let range = defaultRepRange(for: entry) ?? 8...12
-                let newExercise = ProgramExercise(exerciseId: entry.id, sets: 3, repRangeLower: range.lowerBound, repRangeUpper: range.upperBound)
-                let updated = exercises + [newExercise]
+                let updated = exercises + [ProgramExercise(exerciseId: entry.id, sets: 3, repRangeLower: range.lowerBound, repRangeUpper: range.upperBound)]
                 let before = exercises
                 exercises = updated
                 // Patch 295: a failed save rolls the draft
                 // back too — no phantom exercise.
                 if !persist(exercisesOverride: updated) {
                     exercises = before
-                } else {
-                    // Patch 659: stage the new row's
-                    // instance id; the reveal runs when
-                    // the picker finishes dismissing.
-                    newRowReveal.stage(rowID: newExercise.id, name: entry.name)
                 }
             }, addedIds: Set(exercises.map(\.exerciseId)))
         }
@@ -3262,12 +3232,6 @@ struct ProgramDayEditorView: View {
             }
         }
         }
-        // Patch 659: this row's reveal anchor (instance id,
-        // never the library id) + the brief ring. Overlay
-        // only — the card's layout and the hold-drag
-        // height maths are untouched.
-        .id(PlatonRevealAnchor.row(exercise.id))
-        .platonRevealHighlight(newRowReveal.highlightedRowID == exercise.id)
     }
 
     /// Patch 563 (Apple-feel #8): the exercise-row ⋯ menu
@@ -4380,11 +4344,6 @@ struct AddWorkoutBuilderView: View {
     @State private var pendingSaveAction: String?
     /// Patch 553: hold-and-drag lifted (scroll freeze).
     @State private var reorderDragging = false
-    /// Patch 659: reveal + ring the just-added exercise
-    /// once the picker sheet has dismissed (see
-    /// `PlatonNewRowReveal` in Design.swift).
-    @StateObject private var newRowReveal = PlatonNewRowReveal()
-    @State private var revealScrollProxy: ScrollViewProxy?
 
     private var library: [ExerciseEntry] { ExerciseLibrary.loadAll() }
 
@@ -4459,9 +4418,6 @@ struct AddWorkoutBuilderView: View {
     }
 
     private var builderContent: some View {
-        // Patch 659: the reader only lends its proxy to
-        // the reveal (captured below); layout unchanged.
-        ScrollViewReader { proxy in
         VStack(spacing: 0) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
@@ -4571,13 +4527,6 @@ struct AddWorkoutBuilderView: View {
                     }
                         .platonSecondary()
                         .padding(.top, PlatonLayout.space12)
-                        // Patch 659: the reveal scrolls
-                        // here — the new row sits directly
-                        // above this button. (Save workout
-                        // below it may sit one short scroll
-                        // further; the footer pills stay
-                        // pinned either way.)
-                        .id(PlatonRevealAnchor.addButton)
                     if exercises.isEmpty {
                         Text("Tap here to start building your workout by adding your first exercise")
                             .platonFont(PlatonType.sub, weight: .medium)
@@ -4611,16 +4560,7 @@ struct AddWorkoutBuilderView: View {
                 .animation(PlatonMotion.spring, value: exercises.count)
             }
         }
-        .onAppear { revealScrollProxy = proxy }
-        }
-        // Patch 659: reveal in `onDismiss`, after the
-        // sheet's slide — never during it.
-        .sheet(isPresented: $showPicker, onDismiss: {
-            newRowReveal.revealStaged(
-                proxy: revealScrollProxy,
-                target: .addButton,
-                isDragging: reorderDragging)
-        }) {
+        .sheet(isPresented: $showPicker) {
             ProgramExercisePickerView(onAdd: { entry in
                 // Reference dedupe: an exercise already in the
                 // builder is not added twice. Added exercises
@@ -4634,12 +4574,7 @@ struct AddWorkoutBuilderView: View {
                 guard !exercises.contains(where: { $0.exerciseId == entry.id }),
                       !templateExerciseIds.contains(entry.id) else { return }
                 let range = defaultRepRange(for: entry) ?? 8...12
-                let newExercise = ProgramExercise(exerciseId: entry.id, sets: 3, repRangeLower: range.lowerBound, repRangeUpper: range.upperBound)
-                exercises.append(newExercise)
-                // Patch 659: stage the new row's instance
-                // id; the reveal runs when the picker
-                // finishes dismissing.
-                newRowReveal.stage(rowID: newExercise.id, name: entry.name)
+                exercises.append(ProgramExercise(exerciseId: entry.id, sets: 3, repRangeLower: range.lowerBound, repRangeUpper: range.upperBound))
             }, addedIds: Set(exercises.map(\.exerciseId)).union(templateExerciseIds))
         }
         .platonInstantTransition(value: showPicker) // Patch 324
@@ -4814,10 +4749,6 @@ struct AddWorkoutBuilderView: View {
         ) {
             SupersetCreationTip().invalidate(reason: .actionPerformed)
         }
-        // Patch 659: reveal anchor (instance id) + brief
-        // ring, over the grouped outline when both show.
-        .id(PlatonRevealAnchor.row(exercise.id))
-        .platonRevealHighlight(newRowReveal.highlightedRowID == exercise.id)
     }
 
     /// Patch 553: VoiceOver step through the same unit
@@ -5997,19 +5928,11 @@ struct AccessoryRoutineEditorView: View {
     @State private var loaded = false
     /// Patch 553: hold-and-drag lifted (scroll freeze).
     @State private var reorderDragging = false
-    /// Patch 659: reveal + ring the just-added exercise
-    /// after the inline list collapses (see
-    /// `PlatonNewRowReveal` in Design.swift).
-    @StateObject private var newRowReveal = PlatonNewRowReveal()
-    @State private var revealScrollProxy: ScrollViewProxy?
 
     private var library: [ExerciseEntry] { ExerciseLibrary.loadAll() }
 
     var body: some View {
         PlatonSheet {
-            // Patch 659: the reader only lends its proxy
-            // to the reveal (captured below).
-            ScrollViewReader { proxy in
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
                     Text("Routine name")
@@ -6069,20 +5992,10 @@ struct AccessoryRoutineEditorView: View {
                     // focus back to the name field.
                     Button(showPicker ? "Close exercise list" : "Add exercise") {
                         PlatonKeyboard.resign()
-                        // Patch 659: reopening the list
-                        // inside the reveal's layout delay
-                        // cancels that reveal — the page
-                        // must not scroll under the list.
-                        if !showPicker {
-                            newRowReveal.discardStaged()
-                        }
                         showPicker.toggle()
                     }
                     .platonSecondary()
                     .padding(.top, PlatonLayout.space12)
-                    // Patch 659: the reveal scrolls here —
-                    // the new row sits directly above.
-                    .id(PlatonRevealAnchor.addButton)
                     if showPicker {
                         ProgramExercisePickerList(
                             onPick: { entry in
@@ -6094,22 +6007,11 @@ struct AccessoryRoutineEditorView: View {
                                     return
                                 }
                                 let range = defaultRepRange(for: entry) ?? 8...12
-                                let newItem = AccessoryItemDraft(
+                                items.append(AccessoryItemDraft(
                                     exerciseId: entry.id, sets: 3,
                                     repLower: range.lowerBound, repUpper: range.upperBound
-                                )
-                                items.append(newItem)
+                                ))
                                 showPicker = false
-                                // Patch 659: no sheet to
-                                // dismiss here — reveal once
-                                // the collapsed list has laid
-                                // out, so the scroll lands on
-                                // the Add button's final spot.
-                                newRowReveal.stage(rowID: newItem.id, name: entry.name)
-                                newRowReveal.revealStagedAfterLayout(
-                                    proxy: revealScrollProxy,
-                                    target: .addButton,
-                                    isDragging: reorderDragging)
                             },
                             addedIds: Set(items.map(\.exerciseId)),
                             searchHorizontalPadding: 0,
@@ -6181,8 +6083,6 @@ struct AccessoryRoutineEditorView: View {
             .onChange(of: name) { showError = false }
             .onChange(of: items) { showError = false }
             .scrollDisabled(reorderDragging)
-            .onAppear { revealScrollProxy = proxy }
-            }
         }
     }
 
@@ -6453,13 +6353,6 @@ struct AccessoryRoutineEditorView: View {
             draft.commitReps()
             item.wrappedValue = draft
         }
-        // Patch 659: reveal anchor (draft instance id) +
-        // brief ring. These rows are flat divider rows,
-        // not cards, so the ring takes the smaller radius.
-        .id(PlatonRevealAnchor.row(item.wrappedValue.id))
-        .platonRevealHighlight(
-            newRowReveal.highlightedRowID == item.wrappedValue.id,
-            cornerRadius: PlatonLayout.radiusM)
     }
 
     private func save() {
