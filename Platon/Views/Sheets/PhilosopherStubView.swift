@@ -1521,9 +1521,9 @@ extension PhilosopherEngine {
         if scoped.isEmpty, explicitPeriod,
            !ctx.has(["latest", "recent"]) {
             var line = "No workouts logged \(window.label)."
-            if let last = ctx.data.sessions.filter {
+            if let last = ctx.data.sessions.filter({
                 !$0.exercises.isEmpty && $0.date.dayStart <= ctx.today
-            }.max(by: { $0.date < $1.date }) {
+            }).max(by: { $0.date < $1.date }) {
                 line += " " + sessionSummary(ctx, session: last, prefix: "Last workout")
             }
             return line
@@ -1535,9 +1535,9 @@ extension PhilosopherEngine {
         // workout", even though both carry "last".
         if (ctx.has(["last", "latest", "recent"]) && window.dayCount == 1)
             || scoped.isEmpty {
-            guard let last = ctx.data.sessions.filter {
+            guard let last = ctx.data.sessions.filter({
                 !$0.exercises.isEmpty && $0.date.dayStart <= ctx.today
-            }.max(by: { $0.date < $1.date }) else {
+            }).max(by: { $0.date < $1.date }) else {
                 return "No workouts are logged yet. Finish one on the Workout tab and I can read it back."
             }
             return sessionSummary(ctx, session: last, prefix: "Last workout")
