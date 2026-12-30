@@ -188,8 +188,10 @@ struct SettingsView: View {
                         icon: "arrow.clockwise",
                         title: "Mesocycle",
                         subtitle: profile.mesocycleEnabled
-                            ? "\(profile.mesocycleHardWeeks) hard weeks · Deload \(Int((profile.mesocycleDeloadWeightPct * 100).rounded()))% / \(Int((profile.mesocycleDeloadRepsPct * 100).rounded()))% / \(Int((profile.mesocycleDeloadSetsPct * 100).rounded()))%"
-                            : "Off — advanced training blocks",
+                            ? "\(profile.mesocycleHardWeeks) hard weeks · Deload \(Int((profile.mesocycleEditingPercentages.deloadWeightPct * 100).rounded()))% / \(Int((profile.mesocycleEditingPercentages.deloadRepsPct * 100).rounded()))% / \(Int((profile.mesocycleEditingPercentages.deloadSetsPct * 100).rounded()))%"
+                            : (profile.mesocyclePausedAt != nil
+                                ? "Paused — resumes where it left off"
+                                : "Off — advanced training blocks"),
                         showChevron: true,
                     detail: .mesocycle)
 
@@ -809,8 +811,19 @@ struct SettingsView: View {
                             // today up to a week.
                             let newWeekStart: WeekStart = index == 1 ? .monday : .sunday
                             if let start = profile.mesocycleStartDate {
+                                // Patch 677: while paused, the
+                                // pause day is the reference —
+                                // the calendar must not advance
+                                // the paused cycle. A pending
+                                // percentage edit moves with
+                                // the week boundary.
+                                let reference = profile.mesocyclePausedAt ?? Date()
+                                let oldWeekStart = mesocycleWeekStartDate(
+                                    containing: reference, weekStart: profile.weekStart)
+                                let shiftedWeekStart = mesocycleWeekStartDate(
+                                    containing: reference, weekStart: newWeekStart)
                                 let schedule = mesocycleReanchoredSchedule(
-                                    startDate: start, today: Date(),
+                                    startDate: start, today: reference,
                                     oldHardWeeks: profile.mesocycleHardWeeks,
                                     oldDeloadWeeks: profile.mesocycleDeloadWeeks,
                                     extraDeloadWeeks: max(0, profile.mesocycleDeloadExtensionWeeks ?? 0),
@@ -819,6 +832,10 @@ struct SettingsView: View {
                                     weekStart: newWeekStart)
                                 profile.mesocycleStartDate = schedule.startDate
                                 profile.mesocycleDeloadExtensionWeeks = schedule.extraDeloadWeeks
+                                profile.shiftMesocyclePercentageSchedule(
+                                    after: reference,
+                                    byDays: Calendar(identifier: .gregorian).dateComponents(
+                                        [.day], from: oldWeekStart, to: shiftedWeekStart).day ?? 0)
                             }
                             profile.weekStart = newWeekStart
                             modelContext.platonSaveChecked()
@@ -3305,36 +3322,71 @@ struct MesocycleDetailView: View {
 
     @Environment(\.modelContext) private var modelContext
 
-    /// Write-through toggle binding: enabling also writes the
-    /// start date (the stored start, or today when none),
-    /// normalised to start-of-day — the same normalization the
-    /// old `commit()` performed. Disabling writes ONLY the flag,
-    /// keeping stored values/start so re-enabling resumes the
-    /// same cycle.
+    /// Patch 677: removing a deload extension here clears
+    /// the same applied-fatigue bookkeeping the Workout
+    /// card writes, so it cannot claim a removed extension.
+    @AppStorage("platon.fatigue.appliedCondition")
+    private var fatigueAppliedCondition = ""
+    @AppStorage("platon.fatigue.appliedSuggestion")
+    private var fatigueAppliedSuggestionRaw = ""
+
+    /// Write-through toggle binding. Patch 677 (default
+    /// pick flagged): turning off PAUSES the cycle —
+    /// the pause day is stored and the anchor shifts by
+    /// the whole schedule weeks spent off on resume, so
+    /// the cycle resumes in the week it paused in.
+    /// Enabling with no stored start writes a fresh
+    /// aligned anchor; enabling a cycle that was already
+    /// off before Patch 677 (no pause day) keeps the
+    /// Patch 675 calendar resume.
     private var enabledBinding: Binding<Bool> {
         Binding(
             get: { profile.mesocycleEnabled },
             set: { newValue in
+                guard newValue != profile.mesocycleEnabled else { return }
                 profile.mesocycleEnabled = newValue
                 if newValue {
                     if let stored = profile.mesocycleStartDate {
-                        // Patch 675: resuming a stored cycle
-                        // keeps today's week/phase; snapping
-                        // the stored anchor forward to the
-                        // week-start day (Patch 574) moved
-                        // today up to a week. A prestart
-                        // anchor still aligns forward.
-                        let schedule = mesocycleReanchoredSchedule(
-                            startDate: stored, today: Date(),
-                            oldHardWeeks: profile.mesocycleHardWeeks,
-                            oldDeloadWeeks: profile.mesocycleDeloadWeeks,
-                            extraDeloadWeeks: max(0, profile.mesocycleDeloadExtensionWeeks ?? 0),
-                            newHardWeeks: profile.mesocycleHardWeeks,
-                            newDeloadWeeks: profile.mesocycleDeloadWeeks,
-                            weekStart: profile.weekStart)
-                        profile.mesocycleStartDate = schedule.startDate
-                        profile.mesocycleDeloadExtensionWeeks = schedule.extraDeloadWeeks
+                        if let pausedAt = profile.mesocyclePausedAt {
+                            // Patch 677: resume the paused
+                            // week; a pending percentage
+                            // edit shifts with the anchor.
+                            let resumed = mesocycleResumedStartDate(
+                                startDate: stored, pausedAt: pausedAt,
+                                resumeDate: Date(),
+                                weekStart: profile.weekStart)
+                            let shiftDays = Calendar(identifier: .gregorian)
+                                .dateComponents(
+                                    [.day],
+                                    from: Calendar(identifier: .gregorian)
+                                        .startOfDay(for: stored),
+                                    to: resumed).day ?? 0
+                            profile.mesocycleStartDate = resumed
+                            profile.shiftMesocyclePercentageSchedule(
+                                after: pausedAt, byDays: shiftDays)
+                            profile.mesocyclePausedAt = nil
+                        } else {
+                            // Patch 675: resuming a stored
+                            // cycle with no pause day keeps
+                            // today's week/phase; snapping
+                            // the stored anchor forward to
+                            // the week-start day (Patch 574)
+                            // moved today up to a week. A
+                            // prestart anchor still aligns
+                            // forward.
+                            let schedule = mesocycleReanchoredSchedule(
+                                startDate: stored, today: Date(),
+                                oldHardWeeks: profile.mesocycleHardWeeks,
+                                oldDeloadWeeks: profile.mesocycleDeloadWeeks,
+                                extraDeloadWeeks: max(0, profile.mesocycleDeloadExtensionWeeks ?? 0),
+                                newHardWeeks: profile.mesocycleHardWeeks,
+                                newDeloadWeeks: profile.mesocycleDeloadWeeks,
+                                weekStart: profile.weekStart)
+                            profile.mesocycleStartDate = schedule.startDate
+                            profile.mesocycleDeloadExtensionWeeks = schedule.extraDeloadWeeks
+                        }
                     } else {
+                        profile.mesocyclePausedAt = nil
                         // Patch 574: a fresh anchor lands on
                         // the week-start day, never
                         // mid-training-week.
@@ -3346,6 +3398,11 @@ struct MesocycleDetailView: View {
                             ) ?? Date(),
                             weekStart: profile.weekStart)
                     }
+                } else if profile.mesocycleStartDate != nil {
+                    // Patch 677: pause, keeping every value.
+                    profile.mesocyclePausedAt =
+                        Calendar(identifier: .gregorian)
+                            .startOfDay(for: Date())
                 }
                 modelContext.platonSaveChecked()
             }
@@ -3385,6 +3442,11 @@ struct MesocycleDetailView: View {
                 profile.mesocycleStartDate = mesocycleResetStartDate(
                     pickedDate: newValue, weekStart: profile.weekStart)
                 profile.mesocycleDeloadExtensionWeeks = 0
+                // Patch 677: a reset is a new cycle — no
+                // pause, and no pending percentage edit
+                // scheduled against the old cycle.
+                profile.mesocyclePausedAt = nil
+                profile.clearFutureMesocyclePercentageSegments()
                 modelContext.platonSaveChecked()
             }
         )
@@ -3422,43 +3484,59 @@ struct MesocycleDetailView: View {
         profile.weekStart == .sunday ? "Sunday" : "Monday"
     }
 
+    /// Patch 677: percentage edits schedule from the
+    /// next mesocycle week while a cycle runs (current
+    /// week preserved, past sessions keep their
+    /// percentages); the controls edit the pending
+    /// values when an edit is already scheduled.
+    private func applyPercentageEdit(
+        _ mutate: (inout MesocyclePercentages) -> Void
+    ) {
+        var edited = profile.mesocycleEditingPercentages
+        mutate(&edited)
+        profile.applyMesocyclePercentageEdit(edited)
+        modelContext.platonSaveChecked()
+    }
+
     /// Patch 206 (F147): hoisted typed deload bindings.
     private var deloadRepsBinding: Binding<Double> {
-        Binding(get: { profile.mesocycleDeloadRepsPct },
-                set: { profile.mesocycleDeloadRepsPct = $0; modelContext.platonSaveChecked() })
+        Binding(get: { profile.mesocycleEditingPercentages.deloadRepsPct },
+                set: { value in applyPercentageEdit { $0.deloadRepsPct = value } })
     }
 
     private var deloadSetsBinding: Binding<Double> {
-        Binding(get: { profile.mesocycleDeloadSetsPct },
-                set: { profile.mesocycleDeloadSetsPct = $0; modelContext.platonSaveChecked() })
+        Binding(get: { profile.mesocycleEditingPercentages.deloadSetsPct },
+                set: { value in applyPercentageEdit { $0.deloadSetsPct = value } })
     }
 
     private var deloadWeightBinding: Binding<Double> {
-        Binding(get: { profile.mesocycleDeloadWeightPct },
-                set: { profile.mesocycleDeloadWeightPct = $0; modelContext.platonSaveChecked() })
+        Binding(get: { profile.mesocycleEditingPercentages.deloadWeightPct },
+                set: { value in applyPercentageEdit { $0.deloadWeightPct = value } })
     }
 
     /// Patch 268 ramp bindings: start never passes end and
     /// end never drops below start, so the ramp always
     /// builds upward.
     private var rampEnabledBinding: Binding<Bool> {
-        Binding(get: { profile.mesocycleRampEnabled },
-                set: { profile.mesocycleRampEnabled = $0; modelContext.platonSaveChecked() })
+        Binding(get: { profile.mesocycleEditingPercentages.rampEnabled },
+                set: { value in applyPercentageEdit { $0.rampEnabled = value } })
     }
 
     private var rampStartBinding: Binding<Double> {
-        Binding(get: { profile.mesocycleRampStartRepsPct },
-                set: {
-                    profile.mesocycleRampStartRepsPct = min($0, profile.mesocycleRampEndRepsPct)
-                    modelContext.platonSaveChecked()
+        Binding(get: { profile.mesocycleEditingPercentages.rampStartRepsPct },
+                set: { value in
+                    applyPercentageEdit {
+                        $0.rampStartRepsPct = min(value, $0.rampEndRepsPct)
+                    }
                 })
     }
 
     private var rampEndBinding: Binding<Double> {
-        Binding(get: { profile.mesocycleRampEndRepsPct },
-                set: {
-                    profile.mesocycleRampEndRepsPct = max($0, profile.mesocycleRampStartRepsPct)
-                    modelContext.platonSaveChecked()
+        Binding(get: { profile.mesocycleEditingPercentages.rampEndRepsPct },
+                set: { value in
+                    applyPercentageEdit {
+                        $0.rampEndRepsPct = max(value, $0.rampStartRepsPct)
+                    }
                 })
     }
 
@@ -3468,8 +3546,8 @@ struct MesocycleDetailView: View {
         (1...max(1, profile.mesocycleHardWeeks)).map { week in
             let pct = mesocycleRampRepsPct(
                 week: week, hardWeeks: profile.mesocycleHardWeeks,
-                startPct: profile.mesocycleRampStartRepsPct,
-                endPct: profile.mesocycleRampEndRepsPct)
+                startPct: profile.mesocycleEditingPercentages.rampStartRepsPct,
+                endPct: profile.mesocycleEditingPercentages.rampEndRepsPct)
             return "Week \(week): \(Int((pct * 100).rounded()))%"
         }.joined(separator: " · ")
     }
@@ -3511,6 +3589,13 @@ struct MesocycleDetailView: View {
     /// instead of sitting all-done.
     private var mesoCurrentWeekIndex: Int {
         mesoPosition?.weekIndex ?? -1
+    }
+
+    /// Patch 677: extension weeks in force in the
+    /// current cycle, for the visible/removable row.
+    private var currentExtraWeeks: Int {
+        mesoPosition?.extraDeloadWeeks
+            ?? max(0, profile.mesocycleDeloadExtensionWeeks ?? 0)
     }
 
     /// Dots in the current cycle: hard weeks + deload weeks,
@@ -3699,6 +3784,8 @@ struct MesocycleDetailView: View {
                                 // week-start day (see above).
                                 profile.mesocycleStartDate = mesocycleAlignedStartDate(
                                     Date(), weekStart: profile.weekStart)
+                                profile.mesocyclePausedAt = nil
+                                profile.clearFutureMesocyclePercentageSegments()
                                 modelContext.platonSaveChecked()
                             }
                             .platonFont(PlatonType.body, weight: .semibold)
@@ -3718,6 +3805,10 @@ struct MesocycleDetailView: View {
                         // would stretch the next cycle's
                         // deload invisibly.
                         profile.mesocycleDeloadExtensionWeeks = 0
+                        // Patch 677: no pause or pending
+                        // percentage edit survives a clear.
+                        profile.mesocyclePausedAt = nil
+                        profile.clearFutureMesocyclePercentageSegments()
                         modelContext.platonSaveChecked()
                     }
                     .platonFont(PlatonType.body, weight: .semibold)
@@ -3765,13 +3856,43 @@ struct MesocycleDetailView: View {
                 } else {
                     setNoteText("No cycle start date is set, so no week is current. Set a start date above to begin week 1 on the next \(weekStartDayName).")
                 }
+                // Patch 677: an extended deload is visible
+                // and removable here too, not only on the
+                // Workout card.
+                if currentExtraWeeks > 0 {
+                    prowRow {
+                        HStack {
+                            Text("Deload extended by \(currentExtraWeeks) week\(currentExtraWeeks == 1 ? "" : "s")")
+                                .platonFont(PlatonType.body, weight: .semibold)
+                            Spacer()
+                            Button("Remove extension") {
+                                profile.mesocycleDeloadExtensionWeeks = 0
+                                fatigueAppliedCondition = ""
+                                fatigueAppliedSuggestionRaw = ""
+                                modelContext.platonSaveChecked()
+                            }
+                            .platonFont(PlatonType.body, weight: .semibold)
+                            .foregroundStyle(PlatonColor.danger)
+                            .frame(minHeight: 44)
+                            .buttonStyle(PlatonPressOpacityStyle())
+                        }
+                    }
+                }
+                // Patch 677: a scheduled percentage edit
+                // names the day it lands; this week keeps
+                // the current percentages.
+                if let pending = profile.mesocyclePendingPercentageSegment,
+                   let effectiveDate = mesocycleCheckInDates(
+                    from: pending.effectiveDayKey).first {
+                    setNoteText("Percentage changes apply from \(effectiveDate.formatted(date: .abbreviated, time: .omitted)). This week keeps the current percentages, and past workouts keep the percentages they were done under.")
+                }
 
                 // Patch 268: ramp-up. Off by default; when on,
                 // hard weeks scale reps from the start % in
                 // week 1 to the end % in the final hard week.
                 setSectionHeading("Ramp up")
                 mesoToggleRow(label: "Ramp up reps", isOn: rampEnabledBinding)
-                if profile.mesocycleRampEnabled {
+                if profile.mesocycleEditingPercentages.rampEnabled {
                     setNoteText("Week 1 starts easier and each hard week builds to the final week before your deload. Exercise targets show the week's single rep number.")
                     prowRow {
                         VStack(alignment: .leading, spacing: PlatonLayout.space10) {
@@ -3818,6 +3939,9 @@ struct MesocycleDetailView: View {
                         deloadPctRow(options: mesocycleDeloadWeightChipOptions, selection: deloadWeightBinding)
                     }
                 }
+            } else if profile.mesocyclePausedAt != nil {
+                // Patch 677: off is a pause, not a reset.
+                setNoteText("Paused — your cycle does not advance while Mesocycle is off. Turn it on to resume the week you paused in.")
             } else {
                 setNoteText("Turn Mesocycle on to set up your training blocks, hard weeks, and deload.")
             }

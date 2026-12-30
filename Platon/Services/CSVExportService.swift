@@ -451,7 +451,7 @@ enum CSVExportService {
         // so older exports (without them) still parse — import
         // reads by header name and an absent column leaves the
         // stored value untouched.
-        var rows = ["first_name,sex,age_years,height_inches,weight_lbs,goal,pace_lbs_per_week,activity_level,units_weight,units_length,units_distance,week_start,check_in_weekday,hydration_goal_oz,custom_calorie_center,custom_protein_top,custom_carbs_top,custom_fat_top,mesocycle_enabled,mesocycle_hard_weeks,mesocycle_deload_reps_pct,mesocycle_deload_sets_pct,mesocycle_deload_weight_pct,dexa_enabled,dexa_date,cycle_tracking_enabled,cycle_discreet_mode,health_sync_enabled,created_at,mesocycle_start_date,mesocycle_deload_extension_weeks,mesocycle_deload_weeks,daily_step_goal,mesocycle_ramp_enabled,mesocycle_ramp_start_reps_pct,mesocycle_ramp_end_reps_pct,peloton_enabled,peloton_account_email,peloton_last_sync_at,equipment_profile_tags,injury_areas,age_recorded_at,rest_seconds_preference,goal_changed_at,transition_origin_goal,transition_started_at,transition_destination_centre,custom_targets_source,custom_macro_engine_version,custom_targets_refresh_dismissed_key"]
+        var rows = ["first_name,sex,age_years,height_inches,weight_lbs,goal,pace_lbs_per_week,activity_level,units_weight,units_length,units_distance,week_start,check_in_weekday,hydration_goal_oz,custom_calorie_center,custom_protein_top,custom_carbs_top,custom_fat_top,mesocycle_enabled,mesocycle_hard_weeks,mesocycle_deload_reps_pct,mesocycle_deload_sets_pct,mesocycle_deload_weight_pct,dexa_enabled,dexa_date,cycle_tracking_enabled,cycle_discreet_mode,health_sync_enabled,created_at,mesocycle_start_date,mesocycle_deload_extension_weeks,mesocycle_deload_weeks,daily_step_goal,mesocycle_ramp_enabled,mesocycle_ramp_start_reps_pct,mesocycle_ramp_end_reps_pct,peloton_enabled,peloton_account_email,peloton_last_sync_at,equipment_profile_tags,injury_areas,age_recorded_at,rest_seconds_preference,goal_changed_at,transition_origin_goal,transition_started_at,transition_destination_centre,custom_targets_source,custom_macro_engine_version,custom_targets_refresh_dismissed_key,mesocycle_paused_at,mesocycle_percentage_schedule"]
         for profile in profiles.sorted(by: { $0.createdAt < $1.createdAt }) {
             rows.append([
                 profile.firstName,
@@ -518,6 +518,12 @@ enum CSVExportService {
                 profile.customTargetsSourceRaw ?? "",
                 optionalInt(profile.customMacroEngineVersion),
                 profile.customTargetsRefreshDismissedKey ?? "",
+                // Patch 677: pause state + percentage
+                // schedule ride the backup, append-only —
+                // a restore resumes the paused week and
+                // keeps past sessions at their percentages.
+                optionalDate(profile.mesocyclePausedAt),
+                profile.mesocyclePercentageScheduleRaw ?? "",
             ].map(escape).joined(separator: ","))
         }
         return rows.joined(separator: "\n")
@@ -3433,6 +3439,13 @@ enum CSVImportService {
             let customTargetsSource = nonEmptyString(row, "custom_targets_source")
             let customMacroEngineVersion = try validatedInt(row, "custom_macro_engine_version")
             let customTargetsRefreshDismissedKey = nonEmptyString(row, "custom_targets_refresh_dismissed_key")
+            // Patch 677: append-only pause/schedule columns.
+            let mesocyclePausedAt = try validatedDate(row, "mesocycle_paused_at")
+            let mesocyclePercentageScheduleRaw = nonEmptyString(row, "mesocycle_percentage_schedule")
+            if let mesocyclePercentageScheduleRaw,
+               mesocyclePercentageSchedule(from: mesocyclePercentageScheduleRaw) == nil {
+                throw CSVImportError.malformed("Unparseable value in the \"mesocycle_percentage_schedule\" column.")
+            }
             // Patch 206 (W6-14, incl. F145's import half):
             // range-check every numeric field before applying
             // any of it. The exporter cannot produce these
@@ -3542,6 +3555,8 @@ enum CSVImportService {
                 if let customTargetsSource { profile.customTargetsSourceRaw = customTargetsSource }
                 if let customMacroEngineVersion { profile.customMacroEngineVersion = customMacroEngineVersion }
                 if let customTargetsRefreshDismissedKey { profile.customTargetsRefreshDismissedKey = customTargetsRefreshDismissedKey }
+                if let mesocyclePausedAt { profile.mesocyclePausedAt = mesocyclePausedAt }
+                if let mesocyclePercentageScheduleRaw { profile.mesocyclePercentageScheduleRaw = mesocyclePercentageScheduleRaw }
                 if customCalorieCenter != nil || customProteinTop != nil
                     || customCarbsTop != nil || customFatTop != nil {
                     if row["custom_targets_source"] == nil {
@@ -3593,6 +3608,8 @@ enum CSVImportService {
                 clearIfPresentEmpty("custom_targets_source") { profile.customTargetsSourceRaw = nil }
                 clearIfPresentEmpty("custom_macro_engine_version") { profile.customMacroEngineVersion = nil }
                 clearIfPresentEmpty("custom_targets_refresh_dismissed_key") { profile.customTargetsRefreshDismissedKey = nil }
+                clearIfPresentEmpty("mesocycle_paused_at") { profile.mesocyclePausedAt = nil }
+                clearIfPresentEmpty("mesocycle_percentage_schedule") { profile.mesocyclePercentageScheduleRaw = nil }
                 // Patch 644: no split, no stamps — an older
                 // export that clears the split (present-empty
                 // custom columns, no provenance columns) must

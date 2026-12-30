@@ -1839,8 +1839,12 @@ extension PhilosopherEngine {
     /// workout's rule from the profile settings alone: build
     /// weeks climb from the ramp-start % to the ramp-end % in
     /// the peak week; deload and off weeks have no ramp.
-    static func rampPct(profile: Profile, mesoPhase: CyclePhase) -> Double? {
-        guard profile.mesocycleRampEnabled else { return nil }
+    static func rampPct(
+        profile: Profile, mesoPhase: CyclePhase, on date: Date = Date()
+    ) -> Double? {
+        // Patch 677: percentages effective on `date`.
+        let percentages = profile.mesocyclePercentages(on: date)
+        guard percentages.rampEnabled else { return nil }
         let week: Int
         switch mesoPhase {
         case .build(let buildWeek): week = buildWeek
@@ -1849,8 +1853,8 @@ extension PhilosopherEngine {
         }
         return mesocycleRampRepsPct(
             week: week, hardWeeks: profile.mesocycleHardWeeks,
-            startPct: profile.mesocycleRampStartRepsPct,
-            endPct: profile.mesocycleRampEndRepsPct)
+            startPct: percentages.rampStartRepsPct,
+            endPct: percentages.rampEndRepsPct)
     }
 
     static func pctLabel(_ pct: Double) -> String {
@@ -1892,18 +1896,24 @@ extension PhilosopherEngine {
         if mesoOn {
             switch mesoPhase {
             case .build(let week):
-                let pct = rampPct(profile: profile, mesoPhase: mesoPhase)
-                let rampNote = pct.map { ", ramping at \(pctLabel($0)) of your usual reps this week" } ?? ""
+                let pct = rampPct(profile: profile, mesoPhase: mesoPhase, on: ctx.now)
+                // Patch 677: ramp-off build weeks ask the usual.
+                let rampNote = pct.map { ", ramping at \(pctLabel($0)) of your usual reps this week" }
+                    ?? ", targets at your usual reps"
                 lines.append("You are in build week \(week) of \(profile.mesocycleHardWeeks) hard weeks\(rampNote).")
             case .peak:
                 lines.append("You are in peak week, the last of \(profile.mesocycleHardWeeks) hard weeks — targets sit at your usual best plus 1 rep, then the deload follows.")
             case .deload:
-                lines.append("You are in deload week — rep targets sit at \(pctLabel(profile.mesocycleDeloadRepsPct)) of your usual reps, so they read low on purpose. Deload is fatigue management, not extra growth.")
+                lines.append("You are in deload week — rep targets sit at \(pctLabel(profile.mesocyclePercentages(on: ctx.now).deloadRepsPct)) of your usual reps, so they read low on purpose. Deload is fatigue management, not extra growth.")
             case .off:
                 lines.append("Your mesocycle has not started yet, so targets follow your last performance for each exercise.")
             }
-            if profile.mesocycleRampEnabled {
-                lines.append("The ramp in your settings: week 1 asks \(pctLabel(profile.mesocycleRampStartRepsPct)) of your usual reps, climbing to \(pctLabel(profile.mesocycleRampEndRepsPct)) at peak\(profile.mesocycleRampEndRepsPct >= 0.999 ? " plus 1 rep" : ""), then deload drops to \(pctLabel(profile.mesocycleDeloadRepsPct)). One target runs the whole week — Monday cannot raise Thursday's, though demonstrating fewer reps earlier in the week caps the rest of that week at what you actually did.")
+            let percentages = profile.mesocyclePercentages(on: ctx.now)
+            if percentages.rampEnabled {
+                lines.append("The ramp in your settings: week 1 asks \(pctLabel(percentages.rampStartRepsPct)) of your usual reps, climbing to \(pctLabel(percentages.rampEndRepsPct)) at peak\(percentages.rampEndRepsPct >= 0.999 ? " plus 1 rep" : ""), then deload drops to \(pctLabel(percentages.deloadRepsPct)). One target runs the whole week — Monday cannot raise Thursday's, though demonstrating fewer reps earlier in the week caps the rest of that week at what you actually did.")
+            } else if mesoPhase != .off {
+                // Patch 677: ramp-off shape, stated plainly.
+                lines.append("The ramp is off: build weeks ask your usual reps, peak asks your usual plus 1, deload drops to \(pctLabel(percentages.deloadRepsPct)), and the next cycle returns to your usual — the deload's reduced reps never carry over.")
             }
         } else {
             lines.append("No mesocycle is running, so a target simply repeats the best completed working set from the last time you did that exercise. With no history for it, the middle of its rep range stands in.")
@@ -1972,7 +1982,7 @@ extension PhilosopherEngine {
             baseline = adjustedBaseline(scaledBaseline(ctx, profile: profile, history: history, before: cutoff, repRange: range))
             let raw = singleRepTarget(
                 baselineBestReps: baseline, repRange: range,
-                repsPct: profile.mesocycleDeloadRepsPct)
+                repsPct: profile.mesocyclePercentages(on: ctx.now).deloadRepsPct)
             // Patch 649: every demonstrated session this
             // deload week, best caps — not only the latest.
             let demonstrated: [MesocycleDemonstratedSession] = history.compactMap { entry in
@@ -1991,9 +2001,13 @@ extension PhilosopherEngine {
                 repRange: range)
             let usualPhrase = baseline.map { "your usual \($0) reps" }
                 ?? "the middle of the \(range.lowerBound)–\(range.upperBound) range, since no earlier performance anchors it"
-            maths = "deload \(pctLabel(profile.mesocycleDeloadRepsPct)) of \(usualPhrase)"
-        } else if mesoOn, let pct = rampPct(profile: profile, mesoPhase: mesoPhase),
+            maths = "deload \(pctLabel(profile.mesocyclePercentages(on: ctx.now).deloadRepsPct)) of \(usualPhrase)"
+        } else if mesoOn, mesoPhase != .deload, mesoPhase != .off,
                   let start = profile.mesocycleStartDate {
+            // Patch 677: hard weeks mirror live ramp-on
+            // and ramp-off (usual, peak usual + 1).
+            let ramp = rampPct(profile: profile, mesoPhase: mesoPhase, on: ctx.now)
+            let pct = ramp ?? 1
             let cutoff = mesocycleCurrentCycleStartDate(
                 startDate: start, today: ctx.now,
                 hardWeeks: profile.mesocycleHardWeeks,
@@ -2002,7 +2016,8 @@ extension PhilosopherEngine {
             baseline = adjustedBaseline(scaledBaseline(ctx, profile: profile, history: history, before: cutoff, repRange: range))
             let raw = singleRepTarget(
                 baselineBestReps: baseline, repRange: range, repsPct: pct,
-                overloadReps: pct >= 0.999 ? 1 : 0)
+                overloadReps: (ramp != nil && pct >= 0.999)
+                    || (ramp == nil && mesoPhase == .peak) ? 1 : 0)
             let sameWeekStart = mesocycleCurrentWeekStartDate(
                 startDate: start, today: ctx.now,
                 hardWeeks: profile.mesocycleHardWeeks,
@@ -2026,28 +2041,46 @@ extension PhilosopherEngine {
                     extraDeloadWeeks: profile.mesocycleDeloadExtensionWeeks ?? 0)
                 return MesocycleDemonstratedSession(
                     bestReps: top.reps,
-                    repsPct: rampPct(profile: profile, mesoPhase: entryPhase),
+                    repsPct: rampPct(
+                        profile: profile, mesoPhase: entryPhase,
+                        on: entry.date)
+                        ?? (entryPhase == .deload
+                            || entryPhase == .off ? nil : 1),
                     inSameWeek: sameWeekStart.map {
                         ctx.calendar.startOfDay(for: entry.date)
                             >= ctx.calendar.startOfDay(for: $0)
                     } ?? false,
-                    weight: top.weight)
+                    weight: top.weight,
+                    overloadReps: entryPhase == .peak
+                        && (rampPct(
+                            profile: profile, mesoPhase: entryPhase,
+                            on: entry.date) ?? 1) >= 0.999 ? 1 : 0)
             }
-            computed = mesocycleRampTargetAdjusted(
-                rawTarget: raw, baselineBestReps: baseline,
-                demonstrated: demonstrated, currentRepsPct: pct,
-                baselineWeight: referenceWeight, repRange: range)
+            computed = ramp == nil
+                ? mesocycleHardWeekTarget(
+                    baselineBestReps: baseline, repRange: range,
+                    isPeak: mesoPhase == .peak,
+                    demonstrated: demonstrated,
+                    baselineWeight: referenceWeight)
+                : mesocycleRampTargetAdjusted(
+                    rawTarget: raw, baselineBestReps: baseline,
+                    demonstrated: demonstrated, currentRepsPct: pct,
+                    baselineWeight: referenceWeight, repRange: range)
             let usualPhrase = baseline.map { "your usual \($0) reps" }
                 ?? (demonstrated.isEmpty
                     ? "the middle of the \(range.lowerBound)–\(range.upperBound) range, since no earlier performance anchors it yet"
                     : "the usual your demonstrated reps this cycle imply, since \(exercise.name) has no pre-cycle baseline")
-            maths = "\(pctLabel(pct)) of \(usualPhrase)\(pct >= 0.999 ? ", plus 1 overload rep" : "")"
+            maths = ramp == nil
+                ? (mesoPhase == .peak
+                    ? "\(usualPhrase), plus 1 overload rep for peak week"
+                    : "\(usualPhrase) — build weeks ask the usual, so a deload week's reduced reps never carry into this cycle")
+                : "\(pctLabel(pct)) of \(usualPhrase)\(pct >= 0.999 ? ", plus 1 overload rep" : "")"
             if let computed, computed < raw {
                 maths = (maths ?? "") + ", capped by what you demonstrated earlier this cycle"
             } else if let computed, computed > raw {
                 // Patch 617: beating an earlier ramp week
                 // re-anchored the usual upward.
-                maths = (maths ?? "") + ", raised because you beat an earlier ramp week, which implies a higher usual"
+                maths = (maths ?? "") + ", raised because you beat an earlier week, which implies a higher usual"
             }
         } else {
             computed = singleRepTarget(
@@ -2073,13 +2106,16 @@ extension PhilosopherEngine {
     }
 
     /// Patch 676: top working set of a logged exercise,
-    /// exactly as the live workout reads it.
+    /// exactly as the live workout reads it. Patch 677:
+    /// a 0-load set on a loaded exercise is not
+    /// demonstrated and never sets the usual.
     static func topSet(_ logged: LoggedExercise) -> MesocycleSetPerformance? {
         mesocycleTopSet(logged.sets.map {
             MesocycleSetPerformance(
                 weight: $0.weight, reps: $0.reps,
                 type: $0.type, isComplete: $0.isComplete)
-        })
+        }, requiresLoad: exerciseRequiresLoad(
+            ExerciseLibrary.entry(forId: logged.exerciseId)))
     }
 
     /// Patch 515, reworked in Patch 676: baseline
@@ -2101,9 +2137,13 @@ extension PhilosopherEngine {
                 hardWeeks: profile.mesocycleHardWeeks,
                 deloadWeeks: profile.mesocycleDeloadWeeks,
                 extraDeloadWeeks: profile.mesocycleDeloadExtensionWeeks ?? 0)
+            // Patch 677: percentages in force on the
+            // session's date, never today's edit.
             let scalePct: Double = candidatePhase == .deload
-                ? profile.mesocycleDeloadRepsPct
-                : (rampPct(profile: profile, mesoPhase: candidatePhase) ?? 1)
+                ? profile.mesocyclePercentages(on: entry.date).deloadRepsPct
+                : (rampPct(
+                    profile: profile, mesoPhase: candidatePhase,
+                    on: entry.date) ?? 1)
             return MesocycleScaledBaselineCandidate(
                 date: entry.date, bestReps: top.reps,
                 phase: candidatePhase, scalePct: scalePct,
@@ -2368,10 +2408,15 @@ extension PhilosopherEngine {
             case .peak:
                 lines.append("Mesocycle: peak week (week \(profile.mesocycleHardWeeks) of \(profile.mesocycleHardWeeks)), \(cycleLabel). Deload follows.")
             case .deload:
-                lines.append("Mesocycle: deload week, \(cycleLabel). \(deloadWeekSummary(weightPct: profile.mesocycleDeloadWeightPct, setsPct: profile.mesocycleDeloadSetsPct, repsPct: profile.mesocycleDeloadRepsPct)) Deload is fatigue management, not extra growth. The next cycle starts when the deload ends.")
+                let percentages = profile.mesocyclePercentages(on: ctx.now)
+                lines.append("Mesocycle: deload week, \(cycleLabel). \(deloadWeekSummary(weightPct: percentages.deloadWeightPct, setsPct: percentages.deloadSetsPct, repsPct: percentages.deloadRepsPct)) Deload is fatigue management, not extra growth. The next cycle starts when the deload ends.")
             case .off:
                 lines.append("Mesocycle is on but has not started yet (starts \(dateLabel(start))).")
             }
+        } else if let profile = ctx.profile,
+                  profile.mesocyclePausedAt != nil {
+            // Patch 677: off is a pause.
+            lines.append("Mesocycle is paused — the cycle does not advance while it is off, and turning it on resumes the week you paused in.")
         }
         if let program = ctx.data.programs.first(where: { $0.isActive }) ?? ctx.data.programs.first {
             let weekdayNames = ["", "Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"]

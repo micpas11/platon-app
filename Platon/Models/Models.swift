@@ -736,6 +736,24 @@ final class Profile {
     /// ("extend deload"). Optional so existing on-device stores
     /// migrate without a custom migration plan; nil means 0.
     var mesocycleDeloadExtensionWeeks: Int?
+    /// Patch 677: when the mesocycle was turned off, so
+    /// turning it back on resumes the paused week (the
+    /// anchor shifts by the whole schedule weeks spent
+    /// off) instead of landing wherever the calendar
+    /// reached. Nil while on, and nil on profiles that
+    /// were already off before Patch 677 (those resume
+    /// by the old calendar rule, flagged). Optional for
+    /// lightweight migration.
+    var mesocyclePausedAt: Date? = nil
+    /// Patch 677: JSON percentage schedule (segments of
+    /// `MesocyclePercentages` by effective day), so a
+    /// percentage edit preserves the current week,
+    /// applies from the next mesocycle week, and never
+    /// reinterprets past sessions. Nil until the first
+    /// scheduled edit; the percentage fields above stay
+    /// as the fallback for earlier dates and older
+    /// backups. Optional for lightweight migration.
+    var mesocyclePercentageScheduleRaw: String? = nil
     /// Peloton sync (Patch 29). All optional / defaulted so
     /// existing on-device stores migrate without a custom
     /// migration plan. `pelotonEnabled` is the Settings toggle
@@ -811,6 +829,8 @@ final class Profile {
          customMacroEngineVersion: Int? = nil,
          customTargetsRefreshDismissedKey: String? = nil,
          mesocycleDeloadExtensionWeeks: Int? = nil,
+         mesocyclePausedAt: Date? = nil,
+         mesocyclePercentageScheduleRaw: String? = nil,
          pelotonEnabled: Bool = false, pelotonAccountEmail: String? = nil,
          pelotonLastSyncAt: Date? = nil, dailyStepGoal: Int = 9000,
          equipmentProfileTags: String = "", injuryAreasRaw: String = "",
@@ -856,6 +876,8 @@ final class Profile {
         self.customMacroEngineVersion = customMacroEngineVersion
         self.customTargetsRefreshDismissedKey = customTargetsRefreshDismissedKey
         self.mesocycleDeloadExtensionWeeks = mesocycleDeloadExtensionWeeks
+        self.mesocyclePausedAt = mesocyclePausedAt
+        self.mesocyclePercentageScheduleRaw = mesocyclePercentageScheduleRaw
         self.pelotonEnabled = pelotonEnabled
         self.pelotonAccountEmail = pelotonAccountEmail
         self.pelotonLastSyncAt = pelotonLastSyncAt
@@ -868,6 +890,119 @@ final class Profile {
         self.transitionOriginGoalRaw = transitionOriginGoalRaw
         self.transitionStartedAt = transitionStartedAt
         self.transitionDestinationCentre = transitionDestinationCentre
+    }
+}
+
+/// Patch 677: mesocycle percentage schedule + pause
+/// state on the profile. Every percentage read goes
+/// through `mesocyclePercentages(on:)` with the date
+/// the percentage governs (workout date, session date,
+/// today), so an edit scheduled for next week never
+/// moves this week's target or reinterprets a past
+/// session. The stored fields remain the fallback.
+extension Profile {
+    var mesocycleFallbackPercentages: MesocyclePercentages {
+        MesocyclePercentages(
+            rampEnabled: mesocycleRampEnabled,
+            rampStartRepsPct: mesocycleRampStartRepsPct,
+            rampEndRepsPct: mesocycleRampEndRepsPct,
+            deloadRepsPct: mesocycleDeloadRepsPct,
+            deloadSetsPct: mesocycleDeloadSetsPct,
+            deloadWeightPct: mesocycleDeloadWeightPct)
+    }
+
+    /// Decoded schedule; a corrupt raw reads as no
+    /// schedule (fallback percentages) and is only
+    /// overwritten through the quarantine path below.
+    var mesocyclePercentageSchedule: [MesocyclePercentageSegment] {
+        mesocyclePercentageSchedule(from: mesocyclePercentageScheduleRaw) ?? []
+    }
+
+    func mesocyclePercentages(on date: Date) -> MesocyclePercentages {
+        mesocycleEffectivePercentages(
+            schedule: mesocyclePercentageSchedule,
+            fallback: mesocycleFallbackPercentages, on: date)
+    }
+
+    /// The percentages the Settings controls edit: the
+    /// pending segment when one is scheduled, else the
+    /// percentages in force today (at the pause day
+    /// while paused).
+    var mesocycleEditingPercentages: MesocyclePercentages {
+        let reference = mesocyclePausedAt ?? Date()
+        if let pending = mesocyclePendingPercentageSegment(
+            schedule: mesocyclePercentageSchedule, after: reference) {
+            return pending.percentages
+        }
+        return mesocyclePercentages(on: reference)
+    }
+
+    var mesocyclePendingPercentageSegment: MesocyclePercentageSegment? {
+        mesocyclePendingPercentageSegment(
+            schedule: mesocyclePercentageSchedule,
+            after: mesocyclePausedAt ?? Date())
+    }
+
+    /// Records a percentage edit at its effective date
+    /// (current week preserved while a cycle runs or
+    /// is paused; today otherwise). An edit effective
+    /// today also writes the stored fields, so older
+    /// backups/readers see the same values. A corrupt
+    /// stored schedule is quarantined before overwrite;
+    /// if it cannot be preserved nothing is written.
+    func applyMesocyclePercentageEdit(
+        _ edited: MesocyclePercentages, today: Date = Date()
+    ) {
+        if let raw = mesocyclePercentageScheduleRaw,
+           !raw.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+           mesocyclePercentageSchedule(from: raw) == nil {
+            guard BlobQuarantine.preserve(
+                Data(raw.utf8), field: "Profile.mesocyclePercentageSchedule")
+            else { return }
+        }
+        let effectiveDate = mesocyclePercentageEffectiveDate(
+            enabled: mesocycleEnabled, startDate: mesocycleStartDate,
+            pausedAt: mesocyclePausedAt, today: today,
+            hardWeeks: mesocycleHardWeeks,
+            deloadWeeks: mesocycleDeloadWeeks,
+            extraDeloadWeeks: max(0, mesocycleDeloadExtensionWeeks ?? 0),
+            weekStart: weekStart)
+        let schedule = mesocycleScheduleApplyingEdit(
+            schedule: mesocyclePercentageSchedule,
+            fallback: mesocycleFallbackPercentages,
+            edited: edited, effectiveDate: effectiveDate)
+        mesocyclePercentageScheduleRaw =
+            encodedMesocyclePercentageSchedule(schedule)
+        if mesocycleCheckInDayKey(for: effectiveDate)
+            <= mesocycleCheckInDayKey(for: today) {
+            mesocycleRampEnabled = edited.rampEnabled
+            mesocycleRampStartRepsPct = edited.rampStartRepsPct
+            mesocycleRampEndRepsPct = edited.rampEndRepsPct
+            mesocycleDeloadRepsPct = edited.deloadRepsPct
+            mesocycleDeloadSetsPct = edited.deloadSetsPct
+            mesocycleDeloadWeightPct = edited.deloadWeightPct
+        }
+    }
+
+    /// Moves pending percentage segments with the cycle
+    /// (pause resume, week-start change).
+    func shiftMesocyclePercentageSchedule(
+        after reference: Date, byDays days: Int
+    ) {
+        guard days != 0, mesocyclePercentageScheduleRaw != nil else { return }
+        mesocyclePercentageScheduleRaw = encodedMesocyclePercentageSchedule(
+            mesocycleScheduleShiftingFutureSegments(
+                schedule: mesocyclePercentageSchedule,
+                after: reference, byDays: days))
+    }
+
+    /// Drops pending percentage segments (start reset /
+    /// clear): they were scheduled against the old cycle.
+    func clearFutureMesocyclePercentageSegments(after reference: Date = Date()) {
+        guard mesocyclePercentageScheduleRaw != nil else { return }
+        mesocyclePercentageScheduleRaw = encodedMesocyclePercentageSchedule(
+            mesocycleScheduleClearingFutureSegments(
+                schedule: mesocyclePercentageSchedule, after: reference))
     }
 }
 

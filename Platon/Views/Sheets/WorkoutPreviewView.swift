@@ -271,10 +271,19 @@ struct WorkoutPreviewView: View {
                   let start = profile.mesocycleStartDate,
                   phase(startDate: start, today: plan.date, hardWeeks: profile.mesocycleHardWeeks, deloadWeeks: profile.mesocycleDeloadWeeks, extraDeloadWeeks: profile.mesocycleDeloadExtensionWeeks ?? 0) == .deload
             else { return nil }
-            return profile.mesocycleDeloadSetsPct
+            return profile.mesocyclePercentages(on: plan.date).deloadSetsPct
         }()
-        let readinessCut = readinessAppliedDay == mesocycleCheckInDayKey(for: Date())
-            && Calendar.current.isDateInToday(plan.date)
+        // Patch 677: readiness never leaks while the
+        // mesocycle is off/paused or not yet started.
+        let readinessCut = Calendar.current.isDateInToday(plan.date)
+            && mesocycleReadinessCutApplies(
+                enabled: profile?.mesocycleEnabled ?? false,
+                startDate: profile?.mesocycleStartDate,
+                today: Date(),
+                hardWeeks: profile?.mesocycleHardWeeks ?? 0,
+                deloadWeeks: profile?.mesocycleDeloadWeeks ?? 1,
+                extraDeloadWeeks: max(0, profile?.mesocycleDeloadExtensionWeeks ?? 0),
+                appliedDayKey: readinessAppliedDay)
         return ExerciseReorder.seededSetCounts(
             linkedWithNext: plan.exercises.map(\.isSupersetWithNext),
             setCounts: plan.exercises.map(\.sets),

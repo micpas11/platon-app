@@ -1307,6 +1307,296 @@ final class MesocycleTests: XCTestCase {
             repRange: 8...12), 8)
     }
 
+    // Patch 677: mesocycle defaults from the Dec 29
+    // audit — ramp-off peak + 1 / next cycle returns to
+    // the usual, effort-tick fabricates no baseline,
+    // toggle-off pauses, percentage edits preserve the
+    // current week and past sessions, extend deload
+    // once. Cycle anchored Mon Dec 21, 2026, 5 hard
+    // weeks: peak week Jan 18, deload Jan 25, next
+    // cycle Feb 1, 2027.
+    func testMesocycleDefaultsPatch677() throws {
+        func day(_ year: Int, _ month: Int, _ day: Int) throws -> Date {
+            try makeTestDate(year: year, month: month, day: day)
+        }
+        let cycleStart = try day(2026, 12, 21)
+        let nextCycleStart = try day(2027, 2, 1)
+
+        // Ramp off: build asks the usual, peak usual + 1.
+        XCTAssertEqual(mesocycleHardWeekTarget(
+            baselineBestReps: 10, repRange: 8...12,
+            isPeak: false, demonstrated: []), 10)
+        XCTAssertEqual(mesocycleHardWeekTarget(
+            baselineBestReps: 10, repRange: 8...12,
+            isPeak: true, demonstrated: []), 11)
+        // Deload 6 never stalls the next cycle: a
+        // deload-only history un-scales to usual 10.
+        let deloadOnlyBaseline = mesocycleScaledBaselineBestReps(
+            candidates: [MesocycleScaledBaselineCandidate(
+                date: try day(2027, 1, 27), bestReps: 6,
+                phase: .deload, scalePct: 0.60)],
+            before: nextCycleStart)
+        XCTAssertEqual(deloadOnlyBaseline, 10)
+        XCTAssertEqual(mesocycleHardWeekTarget(
+            baselineBestReps: deloadOnlyBaseline, repRange: 8...12,
+            isPeak: false, demonstrated: []), 10)
+        // A demonstrated peak 11 becomes the next usual;
+        // the deload session behind it never outranks it.
+        let peakBaseline = mesocycleScaledBaselineBestReps(
+            candidates: [
+                MesocycleScaledBaselineCandidate(
+                    date: try day(2027, 1, 27), bestReps: 6,
+                    phase: .deload, scalePct: 0.60),
+                MesocycleScaledBaselineCandidate(
+                    date: try day(2027, 1, 20), bestReps: 11,
+                    phase: .peak, scalePct: 1),
+            ],
+            before: nextCycleStart)
+        XCTAssertEqual(peakBaseline, 11)
+        XCTAssertEqual(mesocycleHardWeekTarget(
+            baselineBestReps: peakBaseline, repRange: 8...12,
+            isPeak: false, demonstrated: []), 11)
+        XCTAssertEqual(mesocycleHardWeekTarget(
+            baselineBestReps: peakBaseline, repRange: 8...12,
+            isPeak: true, demonstrated: []), 12)
+        // Beating an earlier build week re-anchors up;
+        // meeting it leaves the usual; a same-week
+        // demonstration caps the rest of the week.
+        XCTAssertEqual(mesocycleHardWeekTarget(
+            baselineBestReps: 10, repRange: 8...12, isPeak: false,
+            demonstrated: [MesocycleDemonstratedSession(
+                bestReps: 12, repsPct: 1, inSameWeek: false)]), 12)
+        XCTAssertEqual(mesocycleHardWeekTarget(
+            baselineBestReps: 10, repRange: 8...12, isPeak: true,
+            demonstrated: [MesocycleDemonstratedSession(
+                bestReps: 12, repsPct: 1, inSameWeek: false)]), 13)
+        XCTAssertEqual(mesocycleHardWeekTarget(
+            baselineBestReps: 10, repRange: 8...12, isPeak: false,
+            demonstrated: [MesocycleDemonstratedSession(
+                bestReps: 11, repsPct: 1, inSameWeek: false)]), 11)
+        XCTAssertEqual(mesocycleHardWeekTarget(
+            baselineBestReps: 10, repRange: 8...12, isPeak: false,
+            demonstrated: [MesocycleDemonstratedSession(
+                bestReps: 10, repsPct: 1, inSameWeek: false)]), 10)
+        XCTAssertEqual(mesocycleHardWeekTarget(
+            baselineBestReps: 10, repRange: 8...12, isPeak: false,
+            demonstrated: [MesocycleDemonstratedSession(
+                bestReps: 8, repsPct: 1, inSameWeek: true)]), 8)
+        // No baseline: midpoint, then demonstrated
+        // performance anchors both ways.
+        XCTAssertEqual(mesocycleHardWeekTarget(
+            baselineBestReps: nil, repRange: 8...12,
+            isPeak: false, demonstrated: []), 10)
+        XCTAssertEqual(mesocycleHardWeekTarget(
+            baselineBestReps: nil, repRange: 8...12, isPeak: false,
+            demonstrated: [MesocycleDemonstratedSession(
+                bestReps: 8, repsPct: 1, inSameWeek: false)]), 8)
+        XCTAssertEqual(mesocycleHardWeekTarget(
+            baselineBestReps: nil, repRange: 8...12, isPeak: true,
+            demonstrated: [MesocycleDemonstratedSession(
+                bestReps: 8, repsPct: 1, inSameWeek: false)]), 9)
+
+        // Effort tick: 0 load/reps is not demonstrated.
+        XCTAssertTrue(mesocycleRequiresLoad(kind: .machine))
+        XCTAssertTrue(mesocycleRequiresLoad(kind: .dumbbell))
+        XCTAssertTrue(mesocycleRequiresLoad(kind: .barbell))
+        XCTAssertFalse(mesocycleRequiresLoad(kind: .bodyweight))
+        XCTAssertFalse(mesocycleRequiresLoad(kind: .other))
+        XCTAssertNil(mesocycleTopSet([
+            MesocycleSetPerformance(
+                weight: 0, reps: 7, type: .working, isComplete: true),
+        ], requiresLoad: true))
+        XCTAssertEqual(mesocycleTopSet([
+            MesocycleSetPerformance(
+                weight: 0, reps: 15, type: .working, isComplete: true),
+            MesocycleSetPerformance(
+                weight: 100, reps: 8, type: .working, isComplete: true),
+        ], requiresLoad: true)?.reps, 8)
+        XCTAssertEqual(mesocycleTopSet([
+            MesocycleSetPerformance(
+                weight: 0, reps: 12, type: .working, isComplete: true),
+        ], requiresLoad: false)?.reps, 12)
+        XCTAssertNil(mesocycleTopSet([
+            MesocycleSetPerformance(
+                weight: 100, reps: 0, type: .working, isComplete: true),
+        ], requiresLoad: true))
+        // New loaded exercise, blank fields, target ghost
+        // 7: nothing filled, not complete.
+        let fabricated = mesocycleEffortTickCompletion(
+            weight: 0, ghostWeight: nil, reps: 0, ghostReps: 7,
+            requiresLoad: true)
+        XCTAssertEqual(fabricated.weight, 0)
+        XCTAssertEqual(fabricated.reps, 0)
+        XCTAssertFalse(fabricated.isComplete)
+        // Typed reps without a load stay typed, incomplete.
+        let typedNoLoad = mesocycleEffortTickCompletion(
+            weight: 0, ghostWeight: nil, reps: 10, ghostReps: 7,
+            requiresLoad: true)
+        XCTAssertEqual(typedNoLoad.reps, 10)
+        XCTAssertFalse(typedNoLoad.isComplete)
+        // Ghost load + ghost reps completes as before;
+        // bodyweight completes at 0 load.
+        let ghosted = mesocycleEffortTickCompletion(
+            weight: 0, ghostWeight: 100, reps: 0, ghostReps: 7,
+            requiresLoad: true)
+        XCTAssertEqual(ghosted.weight, 100)
+        XCTAssertEqual(ghosted.reps, 7)
+        XCTAssertTrue(ghosted.isComplete)
+        let bodyweight = mesocycleEffortTickCompletion(
+            weight: 0, ghostWeight: nil, reps: 0, ghostReps: 12,
+            requiresLoad: false)
+        XCTAssertEqual(bodyweight.reps, 12)
+        XCTAssertTrue(bodyweight.isComplete)
+
+        // Toggle off pauses: anchor shifts by whole
+        // schedule weeks on resume, week preserved.
+        let pausedAt = try day(2026, 12, 30) // Wed, week 2
+        XCTAssertEqual(
+            phase(startDate: cycleStart, today: pausedAt, hardWeeks: 5),
+            .build(week: 2))
+        let resumed = mesocycleResumedStartDate(
+            startDate: cycleStart, pausedAt: pausedAt,
+            resumeDate: try day(2027, 1, 20), weekStart: .monday)
+        XCTAssertEqual(
+            mesocycleCheckInDayKey(for: resumed), "2027-01-11")
+        XCTAssertEqual(
+            phase(startDate: resumed, today: try day(2027, 1, 20),
+                  hardWeeks: 5),
+            .build(week: 2))
+        // Off and back on inside one schedule week: no shift.
+        XCTAssertEqual(
+            mesocycleCheckInDayKey(for: mesocycleResumedStartDate(
+                startDate: cycleStart, pausedAt: pausedAt,
+                resumeDate: try day(2027, 1, 1), weekStart: .monday)),
+            "2026-12-21")
+        // Back on the next Monday: one week shifts.
+        let resumedMonday = mesocycleResumedStartDate(
+            startDate: cycleStart, pausedAt: pausedAt,
+            resumeDate: try day(2027, 1, 4), weekStart: .monday)
+        XCTAssertEqual(
+            mesocycleCheckInDayKey(for: resumedMonday), "2026-12-28")
+        XCTAssertEqual(
+            phase(startDate: resumedMonday, today: try day(2027, 1, 4),
+                  hardWeeks: 5),
+            .build(week: 2))
+        // Prestart pause preserves the prestart offset.
+        XCTAssertEqual(
+            mesocycleCheckInDayKey(for: mesocycleResumedStartDate(
+                startDate: try day(2027, 1, 4), pausedAt: pausedAt,
+                resumeDate: try day(2027, 1, 20), weekStart: .monday)),
+            "2027-01-25")
+        // Readiness never leaks while off / prestart.
+        let today = try day(2026, 12, 30)
+        XCTAssertTrue(mesocycleReadinessCutApplies(
+            enabled: true, startDate: cycleStart, today: today,
+            hardWeeks: 5, deloadWeeks: 1, extraDeloadWeeks: 0,
+            appliedDayKey: mesocycleCheckInDayKey(for: today)))
+        XCTAssertFalse(mesocycleReadinessCutApplies(
+            enabled: false, startDate: cycleStart, today: today,
+            hardWeeks: 5, deloadWeeks: 1, extraDeloadWeeks: 0,
+            appliedDayKey: mesocycleCheckInDayKey(for: today)))
+        XCTAssertFalse(mesocycleReadinessCutApplies(
+            enabled: true, startDate: try day(2027, 1, 4),
+            today: today, hardWeeks: 5, deloadWeeks: 1,
+            extraDeloadWeeks: 0,
+            appliedDayKey: mesocycleCheckInDayKey(for: today)))
+        XCTAssertFalse(mesocycleReadinessCutApplies(
+            enabled: true, startDate: cycleStart, today: today,
+            hardWeeks: 5, deloadWeeks: 1, extraDeloadWeeks: 0,
+            appliedDayKey: "2026-12-29"))
+
+        // Percentage edits preserve the current week and
+        // past sessions, applying next mesocycle week.
+        XCTAssertEqual(
+            mesocycleCheckInDayKey(for: mesocyclePercentageEffectiveDate(
+                enabled: true, startDate: cycleStart, pausedAt: nil,
+                today: today, hardWeeks: 5, deloadWeeks: 1,
+                extraDeloadWeeks: 0, weekStart: .monday)),
+            "2027-01-04")
+        XCTAssertEqual(
+            mesocycleCheckInDayKey(for: mesocyclePercentageEffectiveDate(
+                enabled: false, startDate: cycleStart,
+                pausedAt: pausedAt, today: try day(2027, 1, 20),
+                hardWeeks: 5, deloadWeeks: 1,
+                extraDeloadWeeks: 0, weekStart: .monday)),
+            "2027-01-04")
+        XCTAssertEqual(
+            mesocycleCheckInDayKey(for: mesocyclePercentageEffectiveDate(
+                enabled: true, startDate: try day(2027, 1, 4),
+                pausedAt: nil, today: today, hardWeeks: 5,
+                deloadWeeks: 1, extraDeloadWeeks: 0,
+                weekStart: .monday)),
+            "2026-12-30")
+        let fallback = MesocyclePercentages(
+            rampEnabled: true, rampStartRepsPct: 0.70,
+            rampEndRepsPct: 1.0, deloadRepsPct: 0.60,
+            deloadSetsPct: 0.67, deloadWeightPct: 1.0)
+        var edited = fallback
+        edited.rampEnabled = false
+        edited.deloadRepsPct = 0.70
+        let schedule = mesocycleScheduleApplyingEdit(
+            schedule: [], fallback: fallback, edited: edited,
+            effectiveDate: try day(2027, 1, 4))
+        // Past and current week keep the old percentages.
+        XCTAssertEqual(mesocycleEffectivePercentages(
+            schedule: schedule, fallback: fallback,
+            on: try day(2026, 12, 30)), fallback)
+        XCTAssertEqual(mesocycleEffectivePercentages(
+            schedule: schedule, fallback: fallback,
+            on: try day(2027, 1, 3)), fallback)
+        XCTAssertEqual(mesocycleEffectivePercentages(
+            schedule: schedule, fallback: fallback,
+            on: try day(2027, 1, 4)), edited)
+        XCTAssertEqual(
+            mesocyclePendingPercentageSegment(
+                schedule: schedule, after: today)?.percentages, edited)
+        XCTAssertNil(mesocyclePendingPercentageSegment(
+            schedule: schedule, after: try day(2027, 1, 4)))
+        // A second edit before it lands replaces the pending one.
+        var editedAgain = edited
+        editedAgain.deloadRepsPct = 0.80
+        let rescheduled = mesocycleScheduleApplyingEdit(
+            schedule: schedule, fallback: fallback,
+            edited: editedAgain, effectiveDate: try day(2027, 1, 4))
+        XCTAssertEqual(rescheduled.count, 2)
+        XCTAssertEqual(mesocycleEffectivePercentages(
+            schedule: rescheduled, fallback: fallback,
+            on: try day(2027, 1, 4)), editedAgain)
+        XCTAssertEqual(mesocycleEffectivePercentages(
+            schedule: rescheduled, fallback: fallback,
+            on: try day(2026, 12, 30)), fallback)
+        // Pause resume shifts the pending edit with the cycle.
+        let shifted = mesocycleScheduleShiftingFutureSegments(
+            schedule: schedule, after: pausedAt, byDays: 21)
+        XCTAssertEqual(mesocycleEffectivePercentages(
+            schedule: shifted, fallback: fallback,
+            on: try day(2027, 1, 24)), fallback)
+        XCTAssertEqual(mesocycleEffectivePercentages(
+            schedule: shifted, fallback: fallback,
+            on: try day(2027, 1, 25)), edited)
+        // Reset drops the pending edit, keeps history.
+        let cleared = mesocycleScheduleClearingFutureSegments(
+            schedule: schedule, after: today)
+        XCTAssertEqual(mesocycleEffectivePercentages(
+            schedule: cleared, fallback: fallback,
+            on: try day(2027, 1, 4)), fallback)
+        // Encode/decode round-trip; corrupt reads nil.
+        let raw = encodedMesocyclePercentageSchedule(schedule)
+        XCTAssertEqual(
+            mesocyclePercentageSchedule(from: raw), schedule)
+        XCTAssertEqual(mesocyclePercentageSchedule(from: nil), [])
+        XCTAssertEqual(mesocyclePercentageSchedule(from: ""), [])
+        XCTAssertNil(mesocyclePercentageSchedule(from: "not json"))
+
+        // Extend deload once per cycle.
+        XCTAssertTrue(mesocycleCanExtendDeload(
+            currentCycleExtraDeloadWeeks: 0))
+        XCTAssertFalse(mesocycleCanExtendDeload(
+            currentCycleExtraDeloadWeeks: 1))
+        XCTAssertFalse(mesocycleCanExtendDeload(
+            currentCycleExtraDeloadWeeks: 2))
+    }
+
     // Patch 386: scaled targets run by WEEK, not by last
     // session (Michael, Dec 20, 2026: incline press Monday
     // and again Thursday — Thursday must not calculate

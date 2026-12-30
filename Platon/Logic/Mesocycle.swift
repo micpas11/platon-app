@@ -592,12 +592,22 @@ public struct MesocycleDemonstratedSession: Equatable {
     /// beat at a lighter load cannot re-anchor the usual
     /// as if it happened at the baseline load.
     public var weight: Double
+    /// Patch 677: overload reps that week's target
+    /// carried beyond the percentage (peak + 1). A
+    /// ramp-off build week runs at 100% with no
+    /// overload, so the percentage alone cannot tell
+    /// build from peak.
+    public var overloadReps: Int
 
-    public init(bestReps: Int, repsPct: Double?, inSameWeek: Bool, weight: Double = 0) {
+    public init(
+        bestReps: Int, repsPct: Double?, inSameWeek: Bool,
+        weight: Double = 0, overloadReps: Int = 0
+    ) {
         self.bestReps = bestReps
         self.repsPct = repsPct
         self.inSameWeek = inSameWeek
         self.weight = weight
+        self.overloadReps = max(0, overloadReps)
     }
 }
 
@@ -663,9 +673,14 @@ public func mesocycleRampTargetAdjusted(
     demonstrated: [MesocycleDemonstratedSession],
     currentRepsPct: Double,
     baselineWeight: Double? = nil,
-    repRange: ClosedRange<Int>? = nil
+    repRange: ClosedRange<Int>? = nil,
+    currentOverloadReps: Int? = nil
 ) -> Int {
-    let overload = currentRepsPct >= 0.999 ? 1 : 0
+    // Patch 677: ramp-off build weeks run at 100%
+    // without peak's + 1, so the caller states the
+    // current overload explicitly there.
+    let overload = currentOverloadReps
+        ?? (currentRepsPct >= 0.999 ? 1 : 0)
     var candidate = rawTarget
     let earlierAdjusted: [Int] = demonstrated.compactMap { session in
         guard !session.inSameWeek, session.bestReps > 0,
@@ -686,10 +701,11 @@ public func mesocycleRampTargetAdjusted(
             // what they ask).
             let weekTarget = max(1,
                 Int((Double(baselineBestReps) * pct).rounded())
-                + (pct >= 0.999 ? 1 : 0))
+                + session.overloadReps)
             guard repsAtBaselineLoad > weekTarget else { return nil }
         }
-        let impliedUsual = Double(repsAtBaselineLoad) / pct
+        let impliedUsual = Double(
+            max(0, repsAtBaselineLoad - session.overloadReps)) / pct
         return Int((impliedUsual * currentRepsPct).rounded()) + overload
     }
     if let bestEarlier = earlierAdjusted.max() {
@@ -736,7 +752,8 @@ public func mesocycleRampTargetAdjusted(
         demonstrated: [MesocycleDemonstratedSession(
             bestReps: demonstratedBestReps,
             repsPct: demonstratedRepsPct,
-            inSameWeek: demonstratedInSameWeek)],
+            inSameWeek: demonstratedInSameWeek,
+            overloadReps: (demonstratedRepsPct ?? 0) >= 0.999 ? 1 : 0)],
         currentRepsPct: currentRepsPct)
 }
 
@@ -844,18 +861,64 @@ public struct MesocycleSetPerformance: Equatable {
     }
 }
 
+/// Patch 677 (default pick flagged): whether a set must
+/// carry a real load to count as demonstrated. Machine,
+/// dumbbell, and barbell work at 0 lb is not a
+/// performance — it is a blank field an effort tick
+/// filled with the target reps (audit Dec 29: a new
+/// loaded exercise fabricated a 0 x target baseline).
+/// Bodyweight and other equipment (bands, rings,
+/// suspension work) legitimately log 0 load, so their
+/// reps stand.
+public func mesocycleRequiresLoad(kind: EquipmentKind) -> Bool {
+    switch kind {
+    case .machine, .dumbbell, .barbell: return true
+    case .bodyweight, .other: return false
+    }
+}
+
 /// The top working set: heaviest completed working set,
 /// most reps breaking a load tie. Bodyweight sessions
 /// (every load 0) read as most reps at 0. Drop, warmup,
-/// and deload-type sets never qualify.
+/// and deload-type sets never qualify. Patch 677: with
+/// `requiresLoad`, a 0-load set never qualifies either
+/// (see `mesocycleRequiresLoad`) — 0 load or 0 reps is
+/// not demonstrated performance and cannot set a
+/// baseline, a demonstrated session, or a target.
 public func mesocycleTopSet(
-    _ sets: [MesocycleSetPerformance]
+    _ sets: [MesocycleSetPerformance], requiresLoad: Bool = false
 ) -> MesocycleSetPerformance? {
-    sets.filter { $0.isComplete && $0.type == .working && $0.reps > 0 }
-        .max {
-            if $0.weight != $1.weight { return $0.weight < $1.weight }
-            return $0.reps < $1.reps
-        }
+    sets.filter {
+        $0.isComplete && $0.type == .working && $0.reps > 0
+            && (!requiresLoad || $0.weight > 0)
+    }
+    .max {
+        if $0.weight != $1.weight { return $0.weight < $1.weight }
+        return $0.reps < $1.reps
+    }
+}
+
+/// Patch 677 (default pick flagged): what an effort tick
+/// may fill and whether it completes the set. Ticking
+/// accepts the ghost load/reps into blank fields
+/// (Patch 277/386) — but on a loaded exercise with no
+/// typed or ghost load, the ghost reps are the target
+/// guess, not a performance: they are not filled, the
+/// set does not complete, and no 0 x target baseline is
+/// fabricated. Typed reps are kept as typed (the user
+/// can add the load and tick again); bodyweight/other
+/// work completes at 0 load exactly as before.
+public func mesocycleEffortTickCompletion(
+    weight: Double, ghostWeight: Double?,
+    reps: Int, ghostReps: Int?,
+    requiresLoad: Bool
+) -> (weight: Double, reps: Int, isComplete: Bool) {
+    let filledWeight = weight == 0 ? (ghostWeight ?? 0) : weight
+    if requiresLoad, filledWeight <= 0 {
+        return (weight: filledWeight, reps: reps, isComplete: false)
+    }
+    let filledReps = reps == 0 ? (ghostReps ?? 0) : reps
+    return (weight: filledWeight, reps: filledReps, isComplete: true)
 }
 
 /// Patch 676 (default pick flagged, superseding Patch
@@ -1050,6 +1113,299 @@ public func mesocycleDeloadGhostWeight(
     case .dumbbell, .bodyweight, .other: 2.5
     }
     return max(step, (usualWeight * pct / step).rounded(.down) * step)
+}
+
+/// Patch 677 (default pick flagged): the hard-week rep
+/// target with the ramp OFF. Before, hard weeks read
+/// the ordinary previous-best target, so usual 10 /
+/// peak 10 / deload 6 left next cycle's week 1 asking
+/// the deload's 6 — and following the target stalled
+/// at 6 forever, while Ask Platón already claimed
+/// peak was usual + 1 (audit Dec 29). Ramp-off hard
+/// weeks now run on the same weekly usual the ramp
+/// scales (baseline anchored before the cycle, range
+/// midpoint with no baseline): build weeks ask the
+/// usual, peak asks usual + 1, and the cycle after a
+/// deload returns to the usual — a demonstrated peak
+/// of 11 becomes the next usual, a missed peak keeps
+/// the old one (Patch 676 peak-miss guard). Beating
+/// an earlier build week re-anchors up and a same-week
+/// demonstration caps the rest of the week, exactly
+/// the ramp rule at 100%.
+public func mesocycleHardWeekTarget(
+    baselineBestReps: Int?,
+    repRange: ClosedRange<Int>,
+    isPeak: Bool,
+    demonstrated: [MesocycleDemonstratedSession],
+    baselineWeight: Double? = nil
+) -> Int {
+    let raw = singleRepTarget(
+        baselineBestReps: baselineBestReps, repRange: repRange,
+        repsPct: 1, overloadReps: isPeak ? 1 : 0)
+    return mesocycleRampTargetAdjusted(
+        rawTarget: raw,
+        baselineBestReps: baselineBestReps,
+        demonstrated: demonstrated,
+        currentRepsPct: 1,
+        baselineWeight: baselineWeight,
+        repRange: repRange,
+        currentOverloadReps: isPeak ? 1 : 0)
+}
+
+// MARK: - Percentage schedule (Patch 677)
+//
+// Default pick flagged: a percentage edit (ramp on/off,
+// ramp start/end, deload reps/sets/weight) made while
+// a cycle is running preserves the CURRENT week and
+// applies from the next mesocycle week — editing the
+// deload % during a build week still reaches that
+// cycle's deload, and editing it during the deload
+// reaches the next cycle's. Past sessions keep the
+// percentages they were performed under: every read
+// asks for the percentages effective ON A DATE, so a
+// later edit never reinterprets history (audit
+// Dec 29: % edits reinterpreted past sessions when
+// they were un-scaled). With no cycle running (off
+// with no pause, prestart, no start date) an edit
+// applies today. The schedule is a JSON segment list
+// stored on the profile; the profile's own percentage
+// fields stay as the legacy fallback for dates before
+// the first segment and for older backups.
+
+/// One full set of mesocycle percentages.
+public struct MesocyclePercentages: Codable, Equatable {
+    public var rampEnabled: Bool
+    public var rampStartRepsPct: Double
+    public var rampEndRepsPct: Double
+    public var deloadRepsPct: Double
+    public var deloadSetsPct: Double
+    public var deloadWeightPct: Double
+
+    public init(
+        rampEnabled: Bool, rampStartRepsPct: Double,
+        rampEndRepsPct: Double, deloadRepsPct: Double,
+        deloadSetsPct: Double, deloadWeightPct: Double
+    ) {
+        self.rampEnabled = rampEnabled
+        self.rampStartRepsPct = rampStartRepsPct
+        self.rampEndRepsPct = rampEndRepsPct
+        self.deloadRepsPct = deloadRepsPct
+        self.deloadSetsPct = deloadSetsPct
+        self.deloadWeightPct = deloadWeightPct
+    }
+}
+
+/// Percentages effective from one calendar day
+/// (day key, so segments compare lexicographically).
+public struct MesocyclePercentageSegment: Codable, Equatable {
+    public var effectiveDayKey: String
+    public var percentages: MesocyclePercentages
+
+    public init(effectiveDayKey: String, percentages: MesocyclePercentages) {
+        self.effectiveDayKey = effectiveDayKey
+        self.percentages = percentages
+    }
+}
+
+/// Decoded schedule, sorted by effective day. Nil when
+/// the stored raw is corrupt (callers fall back to the
+/// profile fields and must quarantine before any
+/// overwrite); empty when nothing is stored.
+public func mesocyclePercentageSchedule(
+    from raw: String?
+) -> [MesocyclePercentageSegment]? {
+    guard let raw,
+          !raw.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    else { return [] }
+    guard let data = raw.data(using: .utf8),
+          let decoded = try? JSONDecoder().decode(
+            [MesocyclePercentageSegment].self, from: data)
+    else { return nil }
+    return decoded.sorted { $0.effectiveDayKey < $1.effectiveDayKey }
+}
+
+public func encodedMesocyclePercentageSchedule(
+    _ segments: [MesocyclePercentageSegment]
+) -> String? {
+    let sorted = segments.sorted { $0.effectiveDayKey < $1.effectiveDayKey }
+    guard let data = try? JSONEncoder().encode(sorted),
+          let raw = String(data: data, encoding: .utf8) else { return nil }
+    return raw
+}
+
+/// Percentages in force on `date`: the latest segment
+/// effective on or before it, else the fallback (the
+/// profile fields — legacy behaviour before any edit
+/// was scheduled).
+public func mesocycleEffectivePercentages(
+    schedule: [MesocyclePercentageSegment],
+    fallback: MesocyclePercentages, on date: Date
+) -> MesocyclePercentages {
+    let dayKey = mesocycleCheckInDayKey(for: date)
+    return schedule.last { $0.effectiveDayKey <= dayKey }?.percentages
+        ?? fallback
+}
+
+/// The first segment still in the future relative to
+/// `reference` (today, or the pause day while paused —
+/// a pending edit made during a pause is future
+/// relative to the pause, whenever it is read).
+public func mesocyclePendingPercentageSegment(
+    schedule: [MesocyclePercentageSegment], after reference: Date
+) -> MesocyclePercentageSegment? {
+    let dayKey = mesocycleCheckInDayKey(for: reference)
+    return schedule.first { $0.effectiveDayKey > dayKey }
+}
+
+/// Schedule after an edit: the edited percentages take
+/// over from `effectiveDate`, replacing any segment
+/// scheduled for that day or later (a second edit
+/// before the first lands edits the pending values,
+/// it does not stack). The first scheduled edit also
+/// records the fallback percentages as the segment in
+/// force since before any cycle, so past sessions
+/// keep un-scaling at the percentages they were
+/// performed under even after the new ones land.
+public func mesocycleScheduleApplyingEdit(
+    schedule: [MesocyclePercentageSegment],
+    fallback: MesocyclePercentages,
+    edited: MesocyclePercentages,
+    effectiveDate: Date
+) -> [MesocyclePercentageSegment] {
+    let effectiveDayKey = mesocycleCheckInDayKey(for: effectiveDate)
+    var segments = schedule.filter { $0.effectiveDayKey < effectiveDayKey }
+    if segments.isEmpty {
+        segments.append(MesocyclePercentageSegment(
+            effectiveDayKey: "0001-01-01", percentages: fallback))
+    }
+    segments.append(MesocyclePercentageSegment(
+        effectiveDayKey: effectiveDayKey, percentages: edited))
+    return segments.sorted { $0.effectiveDayKey < $1.effectiveDayKey }
+}
+
+/// Future segments shifted by whole days — a pause
+/// resume or a week-start change moves the pending
+/// edit with the cycle it was scheduled against,
+/// never into the past or a week early.
+public func mesocycleScheduleShiftingFutureSegments(
+    schedule: [MesocyclePercentageSegment],
+    after reference: Date, byDays days: Int
+) -> [MesocyclePercentageSegment] {
+    guard days != 0 else { return schedule }
+    let referenceKey = mesocycleCheckInDayKey(for: reference)
+    return schedule.map { segment in
+        guard segment.effectiveDayKey > referenceKey,
+              let date = mesocycleCheckInDates(
+                from: segment.effectiveDayKey).first,
+              let shifted = mesocycleCalendar.date(
+                byAdding: .day, value: days, to: date)
+        else { return segment }
+        return MesocyclePercentageSegment(
+            effectiveDayKey: mesocycleCheckInDayKey(for: shifted),
+            percentages: segment.percentages)
+    }.sorted { $0.effectiveDayKey < $1.effectiveDayKey }
+}
+
+/// Schedule with every future segment dropped — a
+/// start-date reset or clear belongs to a new cycle,
+/// so a pending edit scheduled against the old one
+/// must not land mid-cycle. Past segments stay:
+/// history keeps its percentages.
+public func mesocycleScheduleClearingFutureSegments(
+    schedule: [MesocyclePercentageSegment], after reference: Date
+) -> [MesocyclePercentageSegment] {
+    let referenceKey = mesocycleCheckInDayKey(for: reference)
+    return schedule.filter { $0.effectiveDayKey <= referenceKey }
+}
+
+/// Patch 677: the day a percentage edit takes effect.
+/// A running cycle preserves its current week (next
+/// mesocycle week start); a paused cycle preserves
+/// the week it paused in (the week after the pause
+/// week, shifted with the anchor on resume);
+/// anything else applies today.
+public func mesocyclePercentageEffectiveDate(
+    enabled: Bool, startDate: Date?, pausedAt: Date?,
+    today: Date, hardWeeks: Int, deloadWeeks: Int,
+    extraDeloadWeeks: Int, weekStart: WeekStart
+) -> Date {
+    let todayStart = mesocycleCalendar.startOfDay(for: today)
+    if let pausedAt {
+        let pauseWeekStart = mesocycleWeekStartDate(
+            containing: pausedAt, weekStart: weekStart)
+        return mesocycleCalendar.date(
+            byAdding: .day, value: 7, to: pauseWeekStart) ?? todayStart
+    }
+    guard enabled, let startDate,
+          let currentWeekStart = mesocycleCurrentWeekStartDate(
+            startDate: startDate, today: today,
+            hardWeeks: hardWeeks, deloadWeeks: deloadWeeks,
+            extraDeloadWeeks: extraDeloadWeeks)
+    else { return todayStart }
+    return mesocycleCalendar.date(
+        byAdding: .day, value: 7, to: currentWeekStart) ?? todayStart
+}
+
+/// Patch 677 (default pick flagged): turning the
+/// mesocycle off PAUSES it. The anchor shifts on
+/// resume by the whole schedule weeks spent off, so
+/// the cycle resumes in the same week it paused in
+/// and week boundaries stay on the week-start day
+/// (Patch 574). Off and back on inside one schedule
+/// week shifts nothing — that week still ends on
+/// schedule. Before, the calendar kept running while
+/// off and re-enabling landed in whatever week the
+/// calendar had reached (audit Dec 29).
+public func mesocycleResumedStartDate(
+    startDate: Date, pausedAt: Date, resumeDate: Date,
+    weekStart: WeekStart
+) -> Date {
+    let pauseWeekStart = mesocycleWeekStartDate(
+        containing: pausedAt, weekStart: weekStart)
+    let resumeWeekStart = mesocycleWeekStartDate(
+        containing: resumeDate, weekStart: weekStart)
+    let shiftDays = mesocycleDaysBetween(pauseWeekStart, resumeWeekStart)
+    guard shiftDays > 0 else {
+        return mesocycleCalendar.startOfDay(for: startDate)
+    }
+    return mesocycleCalendar.date(
+        byAdding: .day, value: shiftDays,
+        to: mesocycleCalendar.startOfDay(for: startDate))
+        ?? mesocycleCalendar.startOfDay(for: startDate)
+}
+
+/// Patch 677 (default pick flagged): a deload extends
+/// ONCE per cycle. Before, every day's check-in could
+/// stack another week, invisibly and with no way back
+/// (audit Dec 29). An extension already in force —
+/// from fatigue or from a length edit that shortened
+/// the deload past today (Patch 675) — blocks a
+/// further fatigue extension; removing it (the card
+/// and Settings now show it with a Remove control)
+/// re-arms the one extension.
+public func mesocycleCanExtendDeload(
+    currentCycleExtraDeloadWeeks: Int
+) -> Bool {
+    currentCycleExtraDeloadWeeks < 1
+}
+
+/// Patch 677: the readiness −1-set cut applies only
+/// while the mesocycle is enabled and running today.
+/// Before, seeding read the applied day alone, so
+/// applying readiness and then turning the mesocycle
+/// off still cut a set from today's workout
+/// (audit Dec 29: readiness leaks off).
+public func mesocycleReadinessCutApplies(
+    enabled: Bool, startDate: Date?, today: Date,
+    hardWeeks: Int, deloadWeeks: Int,
+    extraDeloadWeeks: Int, appliedDayKey: String
+) -> Bool {
+    guard appliedDayKey == mesocycleCheckInDayKey(for: today)
+    else { return false }
+    return mesocycleIsActive(
+        enabled: enabled, startDate: startDate, today: today,
+        hardWeeks: hardWeeks, deloadWeeks: deloadWeeks,
+        extraDeloadWeeks: extraDeloadWeeks)
 }
 
 /// Ramp chip options on the detail page (Patch 268).

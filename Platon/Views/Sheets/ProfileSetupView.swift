@@ -647,8 +647,15 @@ struct ProfileSetupView: View {
                                 // → Preferences.
                                 let newWeekStart: WeekStart = index == 1 ? .monday : .sunday
                                 if let start = profile.mesocycleStartDate {
+                                    // Patch 677: paused reference +
+                                    // pending-edit shift, as Settings.
+                                    let reference = profile.mesocyclePausedAt ?? Date()
+                                    let oldWeekStart = mesocycleWeekStartDate(
+                                        containing: reference, weekStart: profile.weekStart)
+                                    let shiftedWeekStart = mesocycleWeekStartDate(
+                                        containing: reference, weekStart: newWeekStart)
                                     let schedule = mesocycleReanchoredSchedule(
-                                        startDate: start, today: Date(),
+                                        startDate: start, today: reference,
                                         oldHardWeeks: profile.mesocycleHardWeeks,
                                         oldDeloadWeeks: profile.mesocycleDeloadWeeks,
                                         extraDeloadWeeks: max(0, profile.mesocycleDeloadExtensionWeeks ?? 0),
@@ -657,6 +664,10 @@ struct ProfileSetupView: View {
                                         weekStart: newWeekStart)
                                     profile.mesocycleStartDate = schedule.startDate
                                     profile.mesocycleDeloadExtensionWeeks = schedule.extraDeloadWeeks
+                                    profile.shiftMesocyclePercentageSchedule(
+                                        after: reference,
+                                        byDays: Calendar(identifier: .gregorian).dateComponents(
+                                            [.day], from: oldWeekStart, to: shiftedWeekStart).day ?? 0)
                                 }
                                 profile.weekStart = newWeekStart
                                 modelContext.platonSaveChecked()
