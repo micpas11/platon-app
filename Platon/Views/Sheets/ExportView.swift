@@ -59,6 +59,8 @@ struct ExportView: View {
     @State private var activeExportIsAll: Bool?
     @State private var lastExportIsAll = true
     @State private var lastSelectedFilenames: [String] = []
+    @State private var exportGeneration = 0
+    @State private var currentExportRequest: ExportShareRequest?
     /// Patch 100: import picker / summary / error state. The
     /// summary text is the per-file added/updated/skipped
     /// report; the error text covers picker failures and
@@ -267,6 +269,12 @@ struct ExportView: View {
                         Text(isExporting ? "Preparing export…" : "Importing…")
                             .platonFont(PlatonType.sub, weight: .medium)
                             .foregroundStyle(PlatonColor.muted)
+                        if isExporting {
+                            Button("Cancel") { cancelExport() }
+                                .platonFont(PlatonType.sub, weight: .bold)
+                                .foregroundStyle(PlatonColor.accent)
+                                .frame(minHeight: 44)
+                        }
                     }
                     .frame(maxWidth: .infinity)
                 }
@@ -805,6 +813,8 @@ struct ExportView: View {
         activeExportIsAll = false
         lastExportIsAll = false
         lastSelectedFilenames = sections.map(\.filename)
+        exportGeneration += 1
+        let generation = exportGeneration
         Task { @MainActor in
             // Patch 423: one yield so "Preparing export…"
             // paints, then build straight through. Yielding
@@ -818,14 +828,15 @@ struct ExportView: View {
             // Patch 691: yield did not guarantee a painted
             // busy frame before the main-actor CSV build.
             try? await Task.sleep(nanoseconds: 80_000_000)
+            guard generation == exportGeneration else { return }
             let files: [(filename: String, csv: String)] = sections.map {
                 ($0.filename, $0.buildCSV())
             }
-            writeAndShareSections(files: files, sections: sections)
+            writeAndShareSections(files: files, sections: sections, generation: generation)
         }
     }
 
-    private func writeAndShareSections(files: [(String, String)], sections: [ExportSection]) {
+    private func writeAndShareSections(files: [(String, String)], sections: [ExportSection], generation: Int) {
         Task.detached {
             var urls: [URL] = []
             var wroteAll = true
@@ -843,6 +854,7 @@ struct ExportView: View {
             let finishedWroteAll = wroteAll
             let finishedSections = sections
             await MainActor.run {
+                guard generation == exportGeneration else { CSVExportService.cleanupExportFiles(finishedURLs); return }
                 guard finishedWroteAll, !finishedURLs.isEmpty else {
                     CSVExportService.cleanupExportFiles(finishedURLs)
                     isExporting = false
@@ -876,6 +888,8 @@ struct ExportView: View {
         isExporting = true
         activeExportIsAll = true
         lastExportIsAll = true
+        exportGeneration += 1
+        let generation = exportGeneration
         Task { @MainActor in
             // Patch 423: one yield so "Preparing export…"
             // paints, then build straight through — see
@@ -889,6 +903,7 @@ struct ExportView: View {
             // Patch 514: Export All carries EVERY section
             // (cycle starts included even when its row is
             // gated off the page) — see allExportSections.
+            guard generation == exportGeneration else { return }
             let allSections = allExportSections
             let files: [(filename: String, csv: String)] = allSections.map {
                 ($0.filename, $0.buildCSV())
@@ -901,6 +916,7 @@ struct ExportView: View {
                     filename: CSVExportService.mergedExportFilename, csv: merged)
             }.value
             await MainActor.run {
+                guard generation == exportGeneration else { if let url { CSVExportService.cleanupExportFiles([url]) }; return }
                 guard let url else {
                     isExporting = false
                     activeExportIsAll = nil
@@ -911,6 +927,14 @@ struct ExportView: View {
                 presentShareSheet(urls: [url], sections: allSections)
             }
         }
+    }
+
+    private func cancelExport() {
+        exportGeneration += 1
+        currentExportRequest?.cancel()
+        currentExportRequest = nil
+        isExporting = false
+        activeExportIsAll = nil
     }
 
     private func retryLastExport() {
@@ -961,6 +985,7 @@ struct ExportView: View {
             Task { @MainActor in
             self.isExporting = false
             self.activeExportIsAll = nil
+            self.currentExportRequest = nil
             switch outcome {
             case .finished(let completed):
                 // Patch 154 (F114): only a completed share
@@ -992,6 +1017,7 @@ struct ExportView: View {
             CSVExportService.cleanupExportFiles(urls)
             }
         }
+        currentExportRequest = request
         NotificationCenter.default.post(
             name: .platonOpenExportShare, object: request)
     }
@@ -1762,6 +1788,8 @@ final class ExportShareRequest {
     /// Patch 572: the share sheet's subject (Mail/Messages).
     let subject: String
     let onComplete: (Outcome) -> Void
+    private(set) var isCancelled = false
+    func cancel() { isCancelled = true }
 
     init(urls: [URL], subject: String = "Platón export", onComplete: @escaping (Outcome) -> Void) {
         self.urls = urls

@@ -927,8 +927,8 @@ struct MainTabView: View {
 /// 304.3 import-host pattern applied to the share sheet.
 /// ExportView posts `.platonOpenExportShare` with an
 /// `ExportShareRequest`; this modifier presents a clear
-/// fullScreenCover above every tab's navigation stack
-/// and the cover presents the activity controller, so
+/// root-level presenter above every tab's navigation stack
+/// presents the activity controller directly, so
 /// the share sheet's presentation/dismissal (and the
 /// Save to Files picker inside it) has no
 /// Dashboard -> Settings -> Export stack to unwind.
@@ -947,197 +947,106 @@ struct MainTabView: View {
 /// (Patch 514.1 type-check family).
 private struct ExportShareHostModifier: ViewModifier {
     @State private var request: ExportShareRequest?
-    @State private var showShareHost = false
-    /// Outcome waiting for the cover to finish dismissing;
-    /// delivered to the request in `onDismiss`.
-    @State private var pendingOutcome: ExportShareRequest.Outcome?
+    @StateObject private var presenter = ExportSharePresenter()
 
     func body(content: Content) -> some View {
         content
             .onReceive(NotificationCenter.default.publisher(for: .platonOpenExportShare)) { note in
                 guard let incoming = note.object as? ExportShareRequest else { return }
-                // Patch 691: never silently swallow a request.
-                // A dropped request used to strand ExportView
-                // with isExporting true forever; complete it as
-                // a presentation failure so the page resets and
-                // offers Retry.
                 guard request == nil else {
                     incoming.onComplete(.failedToPresent)
                     return
                 }
                 request = incoming
-                // Patch 344 pattern: present without
-                // animation so the cover never sits offset
-                // over the tabs. It is clear either way.
-                UIView.performWithoutAnimation { showShareHost = true }
-            }
-            .fullScreenCover(isPresented: $showShareHost, onDismiss: {
-                let finished = request
-                let outcome = pendingOutcome ?? .failedToPresent
-                request = nil
-                pendingOutcome = nil
-                finished?.onComplete(outcome)
-            }) {
-                if let request {
-                    ExportShareHostView(request: request) { outcome in
-                        pendingOutcome = outcome
-                        showShareHost = false
-                    }
-                } else {
-                    // Patch 691: the cover must never render an
-                    // empty white slab. If state ever opens it
-                    // without a request, show the same busy card
-                    // with an exit and close immediately.
-                    ExportShareHostFallbackView {
-                        pendingOutcome = .failedToPresent
-                        showShareHost = false
-                    }
+                // Patch 691.1: NO full-screen cover. Simulator
+                // reproduced the cover itself unwinding
+                // Dashboard -> Settings -> Export back to
+                // Dashboard (gear then dead, navigation path
+                // mismatch). Present the activity controller
+                // directly from the root controller instead;
+                // ExportView's busy label + Cancel stay visible
+                // on Import/Export until the sheet is up.
+                presenter.present(incoming) { outcome in
+                    request = nil
+                    incoming.onComplete(outcome)
                 }
             }
     }
 }
 
-/// Patch 691: visible share-host card. The Patch 525 host
-/// was a clear full-screen cover with no spinner, label, or
-/// exit; Dec 30 video showed it rendering as a terminal
-/// blank white slab when the activity presentation raced
-/// the cover. The root-host place-keeping stays, but the
-/// host now dims the Export page and shows one small Apple-
-/// style card — spinner, "Opening share sheet…", Cancel —
-/// until UIKit confirms the share sheet is actually up.
-private struct ExportShareHostCard: View {
-    let onCancel: () -> Void
+/// Patch 691.1 direct root presenter: settled-presenter
+/// checks, brief retries, identity proof, 4s watchdog,
+/// Cancel via request flag. No cover, nothing opaque.
+@MainActor
+private final class ExportSharePresenter: ObservableObject {
+    private var didFinish = false
+    private var didPresentSheet = false
+    private var activityController: UIActivityViewController?
 
-    var body: some View {
-        ZStack {
-            Color.black.opacity(0.18).ignoresSafeArea()
-            VStack(spacing: PlatonLayout.gap) {
-                ProgressView()
-                Text("Opening share sheet…")
-                    .platonFont(PlatonType.body, weight: .semibold)
-                    .foregroundStyle(PlatonColor.text)
-                Button("Cancel", action: onCancel)
-                    .platonFont(PlatonType.body, weight: .semibold)
-                    .foregroundStyle(PlatonColor.accent)
-                    .frame(minWidth: 120, minHeight: 44)
-            }
-            .padding(PlatonLayout.gap)
-            .background(PlatonColor.surfaceSolid)
-            .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusMD, style: .continuous))
-            .shadow(color: .black.opacity(0.18), radius: 12, x: 0, y: 4)
-            .padding(.horizontal, PlatonLayout.margin)
+    func present(_ request: ExportShareRequest,
+                 onFinished: @escaping (ExportShareRequest.Outcome) -> Void) {
+        didFinish = false
+        didPresentSheet = false
+        activityController = nil
+        DispatchQueue.main.asyncAfter(deadline: .now() + 4) { [weak self] in
+            guard let self, !self.didPresentSheet else { return }
+            self.finish(request.isCancelled ? .cancelled : .failedToPresent, onFinished)
         }
-        .presentationBackground(.clear)
-        .accessibilityElement(children: .contain)
-    }
-}
-
-private struct ExportShareHostFallbackView: View {
-    let onCancel: () -> Void
-
-    var body: some View {
-        ExportShareHostCard(onCancel: onCancel)
-            .onAppear {
-                DispatchQueue.main.async { onCancel() }
-            }
-    }
-}
-
-/// Patch 525 root hierarchy, Patch 691 presentation proof:
-/// present only from a settled presenter, verify the exact
-/// activity controller is the presented controller, retry
-/// briefly while transitions settle, and watchdog-fail back
-/// to ExportView instead of stranding the cover. Cancel is
-/// available until the sheet is confirmed up; after that
-/// UIKit owns dismissal (Patch 122.1).
-private struct ExportShareHostView: View {
-    let request: ExportShareRequest
-    let onFinished: (ExportShareRequest.Outcome) -> Void
-    @State private var didStart = false
-    @State private var didPresentSheet = false
-    @State private var didFinish = false
-    @State private var activityController: UIActivityViewController?
-
-    var body: some View {
-        ExportShareHostCard {
-            guard !didPresentSheet else { return }
-            finish(.cancelled)
-        }
-        .onAppear { presentShareSheet() }
+        attempt(request, remaining: 16, onFinished: onFinished)
     }
 
-    @MainActor
-    private func presentShareSheet() {
-        guard !didStart else { return }
-        didStart = true
-        // Watchdog: presentation only. Once the sheet is up,
-        // Save to Files may take as long as Michael takes.
-        DispatchQueue.main.asyncAfter(deadline: .now() + 4) {
-            guard !didPresentSheet else { return }
-            finish(.failedToPresent)
-        }
-        attemptPresentation(remaining: 16)
-    }
-
-    @MainActor
-    private func attemptPresentation(remaining: Int) {
+    private func attempt(_ request: ExportShareRequest, remaining: Int,
+                         onFinished: @escaping (ExportShareRequest.Outcome) -> Void) {
         guard !didFinish, !didPresentSheet else { return }
-        guard remaining > 0 else {
-            finish(.failedToPresent)
-            return
-        }
-        // Let the cover finish entering the hierarchy. The
-        // old one-runloop attempt could present while the
-        // cover transition was still in flight and UIKit
-        // silently dropped the sheet.
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
-            guard !didFinish, !didPresentSheet else { return }
+        if request.isCancelled { finish(.cancelled, onFinished); return }
+        guard remaining > 0 else { finish(.failedToPresent, onFinished); return }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { [weak self] in
+            guard let self, !self.didFinish, !self.didPresentSheet else { return }
+            if request.isCancelled { self.finish(.cancelled, onFinished); return }
             guard let presenter = Self.topPresentedViewController(),
                   presenter.view.window != nil,
                   !presenter.isBeingPresented,
                   !presenter.isBeingDismissed,
                   presenter.transitionCoordinator == nil,
                   presenter.presentedViewController == nil else {
-                attemptPresentation(remaining: remaining - 1)
+                self.attempt(request, remaining: remaining - 1, onFinished: onFinished)
                 return
             }
-            let controller = activityController ?? makeActivityController()
-            activityController = controller
-            presenter.present(controller, animated: true) {
-                Task { @MainActor in
-                    if didFinish {
-                        controller.dismiss(animated: false)
-                        return
-                    }
-                    // Patch 691: proof is identity, not merely
-                    // "something is presented" — the cover
-                    // itself satisfied the old nil check.
-                    if presenter.presentedViewController === controller {
-                        didPresentSheet = true
-                    } else {
-                        attemptPresentation(remaining: remaining - 1)
-                    }
+            let controller = self.activityController ?? self.makeActivityController(request, onFinished: onFinished)
+            self.activityController = controller
+            presenter.present(controller, animated: true) { [weak self] in
+                guard let self else { return }
+                if self.didFinish || request.isCancelled {
+                    controller.dismiss(animated: false)
+                    self.finish(.cancelled, onFinished)
+                    return
+                }
+                if presenter.presentedViewController === controller {
+                    self.didPresentSheet = true
+                } else {
+                    self.attempt(request, remaining: remaining - 1, onFinished: onFinished)
                 }
             }
         }
     }
 
-    @MainActor
-    private func makeActivityController() -> UIActivityViewController {
+    private func makeActivityController(_ request: ExportShareRequest,
+                                        onFinished: @escaping (ExportShareRequest.Outcome) -> Void) -> UIActivityViewController {
         let controller = UIActivityViewController(
             activityItems: request.urls, applicationActivities: nil)
         controller.setValue(request.subject, forKey: "subject")
-        controller.completionWithItemsHandler = { [weak controller] _, completed, _, error in
+        controller.completionWithItemsHandler = { [weak self, weak controller] _, completed, _, error in
             let outcome = ExportShareRequest.Outcome.finished(
                 completed: completed && error == nil)
             Task { @MainActor in
+                guard let self else { return }
                 if let coordinator = controller?.transitionCoordinator {
                     coordinator.animate(alongsideTransition: nil) { _ in
-                        Task { @MainActor in finish(outcome) }
+                        Task { @MainActor in self.finish(outcome, onFinished) }
                     }
                 } else {
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) {
-                        finish(outcome)
+                        self.finish(outcome, onFinished)
                     }
                 }
             }
@@ -1145,14 +1054,13 @@ private struct ExportShareHostView: View {
         return controller
     }
 
-    @MainActor
-    private func finish(_ outcome: ExportShareRequest.Outcome) {
+    private func finish(_ outcome: ExportShareRequest.Outcome,
+                        _ onFinished: (ExportShareRequest.Outcome) -> Void) {
         guard !didFinish else { return }
         didFinish = true
         onFinished(outcome)
     }
 
-    @MainActor
     private static func topPresentedViewController() -> UIViewController? {
         let scenes = UIApplication.shared.connectedScenes
             .compactMap { $0 as? UIWindowScene }
