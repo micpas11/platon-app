@@ -5429,36 +5429,6 @@ enum PlatonTopBarExit: Equatable {
     }
 }
 
-/// Patch 657: the shared exit circle itself, extracted
-/// from `PlatonSheetTopBar` so a sheet root whose title
-/// is a large in-content header (the exercise picker /
-/// swap sheet) carries the exact same circle — same
-/// glyph, size, fill, border, and 44pt hit target — in
-/// its header row instead of a second hand-rolled copy.
-/// One circle, one set of values, wherever it sits.
-struct PlatonExitCircleButton: View {
-    let exit: PlatonTopBarExit
-    let action: () -> Void
-
-    var body: some View {
-        Button(action: action) {
-            Image(systemName: exit.glyph)
-                .platonFont(PlatonLayout.glyphIconButton, weight: .semibold, maxScale: 1.3)
-                .foregroundStyle(PlatonColor.muted)
-                .frame(width: PlatonLayout.iconButtonSize, height: PlatonLayout.iconButtonSize)
-                .background(PlatonColor.surfaceSecondary)
-                .clipShape(Circle())
-                .overlay(Circle().stroke(PlatonColor.glassLine, lineWidth: 1))
-                // Patch 206 (W3-11): 44pt hit target,
-                // visual circle stays iconButtonSize.
-                .frame(width: 44, height: 44)
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(PlatonPressOpacityStyle())
-        .accessibilityLabel(exit.label)
-    }
-}
-
 struct PlatonSheetTopBar<Trailing: View>: View {
     let title: String
     let onBack: () -> Void
@@ -5508,10 +5478,21 @@ struct PlatonSheetTopBar<Trailing: View>: View {
                 .frame(maxWidth: .infinity)
             HStack(spacing: PlatonLayout.gap) {
                 if showsBack {
-                // Patch 657: the circle is the shared
-                // `PlatonExitCircleButton` (extracted above,
-                // values unchanged).
-                PlatonExitCircleButton(exit: exit, action: onBack)
+                Button(action: onBack) {
+                    Image(systemName: exit.glyph)
+                        .platonFont(PlatonLayout.glyphIconButton, weight: .semibold, maxScale: 1.3)
+                        .foregroundStyle(PlatonColor.muted)
+                        .frame(width: PlatonLayout.iconButtonSize, height: PlatonLayout.iconButtonSize)
+                        .background(PlatonColor.surfaceSecondary)
+                        .clipShape(Circle())
+                        .overlay(Circle().stroke(PlatonColor.glassLine, lineWidth: 1))
+                        // Patch 206 (W3-11): 44pt hit target,
+                        // visual circle stays 36.
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(PlatonPressOpacityStyle())
+                .accessibilityLabel(exit.label)
                 } else {
                     Color.clear.frame(width: 44, height: 44)
                 }
