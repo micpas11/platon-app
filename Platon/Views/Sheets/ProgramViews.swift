@@ -1322,7 +1322,7 @@ private struct DraftSupersetMenuButton: View {
 
     var body: some View {
         Menu {
-            PlatonMenuSectionsView(sections: menuSections)
+            menuItems
         } label: {
             PlatonKebabGlyph()
         }
@@ -1330,26 +1330,28 @@ private struct DraftSupersetMenuButton: View {
         .accessibilityLabel("Exercise options")
     }
 
-    /// Patch 698: one model for kebab + hold menu.
-    var menuSections: [PlatonHoldMenuSection] {
-        var items: [PlatonHoldMenuItem] = []
-        if linked || nextName != nil {
-            items.append(PlatonHoldMenuItem(
-                title: linked
-                    ? "Remove from superset" : "Create superset with next",
-                subtitle: linked
-                    ? "Ungroup this exercise from its superset."
-                    : "Group with \(nextName ?? "the next exercise") — one card, one rest.",
-                systemImage: "bolt"
-            ) { onToggle() })
-        }
-        items.append(PlatonHoldMenuItem(
-            title: "Delete",
-            subtitle: deleteDescription,
-            systemImage: "trash",
-            isDestructive: true
-        ) { onDelete() })
-        return [PlatonHoldMenuSection(items: items)]
+    /// Patch 687: one builder for kebab + press-and-hold.
+    @ViewBuilder
+    var menuItems: some View {
+            if linked || nextName != nil {
+                Button {
+                    onToggle()
+                } label: {
+                    Label(
+                        linked ? "Remove from superset" : "Create superset with next",
+                        systemImage: "bolt"
+                    )
+                    Text(linked
+                        ? "Ungroup this exercise from its superset."
+                        : "Group with \(nextName ?? "the next exercise") — one card, one rest.")
+                }
+            }
+            Button(role: .destructive) {
+                onDelete()
+            } label: {
+                Label("Delete", systemImage: "trash")
+                Text(deleteDescription)
+            }
     }
 }
 
@@ -2748,8 +2750,6 @@ struct ProgramDayEditorView: View {
     /// let go and it commits every week. No mode/Done/
     /// page. True only while lifted (scroll freeze).
     @State private var reorderDragging = false
-    /// Patch 698: exercise whose hold menu is up.
-    @State private var holdMenuExerciseIndex: Int?
     /// Patch 100.10: the exercise being swapped (picker in
     /// swap mode) + its sheet state.
     @State private var swapExerciseIndex: Int?
@@ -2880,12 +2880,6 @@ struct ProgramDayEditorView: View {
                                 else { return false }
                                 return commitEditorReorderDraft(
                                     order: result.order, linked: result.linked)
-                            },
-                            // Patch 698: hold still past
-                            // the lift opens the held
-                            // member's menu; move drags.
-                            onLongHoldMenu: { _, tag in
-                                holdMenuExerciseIndex = tag?.base as? Int
                             },
                             gestureOnWholeRow: false
                         ) { unit, _, handle in
@@ -3127,6 +3121,9 @@ struct ProgramDayEditorView: View {
         return PlatonCard(density: .row, minHeight: PlatonLayout.rowCardHeight) {
         VStack(alignment: .leading, spacing: PlatonLayout.gapRow) {
             HStack(spacing: PlatonLayout.gap) {
+                // Patch 699: drag area = thumbnail + name +
+                // middle; kebab/+ Note outside it.
+                HStack(spacing: PlatonLayout.gap) {
                 ZStack {
                     RoundedRectangle(cornerRadius: PlatonLayout.radiusM, style: .continuous)
                         .fill(PlatonColor.surface2)
@@ -3148,7 +3145,11 @@ struct ProgramDayEditorView: View {
                             .foregroundStyle(PlatonColor.muted)
                     }
                 }
-                Spacer()
+                Spacer(minLength: 0)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(Rectangle())
+                .modifier(dragHandle ?? HoldDragHandle(gesture: nil))
                 // Patch 100.10: the ⋯ kebab (Swap / Delete /
                 // superset) replaces the × delete circle.
                 // Reorder is hold-and-drag on the header
@@ -3181,19 +3182,9 @@ struct ProgramDayEditorView: View {
                     exerciseKebabButton(index: index)
                 }
             }
-            // Patch 553: hold the header and drag.
-            // Header only — note field/steppers below
-            // never start it.
-            .modifier((dragHandle ?? HoldDragHandle(gesture: nil))
-                .tagged(AnyHashable(index)))
-            // Patch 698: hold still past the lift opens
-            // the same menu as the kebab, anchored to
-            // the header; hold-and-move only reorders.
-            .platonHoldMenu(
-                isPresented: Binding(
-                    get: { holdMenuExerciseIndex == index },
-                    set: { if !$0 { holdMenuExerciseIndex = nil } }),
-                sections: exerciseMenuSections(index: index))
+            // Patch 699: hold rearranges (drag area
+            // above); kebab holds options. Note field/
+            // steppers below never start a drag.
             .accessibilityActions {
                 Button("Move exercise up") { _ = stepEditorExercise(at: index, direction: -1) }
                 Button("Move exercise down") { _ = stepEditorExercise(at: index, direction: 1) }
@@ -3251,7 +3242,7 @@ struct ProgramDayEditorView: View {
     /// is not duplicated here.
     private func exerciseKebabButton(index: Int) -> some View {
         Menu {
-            PlatonMenuSectionsView(sections: exerciseMenuSections(index: index))
+            exerciseMenuItems(index: index)
         } label: {
             PlatonKebabGlyph()
         }
@@ -3260,62 +3251,60 @@ struct ProgramDayEditorView: View {
         .accessibilityLabel("Exercise options")
     }
 
-    /// Patch 698: one model for kebab + hold menu.
-    private func exerciseMenuSections(index: Int) -> [PlatonHoldMenuSection] {
-        var items: [PlatonHoldMenuItem] = [
-            PlatonHoldMenuItem(
-                title: "Swap",
-                subtitle: "Replace this exercise with another from the library.",
-                systemImage: "arrow.left.arrow.right"
-            ) {
+    /// Patch 687: one builder for kebab + press-and-hold.
+    @ViewBuilder
+    private func exerciseMenuItems(index: Int) -> some View {
+            Button {
                 // Patch 658: same resign chain as Add
                 // exercise — name/note field included.
                 PlatonKeyboard.resign()
                 swapExerciseIndex = index
                 showSwapPicker = true
-            },
-        ]
-        // Patch 295: supersets can be created/removed
-        // here (was preview/live only). Adjacent link
-        // to the next exercise, the positional rule
-        // every other surface uses.
-        if exercises.indices.contains(index) {
-            let linkedForward = index + 1 < exercises.count && exercises[index].isSupersetWithNext
-            let linkedBack = index > 0 && exercises[index - 1].isSupersetWithNext
-            let linked = linkedForward || linkedBack
-            if linked || index + 1 < exercises.count {
-                items.append(PlatonHoldMenuItem(
-                    title: linked
-                        ? "Remove from superset" : "Create superset with next",
-                    subtitle: linked
-                        ? "Ungroup this exercise from its superset."
-                        : "Group this exercise with the next one — one card, one rest timer.",
-                    systemImage: "bolt"
-                ) {
-                    // Patch 546: using the superset menu
-                    // anywhere retires its first-use tip.
-                    SupersetCreationTip().invalidate(reason: .actionPerformed)
-                    let before = exercises
-                    if linked {
-                        if index + 1 < exercises.count { exercises[index].isSupersetWithNext = false }
-                        if index > 0 { exercises[index - 1].isSupersetWithNext = false }
-                    } else {
-                        exercises[index].isSupersetWithNext = true
-                    }
-                    if !persist() { exercises = before }
-                })
+            } label: {
+                Label("Swap", systemImage: "arrow.left.arrow.right")
+                Text("Replace this exercise with another from the library.")
             }
-        }
-        items.append(PlatonHoldMenuItem(
-            title: "Delete",
-            subtitle: "Remove this exercise from the workout.",
-            systemImage: "trash",
-            isDestructive: true
-        ) {
-            // Patch 295: confirm first.
-            pendingDeleteExerciseIndex = index
-        })
-        return [PlatonHoldMenuSection(items: items)]
+            // Patch 295: supersets can be created/removed
+            // here (was preview/live only). Adjacent link
+            // to the next exercise, the positional rule
+            // every other surface uses.
+            if exercises.indices.contains(index) {
+                // Patch 331: grouped = either adjacent link.
+                // Middle/last members could not be removed.
+                let linkedForward = index + 1 < exercises.count && exercises[index].isSupersetWithNext
+                let linkedBack = index > 0 && exercises[index - 1].isSupersetWithNext
+                let linked = linkedForward || linkedBack
+                if linked || index + 1 < exercises.count {
+                    Button {
+                        // Patch 546: using the superset menu
+                        // anywhere retires its first-use tip.
+                        SupersetCreationTip().invalidate(reason: .actionPerformed)
+                        let before = exercises
+                        if linked {
+                            if index + 1 < exercises.count { exercises[index].isSupersetWithNext = false }
+                            if index > 0 { exercises[index - 1].isSupersetWithNext = false }
+                        } else {
+                            exercises[index].isSupersetWithNext = true
+                        }
+                        if !persist() { exercises = before }
+                    } label: {
+                        Label(
+                            linked ? "Remove from superset" : "Create superset with next",
+                            systemImage: "bolt"
+                        )
+                        Text(linked
+                            ? "Ungroup this exercise from its superset."
+                            : "Group this exercise with the next one — one card, one rest timer.")
+                    }
+                }
+            }
+            Button(role: .destructive) {
+                // Patch 295: confirm first.
+                pendingDeleteExerciseIndex = index
+            } label: {
+                Label("Delete", systemImage: "trash")
+                Text("Remove this exercise from the workout.")
+            }
     }
 
     // MARK: - Patch 553 exercise hold-and-drag
@@ -4355,8 +4344,6 @@ struct AddWorkoutBuilderView: View {
     @State private var pendingSaveAction: String?
     /// Patch 553: hold-and-drag lifted (scroll freeze).
     @State private var reorderDragging = false
-    /// Patch 698.1: exercise whose hold menu is up.
-    @State private var holdMenuExerciseIndex: Int?
 
     private var library: [ExerciseEntry] { ExerciseLibrary.loadAll() }
 
@@ -4519,12 +4506,6 @@ struct AddWorkoutBuilderView: View {
                                 return exercise
                             }
                             return true
-                        },
-                        // Patch 698: hold still past the
-                        // lift opens the held member's
-                        // menu; move only drags.
-                        onLongHoldMenu: { _, tag in
-                            holdMenuExerciseIndex = tag?.base as? Int
                         },
                         gestureOnWholeRow: false
                     ) { unit, _, handle in
@@ -4693,6 +4674,9 @@ struct AddWorkoutBuilderView: View {
         return PlatonCard(density: .row, minHeight: PlatonLayout.rowCardHeight) {
         VStack(alignment: .leading, spacing: PlatonLayout.gapRow) {
             HStack(spacing: PlatonLayout.gap) {
+                // Patch 699: drag area = thumbnail + name +
+                // middle; kebab outside it.
+                HStack(spacing: PlatonLayout.gap) {
                 ZStack {
                     RoundedRectangle(cornerRadius: PlatonLayout.radiusM, style: .continuous)
                         .fill(PlatonColor.surface2)
@@ -4718,22 +4702,18 @@ struct AddWorkoutBuilderView: View {
                             .padding(.top, PlatonLayout.space2)
                     }
                 }
-                Spacer()
+                Spacer(minLength: 0)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(Rectangle())
+                .modifier(dragHandle ?? HoldDragHandle(gesture: nil))
                 // Patch 546: the ⋮ menu replaces the ×
                 // delete circle (mockup A, Edit day's
                 // language) — Delete lives in the menu.
                 builderMenuButton(index: index)
             }
-            // Patch 553: hold the header and drag.
-            .modifier((dragHandle ?? HoldDragHandle(gesture: nil))
-                .tagged(AnyHashable(index)))
-            // Patch 698: hold still past the lift opens
-            // the kebab's menu by the header.
-            .platonHoldMenu(
-                isPresented: Binding(
-                    get: { holdMenuExerciseIndex == index },
-                    set: { if !$0 { holdMenuExerciseIndex = nil } }),
-                sections: builderDraftMenu(index: index).menuSections)
+            // Patch 699: hold rearranges (drag area
+            // above); kebab holds options.
             .accessibilityActions {
                 Button("Move exercise up") { _ = stepBuilderExercise(at: index, direction: -1) }
                 Button("Move exercise down") { _ = stepBuilderExercise(at: index, direction: 1) }
@@ -5952,8 +5932,6 @@ struct AccessoryRoutineEditorView: View {
     @State private var loaded = false
     /// Patch 553: hold-and-drag lifted (scroll freeze).
     @State private var reorderDragging = false
-    /// Patch 698.1: item whose hold menu is up.
-    @State private var holdMenuItemIndex: Int?
 
     private var library: [ExerciseEntry] { ExerciseLibrary.loadAll() }
 
@@ -5991,12 +5969,6 @@ struct AccessoryRoutineEditorView: View {
                         },
                         onCommit: { from, to, _ in
                             commitAccessoryUnitMove(fromUnit: from, toUnit: to)
-                        },
-                        // Patch 698: hold still past the
-                        // lift opens the held member's
-                        // menu; move only drags.
-                        onLongHoldMenu: { _, tag in
-                            holdMenuItemIndex = tag?.base as? Int
                         },
                         gestureOnWholeRow: false
                     ) { unit, _, handle in
@@ -6269,21 +6241,12 @@ struct AccessoryRoutineEditorView: View {
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            // Patch 553: hold the name area and drag —
-            // Sets/Reps inputs and kebab never start it.
-            .modifier(rowIndex.map {
-                (dragHandle ?? HoldDragHandle(gesture: nil))
-                    .tagged(AnyHashable($0))
-            } ?? (dragHandle ?? HoldDragHandle(gesture: nil)))
-            // Patch 698: hold still past the lift opens
-            // the kebab's menu by the name area.
-            .platonHoldMenu(
-                isPresented: Binding(
-                    get: { rowIndex != nil && holdMenuItemIndex == rowIndex },
-                    set: { if !$0 { holdMenuItemIndex = nil } }),
-                sections: rowIndex.map {
-                    accessoryDraftMenu(index: $0).menuSections
-                } ?? [])
+            // Patch 699: hold the whole name area (middle
+            // included) and drag — Sets/Reps inputs and
+            // kebab stay outside the drag area.
+            .contentShape(Rectangle())
+            .modifier(dragHandle ?? HoldDragHandle(gesture: nil))
+            // Patch 699: hold rearranges; kebab holds options.
             .accessibilityActions {
                 Button("Move exercise up") {
                     if let rowIndex { _ = stepAccessoryItem(at: rowIndex, direction: -1) }

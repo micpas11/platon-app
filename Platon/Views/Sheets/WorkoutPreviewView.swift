@@ -105,9 +105,6 @@ struct WorkoutPreviewView: View {
     /// let go and it commits. No mode, no Done, no page.
     /// True only while a card is lifted (scroll freeze).
     @State private var reorderDragging = false
-    /// Patch 698: row whose hold menu is up (second
-    /// stage of the hold; drag never opens it).
-    @State private var holdMenuRowID: UUID?
     /// Patch 295: row tap whose exercise no longer resolves
     /// (deleted custom) — say so instead of a silent no-op.
     @State private var showMissingEntry = false
@@ -569,18 +566,8 @@ struct WorkoutPreviewView: View {
                         isSessionSegment: isSessionSegment,
                         fromUnit: from, toUnit: to)
                 },
-                // Patch 698: hold still past the lift
-                // opens the held row's menu; hold and
-                // move only ever drags. The tag names
-                // the superset member actually held.
-                onLongHoldMenu: { unit, tag in
-                    let rowID = (tag?.base as? UUID) ?? unit.rows.first?.id
-                    guard let rowID,
-                          let row = unit.rows.first(where: { $0.id == rowID }),
-                          row.planIndex != nil || row.sessionIndex != nil
-                    else { return }
-                    holdMenuRowID = rowID
-                },
+                // Patch 699: handle on the row body only,
+                // so the whole pill except the kebab drags.
                 gestureOnWholeRow: false
             ) { unit, _, handle in
                 groupCard(unit.rows, dragHandle: handle)
@@ -1117,9 +1104,7 @@ struct WorkoutPreviewView: View {
     /// global `box-sizing: border-box` dictates). Rows
     /// inside a group share the one card with 8pt between
     /// them (no v.126 grouped-card value exists — flagged).
-    private func groupCard(
-        _ group: [PreviewRow], dragHandle: HoldDragHandle? = nil
-    ) -> some View {
+    private func groupCard(_ group: [PreviewRow], dragHandle: HoldDragHandle? = nil) -> some View {
         // Patch 206 (F165/F238): shared row-density card;
         // the rows carry their own padding, so the card's
         // is zeroed.
@@ -1157,21 +1142,13 @@ struct WorkoutPreviewView: View {
     /// label above its name (no v.126 value — flagged) and
     /// its subline drops the sets run, which the label
     /// already carries.
-    private func exerciseRow(
-        _ row: PreviewRow, isGroupFirst: Bool, groupSets: Int,
-        dragHandle: HoldDragHandle? = nil
-    ) -> some View {
+    private func exerciseRow(_ row: PreviewRow, isGroupFirst: Bool, groupSets: Int, dragHandle: HoldDragHandle? = nil) -> some View {
         let isSupersetFirst = isGroupFirst && row.isSupersetWithNext
         let content = HStack(spacing: PlatonLayout.gap) {
-            Button {
-                if let entry = ExerciseLibrary.entry(forId: row.exerciseId) {
-                    detailEntry = entry
-                } else {
-                    // Patch 295: never a silent dead tap.
-                    showMissingEntry = true
-                }
-            } label: {
-                HStack(spacing: PlatonLayout.gap) {
+            // Patch 699: row body is a tap gesture, not a
+            // Button across the middle — the whole pill
+            // except the kebab hold-drags (see live).
+            HStack(spacing: PlatonLayout.gap) {
                     ExerciseThumbnailView(exerciseId: row.exerciseId, size: 55)
                     VStack(alignment: .leading, spacing: PlatonLayout.space2) {
                         if isSupersetFirst {
@@ -1205,48 +1182,45 @@ struct WorkoutPreviewView: View {
                         }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
-                }
-                .contentShape(Rectangle())
             }
-            .buttonStyle(PlatonPressOpacityStyle(dimsWhenDisabled: false)) // Patch 565: 564 drag-inert, no dim
-            // Patch 564: row controls disable while a
-            // card is lifted, so a hold that starts on
-            // the kebab lifts the card instead of opening
-            // its menu, and release cannot fire the row.
-            .disabled(reorderDragging)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .contentShape(Rectangle())
+            .onTapGesture {
+                guard !reorderDragging else { return }
+                if let entry = ExerciseLibrary.entry(forId: row.exerciseId) {
+                    detailEntry = entry
+                } else {
+                    // Patch 295: never a silent dead tap.
+                    showMissingEntry = true
+                }
+            }
+            .accessibilityAddTraits(.isButton)
+            // Padding inside the drag area, so the pill's
+            // top/bottom/leading edges drag too.
+            .padding(.vertical, PlatonLayout.rowPadV)
+            .padding(.leading, PlatonLayout.cardPadH)
+            .modifier(dragHandle ?? HoldDragHandle(gesture: nil))
             // The kebab is its own control: the menu on
             // any row with a plan or session target (Patch
             // 99.10), the decorative glyph only when
             // neither exists.
-            if row.planIndex != nil || row.sessionIndex != nil {
-                rowMenu(row: row)
-            } else {
-                previewKebab
+            Group {
+                if row.planIndex != nil || row.sessionIndex != nil {
+                    rowMenu(row: row)
+                } else {
+                    previewKebab
+                }
             }
+            .padding(.trailing, PlatonLayout.cardPadH)
         }
-        .padding(.vertical, PlatonLayout.rowPadV)
-        .padding(.horizontal, PlatonLayout.cardPadH)
         .frame(maxWidth: .infinity, minHeight: PlatonLayout.rowCardHeight, alignment: .leading)
         .accessibilityActions {
             Button("Move exercise up") { stepReorder(row: row, direction: -1) }
             Button("Move exercise down") { stepReorder(row: row, direction: 1) }
         }
-        // Patch 698: the hold belongs to the drag
-        // list alone. Hold and move drags (no menu can
-        // appear); hold still past the lift opens this
-        // row's menu anchored to the row — the same
-        // items as the kebab. The old `.contextMenu`
-        // presented at the lift threshold, so the card
-        // dragged underneath its own menu. Rows with
-        // no menu target (decorative kebab) drag only.
+        // Patch 699: hold is rearrange only;
+        // options live on the kebab (Michael, Dec 30).
         return content
-            .modifier((dragHandle ?? HoldDragHandle(gesture: nil))
-                .tagged(AnyHashable(row.id)))
-            .platonHoldMenu(
-                isPresented: Binding(
-                    get: { holdMenuRowID == row.id },
-                    set: { if !$0 { holdMenuRowID = nil } }),
-                sections: rowMenuSections(row: row))
     }
 
     /// Patch 563 (Apple-feel #8): the row menu as a native
@@ -1268,64 +1242,54 @@ struct WorkoutPreviewView: View {
     /// recorded rows — recorded order never moves).
     /// Remove still confirms first, as in the live view.
     /// Patch 570 (#16): one builder for kebab + long-press.
-    /// Patch 698: one model for kebab + hold menu.
-    private func rowMenuSections(row: PreviewRow) -> [PlatonHoldMenuSection] {
-        if let planIndex = row.planIndex {
-            return [PlatonHoldMenuSection(
-                header: hasRecordedExercises
-                    ? "Edits your plan for next time"
-                    : "Edits this workout's plan",
-                items: [
-                    PlatonHoldMenuItem(title: "Swap") {
-                        // Patch 658: resign before the swap
-                        // sheet presents.
+    @ViewBuilder
+    private func rowMenuItems(row: PreviewRow) -> some View {
+            if let planIndex = row.planIndex {
+                Section {
+                    // Patch 658: resign before the swap
+                    // sheet presents (kebab + long-press
+                    // share these items).
+                    Button("Swap") {
                         PlatonKeyboard.resign()
                         swapPlanIndex = planIndex
-                    },
-                    PlatonHoldMenuItem(
-                        title: "Remove", isDestructive: true
-                    ) { removePlanIndex = planIndex },
-                    PlatonHoldMenuItem(title: "Edit sets & reps") {
-                        editPlanIndex = planIndex
-                    },
-                    isPlanInSupersetGroup(planIndex)
-                        ? PlatonHoldMenuItem(title: "Remove from superset") {
-                            onUngroupPlanExercise?(planIndex)
-                        }
-                        : PlatonHoldMenuItem(title: "Create superset with...") {
+                    }
+                    Button("Remove", role: .destructive) { removePlanIndex = planIndex }
+                    Button("Edit sets & reps") { editPlanIndex = planIndex }
+                    if isPlanInSupersetGroup(planIndex) {
+                        Button("Remove from superset") { onUngroupPlanExercise?(planIndex) }
+                    } else {
+                        Button("Create superset with...") {
                             supersetSourcePlan = PreviewSupersetSource(index: planIndex)
-                        },
-                ])]
-        }
-        if let sessionIndex = row.sessionIndex {
-            return [PlatonHoldMenuSection(
-                header: "Edits this recorded workout",
-                items: [
-                    PlatonHoldMenuItem(title: "Swap") {
+                        }
+                    }
+                } header: {
+                    // Patch 280 (W2): scope disclosed in the menu.
+                    Text(hasRecordedExercises ? "Edits your plan for next time" : "Edits this workout's plan")
+                }
+            } else if let sessionIndex = row.sessionIndex {
+                Section {
+                    Button("Swap") {
                         PlatonKeyboard.resign()
                         swapSessionIndex = sessionIndex
-                    },
-                    PlatonHoldMenuItem(
-                        title: "Remove", isDestructive: true
-                    ) { removeSessionIndex = sessionIndex },
-                    PlatonHoldMenuItem(title: "Edit sets & reps") {
-                        editSessionIndex = sessionIndex
-                    },
-                    isSessionInSupersetGroup(sessionIndex)
-                        ? PlatonHoldMenuItem(title: "Remove from superset") {
-                            onUngroupSessionExercise?(sessionIndex)
-                        }
-                        : PlatonHoldMenuItem(title: "Create superset with...") {
+                    }
+                    Button("Remove", role: .destructive) { removeSessionIndex = sessionIndex }
+                    Button("Edit sets & reps") { editSessionIndex = sessionIndex }
+                    if isSessionInSupersetGroup(sessionIndex) {
+                        Button("Remove from superset") { onUngroupSessionExercise?(sessionIndex) }
+                    } else {
+                        Button("Create superset with...") {
                             supersetSourceSession = PreviewSupersetSource(index: sessionIndex)
-                        },
-                ])]
-        }
-        return []
+                        }
+                    }
+                } header: {
+                    Text("Edits this recorded workout")
+                }
+            }
     }
 
     private func rowMenu(row: PreviewRow) -> some View {
         Menu {
-            PlatonMenuSectionsView(sections: rowMenuSections(row: row))
+            rowMenuItems(row: row)
         } label: {
             previewKebab
                 .frame(width: 44, height: 44)
