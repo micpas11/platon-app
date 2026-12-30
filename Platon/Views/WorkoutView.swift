@@ -10933,6 +10933,13 @@ struct LiveWorkoutView: View {
         // Header only, so set fields below never start
         // it; taps (name, kebab, chevron) are untouched.
         .modifier(dragHandle ?? HoldDragHandle(gesture: nil))
+        // Patch 688: press-and-hold header for the same
+        // menu as the kebab, anchored to the header.
+        // Hold-and-move still reorders (Patch 570
+        // precedent); tap still toggles/opens as before.
+        .platonContextMenu(isEnabled: !liveReorderDragging) {
+            liveMenuItems(index: index)
+        }
         .accessibilityActions {
             Button("Move exercise up") { _ = stepLiveExercise(at: index, direction: -1) }
             Button("Move exercise down") { _ = stepLiveExercise(at: index, direction: 1) }
@@ -11859,6 +11866,18 @@ struct LiveWorkoutView: View {
     /// lost in the move; Remove takes the destructive role.
     private func liveMenu(index: Int) -> some View {
         Menu {
+            liveMenuItems(index: index)
+        } label: {
+            PlatonKebabGlyph(prominent: true)
+                .frame(width: 44, height: 44)
+        }
+        .buttonStyle(PlatonPressOpacityStyle(dimsWhenDisabled: false))
+        .disabled(liveReorderDragging)
+    }
+
+    /// Patch 688: one builder for kebab + press-and-hold.
+    @ViewBuilder
+    private func liveMenuItems(index: Int) -> some View {
             Button("Form guide") {
                 closeLiveOverlays()
                 guard exercises.indices.contains(index) else { return }
@@ -11906,17 +11925,6 @@ struct LiveWorkoutView: View {
                 showRemoveExerciseAlert = true
             }
             .tint(PlatonColor.danger) // Patch 663: icon/ink red, not global volt
-        } label: {
-            // Patch 178: bare kebab glyph, no circle chrome
-            // (reference); the 44pt frame keeps the tap
-            // target. Patch 178.2 (H7): the `prominent`
-            // variant only — the shared glyph's default
-            // (muted, schedule surfaces) is untouched.
-            PlatonKebabGlyph(prominent: true)
-                .frame(width: 44, height: 44)
-        }
-        .buttonStyle(PlatonPressOpacityStyle(dimsWhenDisabled: false)) // Patch 565: 564 drag-inert, no dim
-        .disabled(liveReorderDragging)
     }
 
     /// Set-type picker (Patch 206, F167; Patch 568: a
