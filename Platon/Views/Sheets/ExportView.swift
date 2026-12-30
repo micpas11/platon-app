@@ -267,25 +267,28 @@ struct ExportView: View {
                 .platonPrimary()
                 .disabled(isImporting)
 
-                // Patch 691.5: row always in layout; inserting it
-                // on tap shifted the scroll content/stack.
-                Group {
-                    HStack(spacing: PlatonLayout.gapRow) {
-                        ProgressView()
-                        Text(isExporting ? "Preparing export…" : "Importing…")
-                            .platonFont(PlatonType.sub, weight: .medium)
-                            .foregroundStyle(PlatonColor.muted)
-                        if isExporting {
-                            Button("Cancel") { cancelExport() }
-                                .platonFont(PlatonType.sub, weight: .bold)
-                                .foregroundStyle(PlatonColor.accent)
-                                .frame(minHeight: 44)
+                // Patch 691.7: fixed-height busy slot. 691.5
+                // kept an animating ProgressView in layout at
+                // opacity 0; opening Import/Export then crashed
+                // in NavigationPath comparison. Spinner exists
+                // only while busy; slot height never changes.
+                ZStack {
+                    if isExporting || isImporting {
+                        HStack(spacing: PlatonLayout.gapRow) {
+                            ProgressView()
+                            Text(isExporting ? "Preparing export…" : "Importing…")
+                                .platonFont(PlatonType.sub, weight: .medium)
+                                .foregroundStyle(PlatonColor.muted)
+                            if isExporting {
+                                Button("Cancel") { cancelExport() }
+                                    .platonFont(PlatonType.sub, weight: .bold)
+                                    .foregroundStyle(PlatonColor.accent)
+                                    .frame(minHeight: 44)
+                            }
                         }
                     }
-                    .frame(maxWidth: .infinity)
-                    .opacity(isExporting || isImporting ? 1 : 0)
-                    .allowsHitTesting(isExporting)
                 }
+                .frame(maxWidth: .infinity, minHeight: 44)
 
                 // Patch 67 (V-81): each section is a `.set-row`
                 // BUTTON (min-height 56, 14/16, r18) with `.tn`
