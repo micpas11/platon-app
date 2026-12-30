@@ -790,6 +790,12 @@ struct HydrationView: View {
                     PlatonTabHeader(title: "Hydration")
                     heroCard(snap)
                     drinksCard(snap)
+                        // Patch 681: expanded, the card
+                        // grows to the pill (fill below);
+                        // collapsed it is untouched —
+                        // Patch 625's accepted look stands.
+                        .frame(maxHeight: drinksExpanded && !selectionMode
+                               ? .infinity : nil, alignment: .top)
 
                     // The Drinks log is the single log for the day:
                     // tap-to-edit, swipe delete. (A second "Log"
@@ -799,6 +805,12 @@ struct HydrationView: View {
                     // (create + swipe-to-reveal two-tap delete in the
                     // single list there), not as a section on this tab.
                 }
+                // Patch 681: fill ONLY while expanded;
+                // collapsed is Patch 625's accepted
+                // dead gap, deliberately not reverted.
+                .platonFillMinHeight(top: PlatonLayout.tabRootTopInset,
+                                     bottom: PlatonLayout.tabPillClearance,
+                                     isEnabled: drinksExpanded && !selectionMode)
                 .padding(.horizontal, PlatonLayout.margin)
                 // Patch 573: large title rests under the
                 // pinned bar (see `tabRootTopInset`).
@@ -828,6 +840,8 @@ struct HydrationView: View {
                 // (MainTabView); dates change by the day
                 // pager chevrons / day-jump calendar only.
             }
+            // Patch 681: viewport fill (Design.swift).
+            .platonViewportFill()
             // Patch 579: the scroll freeze sits on the
             // ScrollView itself, not the whole stack —
             // it can only ever freeze this root's scroll,
@@ -1514,6 +1528,11 @@ struct HydrationView: View {
                 }
                 .padding(.top, PlatonLayout.cardPadV)
             }
+            // Patch 681: expanded card fills to the
+            // pill; this spacer puts the count line at
+            // the card's bottom instead of stranding it
+            // mid-card over blank field.
+            Spacer(minLength: 0)
             // Reference count line (Patch 45): at
             // the BOTTOM of the expanded card, not
             // in the header.
@@ -2528,6 +2547,10 @@ private struct BeverageDetailPage: View {
                         .platonFont(PlatonType.sub, weight: .semibold)
                         .foregroundStyle(PlatonColor.danger)
                 }
+                // Patch 681: Log button rests one gap
+                // above the tab pill (fill below) instead
+                // of stranding mid-page over blank field.
+                Spacer(minLength: 0)
                 beverageSaveButton
                     // Patch 105: one combined disabled call (a
                     // second `.disabled` would be shadowed) — the
@@ -2544,9 +2567,12 @@ private struct BeverageDetailPage: View {
                 // no reference value for a pushed page (U-H2)
                 // and is not added.
             }
+            .platonFillMinHeight(top: PlatonLayout.margin,
+                                 bottom: PlatonLayout.tabPillClearance)
             .padding(PlatonLayout.margin)
             .padding(.bottom, PlatonLayout.bottomClearance)
         }
+        .platonViewportFill()
         .scrollDismissesKeyboard(.interactively)
         }
         .platonSheetTopChrome(title: isEditMode ? "Edit beverage" : "Add beverage", onBack: { dismiss() }) {
@@ -4025,7 +4051,10 @@ private struct BeverageSearchView: View {
             // use in the codebase — see the companion.
             .contentMargins(.top, PlatonLayout.gap, for: .scrollContent)
             .contentMargins(.horizontal, PlatonLayout.margin, for: .scrollContent)
-            .contentMargins(.bottom, PlatonLayout.bottomClearance, for: .scrollContent)
+            // Patch 681: 118 total, not 106 — the last
+            // row sat 12pt short and clipped behind the
+            // pill at full scroll.
+            .contentMargins(.bottom, PlatonLayout.tabPillClearance, for: .scrollContent)
         }
         // Patch 158 (W6-08): the shared chrome paints the
         // glass field background, matching the Hydration root

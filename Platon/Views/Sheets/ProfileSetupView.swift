@@ -341,6 +341,10 @@ struct ProfileSetupView: View {
             VStack(spacing: PlatonLayout.gap) {
                 stepOne
             }
+            // Patch 681: fill to the pill/sheet bottom;
+            // the Spacer in stepOne spreads the form.
+            .platonFillMinHeight(top: PlatonLayout.margin,
+                                 bottom: PlatonLayout.tabPillClearance)
             .padding(PlatonLayout.margin)
             // Patch 678: the shared 118pt clearance (Patch
             // 673 sweep) for the floating tab pill when
@@ -349,6 +353,7 @@ struct ProfileSetupView: View {
             // the pill.
             .padding(.bottom, PlatonLayout.bottomClearance)
         }
+        .platonViewportFill()
         // Patch 59 (F-08): sheet mode renders the opaque
         // sheet background (the sheet's `sheetBg`), NOT the
         // glass field — the reference sheets are opaque. The
@@ -871,6 +876,9 @@ struct ProfileSetupView: View {
                     .foregroundStyle(PlatonColor.muted)
             }
 
+            // Patch 681: primary action rests at the
+            // bottom (fill in setupContent).
+            Spacer(minLength: 0)
             stepPrimaryButton
                 // Patch 105: one combined disabled call (a second
                 // `.disabled` would be shadowed) — the button

@@ -389,8 +389,21 @@ struct ProgramSetupWizardView: View {
             // the header. The ScrollView takes the remaining
             // space; long steps scroll as before.
             ScrollView {
-                stepContent
-                    .padding(.horizontal, PlatonLayout.margin)
+                // Patch 681: step content fills the
+                // space above the pinned footer (spacer
+                // spreads short steps; the summary
+                // step's buttons rest above the pill
+                // instead of stranding mid-page).
+                VStack(alignment: .leading, spacing: 0) {
+                    stepContent
+                    Spacer(minLength: 0)
+                }
+                .platonFillMinHeight(
+                    top: 0,
+                    bottom: step == .summary && footerClearsTabBar
+                        ? PlatonLayout.margin + PlatonLayout.bottomClearance
+                        : PlatonLayout.margin)
+                .padding(.horizontal, PlatonLayout.margin)
                     // Patch 679: the summary step has no
                     // pinned footer — its Start/Save
                     // buttons are the scroll's last rows,
@@ -401,6 +414,7 @@ struct ProgramSetupWizardView: View {
                              ? PlatonLayout.margin + PlatonLayout.bottomClearance
                              : PlatonLayout.margin)
             }
+            .platonViewportFill()
 
             // `.pgm-foot` (v.126 L2969–2972): gap 10, Back ghost
             // 110×52, Continue flex-1. HIDDEN on the summary step
@@ -1132,6 +1146,9 @@ struct ProgramSetupWizardView: View {
                     }
                 }
             }
+            // Patch 681: summary actions rest at the
+            // bottom of the fill (wizardContent).
+            Spacer(minLength: 0)
             Button("Start this program") { saveProgram(start: true) }
                 .platonPrimary()
                 .padding(.top, PlatonLayout.space11)
@@ -6443,8 +6460,8 @@ struct AccessoryWorkoutsView: View {
                     routineToDelete = routine
                     showDeleteConfirm = true
                 }
-                .platonDanger() // Patch 663.1: Button-only style before .tint (some View)
                 .tint(PlatonColor.danger) // Patch 663: icon/ink red, not global volt
+                .platonDanger()
             }
             .padding(.top, PlatonLayout.space12)
         }

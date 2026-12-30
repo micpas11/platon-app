@@ -161,10 +161,17 @@ struct PhilosopherStubView: View {
                             chatBubble(message)
                                 .id(message.id)
                         }
+                        // Patch 681: empty/short chat fills
+                        // to the composer instead of
+                        // stranding over blank field.
+                        Spacer(minLength: 0)
                     }
+                    .platonFillMinHeight(top: PlatonLayout.margin,
+                                         bottom: PlatonLayout.margin * 2)
                     .padding(PlatonLayout.margin)
                     .padding(.bottom, PlatonLayout.margin)
                 }
+                .platonViewportFill()
                 .scrollDismissesKeyboard(.interactively)
                 .onChange(of: messages.count) { _, _ in
                     guard let last = messages.last else { return }

@@ -796,7 +796,20 @@ struct DashboardView: View {
         if calories > 0 || selectedDay.isSameDay(as: Date()) {
             if let target {
                 let low = target - 50, high = target + 50
-                return "\(calories.macroWholeNumber) of \(low.macroWholeNumber)\u{2013}\(high.macroWholeNumber) Cal"
+                // Patch 681: say what the check means.
+                // The row checks for LOGGED (Patch 481:
+                // amber over the range top); it never
+                // meant "in range" alone, so the subline
+                // now names both facts instead of
+                // leaving the check to imply them.
+                let status = calories <= 0 ? "not logged yet"
+                    : calories > high ? "logged · over range"
+                    : calories >= low ? "logged · in range"
+                    : "logged · under range"
+                // Short form so the one-line row never
+                // truncates the status away; the range
+                // numbers live on the Nutrition hero.
+                return "\(calories.macroWholeNumber) Cal · \(status)"
             }
             if calories > 0 { return "\(calories.macroWholeNumber) Cal logged" }
             return ""
@@ -1537,6 +1550,7 @@ struct DashboardView: View {
                 AnyView(PlatonEmptyState(message: "Start with a weigh-in, a meal, or a workout.", systemImage: "philosopher", compact: true, title: "No activity yet"))
             }
             AnyView(checklistCard(snap))
+            Spacer(minLength: 0)
             AnyView(cycleSection)
         }
     }
@@ -1711,6 +1725,12 @@ struct DashboardView: View {
                 ScrollViewReader { scrollProxy in
                 ScrollView {
                     dashboardContent
+                        // Patch 681: fill to the pill; the
+                        // Spacer above the cycle section
+                        // spreads a short day, taller days
+                        // scroll clear on the padding below.
+                        .platonFillMinHeight(top: PlatonLayout.tabRootTopInset,
+                                             bottom: PlatonLayout.tabPillClearance)
                         .padding(.horizontal, PlatonLayout.margin)
                         // Patch 573: large title rests
                         // under the pinned bar (see
@@ -1731,6 +1751,8 @@ struct DashboardView: View {
                         // tab roots, so the top margin is kept).
                         .id(PlatonTabRetap.topAnchorID)
                 }
+                // Patch 681: viewport fill (Design.swift).
+                .platonViewportFill()
                 // Patch 573: pinned large-title bar; the
                 // philosopher/Settings buttons ride it.
                 .platonLargeTitleBar { headerButtons }
@@ -3001,8 +3023,12 @@ private struct ChecklistRow: View {
             // Patch 59 (D18): 16pt vertical padding per row;
             // the first row takes 2pt on top and the last row
             // 2pt at the bottom, inside the card.
-            .padding(.top, isFirst ? 2 : 16)
-            .padding(.bottom, isLast ? 2 : 16)
+            // Patch 681: 16 -> 10 — five rows at 16pt
+            // pushed the Daily check-in row behind the
+            // tab pill at rest; 10 keeps the row rhythm
+            // and the whole checklist above the pill.
+            .padding(.top, isFirst ? 2 : 10)
+            .padding(.bottom, isLast ? 2 : 10)
             // Patch 99: the whole padded row rect is the tap
             // target (the Patch 42 dead-zone fix) — without a
             // hit shape only the rendered glyphs were tappable,

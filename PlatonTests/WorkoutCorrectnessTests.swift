@@ -487,3 +487,36 @@ final class WorkoutCorrectnessTests: XCTestCase {
         XCTAssertEqual(hiddenDayTargetMuscleCount([], expanded: false), 0)
     }
 }
+
+// MARK: - Patch 681 volume pill basis
+
+final class Patch681VolumePillTests: XCTestCase {
+    func testLargeJumpReadsAsMultipleWithBasis() {
+        // +243% of a small previous session: plain
+        // multiple + both totals, never a bare percent.
+        let text = LastCompletedCardView.volumeChangePillText(
+            current: 3430, previous: 1000,
+            currentText: "3,430 lbs·reps", previousText: "1,000 lbs·reps")
+        XCTAssertEqual(text, "Working volume 3.4× previous · 1,000 lbs·reps → 3,430 lbs·reps")
+    }
+
+    func testSmallChangeKeepsPercentWithBasis() {
+        let text = LastCompletedCardView.volumeChangePillText(
+            current: 1050, previous: 1000,
+            currentText: "1,050 lbs·reps", previousText: "1,000 lbs·reps")
+        XCTAssertEqual(text, "Working volume +5% vs. previous · 1,000 lbs·reps → 1,050 lbs·reps")
+    }
+
+    func testHalvedReadsAsMultiple() {
+        let text = LastCompletedCardView.volumeChangePillText(
+            current: 400, previous: 1000,
+            currentText: "400 lbs·reps", previousText: "1,000 lbs·reps")
+        XCTAssertEqual(text, "Working volume 0.4× previous · 1,000 lbs·reps → 400 lbs·reps")
+    }
+
+    func testNoPreviousVolumeNoPill() {
+        XCTAssertNil(LastCompletedCardView.volumeChangePillText(
+            current: 1000, previous: 0,
+            currentText: "1,000 lbs·reps", previousText: ""))
+    }
+}

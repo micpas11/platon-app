@@ -1492,6 +1492,7 @@ struct WorkoutPreviewView: View {
                     .platonFont(PlatonType.body, weight: .medium)
                     .foregroundStyle(PlatonColor.muted)
                     .padding(.top, PlatonLayout.space4)
+                Spacer(minLength: PlatonLayout.gap)
                 VStack(spacing: 0) {
                     ForEach(Array(warmupPlan.rows.enumerated()), id: \.offset) { index, row in
                         if index > 0 {
@@ -1515,6 +1516,11 @@ struct WorkoutPreviewView: View {
                 Spacer()
             }
             .padding(.horizontal, PlatonLayout.margin)
+            // Patch 681: rows spread over the sheet
+            // height (spacer above the list too, below)
+            // instead of stranding at the top over a
+            // blank lower half.
+            .padding(.bottom, PlatonLayout.margin)
         }
     }
 }

@@ -7713,6 +7713,8 @@ struct LiveWorkoutView: View {
             ScrollView {
                 liveWorkoutContent
             }
+            // Patch 681: viewport fill (Design.swift).
+            .platonViewportFill()
             .scrollDisabled(liveReorderDragging)
             .onChange(of: focusedSetField) { _, key in
                 guard let key else { return }
@@ -8345,13 +8347,29 @@ struct LiveWorkoutView: View {
                             }
                     }
                 }
+                // Patch 681: short workout spreads to
+                // the screen bottom (fill below); the
+                // Add row rests at the bottom instead
+                // of stranding over blank field.
+                Spacer(minLength: 0)
                 liveAddExerciseRow
             }
         }
+        // Patch 681: fill to the bottom of this
+        // full-screen cover (no tab pill here). The
+        // rest bar's clearance is carried only while
+        // it is actually up — Patch 380's always-on
+        // 134pt bottom padding was the dead gap under
+        // every short workout.
+        .platonFillMinHeight(
+            top: PlatonLayout.margin,
+            bottom: restRemaining != nil
+                ? PlatonLayout.margin + PlatonLayout.bottomClearance + 16
+                : PlatonLayout.margin * 2)
         .padding(PlatonLayout.margin)
-        // Patch 380: reserve the rest bar's extra 16pt lift so
-        // the last card can still scroll fully clear of it.
-        .padding(.bottom, PlatonLayout.bottomClearance + 16)
+        .padding(.bottom, restRemaining != nil
+                 ? PlatonLayout.bottomClearance + 16
+                 : PlatonLayout.margin)
     }
 
     /// Consecutive runs of superset-linked exercises form one
@@ -18106,8 +18124,8 @@ struct ExerciseDetailView: View {
                         Button("Delete custom exercise", role: .destructive) {
                             showDeleteCustomConfirm = true
                         }
-                        .platonDanger() // Patch 663.1: Button-only style before .tint (some View)
                         .tint(PlatonColor.danger) // Patch 663: icon/ink red, not global volt
+                        .platonDanger()
                     }
                     // Patch 99: add from the Library — only the
                     // standalone Library supplies destinations.
