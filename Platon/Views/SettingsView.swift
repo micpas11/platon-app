@@ -315,6 +315,17 @@ struct SettingsView: View {
         // painted by the shared `.sheet-top` chrome (Patch 73,
         // SH-02).
         .platonSheetTopChrome(title: "Settings")
+        // Patch 691.3: value-based detail navigation. Typeless
+        // destination links mixed into Dashboard's value path
+        // desynced the stack: Export All popped to Dashboard
+        // before the share sheet and gear died after.
+        .navigationDestination(for: SettingsDetail.self) { detail in
+            if let profile {
+                detailDestination(detail, profile: profile)
+            } else {
+                PlatonEmptyState(message: "No profile yet.", systemImage: "person")
+            }
+        }
         // Patch 359: current weight updates from the trend
         // whenever Settings opens (covers weigh-in imports too).
         .onAppear { syncStoredWeightToTrend() }
@@ -347,13 +358,7 @@ struct SettingsView: View {
         showChevron: Bool? = nil,
         detail: SettingsDetail
     ) -> some View {
-        NavigationLink {
-            if let profile {
-                detailDestination(detail, profile: profile)
-            } else {
-                PlatonEmptyState(message: "No profile yet.", systemImage: "person")
-            }
-        } label: {
+        NavigationLink(value: detail) {
             PlatonCardRow(
                 title: title,
                 subtitle: subtitle,
