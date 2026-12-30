@@ -15780,6 +15780,10 @@ struct ExerciseBrowserView: View {
     /// the pop.
     @State private var showCreateCustom = false
     @State private var pendingCreatedEntry: ExerciseEntry? = nil
+    /// Patch 690: press-and-hold Edit/Delete for custom
+    /// exercises, same editor/confirm as the detail page.
+    @State private var editingCustomEntry: ExerciseEntry? = nil
+    @State private var deleteCustomEntry: ExerciseEntry? = nil
     /// Patch 541: A-Z scrubber state (browse/pick All;
     /// pick joined in Patch 661) —
     /// the letter under the finger while rail-dragging,
@@ -16478,6 +16482,37 @@ struct ExerciseBrowserView: View {
                 pendingCreatedEntry = entry
             }
         }
+        // Patch 690: edit/delete destinations for the
+        // press-and-hold menu — same editor and same
+        // destructive confirm wording as the detail page.
+        .navigationDestination(item: $editingCustomEntry) { entry in
+            CreateCustomExerciseView(
+                editingEntry: entry,
+                pushedPaintsField: pushedPaintsField,
+                onExit: { editingCustomEntry = nil }
+            ) { _ in
+                displayedSearchResults = computeSearchResults(for: query)
+            }
+        }
+        .overlay {
+            Color.clear.platonDialogHost()
+                .platonNativeConfirm(
+                    isPresented: Binding(
+                        get: { deleteCustomEntry != nil },
+                        set: { if !$0 { deleteCustomEntry = nil } }),
+                    title: "Delete this custom exercise?",
+                    message: "\(deleteCustomEntry?.name ?? "This exercise") will be removed from your library. Workouts you already recorded keep it by name; programs or days still listing it will show it as unavailable until you remove or swap it there. This cannot be undone.",
+                    confirmLabel: "Delete exercise",
+                    destructive: true,
+                    onConfirm: {
+                        if let entry = deleteCustomEntry,
+                           ExerciseLibrary.deleteCustomExercise(id: entry.id) {
+                            displayedSearchResults = computeSearchResults(for: query)
+                        }
+                        deleteCustomEntry = nil
+                    },
+                    clear: { deleteCustomEntry = nil })
+        }
         .onChange(of: showCreateCustom) { _, isShowing in
             guard !isShowing else { return }
             // Patch 527: a just-created custom can match the
@@ -16980,6 +17015,25 @@ struct ExerciseBrowserView: View {
             selectedEntry = entry
         } label: {
             Label("Form guide", systemImage: "book")
+        }
+        // Patch 690: custom exercises carry Edit/Delete
+        // in the same anchored press-and-hold menu (the
+        // detail page keeps its buttons too). Bundled
+        // rows unchanged. Tap still opens/selects.
+        if entry.isCustomExercise {
+            Button {
+                exercisePreviewTip.invalidate(reason: .actionPerformed)
+                editingCustomEntry = entry
+            } label: {
+                Label("Edit custom exercise", systemImage: "pencil")
+            }
+            Button(role: .destructive) {
+                exercisePreviewTip.invalidate(reason: .actionPerformed)
+                deleteCustomEntry = entry
+            } label: {
+                Label("Delete custom exercise", systemImage: "trash")
+            }
+            .tint(PlatonColor.danger)
         }
     }
 }
