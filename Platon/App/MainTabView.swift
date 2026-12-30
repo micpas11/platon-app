@@ -955,8 +955,16 @@ private struct ExportShareHostModifier: ViewModifier {
     func body(content: Content) -> some View {
         content
             .onReceive(NotificationCenter.default.publisher(for: .platonOpenExportShare)) { note in
-                guard let incoming = note.object as? ExportShareRequest,
-                      request == nil else { return }
+                guard let incoming = note.object as? ExportShareRequest else { return }
+                // Patch 691: never silently swallow a request.
+                // A dropped request used to strand ExportView
+                // with isExporting true forever; complete it as
+                // a presentation failure so the page resets and
+                // offers Retry.
+                guard request == nil else {
+                    incoming.onComplete(.failedToPresent)
+                    return
+                }
                 request = incoming
                 // Patch 344 pattern: present without
                 // animation so the cover never sits offset
@@ -975,85 +983,166 @@ private struct ExportShareHostModifier: ViewModifier {
                         pendingOutcome = outcome
                         showShareHost = false
                     }
+                } else {
+                    // Patch 691: the cover must never render an
+                    // empty white slab. If state ever opens it
+                    // without a request, show the same busy card
+                    // with an exit and close immediately.
+                    ExportShareHostFallbackView {
+                        pendingOutcome = .failedToPresent
+                        showShareHost = false
+                    }
                 }
             }
     }
 }
 
-/// Patch 525: the clear cover content. It exists only as
-/// the root hierarchy that presents the share sheet;
-/// the Export page shows through it, so what Michael
-/// sees is the share sheet over Import/Export, as
-/// before. Presents once on appear, from the topmost
-/// presented controller (this cover), and reports the
-/// outcome only after the sheet's dismissal transition
-/// completes. Nothing here dismisses the sheet itself
-/// (Patch 122.1) — UIKit owns that dismissal; this view
-/// only closes its own cover afterwards, via `onFinished`.
+/// Patch 691: visible share-host card. The Patch 525 host
+/// was a clear full-screen cover with no spinner, label, or
+/// exit; Dec 30 video showed it rendering as a terminal
+/// blank white slab when the activity presentation raced
+/// the cover. The root-host place-keeping stays, but the
+/// host now dims the Export page and shows one small Apple-
+/// style card — spinner, "Opening share sheet…", Cancel —
+/// until UIKit confirms the share sheet is actually up.
+private struct ExportShareHostCard: View {
+    let onCancel: () -> Void
+
+    var body: some View {
+        ZStack {
+            Color.black.opacity(0.18).ignoresSafeArea()
+            VStack(spacing: PlatonLayout.gap) {
+                ProgressView()
+                Text("Opening share sheet…")
+                    .platonFont(PlatonType.body, weight: .semibold)
+                    .foregroundStyle(PlatonColor.text)
+                Button("Cancel", action: onCancel)
+                    .platonFont(PlatonType.body, weight: .semibold)
+                    .foregroundStyle(PlatonColor.accent)
+                    .frame(minWidth: 120, minHeight: 44)
+            }
+            .padding(PlatonLayout.gap)
+            .background(PlatonColor.surfaceSolid)
+            .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusMD, style: .continuous))
+            .shadow(color: .black.opacity(0.18), radius: 12, x: 0, y: 4)
+            .padding(.horizontal, PlatonLayout.margin)
+        }
+        .presentationBackground(.clear)
+        .accessibilityElement(children: .contain)
+    }
+}
+
+private struct ExportShareHostFallbackView: View {
+    let onCancel: () -> Void
+
+    var body: some View {
+        ExportShareHostCard(onCancel: onCancel)
+            .onAppear {
+                DispatchQueue.main.async { onCancel() }
+            }
+    }
+}
+
+/// Patch 525 root hierarchy, Patch 691 presentation proof:
+/// present only from a settled presenter, verify the exact
+/// activity controller is the presented controller, retry
+/// briefly while transitions settle, and watchdog-fail back
+/// to ExportView instead of stranding the cover. Cancel is
+/// available until the sheet is confirmed up; after that
+/// UIKit owns dismissal (Patch 122.1).
 private struct ExportShareHostView: View {
     let request: ExportShareRequest
     let onFinished: (ExportShareRequest.Outcome) -> Void
-    @State private var didPresent = false
+    @State private var didStart = false
+    @State private var didPresentSheet = false
     @State private var didFinish = false
+    @State private var activityController: UIActivityViewController?
 
     var body: some View {
-        Color.clear
-            .ignoresSafeArea()
-            .presentationBackground(.clear)
-            .onAppear { presentShareSheet() }
+        ExportShareHostCard {
+            guard !didPresentSheet else { return }
+            finish(.cancelled)
+        }
+        .onAppear { presentShareSheet() }
     }
 
     @MainActor
     private func presentShareSheet() {
-        guard !didPresent else { return }
-        didPresent = true
-        // Patch 572: no artificial 0.35s wait — one runloop
-        // turn lets the cover settle into the hierarchy,
-        // then the share sheet slides up the system way
-        // (Patch 423 exemption).
-        DispatchQueue.main.async {
-            guard let presenter = Self.topPresentedViewController() else {
-                finish(.failedToPresent)
+        guard !didStart else { return }
+        didStart = true
+        // Watchdog: presentation only. Once the sheet is up,
+        // Save to Files may take as long as Michael takes.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 4) {
+            guard !didPresentSheet else { return }
+            finish(.failedToPresent)
+        }
+        attemptPresentation(remaining: 16)
+    }
+
+    @MainActor
+    private func attemptPresentation(remaining: Int) {
+        guard !didFinish, !didPresentSheet else { return }
+        guard remaining > 0 else {
+            finish(.failedToPresent)
+            return
+        }
+        // Let the cover finish entering the hierarchy. The
+        // old one-runloop attempt could present while the
+        // cover transition was still in flight and UIKit
+        // silently dropped the sheet.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
+            guard !didFinish, !didPresentSheet else { return }
+            guard let presenter = Self.topPresentedViewController(),
+                  presenter.view.window != nil,
+                  !presenter.isBeingPresented,
+                  !presenter.isBeingDismissed,
+                  presenter.transitionCoordinator == nil,
+                  presenter.presentedViewController == nil else {
+                attemptPresentation(remaining: remaining - 1)
                 return
             }
-            let controller = UIActivityViewController(
-                activityItems: request.urls, applicationActivities: nil)
-            // Patch 572: a real subject for Mail/Messages
-            // instead of the bare filename.
-            controller.setValue(request.subject, forKey: "subject")
-            controller.completionWithItemsHandler = { _, completed, _, error in
-                // Patch 206 (W6-17): downloaded only on a
-                // completed share with no error — folded
-                // into `completed` here.
-                let outcome = ExportShareRequest.Outcome.finished(
-                    completed: completed && error == nil)
+            let controller = activityController ?? makeActivityController()
+            activityController = controller
+            presenter.present(controller, animated: true) {
                 Task { @MainActor in
-                    // Patch 304.1: the handler can fire
-                    // before the dismissal transition
-                    // completes. Wait for it, then close
-                    // the cover; ExportView state work
-                    // runs after that, in `onDismiss`.
-                    if let coordinator = controller.transitionCoordinator {
-                        coordinator.animate(alongsideTransition: nil) { _ in
-                            Task { @MainActor in finish(outcome) }
-                        }
+                    if didFinish {
+                        controller.dismiss(animated: false)
+                        return
+                    }
+                    // Patch 691: proof is identity, not merely
+                    // "something is presented" — the cover
+                    // itself satisfied the old nil check.
+                    if presenter.presentedViewController === controller {
+                        didPresentSheet = true
                     } else {
-                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) {
-                            finish(outcome)
-                        }
+                        attemptPresentation(remaining: remaining - 1)
                     }
                 }
             }
-            presenter.present(controller, animated: true) {
-                // Patch 331 pattern: a silently-failed
-                // presentation leaves no completion
-                // callback; surface it instead of
-                // stranding the clear cover over Export.
-                if presenter.presentedViewController == nil {
-                    finish(.failedToPresent)
+        }
+    }
+
+    @MainActor
+    private func makeActivityController() -> UIActivityViewController {
+        let controller = UIActivityViewController(
+            activityItems: request.urls, applicationActivities: nil)
+        controller.setValue(request.subject, forKey: "subject")
+        controller.completionWithItemsHandler = { [weak controller] _, completed, _, error in
+            let outcome = ExportShareRequest.Outcome.finished(
+                completed: completed && error == nil)
+            Task { @MainActor in
+                if let coordinator = controller?.transitionCoordinator {
+                    coordinator.animate(alongsideTransition: nil) { _ in
+                        Task { @MainActor in finish(outcome) }
+                    }
+                } else {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) {
+                        finish(outcome)
+                    }
                 }
             }
         }
+        return controller
     }
 
     @MainActor
@@ -1063,11 +1152,6 @@ private struct ExportShareHostView: View {
         onFinished(outcome)
     }
 
-    /// Topmost presented controller from the key window
-    /// root — presented chain only, no descent into
-    /// navigation/tab children (the descent was the
-    /// Patch 525 fault). At share time the top is this
-    /// host cover itself.
     @MainActor
     private static func topPresentedViewController() -> UIViewController? {
         let scenes = UIApplication.shared.connectedScenes

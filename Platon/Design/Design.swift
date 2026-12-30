@@ -4630,6 +4630,8 @@ enum PlatonFeedback {
 /// the surface behind stays tappable.
 struct PlatonFeedbackBanner: View {
     let message: String
+    var actionTitle: String? = nil
+    var action: (() -> Void)? = nil
     var onDismiss: () -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var shown = false
@@ -4645,6 +4647,12 @@ struct PlatonFeedbackBanner: View {
                 .foregroundStyle(PlatonColor.text)
                 .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 0)
+            if let actionTitle, let action {
+                Button(actionTitle) { action() }
+                    .platonFont(PlatonType.sub, weight: .bold)
+                    .foregroundStyle(PlatonColor.accent)
+                    .frame(minHeight: PlatonLayout.hitTarget)
+            }
             Button { dismiss() } label: {
                 Image(systemName: "xmark")
                     .platonFont(PlatonType.sub, weight: .semibold)

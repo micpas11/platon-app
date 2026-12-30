@@ -55,6 +55,10 @@ struct ExportView: View {
     @Environment(\.modelContext) private var modelContext
 
     @State private var showExportError = false
+    @State private var exportErrorMessage = ""
+    @State private var activeExportIsAll: Bool?
+    @State private var lastExportIsAll = true
+    @State private var lastSelectedFilenames: [String] = []
     /// Patch 100: import picker / summary / error state. The
     /// summary text is the per-file added/updated/skipped
     /// report; the error text covers picker failures and
@@ -252,7 +256,7 @@ struct ExportView: View {
                     PlatonBusyLabel(
                         title: "Export All",
                         busyTitle: "Preparing export…",
-                        isBusy: isExporting)
+                        isBusy: isExporting && activeExportIsAll == true)
                 }
                 .platonPrimary()
                 .disabled(isExporting || isImporting)
@@ -333,7 +337,10 @@ struct ExportView: View {
                     shareSections(exportSections.filter { selectedFilenames.contains($0.filename) })
                 } label: {
                     HStack(spacing: PlatonLayout.gap) {
-                        Text("Share selected (\(selectedFilenames.count))")
+                        if isExporting && activeExportIsAll == false {
+                            ProgressView().controlSize(.small)
+                        }
+                        Text(isExporting && activeExportIsAll == false ? "Preparing export…" : "Share selected (\(selectedFilenames.count))")
                             .platonFont(PlatonType.body, weight: .bold)
                             .tracking(PlatonType.trackingRow)
                             .foregroundStyle(PlatonColor.text)
@@ -395,7 +402,7 @@ struct ExportView: View {
                     .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS, style: .continuous))
                 }
                 .buttonStyle(PlatonPressOpacityStyle())
-                .disabled(isImporting)
+                .disabled(isImporting || isExporting)
 
             }
             .padding(PlatonLayout.margin)
@@ -469,7 +476,9 @@ struct ExportView: View {
             // a banner would crush (Patch 568).
             if showExportError {
                 PlatonFeedbackBanner(
-                    message: "Export failed — no files could be written. Nothing was shared; try again."
+                    message: exportErrorMessage,
+                    actionTitle: "Retry",
+                    action: { showExportError = false; retryLastExport() }
                 ) { showExportError = false }
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
                 .padding(.top, PlatonLayout.gap)
@@ -793,6 +802,9 @@ struct ExportView: View {
         // presentation path (see `presentShareSheet`).
         guard !isExporting, !isImporting, !sections.isEmpty else { return }
         isExporting = true
+        activeExportIsAll = false
+        lastExportIsAll = false
+        lastSelectedFilenames = sections.map(\.filename)
         Task { @MainActor in
             // Patch 423: one yield so "Preparing export…"
             // paints, then build straight through. Yielding
@@ -803,7 +815,9 @@ struct ExportView: View {
             // for its row count — stretching a sub-second
             // build into seconds of apparent hang before
             // the share sheet (Dec 21 8:36 PM video).
-            await Task.yield()
+            // Patch 691: yield did not guarantee a painted
+            // busy frame before the main-actor CSV build.
+            try? await Task.sleep(nanoseconds: 80_000_000)
             let files: [(filename: String, csv: String)] = sections.map {
                 ($0.filename, $0.buildCSV())
             }
@@ -832,6 +846,8 @@ struct ExportView: View {
                 guard finishedWroteAll, !finishedURLs.isEmpty else {
                     CSVExportService.cleanupExportFiles(finishedURLs)
                     isExporting = false
+                    activeExportIsAll = nil
+                    exportErrorMessage = "Export failed — no files could be written. Nothing was shared."
                     showExportError = true
                     return
                 }
@@ -858,12 +874,16 @@ struct ExportView: View {
         // until the activity controller's completion fires.
         guard !isExporting, !isImporting else { return }
         isExporting = true
+        activeExportIsAll = true
+        lastExportIsAll = true
         Task { @MainActor in
             // Patch 423: one yield so "Preparing export…"
             // paints, then build straight through — see
             // `shareSections` for why per-section yields
             // stretched the build into an apparent hang.
-            await Task.yield()
+            // Patch 691: yield did not guarantee a painted
+            // busy frame before the main-actor CSV build.
+            try? await Task.sleep(nanoseconds: 80_000_000)
             // Patch 377: sections (and their row counts)
             // computed once, not twice.
             // Patch 514: Export All carries EVERY section
@@ -883,11 +903,22 @@ struct ExportView: View {
             await MainActor.run {
                 guard let url else {
                     isExporting = false
+                    activeExportIsAll = nil
+                    exportErrorMessage = "Export failed — no files could be written. Nothing was shared."
                     showExportError = true
                     return
                 }
                 presentShareSheet(urls: [url], sections: allSections)
             }
+        }
+    }
+
+    private func retryLastExport() {
+        if lastExportIsAll {
+            shareMergedExport()
+        } else {
+            let sections = exportSections.filter { lastSelectedFilenames.contains($0.filename) }
+            shareSections(sections.isEmpty ? exportSections.filter { selectedFilenames.contains($0.filename) } : sections)
         }
     }
 
@@ -929,6 +960,7 @@ struct ExportView: View {
             // dismisses anything (Patch 122.1).
             Task { @MainActor in
             self.isExporting = false
+            self.activeExportIsAll = nil
             switch outcome {
             case .finished(let completed):
                 // Patch 154 (F114): only a completed share
@@ -944,11 +976,15 @@ struct ExportView: View {
                         self.downloadedFilenames.insert(section.filename)
                     }
                 }
+            case .cancelled:
+                // Patch 691: Cancel on the opening card is a
+                // clean return to this page, no banner.
+                break
             case .failedToPresent:
-                // No presenting view controller (no key
-                // window): never strand the page with
-                // `isExporting` stuck true — report the
-                // failure instead.
+                // Patch 691: files were written; presentation
+                // failed or timed out. Say so accurately and
+                // offer Retry in the banner.
+                self.exportErrorMessage = "Your export is ready, but the share sheet couldn't open. Nothing was shared."
                 self.showExportError = true
             }
             // Patch 206 (W6-16): remove the unique temp
@@ -1718,6 +1754,8 @@ final class ExportShareRequest {
         case finished(completed: Bool)
         /// The sheet could not be presented at all.
         case failedToPresent
+        /// Patch 691: Cancel tapped before sheet confirmed up.
+        case cancelled
     }
 
     let urls: [URL]
