@@ -3609,6 +3609,69 @@ final class Patch542DeloadIntervalTests: XCTestCase {
         XCTAssertEqual(muscleDisplayName("SHOULDERS"), "Shoulders")
     }
 
+    // Patch 653: set edits join the save-scope ask. Net
+    // change vs the seeded baseline applies to the stored
+    // program count; deload seeds and net-zero never move it.
+    func testFutureSetCounts() {
+        // Dead Hang: program 3, seeded 3, deleted to 1.
+        XCTAssertEqual(
+            ExerciseReorder.futureSetCounts(
+                baselineIds: ["dead-hang"], baselineCounts: [3],
+                liveIds: ["dead-hang"], liveCounts: [1],
+                programIds: ["dead-hang"], programCounts: [3],
+                linkedWithNext: [false]),
+            [1])
+        // Deload: program 3 seeds 2, delete one more to 1
+        // offers 3 -> 2, not 3 -> 1. Untouched deload: 3.
+        XCTAssertEqual(
+            ExerciseReorder.futureSetCounts(
+                baselineIds: ["dead-hang"], baselineCounts: [2],
+                liveIds: ["dead-hang"], liveCounts: [1],
+                programIds: ["dead-hang"], programCounts: [3],
+                linkedWithNext: [false]),
+            [2])
+        XCTAssertEqual(
+            ExerciseReorder.futureSetCounts(
+                baselineIds: ["dead-hang"], baselineCounts: [2],
+                liveIds: ["dead-hang"], liveCounts: [2],
+                programIds: ["dead-hang"], programCounts: [3],
+                linkedWithNext: [false]),
+            [3])
+        // Net zero: add then delete back to seeded 3.
+        XCTAssertEqual(
+            ExerciseReorder.futureSetCounts(
+                baselineIds: ["curl"], baselineCounts: [3],
+                liveIds: ["curl"], liveCounts: [3],
+                programIds: ["curl"], programCounts: [3],
+                linkedWithNext: [false]),
+            [3])
+        // Added set sticks; added exercise keeps live count.
+        XCTAssertEqual(
+            ExerciseReorder.futureSetCounts(
+                baselineIds: ["curl"], baselineCounts: [3],
+                liveIds: ["curl", "row"], liveCounts: [4, 2],
+                programIds: ["curl"], programCounts: [3],
+                linkedWithNext: [false, false]),
+            [4, 2])
+        // Superset round deleted: stored 2-vs-3 seeded 3/3,
+        // live 2/2 lands 2/2 on both members.
+        XCTAssertEqual(
+            ExerciseReorder.futureSetCounts(
+                baselineIds: ["lat", "curl"], baselineCounts: [3, 3],
+                liveIds: ["lat", "curl"], liveCounts: [2, 2],
+                programIds: ["lat", "curl"], programCounts: [2, 3],
+                linkedWithNext: [true, false]),
+            [2, 2])
+        // Duplicates stay apart by occurrence.
+        XCTAssertEqual(
+            ExerciseReorder.futureSetCounts(
+                baselineIds: ["curl", "curl"], baselineCounts: [3, 2],
+                liveIds: ["curl", "curl"], liveCounts: [3, 1],
+                programIds: ["curl", "curl"], programCounts: [3, 2],
+                linkedWithNext: [false, false]),
+            [3, 1])
+    }
+
     func testSameDayWorkoutLabel() {
         XCTAssertEqual(SameDayWorkoutLabel.label(name: "Push", occurrence: 1), "Push")
         XCTAssertEqual(SameDayWorkoutLabel.label(name: "Push", occurrence: 2), "Push · 2nd workout")

@@ -5926,6 +5926,11 @@ struct InProgressWorkoutSnapshot: Codable, Equatable {
     /// nil and fall back to the program baseline.
     var structureBaselineSignature: String? = nil
     var saveScopeAnsweredSignature: String? = nil
+    /// Patch 653: seeded set counts ("id:count|..."), the
+    /// baseline live set edits are measured against.
+    /// Optional: old snapshots decode nil and fall back to
+    /// the resumed live counts (no false ask).
+    var setBaselineSignature: String? = nil
 }
 
 extension InProgressWorkoutSnapshot {
@@ -5934,7 +5939,7 @@ extension InProgressWorkoutSnapshot {
     // isAccessory existed failed to decode and resume vanished.
     // In an extension so the memberwise initializer survives.
     enum CodingKeys: String, CodingKey {
-        case workoutName, date, startTime, restSeconds, exercises, reviewedSessionDate, reviewedSessionID, isAccessory, structureBaselineSignature, saveScopeAnsweredSignature
+        case workoutName, date, startTime, restSeconds, exercises, reviewedSessionDate, reviewedSessionID, isAccessory, structureBaselineSignature, saveScopeAnsweredSignature, setBaselineSignature
     }
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -5948,6 +5953,7 @@ extension InProgressWorkoutSnapshot {
         isAccessory = try c.decodeIfPresent(Bool.self, forKey: .isAccessory) ?? false
         structureBaselineSignature = try c.decodeIfPresent(String.self, forKey: .structureBaselineSignature)
         saveScopeAnsweredSignature = try c.decodeIfPresent(String.self, forKey: .saveScopeAnsweredSignature)
+        setBaselineSignature = try c.decodeIfPresent(String.self, forKey: .setBaselineSignature)
     }
 }
 
@@ -6432,6 +6438,7 @@ struct LiveWorkoutView: View {
             _didSeedExercises = State(initialValue: true)
             _structureBaselineSignature = State(initialValue: snapshot.structureBaselineSignature)
             _saveScopeAnsweredSignature = State(initialValue: snapshot.saveScopeAnsweredSignature)
+            _setBaselineSignature = State(initialValue: snapshot.setBaselineSignature)
         }
     }
 
@@ -6547,6 +6554,8 @@ struct LiveWorkoutView: View {
     /// edited. Pending action: 0 = leave, 1 = finish.
     @State private var structureBaselineSignature: String?
     @State private var saveScopeAnsweredSignature: String?
+    /// Patch 653: seeded set-count baseline (see snapshot).
+    @State private var setBaselineSignature: String?
     @State private var showSaveScopeDialog = false
     @State private var pendingSaveScopeAction: Int?
     // W-32/W-35/W-36/W-38 overlay targets. Only one overlay is
@@ -6756,10 +6765,69 @@ struct LiveWorkoutView: View {
 
     // MARK: - Patch 438 save scope (today only vs future)
 
-    /// Order + membership + superset links only. Set counts
-    /// are logging, not structure: adding a set never asks.
+    /// Order + membership + superset links.
     private func structureSignature(_ rows: [LoggedExercise]) -> String {
         rows.map { "\($0.exerciseId)\($0.isSupersetWithNext ? "+" : "")" }.joined(separator: "|")
+    }
+
+    /// Patch 653: seeded/live set counts per exercise, in
+    /// row order. Set edits now join the save-scope ask:
+    /// deleting Dead Hang's sets 2-3 every workout never
+    /// stuck because set counts were excluded (Michael,
+    /// Dec 29, 2026).
+    private func setSignature(_ rows: [LoggedExercise]) -> String {
+        rows.map { "\($0.exerciseId):\(max(1, $0.sets.count))" }.joined(separator: "|")
+    }
+
+    private func parseSetSignature(_ signature: String?) -> (ids: [String], counts: [Int]) {
+        guard let signature, !signature.isEmpty else { return ([], []) }
+        var ids: [String] = []
+        var counts: [Int] = []
+        for token in signature.split(separator: "|") {
+            guard let colon = token.lastIndex(of: ":"),
+                  let count = Int(token[token.index(after: colon)...]) else { continue }
+            ids.append(String(token[..<colon]))
+            counts.append(count)
+        }
+        return (ids, counts)
+    }
+
+    /// Patch 653: program set counts the live edits would
+    /// write on "Future sessions too" (net change vs the
+    /// seeded baseline; see ExerciseReorder.futureSetCounts).
+    private var futureSetCounts: [Int] {
+        let baseline = parseSetSignature(setBaselineSignature)
+        let program = programRowsForSaveScope ?? []
+        return ExerciseReorder.futureSetCounts(
+            baselineIds: baseline.ids, baselineCounts: baseline.counts,
+            liveIds: exercises.map(\.exerciseId),
+            liveCounts: exercises.map { max(1, $0.sets.count) },
+            programIds: program.map(\.exerciseId),
+            programCounts: program.map(\.sets),
+            linkedWithNext: exercises.map(\.isSupersetWithNext))
+    }
+
+    /// Patch 653: plain-English set changes for the alert,
+    /// program count -> future count ("Dead Hang: 3 sets
+    /// -> 1 set"). Added exercises are structure, not a
+    /// set change, and stay out of this list.
+    private var setChangeLines: [String] {
+        guard let program = programRowsForSaveScope else { return [] }
+        let future = futureSetCounts
+        var claimed: Set<Int> = []
+        var lines: [String] = []
+        for (index, live) in exercises.enumerated() {
+            guard let claim = program.indices.first(where: {
+                !claimed.contains($0) && program[$0].exerciseId == live.exerciseId
+            }) else { continue }
+            claimed.insert(claim)
+            let old = program[claim].sets
+            let new = future.indices.contains(index) ? future[index] : old
+            if new != old {
+                lines.append("\(live.exerciseName): \(old) set\(old == 1 ? "" : "s") \u{2192} \(new) set\(new == 1 ? "" : "s")")
+            }
+        }
+        return lines
     }
 
     private var programRowsForSaveScope: [ProgramExercise]? {
@@ -6796,8 +6864,35 @@ struct LiveWorkoutView: View {
               let baseline = structureBaselineSignature,
               let programSignature = programStructureSignature else { return false }
         let live = structureSignature(exercises)
-        return live != baseline && live != programSignature
-            && saveScopeAnsweredSignature != live
+        let structureChanged = live != baseline && live != programSignature
+        // Patch 653: a net set-count change vs the seeded
+        // baseline asks too, even with structure untouched.
+        // Net zero (add then delete back) never asks, and a
+        // deload/readiness seed equals its baseline, so the
+        // cut itself never asks.
+        let setChanged = setBaselineSignature != nil
+            && setSignature(exercises) != setBaselineSignature
+            && !setChangeLines.isEmpty
+        let answeredKey = live + "#" + setSignature(exercises)
+        return (structureChanged || setChanged)
+            && saveScopeAnsweredSignature != answeredKey
+    }
+
+    /// Patch 653: ONE prompt at the end of the workout for
+    /// every change — exercises and sets together (Michael,
+    /// Dec 29, 2026: "one whole prompt any changes").
+    private var saveScopeMessage: String {
+        var lines: [String] = []
+        if let baseline = structureBaselineSignature,
+           let programSignature = programStructureSignature {
+            let live = structureSignature(exercises)
+            if live != baseline && live != programSignature {
+                lines.append("You changed the exercises in this workout.")
+            }
+        }
+        lines += setChangeLines
+        lines.append("Keep these changes for this workout only, or save them so future sessions use them too?")
+        return lines.joined(separator: "\n")
     }
 
     /// Future sessions: live order/membership/links become
@@ -6844,6 +6939,7 @@ struct LiveWorkoutView: View {
         let futureLinks = ExerciseReorder.relinkedAfterRemoval(
             linkedWithNext: exercises.map(\.isSupersetWithNext),
             keptIndices: futureExercises.map(\.index))
+        let futureCounts = futureSetCounts
         let newRows: [ProgramExercise] = futureExercises.enumerated().map { position, pair in
             let live = pair.live
             let claim = oldRows.indices.first {
@@ -6857,9 +6953,15 @@ struct LiveWorkoutView: View {
                 // keeps its own default range, not 8...12.
                 ?? ExerciseLibrary.entry(forId: live.exerciseId).flatMap { defaultRepRange(for: $0) }
                 ?? 8...12
+            // Patch 653: set count is the net live change
+            // applied to the stored program count (Dead
+            // Hang 3 -> 1 sticks); no-baseline rows keep
+            // their live count.
             var row = ProgramExercise(
                 exerciseId: live.exerciseId,
-                sets: donor?.sets ?? max(1, live.sets.count),
+                sets: futureCounts.indices.contains(pair.index)
+                    ? futureCounts[pair.index]
+                    : (donor?.sets ?? max(1, live.sets.count)),
                 repRangeLower: range.lowerBound,
                 repRangeUpper: range.upperBound,
                 // Patch 443: a note edited live wins over the donor's.
@@ -6935,7 +7037,7 @@ struct LiveWorkoutView: View {
             pendingSaveScopeAction = nil
             return
         }
-        saveScopeAnsweredSignature = structureSignature(exercises)
+        saveScopeAnsweredSignature = structureSignature(exercises) + "#" + setSignature(exercises)
         showSaveScopeDialog = false
         let action = pendingSaveScopeAction
         pendingSaveScopeAction = nil
@@ -7010,7 +7112,8 @@ struct LiveWorkoutView: View {
             reviewedSessionID: existingSession?.sessionUUID,
             isAccessory: isAccessory,
             structureBaselineSignature: structureBaselineSignature,
-            saveScopeAnsweredSignature: saveScopeAnsweredSignature
+            saveScopeAnsweredSignature: saveScopeAnsweredSignature,
+            setBaselineSignature: setBaselineSignature
         )
         // Patch 443: an encode failure (non-finite value)
         // must not blank the previous snapshot.
@@ -7174,8 +7277,35 @@ struct LiveWorkoutView: View {
                         structureBaselineSignature = snapshot.structureBaselineSignature
                             ?? programStructureSignature
                             ?? structureSignature(exercises)
+                        // Patch 653: a pre-653 snapshot has no
+                        // set baseline; the resumed counts are
+                        // the baseline, so no false ask.
+                        if setBaselineSignature == nil {
+                            setBaselineSignature = setSignature(exercises)
+                        }
                     } else {
                         structureBaselineSignature = structureSignature(reviewSeedExercises)
+                        // Patch 653: seeded counts (deload /
+                        // readiness cuts included) are the
+                        // baseline set edits measure against.
+                        if setBaselineSignature == nil {
+                            setBaselineSignature = setSignature(reviewSeedExercises)
+                        }
+                    }
+                }
+                // Patch 653: a resumed snapshot may carry a
+                // structure baseline but no set baseline
+                // (pre-653); capture it separately or set
+                // edits that session could never ask.
+                if setBaselineSignature == nil {
+                    if let snapshot = resumeSnapshot,
+                       snapshot.matches(workoutName: workoutName, date: date,
+                                        isAccessory: isAccessory,
+                                        reviewedSessionDate: existingSession?.date,
+                                        reviewedSessionID: existingSession?.sessionUUID) {
+                        setBaselineSignature = setSignature(exercises)
+                    } else {
+                        setBaselineSignature = setSignature(reviewSeedExercises)
                     }
                 }
                 // Rest countdowns survive pushes (UH-6): the
@@ -7516,7 +7646,9 @@ struct LiveWorkoutView: View {
                         pendingSaveScopeAction = nil
                     }
                 } message: {
-                    Text("You changed the exercises in this workout. Keep the change for this workout only, or save it so future sessions use it too?")
+                    // Patch 653: one whole prompt naming
+                    // exercise and set changes together.
+                    Text(saveScopeMessage)
                 }
             Color.clear.platonDialogHost()
                 .platonNativeConfirm(

@@ -371,6 +371,48 @@ enum ExerciseReorder {
         return result
     }
 
+    /// Patch 653: program set counts after a live workout
+    /// answered "Future sessions too". The live change is
+    /// measured against the SEEDED baseline, not the stored
+    /// program count, so a deload/readiness cut never asks
+    /// and never rewrites: program 3 seeds 2 on deload,
+    /// deleting one more to 1 offers program 3 -> 2 (net
+    /// -1), not 3 -> 1. Add-then-delete back to the seeded
+    /// count is net zero. Occurrence matching (nth live
+    /// row of an exercise -> nth baseline/program row)
+    /// keeps duplicates apart. An exercise with no baseline
+    /// row (added or swapped in live) keeps its live count.
+    /// Superset members equalize to the round count, so a
+    /// deleted round lands on every member.
+    static func futureSetCounts(
+        baselineIds: [String], baselineCounts: [Int],
+        liveIds: [String], liveCounts: [Int],
+        programIds: [String], programCounts: [Int],
+        linkedWithNext: [Bool]
+    ) -> [Int] {
+        func occurrenceCounts(_ ids: [String], _ counts: [Int]) -> [String: [Int]] {
+            var map: [String: [Int]] = [:]
+            for (index, id) in ids.enumerated() {
+                map[id, default: []].append(counts.indices.contains(index) ? counts[index] : 1)
+            }
+            return map
+        }
+        let baseline = occurrenceCounts(baselineIds, baselineCounts)
+        let program = occurrenceCounts(programIds, programCounts)
+        var seen: [String: Int] = [:]
+        let desired: [Int] = liveIds.enumerated().map { index, id in
+            let occurrence = seen[id, default: 0]
+            seen[id] = occurrence + 1
+            let live = liveCounts.indices.contains(index) ? liveCounts[index] : 1
+            guard let base = baseline[id], base.indices.contains(occurrence),
+                  let stored = program[id], stored.indices.contains(occurrence)
+            else { return max(1, live) }
+            return max(1, stored[occurrence] + (live - base[occurrence]))
+        }
+        return equalizedSupersetSetCounts(
+            linkedWithNext: linkedWithNext, setCounts: desired)
+    }
+
     /// Links for a permuted order: neighbours stay linked
     /// only when they shared a group before the move.
     private static func relinked(order: [Int], groups: [[Int]]) -> [Bool] {
