@@ -2520,7 +2520,6 @@ private struct DailyWeighInSheet: View {
                 Button("Remove weigh-in", role: .destructive) {
                     deleteWeighIn()
                 }
-                .tint(PlatonColor.danger) // Patch 663: icon/ink red, not global volt
                 .platonFont(PlatonType.sub, weight: .semibold)
                 .frame(maxWidth: .infinity, minHeight: 44)
             }
@@ -2600,19 +2599,11 @@ private struct DailyWeighInSheet: View {
                 .padding(.top, PlatonLayout.gap)
             }
         }
-        // Patch 678: on an overlay dialog host with the
-        // scoped accent tint (Patch 663 rule) — Cancel
-        // reads Apple's blue; tinting the page would
-        // re-tint everything under it.
-        .overlay {
-            Color.clear.platonDialogHost()
-                .tint(PlatonColor.accent)
-                .confirmationDialog("Remove period log?", isPresented: $showRemovePeriodConfirm, titleVisibility: .visible) {
-                    Button("Remove period log", role: .destructive) { removePeriodStart() }
-                    Button("Cancel", role: .cancel) {}
-                } message: {
-                    Text("The period start logged for \(dayLabel) will be removed.")
-                }
+        .confirmationDialog("Remove period log?", isPresented: $showRemovePeriodConfirm, titleVisibility: .visible) {
+            Button("Remove period log", role: .destructive) { removePeriodStart() }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("The period start logged for \(dayLabel) will be removed.")
         }
         // Patch 602: no Done pill while typing (Apple
         // way). The typed weight commits on focus loss,

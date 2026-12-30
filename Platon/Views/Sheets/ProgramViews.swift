@@ -58,13 +58,6 @@ struct ProgramSetupWizardView: View {
     /// renders no NavigationStack of its own and the system back
     /// arrow is the way back. False when sheet-presented.
     var isPushed: Bool = false
-    /// Patch 679: true only when pushed on a TAB stack
-    /// under the floating tab pill (Workout tab). The
-    /// Programs/Accessory sheet hosts also push this
-    /// wizard, but their sheet covers the pill — they
-    /// keep the default false so no blank strip opens
-    /// under the footer (Patch 657).
-    var footerClearsTabBar: Bool = false
 
     @Environment(\.dismiss) private var dismiss
     @Environment(\.modelContext) private var modelContext
@@ -77,10 +70,9 @@ struct ProgramSetupWizardView: View {
     /// resolve the closure to the wrong parameter (CI: "incorrect
     /// argument labels"). The @Query/@Environment/@State wrappers
     /// keep the initial values from their declarations.
-    init(isFirstRun: Bool = false, isPushed: Bool = false, footerClearsTabBar: Bool = false, onFinished: @escaping (TrainingProgram) -> Void) {
+    init(isFirstRun: Bool = false, isPushed: Bool = false, onFinished: @escaping (TrainingProgram) -> Void) {
         self.isFirstRun = isFirstRun
         self.isPushed = isPushed
-        self.footerClearsTabBar = footerClearsTabBar
         self.onFinished = onFinished
     }
 
@@ -326,15 +318,7 @@ struct ProgramSetupWizardView: View {
             ScrollView {
                 stepContent
                     .padding(.horizontal, PlatonLayout.margin)
-                    // Patch 679: the summary step has no
-                    // pinned footer — its Start/Save
-                    // buttons are the scroll's last rows,
-                    // so on a tab push they need the same
-                    // 118pt total clearance (margin here
-                    // + bottomClearance = 118).
-                    .padding(.bottom, step == .summary && footerClearsTabBar
-                             ? PlatonLayout.margin + PlatonLayout.bottomClearance
-                             : PlatonLayout.margin)
+                    .padding(.bottom, PlatonLayout.margin)
             }
 
             // `.pgm-foot` (v.126 L2969–2972): gap 10, Back ghost
@@ -375,15 +359,6 @@ struct ProgramSetupWizardView: View {
                 .padding(.horizontal, PlatonLayout.margin)
                 .padding(.top, PlatonLayout.space12)
                 .padding(.bottom, PlatonLayout.space12)
-                // Patch 679: pinned footer clears the
-                // tab pill on a tab push — space12 (12)
-                // + floor bottomClearance (106) = the
-                // 118pt total (Patch 615); sheet hosts
-                // pass no floor and stay flush (657).
-                // Before the background so sheetBg
-                // paints the reserved strip.
-                .platonPushedFooterClearance(
-                    floor: footerClearsTabBar ? PlatonLayout.bottomClearance : 0)
                 .background(PlatonColor.sheetBg)
             }
         }
@@ -1377,7 +1352,6 @@ private struct DraftSupersetMenuButton: View {
                 Label("Delete", systemImage: "trash")
                 Text(deleteDescription)
             }
-            .tint(PlatonColor.danger) // Patch 663: icon/ink red, not global volt
     }
 }
 
@@ -1662,7 +1636,6 @@ struct ProgramsView: View {
         } label: {
             Label("Delete", systemImage: "trash")
         }
-        .tint(PlatonColor.danger) // Patch 663: icon/ink red, not global volt
     }
 
     private func programKebabButton(_ program: TrainingProgram) -> some View {
@@ -2015,7 +1988,6 @@ struct ProgramWeekEditorView: View {
                     Label("Delete workout", systemImage: "trash")
                     Text("Remove this workout and make it a rest day.")
                 }
-                .tint(PlatonColor.danger) // Patch 663: icon/ink red, not global volt
             }
     }
 
@@ -3369,7 +3341,6 @@ struct ProgramDayEditorView: View {
                 Label("Delete", systemImage: "trash")
                 Text("Remove this exercise from the workout.")
             }
-            .tint(PlatonColor.danger) // Patch 663: icon/ink red, not global volt
     }
 
     // MARK: - Patch 553 exercise hold-and-drag

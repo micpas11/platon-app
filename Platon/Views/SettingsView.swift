@@ -534,11 +534,7 @@ struct SettingsView: View {
             ScrollView {
                 PelotonDetailView(profile: profile)
                     .padding(PlatonLayout.margin)
-                    // Patch 678: shared 118pt clearance (margin +
-                    // bottomClearance), the Patch 673 sweep —
-                    // margin-only bottom padding left the last
-                    // row behind the floating tab pill.
-                    .padding(.bottom, PlatonLayout.bottomClearance)
+                    .padding(.bottom, PlatonLayout.margin)
             }
             .platonSheetTopChrome(title: detail.title)
         case .appearance, .dexa, .checkin, .preferences, .health, .cycle, .calendar:
@@ -550,11 +546,7 @@ struct SettingsView: View {
             ScrollView {
                 detailContent(detail, profile: profile)
                     .padding(PlatonLayout.margin)
-                    // Patch 678: shared 118pt clearance (margin +
-                    // bottomClearance), the Patch 673 sweep —
-                    // margin-only bottom padding left the last
-                    // row behind the floating tab pill.
-                    .padding(.bottom, PlatonLayout.bottomClearance)
+                    .padding(.bottom, PlatonLayout.margin)
             }
             .platonSheetTopChrome(title: detail.title)
         }
@@ -1691,30 +1683,22 @@ private struct DexaDetailContent: View {
                     .padding(.top, PlatonLayout.gap)
             }
         }
-        // Patch 678: on an overlay dialog host with the
-        // scoped accent tint (Patch 663 rule) — Cancel
-        // reads Apple's blue; tinting the page would
-        // re-tint everything under it.
-        .overlay {
-            Color.clear.platonDialogHost()
-                .tint(PlatonColor.accent)
-                .confirmationDialog(
-                    "Delete this DEXA result?",
-                    isPresented: $showDeleteConfirm,
-                    titleVisibility: .visible
-                ) {
-                    Button("Delete", role: .destructive) {
-                        if let target = deleteTarget {
-                            modelContext.delete(target)
-                            modelContext.platonSaveChecked()
-                            expandedResultID = nil
-                        }
-                        deleteTarget = nil
-                    }
-                    Button("Cancel", role: .cancel) { deleteTarget = nil }
-                } message: {
-                    Text("This cannot be undone. Log the scan again to restore it.")
+        .confirmationDialog(
+            "Delete this DEXA result?",
+            isPresented: $showDeleteConfirm,
+            titleVisibility: .visible
+        ) {
+            Button("Delete", role: .destructive) {
+                if let target = deleteTarget {
+                    modelContext.delete(target)
+                    modelContext.platonSaveChecked()
+                    expandedResultID = nil
                 }
+                deleteTarget = nil
+            }
+            Button("Cancel", role: .cancel) { deleteTarget = nil }
+        } message: {
+            Text("This cannot be undone. Log the scan again to restore it.")
         }
     }
 
@@ -2330,9 +2314,7 @@ struct DexaDetailView: View {
         ScrollView {
             DexaDetailContent(profile: profile)
                 .padding(PlatonLayout.margin)
-                // Patch 678: shared 118pt clearance (Patch
-                // 673 sweep), same as the Settings push.
-                .padding(.bottom, PlatonLayout.bottomClearance)
+                .padding(.bottom, PlatonLayout.margin)
         }
         .platonSheetTopChrome(title: SettingsDetail.dexa.title)
     }
@@ -3080,24 +3062,6 @@ private struct DexaResultEntryView: View {
 /// sit one `gap` from their neighbours.
 private func setSectionHeading(_ title: String, isFirst: Bool = false) -> some View {
     PlatonSectionHeader(title: title, topPadding: 0)
-}
-
-/// Patch 682: section heading whose technical wording is
-/// explained behind the shared info circle (Dec 28 rule)
-/// instead of a paragraph under the heading.
-private func setSectionHeading(
-    _ title: String,
-    infoTitle: String,
-    infoMessage: String,
-    infoLabel: String
-) -> some View {
-    PlatonSectionHeader(title: title, topPadding: 0) {
-        PlatonInfoButton(
-            title: infoTitle,
-            message: infoMessage,
-            accessibilityLabel: infoLabel,
-            glyphAlignment: .trailing)
-    }
 }
 
 /// `.set-note` explainer: faint 14/500, line-height 1.45
@@ -3954,11 +3918,7 @@ struct MesocycleDetailView: View {
                 // Patch 268: ramp-up. Off by default; when on,
                 // hard weeks scale reps from the start % in
                 // week 1 to the end % in the final hard week.
-                setSectionHeading(
-                    "Ramp up",
-                    infoTitle: "Ramp up",
-                    infoMessage: "With ramp up on, your rep targets start at the Week 1 share of your usual reps and build each hard week to the final-week share. 70% of a usual 10 reps is 7 reps. The last hard week is your peak — usual reps plus one.\n\nThe percentages scale reps only; the weight stays your usual weight.",
-                    infoLabel: "About ramp up percentages")
+                setSectionHeading("Ramp up")
                 mesoToggleRow(label: "Ramp up reps", isOn: rampEnabledBinding)
                 if profile.mesocycleEditingPercentages.rampEnabled {
                     setNoteText("Week 1 starts easier and each hard week builds to the final week before your deload. Exercise targets show the week's single rep number.")
@@ -3979,11 +3939,7 @@ struct MesocycleDetailView: View {
                     setNoteText(rampPreviewText)
                 }
 
-                setSectionHeading(
-                    "Deload",
-                    infoTitle: "Deload percentages",
-                    infoMessage: "In a deload week every exercise scales to these shares of your usual, so you recover while still training.\n\nReps 60% of a usual 10 is 6 reps. Sets 67% of a usual 3 sets is 2 sets. Weight 100% keeps your usual weight; lower it if you want the week lighter as well.",
-                    infoLabel: "About deload percentages")
+                setSectionHeading("Deload")
                 setNoteText("During a deload week, every exercise in the workout shows its scaled targets — reps, sets and weight.")
                 // Patch 59 (M-06): deload groups are `.prow`
                 // (column, gap 10) + `.meso-pct` buttons. Option
@@ -4019,10 +3975,7 @@ struct MesocycleDetailView: View {
             }
         }
         .padding(PlatonLayout.margin)
-        // Patch 678: shared 118pt clearance (Patch 673
-        // sweep) — margin-only left the last control behind
-        // the floating tab pill.
-        .padding(.bottom, PlatonLayout.bottomClearance)
+        .padding(.bottom, PlatonLayout.margin)
         }
         // Patch 31 (UM-17): the ScrollView + margin + clearance
         // live INSIDE this shared view (single owner), so the
@@ -4441,18 +4394,7 @@ struct NutritionTargetsDetailView: View {
             // build (dormant HealthKit, P1-18).
             // Patch 59 (N-04): `.set-note` — faint 14/500,
             // line-height 1.45.
-            // Patch 682: the long explanation moved behind
-            // the info circle (Dec 28 rule); the page opens
-            // with the one line that matters.
-            HStack(alignment: .top, spacing: PlatonLayout.space6) {
-                setNoteText("Only set your own target here if you have a specific number in mind.")
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                PlatonInfoButton(
-                    title: "How your targets are set",
-                    message: "Your starting estimate comes from your profile and activity level, and any formula like this can be off by about 10%. Logged cardio and steps can raise it, but they never lower it — if you didn't log activity, we don't assume you did none.\n\nThe weekly check-in gives a better number based on what you actually ate and how your weight changed over 28 days. That number is your Estimated TDEE: roughly how many calories you burn in a day. Eat near it and your weight holds; eat under it to lose, over it to gain.\n\nApple Health isn't connected in this build, so log your steps by hand for them to count.",
-                    accessibilityLabel: "How your targets are set")
-                    .frame(height: PlatonLayout.space15)
-            }
+            setNoteText("Your starting estimate comes from your profile and activity level, and any formula like this can be off by about 10%. Logged cardio and steps can raise it, but they never lower it — if you didn't log activity, we don't assume you did none. The weekly check-in gives a better number based on what you actually ate and how your weight changed over 28 days. Apple Health isn't connected in this build, so log your steps by hand for them to count. Only set your own target here if you have a specific number in mind.")
 
             // Patch 67 (V-73): JS `renderNutOverridePanel`
             // (L42258–42273) — four `.prow` rows (Calories /
@@ -5239,22 +5181,14 @@ private struct WorkoutCalendarDetailView: View {
                 setNoteText("No active program yet. Pick or build a program on the Workout tab, then come back to put it on your calendar.")
             }
         }
-        // Patch 678: on an overlay dialog host with the
-        // scoped accent tint (Patch 663 rule) — Cancel
-        // reads Apple's blue; tinting the page would
-        // re-tint everything under it.
-        .overlay {
-            Color.clear.platonDialogHost()
-                .tint(PlatonColor.accent)
-                .confirmationDialog(
-                    "Add \(events.count) workout\(events.count == 1 ? "" : "s") to iOS Calendar?",
-                    isPresented: $confirmAdd, titleVisibility: .visible
-                ) {
-                    Button("Add \(events.count) workout\(events.count == 1 ? "" : "s")") { addToCalendar() }
-                    Button("Cancel", role: .cancel) {}
-                } message: {
-                    Text("Platón will ask for write-only calendar permission. It cannot read your calendar, and adding again later creates duplicates.")
-                }
+        .confirmationDialog(
+            "Add \(events.count) workout\(events.count == 1 ? "" : "s") to iOS Calendar?",
+            isPresented: $confirmAdd, titleVisibility: .visible
+        ) {
+            Button("Add \(events.count) workout\(events.count == 1 ? "" : "s")") { addToCalendar() }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Platón will ask for write-only calendar permission. It cannot read your calendar, and adding again later creates duplicates.")
         }
     }
 

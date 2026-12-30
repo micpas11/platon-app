@@ -1695,10 +1695,12 @@ struct ProgressView: View {
                     isPresented: $showTDEEPopover,
                     title: "Estimated TDEE",
                     onClose: closeTileDialogs) {
-                    // Patch 678: no content Done — the
-                    // scaffold X (and swipe) already closes,
-                    // the Patch 662 duplicate rule.
-                    tdeeDialogContent
+                    VStack(alignment: .leading, spacing: 0) {
+                        tdeeDialogContent
+                        Button("Done", action: closeTileDialogs)
+                            .platonPopStart()
+                            .padding(.top, PlatonLayout.space11)
+                    }
                 }
         }
     }
@@ -3328,7 +3330,6 @@ private struct StepCountEditSheet: View {
                         }
                         dismiss()
                     }
-                    .tint(PlatonColor.danger) // Patch 663: icon/ink red, not global volt
                     .frame(maxWidth: .infinity, minHeight: 44)
                 }
                 Button("Cancel") { dismiss() }
@@ -4225,9 +4226,6 @@ private struct ProgressEntryFormView: View {
 
     @Environment(\.modelContext) private var modelContext
     @Environment(\.dismiss) private var dismiss
-    /// Patch 679: pushed-page reserve (Patch 600/615),
-    /// read for the Save clearance below.
-    @Environment(\.platonPushedBottomReserve) private var pushedBottomReserve
 
     @State private var entryDate: Date
     /// Per-slot state, index 0 = Front, 1 = Side, 2 = Back.
@@ -4596,19 +4594,6 @@ private struct ProgressEntryFormView: View {
                     .clipShape(Capsule())
             }
         }
-        // Patch 679: Save/Delete rest clear of the tab
-        // pill. This is a scroll-only pushed page: it
-        // never read the Patch 600 reserve, and
-        // platonPushedPage pads only margin+margin
-        // (24pt), so at full scroll Save sat behind the
-        // pill (top edge 108.5pt up, Patch 615 math).
-        // Pad to the 118pt total the fixed footers use,
-        // or the live reserve when it is larger (return
-        // pill up, 175.5) — floor holds if the reserve
-        // reads 0 (Patch 613). Always tab-pushed, so no
-        // sheet dead gap (Patch 657 stands).
-        .padding(.bottom, max(PlatonLayout.bottomClearance + PlatonLayout.margin,
-                              pushedBottomReserve) - PlatonLayout.margin * 2)
         .platonPushedPage()
         // Patch 105: the keyboard's overlap with this page and
         // whether the keyboard is up at all, reported by
@@ -4650,24 +4635,16 @@ private struct ProgressEntryFormView: View {
         // picks the source; each source keeps its own
         // presentation, and the picked image lands in the slot
         // through the same slotImages/slotNewData path.
-        // Patch 678: on an overlay dialog host with the
-        // scoped accent tint (Patch 663 rule) — Cancel
-        // reads Apple's blue; tinting the page would
-        // re-tint everything under it.
-        .overlay {
-            Color.clear.platonDialogHost()
-                .tint(PlatonColor.accent)
-                .confirmationDialog(
-                    "Add a photo",
-                    isPresented: $showPhotoSourceDialog,
-                    titleVisibility: .visible
-                ) {
-                    if UIImagePickerController.isSourceTypeAvailable(.camera) {
-                        Button("Take photo") { showCamera = true }
-                    }
-                    Button("Choose from library") { showPicker = true }
-                    Button("Cancel", role: .cancel) { }
-                }
+        .confirmationDialog(
+            "Add a photo",
+            isPresented: $showPhotoSourceDialog,
+            titleVisibility: .visible
+        ) {
+            if UIImagePickerController.isSourceTypeAvailable(.camera) {
+                Button("Take photo") { showCamera = true }
+            }
+            Button("Choose from library") { showPicker = true }
+            Button("Cancel", role: .cancel) { }
         }
         // Patch 473: full-screen Platón camera (was a
         // sheet holding the stock picker).
@@ -4854,7 +4831,7 @@ private struct ProgressEntryFormView: View {
                     .platonFont(PlatonType.sub, weight: .medium)
                     .foregroundStyle(PlatonColor.muted)
             } else {
-                PlatonTextInput(placeholder: "—", text: $heightText, keyboardType: .numbersAndPunctuation)
+                PlatonTextInput(placeholder: "6 ft 1 in", text: $heightText, keyboardType: .numbersAndPunctuation)
             }
         }
     }
@@ -7125,7 +7102,6 @@ private struct MeasurementEditSheet: View {
                         dismiss()
                     }
                 }
-                .tint(PlatonColor.danger) // Patch 663: icon/ink red, not global volt
                 .platonFont(PlatonType.body, weight: .semibold)
                 .frame(maxWidth: .infinity, minHeight: 44)
             }

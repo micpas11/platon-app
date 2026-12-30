@@ -1319,7 +1319,6 @@ struct WorkoutPreviewView: View {
                         swapPlanIndex = planIndex
                     }
                     Button("Remove", role: .destructive) { removePlanIndex = planIndex }
-                    .tint(PlatonColor.danger) // Patch 663: icon/ink red, not global volt
                     Button("Edit sets & reps") { editPlanIndex = planIndex }
                     if isPlanInSupersetGroup(planIndex) {
                         Button("Remove from superset") { onUngroupPlanExercise?(planIndex) }
@@ -1339,7 +1338,6 @@ struct WorkoutPreviewView: View {
                         swapSessionIndex = sessionIndex
                     }
                     Button("Remove", role: .destructive) { removeSessionIndex = sessionIndex }
-                    .tint(PlatonColor.danger) // Patch 663: icon/ink red, not global volt
                     Button("Edit sets & reps") { editSessionIndex = sessionIndex }
                     if isSessionInSupersetGroup(sessionIndex) {
                         Button("Remove from superset") { onUngroupSessionExercise?(sessionIndex) }

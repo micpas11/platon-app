@@ -2542,12 +2542,6 @@ struct WeightAnalysisView: View {
                 // range (weeks overlapping it; each row's change
                 // still compares with the true prior week).
                 AnyView(WeightChangeTableView(medians: tableMedians))
-                // Patch 682: with the Patch 681 fill, this
-                // spacer spreads a short page so the last
-                // card rests above the tab pill instead of
-                // the page ending mid-screen; long pages
-                // scroll fully clear on the same clearance.
-                Spacer(minLength: 0)
                 AnyView(CheckInSummaryCardView(checkIns: checkIns, profile: profile, onOpen: onOpenCheckInHistory))
             }
         }

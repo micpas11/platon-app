@@ -5262,6 +5262,7 @@ private struct DisplaySettingsPage: View {
     /// reference sheet's fifth row, backed by the persisted
     /// setting that gates the Often-logged section in search.
     @Binding var showSmartSuggestions: Bool
+    @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         // D18: divider-separated rows with live chip previews,
@@ -5322,11 +5323,11 @@ private struct DisplaySettingsPage: View {
             .padding(.vertical, PlatonLayout.space11)
             // V-15: the trailing explainer ("These control the
             // chips...") is REMOVED — no counterpart in the
-            // reference sheet. Patch 678: the content Done
-            // is removed too — it ran the identical
-            // dismiss() as the pushed page's back chevron
-            // (Patch 662 duplicate rule, flagged there).
-            // Switches save on change; back is the way out.
+            // reference sheet. The Done button follows the last
+            // row directly (`.logwrap` padding-top 18, L939).
+            Button("Done") { dismiss() }
+                .platonPrimary()
+                .padding(.top, PlatonLayout.space15)
         }
         .platonPushedPage()
     }
@@ -5526,9 +5527,7 @@ private struct FullBreakdownPage: View {
                 }
             }
             if hasMicroData([.vitaminC, .vitaminD, .vitaminB12], snap: snap) {
-                breakdownSection(
-                    title: "Vitamins",
-                    infoMessage: "Vitamin D is shown in IU (International Units), the unit on most supplement labels. 1 mcg of vitamin D is 40 IU, so a 15 mcg target reads 600 IU.\n\nVitamin C is in mg and vitamin B12 in mcg (micrograms — a thousandth of a milligram).") {
+                breakdownSection(title: "Vitamins") {
                     microRows(for: [.vitaminC, .vitaminD, .vitaminB12], snap: snap)
                 }
             }
@@ -5548,29 +5547,13 @@ private struct FullBreakdownPage: View {
     /// only, no top padding of its own (every section,
     /// including the first, which follows the date line). The
     /// card is surface, radius 18, padding 6/16.
-    private func breakdownSection<Content: View>(
-        title: String,
-        infoMessage: String? = nil,
-        @ViewBuilder content: () -> Content
-    ) -> some View {
+    private func breakdownSection<Content: View>(title: String, @ViewBuilder content: () -> Content) -> some View {
         VStack(alignment: .leading, spacing: 0) {
-            HStack(alignment: .center, spacing: PlatonLayout.space6) {
-                Text(title)
-                    .platonFont(PlatonType.body, weight: .bold)
-                    .tracking(PlatonType.trackingSection)
-                    .foregroundStyle(PlatonColor.text)
-                // Patch 682: technical units (IU) explained
-                // behind the circle, Dec 28 rule.
-                if let infoMessage {
-                    PlatonInfoButton(
-                        title: title,
-                        message: infoMessage,
-                        accessibilityLabel: "About \(title.lowercased()) units")
-                        .frame(height: PlatonLayout.space15)
-                }
-                Spacer(minLength: 0)
-            }
-            .padding(.bottom, PlatonLayout.space10)
+            Text(title)
+                .platonFont(PlatonType.body, weight: .bold)
+                .tracking(PlatonType.trackingSection)
+                .foregroundStyle(PlatonColor.text)
+                .padding(.bottom, PlatonLayout.space10)
             VStack(alignment: .leading, spacing: 0) { content() }
                 .padding(.horizontal, PlatonLayout.cardPadH)
                 .padding(.vertical, PlatonLayout.space6)

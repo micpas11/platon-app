@@ -3779,48 +3779,6 @@ enum PlatonChipKind {
     case solid
 }
 
-/// Patch 682: the ONE info circle for technical wording
-/// (Dec 28 rule: small circle + plain-English explanation
-/// instead of long on-screen text). Geometry matches the
-/// Patch 605 Waist-Hip / Patch 665 target-muscles circles:
-/// small muted glyph in an invisible 44pt hit target,
-/// leading-aligned so it sits beside its heading. The
-/// explanation is the shared native info alert (Patch 568).
-struct PlatonInfoButton: View {
-    var title: String
-    var message: String
-    var accessibilityLabel: String
-    /// Leading beside a heading; trailing in a header's
-    /// trailing slot so the glyph hugs the right edge.
-    var glyphAlignment: Alignment = .leading
-    @State private var showInfo = false
-
-    var body: some View {
-        Button {
-            showInfo = true
-        } label: {
-            Image(systemName: "info.circle")
-                .platonFont(PlatonType.caption, weight: .semibold)
-                .foregroundStyle(PlatonColor.muted)
-                .frame(width: PlatonLayout.hitTarget,
-                       height: PlatonLayout.hitTarget,
-                       alignment: glyphAlignment)
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(PlatonPressOpacityStyle())
-        .accessibilityLabel(accessibilityLabel)
-        .overlay {
-            Color.clear.platonDialogHost()
-                .platonNativeInfo(
-                    isPresented: $showInfo,
-                    title: title,
-                    message: message,
-                    buttonLabel: "Done",
-                    clear: { showInfo = false })
-        }
-    }
-}
-
 struct PlatonChip: View {
     let text: String
     var color: Color = PlatonColor.accent
@@ -8225,20 +8183,7 @@ extension View {
         onCancel: @escaping () -> Void = {},
         clear: @escaping () -> Void
     ) -> some View {
-        // Patch 663: scoped accent tint on the dialog host,
-        // so Cancel/Keep editing (and a non-destructive
-        // confirm) read accent blue, Apple's alert read,
-        // instead of the global volt tint (MainTabView,
-        // untouched — it still owns switches/cursors/the
-        // rest of the app). Destructive confirms keep red
-        // via `role: .destructive`, which outranks tint.
-        // Swept every confirm call site: the non-destructive
-        // ones (Activate, Add and merge, Swap days, Finish
-        // anyway, Save/Update macros/Use recommendation) are
-        // plain actions, none is a done/success state that
-        // wants volt.
-        tint(PlatonColor.accent)
-        .alert(title, isPresented: isPresented) {
+        alert(title, isPresented: isPresented) {
             Button(confirmLabel, role: destructive ? .destructive : nil) {
                 onConfirm()
                 clear()
@@ -8264,12 +8209,7 @@ extension View {
         onDismiss: @escaping () -> Void = {},
         clear: @escaping () -> Void
     ) -> some View {
-        // Patch 678: scoped accent tint, the Patch 663
-        // confirm rule — Done/OK reads Apple's blue, not
-        // the global volt. Hosts are dialog hosts, so the
-        // tint reaches the alert only.
-        tint(PlatonColor.accent)
-        .alert(title, isPresented: isPresented) {
+        alert(title, isPresented: isPresented) {
             Button(buttonLabel) {
                 onDismiss()
                 clear()
