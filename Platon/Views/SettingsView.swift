@@ -3191,7 +3191,16 @@ private struct NutritionDetailPage: View {
         ScrollView {
             NutritionTargetsDetailView(profile: profile, dirty: $dirty)
                 .padding(PlatonLayout.margin)
-                .padding(.bottom, PlatonLayout.margin)
+                // Patch 673: the shared 118pt clearance
+                // (margin 12 + bottomClearance 106, pill top
+                // 108.5 + one gap) every pushed scroll page
+                // and the check-in manual-targets sheet
+                // already carry. This page alone stopped at
+                // margin + margin (24pt), so at full scroll
+                // the last button — "Use the recommendation
+                // instead" — rested behind the floating tab
+                // pill with nowhere left to scroll.
+                .padding(.bottom, PlatonLayout.bottomClearance)
         }
         // Patch 635: swipe the keyboard down, the Apple way
         // (same editor as the check-in sheet).

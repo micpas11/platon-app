@@ -300,12 +300,36 @@ public func checkInRegressionRate(
 /// ordering. The weight trend DISPLAY stays the median,
 /// worded "trend" (standing rule) — this unifies only the
 /// rate estimator behind calibration/TDEE.
-public func checkInCalibrationRate(
+///
+/// Patch 673: the estimate also names WHICH estimator
+/// priced it. "Regression-first" still falls back to the
+/// median windows when weigh-ins are sparse, and a prior
+/// recorded on a fallback day was stamped with the same
+/// version as a regression-priced one (Patch 643) — so
+/// the stamp alone could not tell a median-priced prior
+/// from a regression-priced one once regression data
+/// arrived. The stale-prior check below needs that
+/// distinction: it only overrules a stamped prior
+/// against a regression-priced observed burn.
+public struct CheckInCalibrationRateEstimate: Equatable {
+    public let ratePerWeek: Double
+    /// True when the 21-day regression priced the rate;
+    /// false for the sparse median-window fallback.
+    public let isRegression: Bool
+
+    public init(ratePerWeek: Double, isRegression: Bool) {
+        self.ratePerWeek = ratePerWeek
+        self.isRegression = isRegression
+    }
+}
+
+public func checkInCalibrationRateEstimate(
     weighIns: [(date: Date, weightLbs: Double)],
     endingOn: Date
-) -> Double? {
+) -> CheckInCalibrationRateEstimate? {
     if let regression = checkInRegressionRate(weighIns: weighIns, endingOn: endingOn) {
-        return regression
+        return CheckInCalibrationRateEstimate(
+            ratePerWeek: regression, isRegression: true)
     }
     let calendar = Calendar(identifier: .gregorian)
     let current = checkInTrailingWindows(weighIns: weighIns, endingOn: endingOn).current
@@ -320,11 +344,22 @@ public func checkInCalibrationRate(
           let oldCentre = old.centreDate else { return nil }
     let separation = currentCentre.timeIntervalSince(oldCentre) / 86_400
     guard separation >= 14 else { return nil }
-    return checkInWeeklyRate(
-        lastWeekMedian: currentMedian,
-        priorWeekMedian: oldMedian,
-        separationDays: separation
-    )
+    return CheckInCalibrationRateEstimate(
+        ratePerWeek: checkInWeeklyRate(
+            lastWeekMedian: currentMedian,
+            priorWeekMedian: oldMedian,
+            separationDays: separation
+        ),
+        isRegression: false)
+}
+
+/// Patch 638 rate alone, for callers that do not need to
+/// know which estimator priced it (Patch 673 split above).
+public func checkInCalibrationRate(
+    weighIns: [(date: Date, weightLbs: Double)],
+    endingOn: Date
+) -> Double? {
+    checkInCalibrationRateEstimate(weighIns: weighIns, endingOn: endingOn)?.ratePerWeek
 }
 
 /// Patch 343: what the check-in may recommend once intake data
@@ -644,7 +679,30 @@ public struct CheckInCalibration: Equatable {
 /// truthfully said "burn about 1,877". Recording writes
 /// this version beside the prior + week stamp; a prior
 /// priced by an older estimator is repriced once (below).
-public let checkInCalibrationEstimatorVersion = 2
+///
+/// Patch 673: version 3. On the phone the centre still
+/// read 1,830 after Patch 643, so the stamp alone is no
+/// longer trusted as proof of pricing: version 2 could
+/// sit beside a median-fallback-priced prior (above),
+/// and an unstamped prior with no week stamp and no
+/// due-week record slipped past Patch 643 entirely and
+/// blended the contaminated value instead of repricing.
+/// Version 3 means "priced or value-checked under Patch
+/// 673's rule" — recording the one fresh blend stamps
+/// it, and a version-3 prior is never repriced again,
+/// so the fresh blend happens exactly once.
+public let checkInCalibrationEstimatorVersion = 3
+
+/// Patch 673: how far outside the anchor↔observed
+/// interval a version-2 prior may sit before its value
+/// alone proves it was not priced from that anchor and
+/// that observed burn. A blend of the two must land
+/// between them; 20 Cal of slack absorbs centre/observed
+/// drift within the week and rounding, while Michael's
+/// prior (1,830 against anchor 1,900 and regression
+/// observed 1,877 — 47 Cal below the interval) is well
+/// past it.
+public let checkInCalibrationPriorMismatchSlack = 20.0
 
 /// Patch 643: how the persisted prior may be used for
 /// this due-week's calibration.
@@ -654,8 +712,9 @@ public struct CheckInCalibrationPriorDecision: Equatable {
     /// no stored prior or the stored one is stale.
     public let priorTDEE: Double
     /// Patch 637: this due-week already advanced a
-    /// current-version prior — calibrated = prior as-is,
-    /// the same data never blends twice.
+    /// trusted prior (version 3+, or version 2 that
+    /// passed Patch 673's value check) — calibrated =
+    /// prior as-is, the same data never blends twice.
     public let alreadyCalibrated: Bool
     /// A stale stored prior was discarded for one fresh
     /// blend from the anchor; the evidence line labels it
@@ -664,30 +723,54 @@ public struct CheckInCalibrationPriorDecision: Equatable {
 }
 
 /// Patch 643: decide the prior for this due-week.
+/// Patch 673 hardened it after the phone still read
+/// 1,830: the stamp is evidence, not proof.
 ///
-/// Stale (discard for one blend from `anchorTDEE`) when
-/// the stored prior was priced by an older estimator:
-/// an explicit older version, or no version beside a week
-/// stamp (advanced under Patch 637 before Patch 638
-/// changed the estimator — any week, not just this one),
-/// or no week stamp while a check-in record already
-/// exists for the due week (recorded before Patch 637,
-/// so the prior may already include this week's
-/// median-priced blend — the record is the provenance
-/// the stamp lacked). No stamp and no record is
-/// legitimately last week's prior: blend from it
-/// normally, no reprice. Nothing persists here — the
-/// reprice lands only when the check-in records, which
-/// overwrites prior + week + version; re-opening without
-/// recording recomputes the same anchor blend, no
-/// ratchet.
+/// Stale (discard for one blend from `anchorTDEE`) when:
+/// - no version stamp at all (<= 0), whatever the week
+///   stamp or due-week record say. Patch 643 repriced
+///   only beside a stamp or a record; an unstamped prior
+///   from an earlier week — priced before Patch 637
+///   stamped weeks, or by a build that never had Patch
+///   643 — blended its contaminated value instead. An
+///   unstamped prior's estimator is simply unknown, so
+///   it reprices once from the anchor, labelled. (A
+///   regression-priced unstamped prior from a Patch
+///   638–642 build pays the same one-time anchor blend;
+///   the anchor is the centre's implied burn, the same
+///   starting point a first-ever calibration uses.)
+/// - an explicit version 1 (the old median estimator);
+/// - a version-2 prior whose VALUE cannot be a blend of
+///   today's anchor and today's regression-priced
+///   observed burn: outside the interval between them
+///   by more than `checkInCalibrationPriorMismatchSlack`.
+///   Version 2 was stamped for median-fallback pricing
+///   too, so a same-week stamp could freeze 1,830 while
+///   the regression evidence said burn ~1,877 — the
+///   value, not the stamp, gives it away. Only a
+///   regression observed burn can overrule the stamp:
+///   with sparse data the median fallback is the only
+///   estimate there is, and it does not reprice.
+/// A version-2 prior inside the interval is legitimate:
+/// frozen if stamped this week (Patch 637), blended
+/// from next week, exactly as before. Version 3+ is
+/// never repriced — recording the fresh blend stamps
+/// it, so the reprice is one blend, never a ratchet.
+/// Nothing persists here — the reprice lands only when
+/// the check-in records, which overwrites prior + week
+/// + version; re-opening without recording recomputes
+/// the same anchor blend. `hasRecordForDueWeek` is
+/// retained for call-site stability; Patch 673's
+/// unstamped rule no longer needs it as provenance.
 public func checkInCalibrationPrior(
     storedPrior: Double,
     stampWeekStart: Date?,
     estimatorVersion: Int,
     dueWeekStart: Date,
     hasRecordForDueWeek: Bool,
-    anchorTDEE: Double
+    anchorTDEE: Double,
+    observedTDEE: Double? = nil,
+    observedIsRegression: Bool = false
 ) -> CheckInCalibrationPriorDecision {
     guard storedPrior.isFinite, storedPrior > 0 else {
         return CheckInCalibrationPriorDecision(
@@ -697,18 +780,34 @@ public func checkInCalibrationPrior(
     let stampedThisWeek = stampWeekStart.map {
         calendar.isDate($0, inSameDayAs: dueWeekStart)
     } ?? false
-    let stale = (estimatorVersion > 0
-                    && estimatorVersion < checkInCalibrationEstimatorVersion)
-        || (estimatorVersion <= 0 && stampWeekStart != nil)
-        || (stampWeekStart == nil && hasRecordForDueWeek)
+    // Patch 673 value/estimator mismatch (version 2 only).
+    var valueMismatch = false
+    if estimatorVersion == 2, observedIsRegression,
+       let observedTDEE, observedTDEE.isFinite, observedTDEE > 0,
+       anchorTDEE.isFinite, anchorTDEE > 0 {
+        let low = min(anchorTDEE, observedTDEE)
+            - checkInCalibrationPriorMismatchSlack
+        let high = max(anchorTDEE, observedTDEE)
+            + checkInCalibrationPriorMismatchSlack
+        valueMismatch = storedPrior < low || storedPrior > high
+    }
+    let stale = estimatorVersion <= 0
+        || estimatorVersion == 1
+        || valueMismatch
     if stale {
         return CheckInCalibrationPriorDecision(
             priorTDEE: anchorTDEE, alreadyCalibrated: false, repriced: true)
     }
+    // Patch 673: a version-2 prior that passed the value
+    // check is frozen for its stamped week exactly like
+    // version 3 — only its stamp upgrades (to 3, same
+    // value) when the check-in records, because the
+    // record path's already-advanced check requires the
+    // current version. Without this, a legitimate
+    // version-2 prior would blend the same week twice.
     return CheckInCalibrationPriorDecision(
         priorTDEE: storedPrior,
-        alreadyCalibrated: stampedThisWeek
-            && estimatorVersion >= checkInCalibrationEstimatorVersion,
+        alreadyCalibrated: stampedThisWeek && estimatorVersion >= 2,
         repriced: false)
 }
 

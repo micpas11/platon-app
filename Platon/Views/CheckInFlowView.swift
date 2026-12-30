@@ -198,7 +198,12 @@ struct CheckInFlowView: View {
             // Calibration previously priced the median rate
             // first and disagreed with Estimated TDEE on
             // the same logs (~1,748 vs ~1,877, Dec 29).
-            let rate28 = checkInCalibrationRate(weighIns: weighIns, endingOn: dueDay)
+            // Patch 673: keep WHICH estimator priced it —
+            // only a regression-priced observed burn may
+            // overrule a version-2 prior stamp (below).
+            let rateEstimate = checkInCalibrationRateEstimate(
+                weighIns: weighIns, endingOn: dueDay)
+            let rate28 = rateEstimate?.ratePerWeek
             let dailyIntake: [(daysAgo: Int, kcal: Double)] = totals.compactMap { day, kcal in
                 guard let daysAgo = Calendar.current.dateComponents(
                     [.day], from: day, to: windows.current.end
@@ -230,21 +235,38 @@ struct CheckInFlowView: View {
             // Patch 643: the stamp now carries the estimator
             // version that priced the prior (2 = Patch 638
             // regression-first; absent = the old median
-            // estimator). A stale prior — priced before 638,
-            // whenever it advanced, or unstamped beside an
-            // existing record for this due week — is
-            // discarded for ONE fresh blend from the
-            // no-prior anchor (centre − goal delta: 1,900
-            // for Michael, blending observed ~1,877 to a
-            // centre of about 1,890) instead of freezing
-            // the contaminated ~1,830 or decaying toward it
-            // for weeks. Decision logic lives in Logic
-            // (`checkInCalibrationPrior`) so it is testable;
-            // nothing persists until the check-in records.
+            // estimator). A stale prior is discarded for
+            // ONE fresh blend from the no-prior anchor
+            // (centre − goal delta: 1,900 for Michael,
+            // blending observed ~1,877 to a centre of about
+            // 1,890) instead of freezing the contaminated
+            // ~1,830 or decaying toward it for weeks.
+            // Patch 673: the phone still read 1,830 after
+            // 643, so the decision no longer trusts the
+            // stamp alone — an unstamped prior always
+            // reprices (643 let one with no week stamp and
+            // no due-week record blend through), and a
+            // version-2 prior whose value cannot be a blend
+            // of today's anchor and today's regression
+            // observed burn reprices too (version 2 was
+            // also stamped for median-fallback pricing).
+            // Recording stamps version 3, so the fresh
+            // blend happens exactly once. Decision logic
+            // lives in Logic (`checkInCalibrationPrior`)
+            // so it is testable; nothing persists until
+            // the check-in records.
             let dueWeekStart = recordWeekStart
                 ?? Calendar.current.startOfWeek(for: Date(), weekStart: profile.weekStart)
             let priorStamp = UserDefaults.standard.double(
                 forKey: "platon.calibratedLoggedTDEEWeek")
+            // Patch 673: today's observed burn, priced
+            // before the prior decision so the decision can
+            // value-check the stored prior against it. The
+            // same `loggedTDEE` the calibration below
+            // recomputes internally — one estimator, the
+            // regression rate when data supports it.
+            let observedTDEE = Platon.loggedTDEE(
+                dailyIntake: dailyIntake, ratePerWeek: rate28)?.tdee
             let priorDecision = checkInCalibrationPrior(
                 storedPrior: storedPrior,
                 stampWeekStart: priorStamp > 0
@@ -253,7 +275,9 @@ struct CheckInFlowView: View {
                     forKey: "platon.calibratedLoggedTDEEEstimatorVersion"),
                 dueWeekStart: dueWeekStart,
                 hasRecordForDueWeek: hasRecordForDueWeek,
-                anchorTDEE: centre - goalDelta)
+                anchorTDEE: centre - goalDelta,
+                observedTDEE: observedTDEE,
+                observedIsRegression: rateEstimate?.isRegression ?? false)
             calibration = checkInCalibration(
                 dailyIntake: dailyIntake,
                 currentCentre: centre,
@@ -1408,6 +1432,13 @@ struct CheckInFlowView: View {
             // frozen at the repriced centre, not the
             // contaminated one. The three keys are written
             // together, every advance.
+            // Patch 673: current is version 3, so a
+            // version-2 same-week record also lands here —
+            // with the repriced blend when the value check
+            // failed, or the identical prior value when it
+            // passed (alreadyCalibrated) and only the stamp
+            // upgrades. Either way the next open is frozen
+            // at version 3 and never reprices again.
             let priorStamp = UserDefaults.standard.double(
                 forKey: "platon.calibratedLoggedTDEEWeek")
             let alreadyAdvanced = priorStamp > 0
