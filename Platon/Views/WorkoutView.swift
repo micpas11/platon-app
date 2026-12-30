@@ -76,6 +76,22 @@ func supersetSyncedProgramExercises(
     return synced
 }
 
+/// Patch 650: a fresh live template's superset members
+/// seed equal rounds (see
+/// `ExerciseReorder.equalizedSupersetSetCounts`). Pads
+/// shorter members with blank sets; never trims, never
+/// touches recorded sessions.
+func equalizedSupersetTemplate(_ rows: [LoggedExercise]) -> [LoggedExercise] {
+    let counts = ExerciseReorder.equalizedSupersetSetCounts(
+        linkedWithNext: rows.map(\.isSupersetWithNext),
+        setCounts: rows.map { $0.sets.count })
+    return rows.enumerated().map { index, row in
+        var row = row
+        while row.sets.count < counts[index] { row.sets.append(LoggedSet()) }
+        return row
+    }
+}
+
 /// Write the live grouping into the program day matching
 /// `date`'s weekday + `workoutName` (the name guard keeps a
 /// day-only or renamed workout from writing into the wrong
@@ -661,7 +677,7 @@ struct WorkoutView: View {
                     // the flag a second-workout start set.
                     liveSuppressSaveScope = false
                     liveWorkoutDate = Date()
-                    liveWorkoutTemplate = routine.exercises.map { item in
+                    liveWorkoutTemplate = equalizedSupersetTemplate(routine.exercises.map { item in
                         LoggedExercise(
                             exerciseId: item.exerciseId,
                             // Patch 512: entry(forId:) resolves removed/
@@ -672,7 +688,7 @@ struct WorkoutView: View {
                             sets: Array(repeating: LoggedSet(), count: max(1, item.sets)),
                             note: item.note,
                             isSupersetWithNext: item.isSupersetWithNext)
-                    }
+                    })
                     // Patch 275: same overwrite warning as a
                     // normal fresh start — never silently
                     // replace a saved unfinished workout.
@@ -765,14 +781,14 @@ struct WorkoutView: View {
                                 pendingSecondStart = (
                                     name: recorded.workoutName.isEmpty ? "Workout" : recorded.workoutName,
                                     date: date,
-                                    template: recorded.exercises.map { exercise in
+                                    template: equalizedSupersetTemplate(recorded.exercises.map { exercise in
                                         LoggedExercise(
                                             exerciseId: exercise.exerciseId,
                                             exerciseName: exercise.exerciseName,
                                             sets: Array(repeating: LoggedSet(), count: max(1, exercise.sets.count)),
                                             note: exercise.note,
                                             isSupersetWithNext: exercise.isSupersetWithNext)
-                                    })
+                                    }))
                             }
                             addWorkoutMenuDate = nil
                         },
@@ -780,14 +796,14 @@ struct WorkoutView: View {
                             pendingSecondStart = (
                                 name: name,
                                 date: date,
-                                template: exercises.map { exercise in
+                                template: equalizedSupersetTemplate(exercises.map { exercise in
                                     LoggedExercise(
                                         exerciseId: exercise.exerciseId,
                                         exerciseName: ExerciseLibrary.entry(forId: exercise.exerciseId)?.name ?? exercise.exerciseId,
                                         sets: Array(repeating: LoggedSet(), count: max(1, exercise.sets)),
                                         note: exercise.note,
                                         isSupersetWithNext: exercise.isSupersetWithNext)
-                                })
+                                }))
                             addWorkoutMenuDate = nil
                         } : nil
                     )
@@ -2865,20 +2881,33 @@ struct WorkoutView: View {
             return phase(startDate: start, today: plan.date, hardWeeks: profile.mesocycleHardWeeks, deloadWeeks: profile.mesocycleDeloadWeeks, extraDeloadWeeks: profile.mesocycleDeloadExtensionWeeks ?? 0) == .deload
         }()
         let setsPct = profile?.mesocycleDeloadSetsPct ?? 1
-        return plan.exercises.map { programExercise in
-            // Patch 512: entry(forId:), not the listed-only
-            // library — a removed exercise already in the
-            // program keeps its real name, not its raw slug.
-            let name = ExerciseLibrary.entry(forId: programExercise.exerciseId)?.name ?? programExercise.exerciseId
+        let ownSetCounts = plan.exercises.map { programExercise in
             let baseSetCount = isDeloadWeek
                 ? deloadSetCount(programSets: programExercise.sets, setsPct: setsPct)
                 : max(1, programExercise.sets)
             // Patch 275: an applied readiness suggestion drops
             // one set per exercise for TODAY's workout only
             // (never silent — Apply tap in the mesocycle card).
-            let setCount = (readinessAppliedDay == mesocycleCheckInDayKey(for: Date())
+            return (readinessAppliedDay == mesocycleCheckInDayKey(for: Date())
                 && Calendar.current.isDateInToday(plan.date))
                 ? max(1, baseSetCount - 1) : baseSetCount
+        }
+        // Patch 650: a superset seeds rounds, not each
+        // member's own stored count — a stored 2-vs-3 group
+        // opened 1A, 1B, 2A, 2B, 3B live while Preview
+        // labelled it 3 sets. Every member seeds the
+        // group's round count (max), as live grouping
+        // already pads (Patch 248). The stored program
+        // rows are untouched.
+        let seedSetCounts = ExerciseReorder.equalizedSupersetSetCounts(
+            linkedWithNext: plan.exercises.map(\.isSupersetWithNext),
+            setCounts: ownSetCounts)
+        return plan.exercises.enumerated().map { index, programExercise in
+            // Patch 512: entry(forId:), not the listed-only
+            // library — a removed exercise already in the
+            // program keeps its real name, not its raw slug.
+            let name = ExerciseLibrary.entry(forId: programExercise.exerciseId)?.name ?? programExercise.exerciseId
+            let setCount = seedSetCounts[index]
             return LoggedExercise(
                 exerciseId: programExercise.exerciseId,
                 exerciseName: name,

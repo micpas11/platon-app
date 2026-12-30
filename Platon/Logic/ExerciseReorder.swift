@@ -347,6 +347,30 @@ enum ExerciseReorder {
             && Set(order) == Set(0..<count)
     }
 
+    /// Patch 650: set counts a fresh live template seeds.
+    /// A superset is rounds: every member of a linked group
+    /// seeds the group's round count (the max member count),
+    /// the same rule live grouping pads to (Patch 248) and
+    /// the preview's "N SETS • SUPERSET" label already
+    /// shows. Seeding each member's own stored count made
+    /// a stored 2-vs-3 group read 3/3 in Preview but open
+    /// ragged live (1A, 1B, 2A, 2B, 3B — no 3A). Singles
+    /// keep their own count; recorded sessions are never
+    /// passed through here, so performed ragged history
+    /// stays as performed.
+    static func equalizedSupersetSetCounts(
+        linkedWithNext: [Bool], setCounts: [Int]
+    ) -> [Int] {
+        var result = setCounts
+        for group in groups(linkedWithNext: linkedWithNext) where group.count > 1 {
+            let rounds = group.map { setCounts.indices.contains($0) ? setCounts[$0] : 0 }.max() ?? 0
+            for index in group where result.indices.contains(index) {
+                result[index] = max(result[index], rounds)
+            }
+        }
+        return result
+    }
+
     /// Links for a permuted order: neighbours stay linked
     /// only when they shared a group before the move.
     private static func relinked(order: [Int], groups: [[Int]]) -> [Bool] {

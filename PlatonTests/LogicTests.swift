@@ -3616,4 +3616,32 @@ final class Patch542DeloadIntervalTests: XCTestCase {
         XCTAssertEqual(SameDayWorkoutLabel.ordinal(11), "11th")
         XCTAssertEqual(SameDayWorkoutLabel.ordinal(21), "21st")
     }
+
+    // Patch 650: superset seeding is rounds — a stored
+    // 2-vs-3 group (Lateral 2, Curl 3) seeds 3/3 live,
+    // matching Preview's round label; singles untouched.
+    func testEqualizedSupersetSetCounts() {
+        XCTAssertEqual(
+            ExerciseReorder.equalizedSupersetSetCounts(
+                linkedWithNext: [true, false], setCounts: [2, 3]),
+            [3, 3])
+        XCTAssertEqual(
+            ExerciseReorder.equalizedSupersetSetCounts(
+                linkedWithNext: [true, false], setCounts: [3, 2]),
+            [3, 3])
+        XCTAssertEqual(
+            ExerciseReorder.equalizedSupersetSetCounts(
+                linkedWithNext: [false, true, false, false],
+                setCounts: [4, 2, 3, 1]),
+            [4, 3, 3, 1])
+        XCTAssertEqual(
+            ExerciseReorder.equalizedSupersetSetCounts(
+                linkedWithNext: [true, true, false],
+                setCounts: [2, 4, 3]),
+            [4, 4, 4])
+        XCTAssertEqual(
+            ExerciseReorder.equalizedSupersetSetCounts(
+                linkedWithNext: [false, false], setCounts: [2, 3]),
+            [2, 3])
+    }
 }
