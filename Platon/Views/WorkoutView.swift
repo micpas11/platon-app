@@ -9399,6 +9399,10 @@ struct LiveWorkoutView: View {
         // Patch 537: the last set row's hairline is the
         // divider now — no second rule, tighter top gap.
         // Buttons already stand at the 44pt floor.
+        // Patch 652 (Michael, Dec 29, 2026): +8pt above
+        // the footer — last set sat right on the line.
+        // Same in `groupSharedFoot`; timed singles use
+        // this foot, so they match.
         HStack(spacing: PlatonLayout.gap) {
             if existingSession == nil {
                 Button {
@@ -9420,7 +9424,7 @@ struct LiveWorkoutView: View {
             }
             .platonSecondary()
         }
-        .padding(.top, PlatonLayout.space8)
+        .padding(.top, PlatonLayout.space8 * 2)
     }
 
     /// A superset member's letter by position ("A" for the
@@ -9501,6 +9505,7 @@ struct LiveWorkoutView: View {
         // size/spacing are screenshot estimates (veto-flagged).
         // Patch 537: same slim foot as `exerciseFoot` —
         // last row hairline divides, tighter top gap.
+        // Patch 652: same +8pt footer breathing room.
         HStack(spacing: PlatonLayout.gap) {
             if existingSession == nil {
                 Button {
@@ -9525,7 +9530,7 @@ struct LiveWorkoutView: View {
             }
             .platonSecondary()
         }
-        .padding(.top, PlatonLayout.space8)
+        .padding(.top, PlatonLayout.space8 * 2)
     }
 
     /// A superset group card (W-45): one shared card for
