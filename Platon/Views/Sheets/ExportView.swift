@@ -399,7 +399,10 @@ struct ExportView: View {
 
             }
             .padding(PlatonLayout.margin)
-            .padding(.bottom, PlatonLayout.margin)
+            // Patch 678: shared 118pt clearance (Patch 673
+            // sweep) — margin-only left the last row behind
+            // the floating tab pill.
+            .padding(.bottom, PlatonLayout.bottomClearance)
         }
         // Patch 31 (UH-1/UH-9): the shared `.sheet-top` chrome
         // (Patch 73, SH-02) — the field background is painted by
@@ -476,30 +479,26 @@ struct ExportView: View {
                     isPresented: $showImportSummary,
                     title: "Import complete",
                     onClose: { showImportSummary = false; closeImportHostIfNeeded() }) {
-                    VStack(alignment: .leading, spacing: 0) {
-                        Text(importSummaryText)
-                            .platonFont(PlatonType.body)
-                            .lineSpacing(PlatonType.body * 0.55)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                        Button("OK") { showImportSummary = false; closeImportHostIfNeeded() }
-                            .platonPopStart()
-                            .padding(.top, PlatonLayout.space11)
-                    }
+                    // Patch 678: no content OK — the
+                    // scaffold X (and swipe) runs the same
+                    // close, host cleanup included (Patch
+                    // 662 duplicate rule).
+                    Text(importSummaryText)
+                        .platonFont(PlatonType.body)
+                        .lineSpacing(PlatonType.body * 0.55)
+                        .frame(maxWidth: .infinity, alignment: .leading)
                 }
             Color.clear.platonDialogHost()
                 .platonPickerSheet(
                     isPresented: $showImportError,
                     title: "Import failed",
                     onClose: { showImportError = false; closeImportHostIfNeeded() }) {
-                    VStack(alignment: .leading, spacing: 0) {
-                        Text(importErrorText)
-                            .platonFont(PlatonType.body)
-                            .lineSpacing(PlatonType.body * 0.55)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                        Button("OK") { showImportError = false; closeImportHostIfNeeded() }
-                            .platonPopStart()
-                            .padding(.top, PlatonLayout.space11)
-                    }
+                    // Patch 678: no content OK — see the
+                    // import-complete sheet above.
+                    Text(importErrorText)
+                        .platonFont(PlatonType.body)
+                        .lineSpacing(PlatonType.body * 0.55)
+                        .frame(maxWidth: .infinity, alignment: .leading)
                 }
         }
     }

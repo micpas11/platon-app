@@ -374,13 +374,112 @@ struct PRBaseline {
     }
 }
 
-/// Whether a set can earn or establish a PR.
-func prCountingSet(_ set: LoggedSet) -> Bool {
+/// Whether a set can earn or establish a PR. Patch 678:
+/// a 0-load set on a loaded exercise (machine / dumbbell /
+/// barbell / custom weight-and-reps) is not a performance —
+/// the fabricated effort-tick sets Patch 677 stopped
+/// creating — so it neither earns nor establishes a PR,
+/// exactly as it no longer sets the mesocycle usual.
+/// Bodyweight and band/ring work still counts at zero
+/// added weight, so more reps at 0 remains a PR there.
+func prCountingSet(_ set: LoggedSet, requiresLoad: Bool = false) -> Bool {
     set.isComplete
         && (set.type == .working || set.type == .drop)
         && set.reps > 0
         && set.weight >= 0
         && set.weight.isFinite
+        && (!requiresLoad || set.weight > 0)
+}
+
+/// Patch 678: whether this lift's sets must carry load to
+/// count, from the one rule (`exerciseRequiresLoad`, Patch
+/// 677). A logged id with no library entry (removed custom)
+/// does not require load, so its bodyweight history stands.
+func prRequiresLoad(canonicalId: String) -> Bool {
+    exerciseRequiresLoad(ExerciseLibrary.entry(forId: canonicalId))
+}
+
+// MARK: - One exercise-history engine (Patch 678)
+
+/// Patch 678: Philosopher, the long-press preview, the live
+/// Previous column, exercise history, and the PR engine each
+/// read history their own way and disagreed — future
+/// sessions counted as "last time" in some, duplicate cards
+/// merged in some and first-card-only in others, same-day
+/// order left to the query, name/alias matches pulling in a
+/// different lift, and 0-load sets on loaded exercises
+/// establishing PR bars. One engine now: canonical id only,
+/// duplicate cards in a session read together, a single
+/// date cutoff, deterministic order. The cutoff is the
+/// earlier of the context day and today — a future-dated
+/// workout preview never reads sessions that have not
+/// happened yet, and a past review never reads sessions
+/// after its day. Previous is the most recent entry on or
+/// before the cutoff; the PR bar is built from days
+/// strictly before the context day and never after today.
+func exerciseHistoryCutoffDay(contextDay: Date, today: Date = Date()) -> Date {
+    min(contextDay.dayStart, today.dayStart)
+}
+
+/// One session's performance of one lift, duplicate cards
+/// merged (sets in card order, first note/feedback kept).
+struct ExerciseHistoryEntry {
+    let date: Date
+    let workoutName: String
+    let sessionId: PersistentIdentifier
+    let logged: LoggedExercise
+}
+
+/// Every entry for one lift on or before `throughDay`,
+/// oldest first. Same-day order is deterministic (workout
+/// name, then session identity): intra-day order is not
+/// stored, so every surface at least agrees on the same
+/// "most recent" instead of each query ordering its own.
+func exerciseHistoryEntries(
+    sessions: [WorkoutSession], exerciseId: String,
+    throughDay: Date, excludingSessionId: PersistentIdentifier? = nil
+) -> [ExerciseHistoryEntry] {
+    let canonicalId = ExerciseLibrary.canonicalExerciseId(exerciseId)
+    let cutoff = throughDay.dayStart
+    var entries: [ExerciseHistoryEntry] = []
+    for session in sessions
+    where session.date.dayStart <= cutoff
+        && session.persistentModelID != excludingSessionId {
+        let cards = session.exercises.filter {
+            ExerciseLibrary.canonicalExerciseId($0.exerciseId) == canonicalId
+        }
+        guard let first = cards.first else { continue }
+        var merged = first
+        if cards.count > 1 {
+            merged.sets = cards.flatMap(\.sets)
+            merged.note = cards.compactMap(\.note)
+                .first { !$0.isEmpty } ?? first.note
+            merged.feedback = cards.compactMap(\.feedback).first
+        }
+        entries.append(ExerciseHistoryEntry(
+            date: session.date, workoutName: session.workoutName,
+            sessionId: session.persistentModelID, logged: merged))
+    }
+    return entries.sorted { a, b in
+        if a.date.dayStart != b.date.dayStart {
+            return a.date.dayStart < b.date.dayStart
+        }
+        if a.workoutName != b.workoutName {
+            return a.workoutName < b.workoutName
+        }
+        return String(describing: a.sessionId)
+            < String(describing: b.sessionId)
+    }
+}
+
+/// Previous: the most recent entry with a completed set —
+/// a session with nothing ticked never hides an older real
+/// performance (the live column's long-standing rule, now
+/// every surface's).
+func exercisePreviousEntry(
+    _ entries: [ExerciseHistoryEntry]
+) -> ExerciseHistoryEntry? {
+    entries.last { $0.logged.sets.contains(where: \.isComplete) }
 }
 
 /// Timed holds keep their own longest-time record; they
@@ -429,8 +528,10 @@ struct PRHistoryResult {
 /// oldest first; each day is judged against the baseline
 /// built from earlier days, then folded into it. Future
 /// sessions never count yet.
-func prHistory(sessions: [WorkoutSession]) -> PRHistoryResult {
-    let today = Date().dayStart
+func prHistory(
+    sessions: [WorkoutSession], today: Date = Date()
+) -> PRHistoryResult {
+    let today = today.dayStart
     let past = sessions
         .filter { $0.date.dayStart <= today }
         .sorted { a, b in
@@ -440,7 +541,10 @@ func prHistory(sessions: [WorkoutSession]) -> PRHistoryResult {
             if a.workoutName != b.workoutName {
                 return a.workoutName < b.workoutName
             }
-            return a.exercises.count < b.exercises.count
+            // Patch 678: deterministic same-day order, the
+            // history engine's tie-break.
+            return String(describing: a.persistentModelID)
+                < String(describing: b.persistentModelID)
         }
     // Display name is the newest spelling logged.
     var newestName: [String: String] = [:]
@@ -481,7 +585,9 @@ func prHistory(sessions: [WorkoutSession]) -> PRHistoryResult {
                 guard let baseline = dayBaselines[canonicalId] else {
                     continue
                 }
-                for set in exercise.sets where prCountingSet(set) {
+                for set in exercise.sets
+                where prCountingSet(
+                    set, requiresLoad: prRequiresLoad(canonicalId: canonicalId)) {
                     guard baseline.isPR(weight: set.weight, reps: set.reps)
                     else { continue }
                     if earned[canonicalId] == nil {
@@ -535,7 +641,9 @@ func prHistory(sessions: [WorkoutSession]) -> PRHistoryResult {
             where !prExerciseIsTimedHold(exercise) {
                 let canonicalId = ExerciseLibrary.canonicalExerciseId(exercise.exerciseId)
                 var baseline = baselines[canonicalId] ?? PRBaseline()
-                for set in exercise.sets where prCountingSet(set) {
+                for set in exercise.sets
+                where prCountingSet(
+                    set, requiresLoad: prRequiresLoad(canonicalId: canonicalId)) {
                     baseline.record(weight: set.weight, reps: set.reps)
                     let estimate = estimated1RM(weight: set.weight, reps: set.reps)
                     if estimate > (bestEstimateBeforeDay[canonicalId] ?? 0) {

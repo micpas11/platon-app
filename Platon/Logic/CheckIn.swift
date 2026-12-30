@@ -985,3 +985,37 @@ public func progressPhotoFilename(
     return filenames[index]
 }
 
+
+/// Patch 678: a check-in record's evidence snapshot is
+/// frozen history (Patch 255/607) — re-saving or editing
+/// must never silently drop its frozen Estimated TDEE
+/// line. The CheckInPage upsert rewrote the snapshot from
+/// evidence text alone, and a flow re-record with no
+/// current estimate did the same; the history tile then
+/// lost its "at that check-in" TDEE. When the new snapshot
+/// carries no TDEE line and the stored one does, the
+/// stored line is carried over verbatim. A new TDEE line
+/// (a fresh estimate frozen at record time) wins as
+/// before; nothing else in either snapshot is touched.
+public func checkInEvidenceSnapshotPreservingFrozenTDEE(
+    existing: String?, new: String?
+) -> String? {
+    func tdeeLine(in snapshot: String?) -> String? {
+        guard let snapshot else { return nil }
+        // "Estimated TDEE ~2,839 Cal." — the flow's frozen
+        // format (CheckInFlowView evidenceSnapshotText),
+        // commas and legacy kcal included.
+        guard let regex = try? NSRegularExpression(
+            pattern: #"Estimated TDEE ~[\d,]+ (?:kcal|Cal)\."#),
+              let match = regex.firstMatch(
+                in: snapshot,
+                range: NSRange(snapshot.startIndex..., in: snapshot)),
+              let range = Range(match.range, in: snapshot)
+        else { return nil }
+        return String(snapshot[range])
+    }
+    if tdeeLine(in: new) != nil { return new }
+    guard let frozen = tdeeLine(in: existing) else { return new }
+    guard let new, !new.isEmpty else { return frozen }
+    return new + " " + frozen
+}

@@ -1682,12 +1682,10 @@ struct ProgressView: View {
                     isPresented: $showTDEEPopover,
                     title: "Estimated TDEE",
                     onClose: closeTileDialogs) {
-                    VStack(alignment: .leading, spacing: 0) {
-                        tdeeDialogContent
-                        Button("Done", action: closeTileDialogs)
-                            .platonPopStart()
-                            .padding(.top, PlatonLayout.space11)
-                    }
+                    // Patch 678: no content Done — the
+                    // scaffold X (and swipe) already closes,
+                    // the Patch 662 duplicate rule.
+                    tdeeDialogContent
                 }
         }
     }
@@ -3585,6 +3583,21 @@ private struct CheckInPage: View {
         return "Compared: prior 7 days \(range(windows.prior)) (trend \(displayWeight(priorMedian, isMetric: isMetricWeight).cleanNumber) \(weightUnit)) → last 7 days \(range(windows.current)) (trend \(displayWeight(currentMedian, isMetric: isMetricWeight).cleanNumber) \(weightUnit)). Rate \(displayRate >= 0 ? "+" : "")\(displayRate.cleanNumber) \(weightUnit)/week; target \(displayTarget >= 0 ? "+" : "")\(displayTarget.cleanNumber) \(weightUnit)/week."
     }
 
+    /// Patch 678: the snapshot frozen into the record —
+    /// evidence plus the Estimated TDEE line in the flow's
+    /// format, so a check-in recorded here carries the
+    /// same frozen TDEE history reads back. (Editing a
+    /// recorded check-in never rewrites its snapshot at
+    /// all; only the suggestion amends.)
+    private var evidenceSnapshotText: String? {
+        var parts: [String] = []
+        if let evidenceText { parts.append(evidenceText) }
+        if let estimatedTDEE {
+            parts.append("Estimated TDEE ~\(estimatedTDEE.macroWholeNumber) Cal.")
+        }
+        return parts.isEmpty ? nil : parts.joined(separator: " ")
+    }
+
     /// The typed suggestion is valid when blank (deliberately no
     /// suggestion) or a whole number after trimming. Decimals,
     /// units, or other text used to parse to nil and be stored
@@ -3850,14 +3863,19 @@ private struct CheckInPage: View {
                                 if !outcomeLocked {
                                     existing.verdict = verdictText ?? "No verdict yet"
                                     existing.appliedCalorieChange = change
-                                    existing.evidenceSnapshot = evidenceText
+                                    // Patch 678: never drop the
+                                    // frozen TDEE line on re-save.
+                                    existing.evidenceSnapshot =
+                                        checkInEvidenceSnapshotPreservingFrozenTDEE(
+                                            existing: existing.evidenceSnapshot,
+                                            new: evidenceSnapshotText)
                                 }
                             } else {
                                 modelContext.insert(CheckInRecord(
                                     weekStartDate: weekStart,
                                     verdict: verdictText ?? "No verdict yet",
                                     appliedCalorieChange: change,
-                                    evidenceSnapshot: evidenceText
+                                    evidenceSnapshot: evidenceSnapshotText
                                 ))
                             }
                         }
@@ -4593,16 +4611,24 @@ private struct ProgressEntryFormView: View {
         // picks the source; each source keeps its own
         // presentation, and the picked image lands in the slot
         // through the same slotImages/slotNewData path.
-        .confirmationDialog(
-            "Add a photo",
-            isPresented: $showPhotoSourceDialog,
-            titleVisibility: .visible
-        ) {
-            if UIImagePickerController.isSourceTypeAvailable(.camera) {
-                Button("Take photo") { showCamera = true }
-            }
-            Button("Choose from library") { showPicker = true }
-            Button("Cancel", role: .cancel) { }
+        // Patch 678: on an overlay dialog host with the
+        // scoped accent tint (Patch 663 rule) — Cancel
+        // reads Apple's blue; tinting the page would
+        // re-tint everything under it.
+        .overlay {
+            Color.clear.platonDialogHost()
+                .tint(PlatonColor.accent)
+                .confirmationDialog(
+                    "Add a photo",
+                    isPresented: $showPhotoSourceDialog,
+                    titleVisibility: .visible
+                ) {
+                    if UIImagePickerController.isSourceTypeAvailable(.camera) {
+                        Button("Take photo") { showCamera = true }
+                    }
+                    Button("Choose from library") { showPicker = true }
+                    Button("Cancel", role: .cancel) { }
+                }
         }
         // Patch 473: full-screen Platón camera (was a
         // sheet holding the stock picker).

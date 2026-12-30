@@ -8362,7 +8362,12 @@ extension View {
         onDismiss: @escaping () -> Void = {},
         clear: @escaping () -> Void
     ) -> some View {
-        alert(title, isPresented: isPresented) {
+        // Patch 678: scoped accent tint, the Patch 663
+        // confirm rule — Done/OK reads Apple's blue, not
+        // the global volt. Hosts are dialog hosts, so the
+        // tint reaches the alert only.
+        tint(PlatonColor.accent)
+        .alert(title, isPresented: isPresented) {
             Button(buttonLabel) {
                 onDismiss()
                 clear()

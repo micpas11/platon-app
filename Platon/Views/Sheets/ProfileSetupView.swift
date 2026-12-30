@@ -328,10 +328,12 @@ struct ProfileSetupView: View {
                 stepOne
             }
             .padding(PlatonLayout.margin)
-            // Bottom clearance for the floating tab bar when pushed
-            // (the tab bar overlays pushed pages too); harmless
-            // extra scroll room in sheet mode.
-            .padding(.bottom, PlatonLayout.margin)
+            // Patch 678: the shared 118pt clearance (Patch
+            // 673 sweep) for the floating tab pill when
+            // pushed; harmless extra scroll room in sheet
+            // mode. Margin-only left the last row behind
+            // the pill.
+            .padding(.bottom, PlatonLayout.bottomClearance)
         }
         // Patch 59 (F-08): sheet mode renders the opaque
         // sheet background (the sheet's `sheetBg`), NOT the

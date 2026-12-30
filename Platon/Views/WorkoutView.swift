@@ -1260,6 +1260,8 @@ struct WorkoutView: View {
     /// read live exactly as the pop did.
     private var scheduleOverwriteDialog: some View {
         Color.clear.platonDialogHost()
+            // Patch 678: scoped accent tint (Patch 663 rule).
+            .tint(PlatonColor.accent)
             .alert("Unfinished workout saved", isPresented: $showOverwriteWarning) {
                 Button("Resume saved workout") {
                     if let snapshot = inProgressSnapshot {
@@ -7963,6 +7965,8 @@ struct LiveWorkoutView: View {
     private var liveConfirmDialogs: some View {
         Group {
             Color.clear.platonDialogHost()
+                // Patch 678: scoped accent tint (Patch 663 rule).
+                .tint(PlatonColor.accent)
                 .alert("Save these changes for future sessions too?", isPresented: $showSaveScopeDialog) {
                     // Patch 438: BWS flow — edited structure
                     // asks its scope on leave/finish, never
@@ -12035,14 +12039,23 @@ struct LiveWorkoutView: View {
         if !historyCache.prBaselinesComputed {
             historyCache.prBaselinesComputed = true
             let currentDay = Calendar.current.startOfDay(for: date)
+            // Patch 678: the one date cutoff — earlier days
+            // than this workout, and never after today, so a
+            // future-dated preview is not judged against
+            // sessions that have not happened yet (the PR
+            // engine's future rule, now the live bar's too).
+            let today = Calendar.current.startOfDay(for: Date())
             for session in sessions
             where session.id != existingSession?.id
-                && Calendar.current.startOfDay(for: session.date) < currentDay {
+                && Calendar.current.startOfDay(for: session.date) < currentDay
+                && Calendar.current.startOfDay(for: session.date) <= today {
                 for logged in session.exercises
                 where !prExerciseIsTimedHold(logged) {
                     let canonicalId = ExerciseLibrary.canonicalExerciseId(logged.exerciseId)
                     var baseline = historyCache.prBaselines[canonicalId] ?? PRBaseline()
-                    for set in logged.sets where prCountingSet(set) {
+                    for set in logged.sets
+                    where prCountingSet(
+                        set, requiresLoad: prRequiresLoad(canonicalId: canonicalId)) {
                         baseline.record(weight: set.weight, reps: set.reps)
                     }
                     historyCache.prBaselines[canonicalId] = baseline
@@ -12070,7 +12083,8 @@ struct LiveWorkoutView: View {
         for (candidateIndex, candidate) in exercises.enumerated()
         where ExerciseLibrary.canonicalExerciseId(candidate.exerciseId) == canonicalId {
             for (setIndex, set) in candidate.sets.enumerated()
-            where prCountingSet(set)
+            where prCountingSet(
+                    set, requiresLoad: prRequiresLoad(canonicalId: canonicalId))
                 && baseline.isPR(weight: set.weight, reps: set.reps) {
                 if let current = best {
                     if (set.weight, set.reps) > (current.weight, current.reps) {
@@ -12164,7 +12178,9 @@ struct LiveWorkoutView: View {
         if let cached = historyCache.entries[canonicalId] {
             return cached
         }
-        let currentDay = Calendar.current.startOfDay(for: date)
+        // Patch 678: the one date cutoff (context day,
+        // never after today) every history surface shares.
+        let currentDay = exerciseHistoryCutoffDay(contextDay: date)
         // Patch 503: one tier per result — most recent
         // qualifying session under any workout name.
         var previous: [LoggedSet]?
@@ -12240,7 +12256,28 @@ struct LiveWorkoutView: View {
         // until sessions fall behind the window instead
         // of settling on the first non-deload candidate.
         var baselineWindowPassed = scaledBaselineContext == nil
-        for session in sessions where session.id != existingSession?.id {
+        // Patch 678: deterministic walk order — newest day
+        // first, same-day ties by workout name then session
+        // identity, the history engine's order reversed —
+        // so Previous here is the same session Philosopher
+        // and the long-press preview call Previous, instead
+        // of whichever same-day session the query returned
+        // first. (Baseline/demonstrated rules sort or take
+        // best/cap internally; only first-wins reads —
+        // Previous, note, reference load — move, onto the
+        // agreed order.)
+        let orderedSessions = sessions.sorted { a, b in
+            if a.date.dayStart != b.date.dayStart {
+                return a.date.dayStart > b.date.dayStart
+            }
+            if a.workoutName != b.workoutName {
+                return a.workoutName > b.workoutName
+            }
+            return String(describing: a.persistentModelID)
+                > String(describing: b.persistentModelID)
+        }
+        for session in orderedSessions
+        where session.id != existingSession?.id {
             if previous != nil, note != nil, baselineWindowPassed { break }
             guard Calendar.current.startOfDay(for: session.date) <= currentDay else { continue }
             if let context = scaledBaselineContext,
@@ -12250,7 +12287,21 @@ struct LiveWorkoutView: View {
                Calendar.current.startOfDay(for: session.date) < windowStart {
                 baselineWindowPassed = true
             }
-            guard let match = session.exercises.first(where: { ExerciseLibrary.canonicalExerciseId($0.exerciseId) == canonicalId }) else { continue }
+            // Patch 678: duplicate cards of one lift in a
+            // session read together (the PR engine's rule),
+            // not first-card-only — Previous, the note, the
+            // baseline, and demonstrated reps all see the
+            // same merged performance.
+            let cards = session.exercises.filter {
+                ExerciseLibrary.canonicalExerciseId($0.exerciseId) == canonicalId
+            }
+            guard var match = cards.first else { continue }
+            if cards.count > 1 {
+                match.sets = cards.flatMap(\.sets)
+                match.note = cards.compactMap(\.note)
+                    .first { !$0.isEmpty } ?? match.note
+                match.feedback = cards.compactMap(\.feedback).first
+            }
             let completed = match.sets.filter(\.isComplete)
             // Patch 676: top working set only — drop and
             // back-off sets never set the usual, the
@@ -16861,23 +16912,53 @@ private struct ExerciseLongPressPreview: View {
         return "\(label) · \(equipment)"
     }
 
+    /// Patch 678: Previous from the one history engine —
+    /// most recent session on or before today (a future
+    /// session is not "previous" yet), duplicate cards
+    /// merged, top WORKING set (a drop set never headlines,
+    /// Patch 676), and a 0-load set on a loaded exercise is
+    /// not a performance (Patch 677). Timed holds keep the
+    /// longest hold of that same most recent session.
     private var previousBest: LoggedSet? {
-        let canonicalId = ExerciseLibrary.canonicalExerciseId(entry.id)
-        for session in sessions {
-            let sets = session.exercises
-                .filter { ExerciseLibrary.canonicalExerciseId($0.exerciseId) == canonicalId }
-                .flatMap(\.sets)
-                .filter { $0.isComplete && ($0.type == .working || $0.type == .drop) }
-            let repSets = sets.filter { $0.reps > 0 }
-            if let best = repSets.max(by: { ($0.weight, $0.reps) < ($1.weight, $1.reps) }) {
-                return best
-            }
-            let holdSets = sets.filter { ($0.seconds ?? 0) > 0 }
-            if let best = holdSets.max(by: { ($0.seconds ?? 0) < ($1.seconds ?? 0) }) {
-                return best
-            }
+        let entries = exerciseHistoryEntries(
+            sessions: sessions, exerciseId: entry.id,
+            throughDay: exerciseHistoryCutoffDay(contextDay: Date()))
+        guard let previous = exercisePreviousEntry(entries) else {
+            return nil
         }
-        return nil
+        let sets = previous.logged.sets
+        if isTimedHold(entry: entry) {
+            return sets
+                .filter { $0.isComplete && ($0.seconds ?? 0) > 0 }
+                .max(by: { ($0.seconds ?? 0) < ($1.seconds ?? 0) })
+        }
+        guard let top = mesocycleTopSet(sets.map {
+            MesocycleSetPerformance(
+                weight: $0.weight, reps: $0.reps,
+                type: $0.type, isComplete: $0.isComplete)
+        }, requiresLoad: exerciseRequiresLoad(entry)) else {
+            return nil
+        }
+        return sets.first {
+            $0.isComplete && $0.type == .working
+                && $0.weight == top.weight && $0.reps == top.reps
+        }
+    }
+
+    /// Patch 678: the ordinary-week target the live card
+    /// shows — repeat the top working set, range-aware via
+    /// `singleRepTarget` — not previous + 1 forever, which
+    /// walked past the top of the range and disagreed with
+    /// the live target. Nil with no rep range (timed hold,
+    /// cardio, recovery): no Target line, as live.
+    private var targetReps: Int? {
+        guard let previous = previousBest, previous.reps > 0,
+              let range = defaultRepRange(for: entry) else {
+            return nil
+        }
+        return singleRepTarget(
+            baselineBestReps: previous.reps, repRange: range,
+            repsPct: 1)
     }
 
     private func weightText(_ weight: Double) -> String {
@@ -16907,8 +16988,10 @@ private struct ExerciseLongPressPreview: View {
                 if previous.reps > 0 {
                     previewLine(label: "Previous",
                                 value: "\(weightText(previous.weight)) × \(previous.reps)")
-                    previewLine(label: "Target",
-                                value: "\(weightText(previous.weight)) × \(previous.reps + 1)")
+                    if let targetReps {
+                        previewLine(label: "Target",
+                                    value: "\(weightText(previous.weight)) × \(targetReps)")
+                    }
                 } else if let seconds = previous.seconds, seconds > 0 {
                     previewLine(label: "Previous", value: mmssShort(Int(seconds)))
                 }
@@ -17640,10 +17723,16 @@ struct ExerciseDetailView: View {
         // merged duplicate id show under the canonical
         // exercise and count toward its records.
         let canonicalId = ExerciseLibrary.canonicalExerciseId(displayEntry.id)
-        snap.items = sessions.flatMap { session in
-            session.exercises
-                .filter { ExerciseLibrary.canonicalExerciseId($0.exerciseId) == canonicalId }
-                .map { (date: session.date, workoutName: session.workoutName, logged: $0, sessionId: session.persistentModelID) }
+        // Patch 678: the one history engine — future
+        // sessions are not history yet, duplicate cards in
+        // a session are one entry (one card, one trophy),
+        // newest first for display.
+        snap.items = exerciseHistoryEntries(
+            sessions: sessions, exerciseId: displayEntry.id,
+            throughDay: exerciseHistoryCutoffDay(contextDay: Date())
+        ).reversed().map {
+            (date: $0.date, workoutName: $0.workoutName,
+             logged: $0.logged, sessionId: $0.sessionId)
         }
         // Counting sets for records: completed working/drop
         // sets only. Warmup and light/deload sets stay in
@@ -17656,7 +17745,10 @@ struct ExerciseDetailView: View {
                 .filter { $0.isComplete && ($0.type == .working || $0.type == .drop) }
                 .map { (date: item.date, set: $0) }
         }
-        let eligible = counting.filter { prCountingSet($0.set) }
+        let eligible = counting.filter {
+            prCountingSet(
+                $0.set, requiresLoad: prRequiresLoad(canonicalId: canonicalId))
+        }
         snap.bestHold = counting
             .compactMap { item in
                 item.set.seconds.flatMap { $0 > 0 ? (seconds: $0, date: item.date) : nil }

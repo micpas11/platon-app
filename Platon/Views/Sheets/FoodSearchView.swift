@@ -3556,15 +3556,23 @@ private struct AddSavedMealView: View {
                 .accessibilityLabel("Edit \(savedMeal.name)")
             }
         }
-        .confirmationDialog(
-            "Delete \(savedMeal.name)?",
-            isPresented: $showingDeleteConfirmation,
-            titleVisibility: .visible
-        ) {
-            Button("Delete meal", role: .destructive) { onDelete() }
-            Button("Cancel", role: .cancel) {}
-        } message: {
-            Text("The saved meal is removed. Foods already logged from it stay as they are.")
+        // Patch 678: on an overlay dialog host with the
+        // scoped accent tint (Patch 663 rule) — Cancel
+        // reads Apple's blue; tinting the page would
+        // re-tint everything under it.
+        .overlay {
+            Color.clear.platonDialogHost()
+                .tint(PlatonColor.accent)
+                .confirmationDialog(
+                    "Delete \(savedMeal.name)?",
+                    isPresented: $showingDeleteConfirmation,
+                    titleVisibility: .visible
+                ) {
+                    Button("Delete meal", role: .destructive) { onDelete() }
+                    Button("Cancel", role: .cancel) {}
+                } message: {
+                    Text("The saved meal is removed. Foods already logged from it stay as they are.")
+                }
         }
         .safeAreaInset(edge: .bottom) {
             Button("Add to meal log") {
@@ -4270,15 +4278,23 @@ struct CustomFoodPage: View {
                 .accessibilityLabel("Delete this food")
             }
         }
-        .confirmationDialog(
-            "Delete \(editing?.name ?? "this food")?",
-            isPresented: $showingDeleteConfirmation,
-            titleVisibility: .visible
-        ) {
-            Button("Delete food", role: .destructive) { deleteCustomFood() }
-            Button("Cancel", role: .cancel) {}
-        } message: {
-            Text("It leaves search and scan. Foods already logged stay as they are.")
+        // Patch 678: on an overlay dialog host with the
+        // scoped accent tint (Patch 663 rule) — Cancel
+        // reads Apple's blue; tinting the page would
+        // re-tint everything under it.
+        .overlay {
+            Color.clear.platonDialogHost()
+                .tint(PlatonColor.accent)
+                .confirmationDialog(
+                    "Delete \(editing?.name ?? "this food")?",
+                    isPresented: $showingDeleteConfirmation,
+                    titleVisibility: .visible
+                ) {
+                    Button("Delete food", role: .destructive) { deleteCustomFood() }
+                    Button("Cancel", role: .cancel) {}
+                } message: {
+                    Text("It leaves search and scan. Foods already logged stay as they are.")
+                }
         }
         // Patch 105: the keyboard's overlap with this page and
         // whether the keyboard is up at all, reported by

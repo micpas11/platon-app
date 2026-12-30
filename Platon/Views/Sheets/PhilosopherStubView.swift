@@ -1521,7 +1521,9 @@ extension PhilosopherEngine {
         if scoped.isEmpty, explicitPeriod,
            !ctx.has(["latest", "recent"]) {
             var line = "No workouts logged \(window.label)."
-            if let last = ctx.data.sessions.filter({ !$0.exercises.isEmpty }).max(by: { $0.date < $1.date }) {
+            if let last = ctx.data.sessions.filter {
+                !$0.exercises.isEmpty && $0.date.dayStart <= ctx.today
+            }.max(by: { $0.date < $1.date }) {
                 line += " " + sessionSummary(ctx, session: last, prefix: "Last workout")
             }
             return line
@@ -1533,7 +1535,9 @@ extension PhilosopherEngine {
         // workout", even though both carry "last".
         if (ctx.has(["last", "latest", "recent"]) && window.dayCount == 1)
             || scoped.isEmpty {
-            guard let last = ctx.data.sessions.filter({ !$0.exercises.isEmpty }).max(by: { $0.date < $1.date }) else {
+            guard let last = ctx.data.sessions.filter {
+                !$0.exercises.isEmpty && $0.date.dayStart <= ctx.today
+            }.max(by: { $0.date < $1.date }) else {
                 return "No workouts are logged yet. Finish one on the Workout tab and I can read it back."
             }
             return sessionSummary(ctx, session: last, prefix: "Last workout")
@@ -1647,13 +1651,21 @@ extension PhilosopherEngine {
     /// "bench press" can pick the bench variant he actually
     /// trains instead of demanding the full formal name.
     static func exerciseHistoryCounts(_ ctx: Context) -> [String: Int] {
+        // Patch 678: the one history engine's identity and
+        // cutoff — canonical id only (a same-named different
+        // lift is a different lift, as the PR engine reads
+        // it), sessions through today, one count per
+        // session however many duplicate cards it carries.
         var counts: [String: Int] = [:]
-        for session in ctx.data.sessions {
+        for session in ctx.data.sessions
+        where session.date.dayStart <= ctx.today {
+            var seen: Set<String> = []
             for logged in session.exercises {
-                let canonical = ExerciseLibrary.mergedExerciseIds[logged.exerciseId]
-                    ?? logged.exerciseId
-                counts[canonical, default: 0] += 1
-                counts["name:" + logged.exerciseName.lowercased(), default: 0] += 1
+                let canonical = ExerciseLibrary.canonicalExerciseId(
+                    logged.exerciseId)
+                if seen.insert(canonical).inserted {
+                    counts[canonical, default: 0] += 1
+                }
             }
         }
         return counts
@@ -1662,9 +1674,7 @@ extension PhilosopherEngine {
     static func exerciseHistoryCount(
         _ exercise: ExerciseEntry, counts: [String: Int]
     ) -> Int {
-        let byId = counts[exercise.id] ?? 0
-        if byId > 0 { return byId }
-        return counts["name:" + exercise.name.lowercased()] ?? 0
+        counts[ExerciseLibrary.canonicalExerciseId(exercise.id)] ?? 0
     }
 
     /// Patch 515: every library entry whose name or alias
@@ -1751,57 +1761,75 @@ extension PhilosopherEngine {
     }
 
     /// Patch 515: one history reader for the exercise and
-    /// why-target answers — canonical id, merged duplicate
-    /// ids, exact name, or a logged alias name.
+    /// why-target answers. Patch 678: it is the one
+    /// history engine every surface shares — canonical id
+    /// only (name/alias matches pulled a different lift's
+    /// sessions into this lift's answer, which the PR
+    /// engine and Previous never did), duplicate cards in
+    /// a session merged, future sessions excluded, order
+    /// deterministic.
     static func exerciseHistory(
         _ ctx: Context, exercise: ExerciseEntry
-    ) -> [(date: Date, logged: LoggedExercise)] {
-        let aliasNames = Set((exercise.aliases ?? []).map { $0.lowercased() })
-        return ctx.data.sessions.flatMap { session in
-            session.exercises
-                .filter { logged in
-                    logged.exerciseId == exercise.id
-                        || ExerciseLibrary.mergedExerciseIds[logged.exerciseId] == exercise.id
-                        || logged.exerciseName.lowercased() == exercise.name.lowercased()
-                        || aliasNames.contains(logged.exerciseName.lowercased())
-                }
-                .map { (date: session.date, logged: $0) }
-        }.sorted { $0.date < $1.date }
+    ) -> [ExerciseHistoryEntry] {
+        exerciseHistoryEntries(
+            sessions: ctx.data.sessions, exerciseId: exercise.id,
+            throughDay: exerciseHistoryCutoffDay(
+                contextDay: ctx.now, today: ctx.now))
     }
 
     static func exerciseAnswer(_ ctx: Context, exercise: ExerciseEntry) -> String {
         var lines: [String] = []
         let history = exerciseHistory(ctx, exercise: exercise)
 
-        if let last = history.last {
+        // Patch 678: "last" is Previous (most recent entry
+        // with a completed set, through today) and "best"
+        // is the PR engine's counting sets — warmup/deload
+        // sets, future sessions, and 0-load sets on a loaded
+        // exercise no longer headline, and bodyweight bests
+        // (more reps at zero added weight) are spoken
+        // instead of silently omitted.
+        if let last = exercisePreviousEntry(history) {
             let done = last.logged.sets.filter(\.isComplete)
-            let sets = done.isEmpty ? last.logged.sets : done
-            let detail = sets.map { set -> String in
+            let detail = done.map { set -> String in
                 if let seconds = set.seconds, seconds > 0, set.weight <= 0 {
                     return "\(whole(seconds))s"
                 }
-                return "\(weightLabel(set.weight, ctx)) × \(set.reps)"
+                // Patch 678: zero added weight reads as
+                // bodyweight, not "0 lbs".
+                return set.weight > 0
+                    ? "\(weightLabel(set.weight, ctx)) × \(set.reps)"
+                    : "bodyweight × \(set.reps)"
             }
-            // Best set by weight, then reps.
+            // Best counting set by weight, then reps — the
+            // heaviest bar of the both-count PR rule.
+            let requiresLoad = exerciseRequiresLoad(exercise)
             var best: LoggedSet?
-            for entry in history {
-                for set in entry.logged.sets where set.isComplete {
-                    if best == nil || set.weight > best!.weight
-                        || (set.weight == best!.weight && set.reps > best!.reps) {
-                        best = set
+            if !isTimedHold(entry: exercise) {
+                for entry in history {
+                    for set in entry.logged.sets
+                    where prCountingSet(set, requiresLoad: requiresLoad) {
+                        if best == nil || set.weight > best!.weight
+                            || (set.weight == best!.weight && set.reps > best!.reps) {
+                            best = set
+                        }
                     }
                 }
+            }
+            func bestLabel(_ set: LoggedSet) -> String {
+                set.weight > 0
+                    ? "\(weightLabel(set.weight, ctx)) × \(set.reps)"
+                    : "bodyweight × \(set.reps)"
             }
             // Patch 515: a PR question leads with the best set
             // and names the definition, instead of burying it
             // under the last session.
             let askedPR = ctx.has(["pr", "prs", "record", "records", "best", "personal"])
-            if askedPR, let best, best.weight > 0 {
-                lines.append("Best logged \(exercise.name) set: \(weightLabel(best.weight, ctx)) × \(best.reps), across \(countLabel(history.count, "session", "sessions")). That is your heaviest completed set, most reps breaking a tie.")
+            if askedPR, let best {
+                lines.append("Best logged \(exercise.name) set: \(bestLabel(best)), across \(countLabel(history.count, "session", "sessions")). A PR beats the best reps at that weight or the heaviest weight from earlier days; the first time you do a lift sets the bar instead.")
             }
             lines.append("Last \(exercise.name): \(dateLabel(last.date)) — \(detail.joined(separator: ", ")).")
-            if !askedPR, let best, best.weight > 0 {
-                lines.append("Best logged set: \(weightLabel(best.weight, ctx)) × \(best.reps), across \(countLabel(history.count, "session", "sessions")).")
+            if !askedPR, let best {
+                lines.append("Best logged set: \(bestLabel(best)), across \(countLabel(history.count, "session", "sessions")).")
             }
         } else {
             lines.append("No \(exercise.name) sets are logged yet.")
@@ -1936,7 +1964,12 @@ extension PhilosopherEngine {
         let history = exerciseHistory(ctx, exercise: exercise)
         let range = programRepRange(ctx, exercise: exercise)
             ?? defaultRepRange(for: exercise)
-        let previous = history.last { $0.date < (ctx.calendar.date(byAdding: .day, value: 1, to: ctx.today) ?? ctx.today) }
+        // Patch 678: history is already cut off at today
+        // by the one engine; Previous is its most recent
+        // entry with a completed set, as live.
+        let previous = history.last {
+            $0.logged.sets.contains(where: \.isComplete)
+        }
         // Patch 676: top working set only, as live.
         let previousBest = previous.flatMap { topSet($0.logged)?.reps }
 
@@ -2126,7 +2159,7 @@ extension PhilosopherEngine {
     /// sessions carry 1 and stand as the usual directly).
     static func scaledBaseline(
         _ ctx: Context, profile: Profile,
-        history: [(date: Date, logged: LoggedExercise)], before cutoff: Date,
+        history: [ExerciseHistoryEntry], before cutoff: Date,
         repRange: ClosedRange<Int>
     ) -> MesocycleScaledBaseline? {
         guard let start = profile.mesocycleStartDate else { return nil }
@@ -2161,15 +2194,29 @@ extension PhilosopherEngine {
         let program = ctx.data.programs.first(where: { $0.isActive })
             ?? ctx.data.programs.first
         guard let program else { return nil }
+        // Patch 678: canonical id (a merged duplicate's
+        // prescribed range counts, as live), and only when
+        // the program prescribes ONE range for the lift.
+        // Different ranges on different days are that day's
+        // prescription live; with no day in the question,
+        // picking the first day's range was arbitrary, so
+        // the library default stands in instead.
+        let canonicalId = ExerciseLibrary.canonicalExerciseId(exercise.id)
+        var ranges: Set<String> = []
+        var found: ClosedRange<Int>?
         for day in program.days {
-            for entry in day.exercises where entry.exerciseId == exercise.id {
+            for entry in day.exercises
+            where ExerciseLibrary.canonicalExerciseId(entry.exerciseId)
+                == canonicalId {
                 if entry.repRangeLower > 0,
                    entry.repRangeUpper >= entry.repRangeLower {
-                    return entry.repRangeLower...entry.repRangeUpper
+                    ranges.insert(
+                        "\(entry.repRangeLower)-\(entry.repRangeUpper)")
+                    found = entry.repRangeLower...entry.repRangeUpper
                 }
             }
         }
-        return nil
+        return ranges.count == 1 ? found : nil
     }
 
     // MARK: Cardio and steps
@@ -2290,7 +2337,9 @@ extension PhilosopherEngine {
     static func streakAnswer(_ ctx: Context) -> String {
         let days = taskCompletedDayStarts(
             weighInDates: ctx.data.weighIns.map(\.date),
-            sessionDates: ctx.data.sessions.map(\.date),
+            sessionDates: ctx.data.sessions
+                .filter { $0.date.dayStart <= ctx.today }
+                .map(\.date),
             fullWorkoutActivityDates: ctx.data.activities.filter { $0.kind == .fullWorkout }.map(\.date),
             foodEntries: ctx.data.food.map { (date: $0.date, calories: $0.calories) },
             activityDates: ctx.data.activities.map(\.date),

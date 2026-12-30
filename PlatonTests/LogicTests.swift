@@ -3695,6 +3695,159 @@ final class CombinedEndToEndTests: XCTestCase {
         XCTAssertEqual(sameDayCounts[evening.persistentModelID], 1)
     }
 
+    // Patch 678: one history engine — Philosopher,
+    // long-press, Previous, exercise history, and PR read
+    // the same entries: canonical id only, duplicate cards
+    // merged, future excluded, one date cutoff.
+    func testExerciseHistoryEnginePatch678() {
+        func session(
+            daysAgo: Int, name: String = "Push",
+            cards: [[(weight: Double, reps: Int, complete: Bool)]],
+            exerciseId: String = "bench",
+            exerciseName: String = "Bench"
+        ) -> WorkoutSession {
+            WorkoutSession(
+                date: Date().addingTimeInterval(-Double(daysAgo) * 86400),
+                workoutName: name, durationMinutes: 60,
+                exercises: cards.map { sets in
+                    LoggedExercise(
+                        exerciseId: exerciseId,
+                        exerciseName: exerciseName,
+                        sets: sets.map {
+                            LoggedSet(
+                                weight: $0.weight, reps: $0.reps,
+                                isComplete: $0.complete)
+                        })
+                })
+        }
+        let older = session(daysAgo: 14, cards: [[(100, 5, true)]])
+        // Duplicate cards in one session read together.
+        let duplicateCards = session(
+            daysAgo: 7, cards: [[(100, 6, true)], [(105, 5, true)]])
+        // A future session is not history yet, however heavy.
+        let future = session(daysAgo: -3, cards: [[(200, 5, true)]])
+        // Same name, different lift: not this lift's history.
+        let namesake = session(
+            daysAgo: 1, cards: [[(300, 5, true)]],
+            exerciseId: "bench-custom-copy")
+        // Nothing ticked: never Previous, never hides older.
+        let unticked = session(daysAgo: 0, cards: [[(110, 5, false)]])
+        let all = [future, namesake, unticked, duplicateCards, older]
+        let entries = exerciseHistoryEntries(
+            sessions: all, exerciseId: "bench",
+            throughDay: exerciseHistoryCutoffDay(contextDay: Date()))
+        XCTAssertEqual(entries.count, 3)
+        XCTAssertEqual(entries[1].logged.sets.count, 2)
+        let previous = exercisePreviousEntry(entries)
+        XCTAssertEqual(previous?.sessionId,
+                       duplicateCards.persistentModelID)
+        XCTAssertEqual(previous?.logged.sets.map(\.weight), [100, 105])
+
+        // Cutoff is the earlier of context day and today:
+        // a future preview reads through today, a past
+        // review through its own day.
+        let futureDay = Date().addingTimeInterval(7 * 86400)
+        XCTAssertEqual(
+            exerciseHistoryCutoffDay(contextDay: futureDay),
+            Date().dayStart)
+        let pastDay = Date().addingTimeInterval(-10 * 86400)
+        XCTAssertEqual(
+            exerciseHistoryCutoffDay(contextDay: pastDay),
+            pastDay.dayStart)
+        let throughPast = exerciseHistoryEntries(
+            sessions: all, exerciseId: "bench", throughDay: pastDay)
+        XCTAssertEqual(throughPast.count, 1)
+
+        // The reviewed session never counts as its own
+        // Previous.
+        let excluding = exerciseHistoryEntries(
+            sessions: all, exerciseId: "bench",
+            throughDay: Date(),
+            excludingSessionId: duplicateCards.persistentModelID)
+        XCTAssertEqual(
+            exercisePreviousEntry(excluding)?.sessionId,
+            older.persistentModelID)
+
+        // Same-day duplicate sessions: deterministic order
+        // (workout name), so every surface picks the same
+        // Previous.
+        let morning = session(
+            daysAgo: 1, name: "Push", cards: [[(100, 6, true)]])
+        let evening = session(
+            daysAgo: 1, name: "Push B", cards: [[(105, 5, true)]])
+        let sameDay = exerciseHistoryEntries(
+            sessions: [evening, morning], exerciseId: "bench",
+            throughDay: Date())
+        XCTAssertEqual(sameDay.map(\.workoutName), ["Push", "Push B"])
+        XCTAssertEqual(
+            exercisePreviousEntry(sameDay)?.sessionId,
+            evening.persistentModelID)
+    }
+
+    // Patch 678: a 0-load set on a loaded exercise neither
+    // earns nor establishes a PR (Patch 677's fabricated
+    // effort-tick sets), so the first real performance is
+    // the baseline — not a PR over a phantom 0 lb bar.
+    // Bodyweight at zero added weight still counts.
+    func testPRLoadedZeroLoadPatch678() {
+        XCTAssertTrue(prRequiresLoad(
+            canonicalId: "barbell-bench-press-flat"))
+        let fabricated = prSession(
+            daysAgo: 21, exerciseId: "barbell-bench-press-flat",
+            exerciseName: "Barbell Bench Press (flat)",
+            sets: [(0, 10)])
+        let firstReal = prSession(
+            daysAgo: 14, exerciseId: "barbell-bench-press-flat",
+            exerciseName: "Barbell Bench Press (flat)",
+            sets: [(100, 5)])
+        let beat = prSession(
+            daysAgo: 7, exerciseId: "barbell-bench-press-flat",
+            exerciseName: "Barbell Bench Press (flat)",
+            sets: [(100, 6), (0, 20)])
+        let all = [fabricated, firstReal, beat]
+        let counts = analysisPRCounts(sessions: all, allSessions: all)
+        XCTAssertEqual(counts[fabricated.persistentModelID], 0)
+        XCTAssertEqual(counts[firstReal.persistentModelID], 0)
+        XCTAssertEqual(counts[beat.persistentModelID], 1)
+        // The trophy set is the real 100x6, never the 0x20.
+        let trophy = prHistory(sessions: all)
+            .trophySetIdBySession[beat.persistentModelID]?[
+                "barbell-bench-press-flat"]
+        XCTAssertEqual(
+            trophy, beat.exercises.first?.sets.first?.id)
+    }
+
+    // Patch 678: re-saving a check-in never drops its
+    // frozen Estimated TDEE line.
+    func testCheckInFrozenTDEEPreservedPatch678() {
+        let frozen = "Compared: prior 7 days. Estimated TDEE ~2,839 Cal. Suggested step +100 Cal/day."
+        // New snapshot without a TDEE line: frozen line
+        // carried over verbatim.
+        XCTAssertEqual(
+            checkInEvidenceSnapshotPreservingFrozenTDEE(
+                existing: frozen, new: "Compared: prior 7 days."),
+            "Compared: prior 7 days. Estimated TDEE ~2,839 Cal.")
+        // New snapshot with its own TDEE line wins.
+        XCTAssertEqual(
+            checkInEvidenceSnapshotPreservingFrozenTDEE(
+                existing: frozen,
+                new: "Evidence. Estimated TDEE ~1,888 Cal."),
+            "Evidence. Estimated TDEE ~1,888 Cal.")
+        // No frozen line anywhere: new stands as-is.
+        XCTAssertEqual(
+            checkInEvidenceSnapshotPreservingFrozenTDEE(
+                existing: "Old evidence.", new: "New evidence."),
+            "New evidence.")
+        XCTAssertNil(
+            checkInEvidenceSnapshotPreservingFrozenTDEE(
+                existing: nil, new: nil))
+        // Empty new snapshot keeps the frozen line alone.
+        XCTAssertEqual(
+            checkInEvidenceSnapshotPreservingFrozenTDEE(
+                existing: frozen, new: nil),
+            "Estimated TDEE ~2,839 Cal.")
+    }
+
     // Patch 284: visual check-in due window + slot resolver.
     func testVisualCheckInDue() throws {
         let end = try makeTestDate(year: 2026, month: 12, day: 17)

@@ -1407,7 +1407,12 @@ struct CheckInFlowView: View {
         if let existing = storedCheckIns.first(where: { $0.weekStartDate.isSameDay(as: weekStart) }) {
             existing.verdict = storedVerdict
             existing.appliedCalorieChange = appliedChange
-            existing.evidenceSnapshot = evidenceSnapshotText
+            // Patch 678: a re-record with no current
+            // estimate must not drop the frozen TDEE line.
+            existing.evidenceSnapshot =
+                checkInEvidenceSnapshotPreservingFrozenTDEE(
+                    existing: existing.evidenceSnapshot,
+                    new: evidenceSnapshotText)
         } else {
             modelContext.insert(CheckInRecord(
                 weekStartDate: weekStart,

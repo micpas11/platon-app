@@ -166,7 +166,9 @@ struct CycleTrackingView: View {
                     )
                 }
                 .padding(PlatonLayout.margin)
-                .padding(.bottom, PlatonLayout.margin)
+                // Patch 678: shared 118pt clearance (Patch
+                // 673 sweep).
+                .padding(.bottom, PlatonLayout.bottomClearance)
             }
             .platonSheetTopChrome(title: "Cycle")
         }
@@ -232,7 +234,10 @@ struct CycleTrackingView: View {
                 }
             }
             .padding(PlatonLayout.margin)
-            .padding(.bottom, PlatonLayout.margin)
+            // Patch 678: shared 118pt clearance (Patch 673
+            // sweep) — margin-only left the last row behind
+            // the floating tab pill.
+            .padding(.bottom, PlatonLayout.bottomClearance)
         }
         // The `.id` resets the scroll offset on every panel swap,
         // mirroring `cycleShowPanel`'s `scrollTop = 0` (v.126

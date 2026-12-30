@@ -525,7 +525,11 @@ struct SettingsView: View {
             ScrollView {
                 PelotonDetailView(profile: profile)
                     .padding(PlatonLayout.margin)
-                    .padding(.bottom, PlatonLayout.margin)
+                    // Patch 678: shared 118pt clearance (margin +
+                    // bottomClearance), the Patch 673 sweep —
+                    // margin-only bottom padding left the last
+                    // row behind the floating tab pill.
+                    .padding(.bottom, PlatonLayout.bottomClearance)
             }
             .platonSheetTopChrome(title: detail.title)
         case .appearance, .dexa, .checkin, .preferences, .health, .cycle, .calendar:
@@ -537,7 +541,11 @@ struct SettingsView: View {
             ScrollView {
                 detailContent(detail, profile: profile)
                     .padding(PlatonLayout.margin)
-                    .padding(.bottom, PlatonLayout.margin)
+                    // Patch 678: shared 118pt clearance (margin +
+                    // bottomClearance), the Patch 673 sweep —
+                    // margin-only bottom padding left the last
+                    // row behind the floating tab pill.
+                    .padding(.bottom, PlatonLayout.bottomClearance)
             }
             .platonSheetTopChrome(title: detail.title)
         }
@@ -1666,22 +1674,30 @@ private struct DexaDetailContent: View {
                     .padding(.top, PlatonLayout.gap)
             }
         }
-        .confirmationDialog(
-            "Delete this DEXA result?",
-            isPresented: $showDeleteConfirm,
-            titleVisibility: .visible
-        ) {
-            Button("Delete", role: .destructive) {
-                if let target = deleteTarget {
-                    modelContext.delete(target)
-                    modelContext.platonSaveChecked()
-                    expandedResultID = nil
+        // Patch 678: on an overlay dialog host with the
+        // scoped accent tint (Patch 663 rule) — Cancel
+        // reads Apple's blue; tinting the page would
+        // re-tint everything under it.
+        .overlay {
+            Color.clear.platonDialogHost()
+                .tint(PlatonColor.accent)
+                .confirmationDialog(
+                    "Delete this DEXA result?",
+                    isPresented: $showDeleteConfirm,
+                    titleVisibility: .visible
+                ) {
+                    Button("Delete", role: .destructive) {
+                        if let target = deleteTarget {
+                            modelContext.delete(target)
+                            modelContext.platonSaveChecked()
+                            expandedResultID = nil
+                        }
+                        deleteTarget = nil
+                    }
+                    Button("Cancel", role: .cancel) { deleteTarget = nil }
+                } message: {
+                    Text("This cannot be undone. Log the scan again to restore it.")
                 }
-                deleteTarget = nil
-            }
-            Button("Cancel", role: .cancel) { deleteTarget = nil }
-        } message: {
-            Text("This cannot be undone. Log the scan again to restore it.")
         }
     }
 
@@ -2286,7 +2302,9 @@ struct DexaDetailView: View {
         ScrollView {
             DexaDetailContent(profile: profile)
                 .padding(PlatonLayout.margin)
-                .padding(.bottom, PlatonLayout.margin)
+                // Patch 678: shared 118pt clearance (Patch
+                // 673 sweep), same as the Settings push.
+                .padding(.bottom, PlatonLayout.bottomClearance)
         }
         .platonSheetTopChrome(title: SettingsDetail.dexa.title)
     }
@@ -3947,7 +3965,10 @@ struct MesocycleDetailView: View {
             }
         }
         .padding(PlatonLayout.margin)
-        .padding(.bottom, PlatonLayout.margin)
+        // Patch 678: shared 118pt clearance (Patch 673
+        // sweep) — margin-only left the last control behind
+        // the floating tab pill.
+        .padding(.bottom, PlatonLayout.bottomClearance)
         }
         // Patch 31 (UM-17): the ScrollView + margin + clearance
         // live INSIDE this shared view (single owner), so the
@@ -5153,14 +5174,22 @@ private struct WorkoutCalendarDetailView: View {
                 setNoteText("No active program yet. Pick or build a program on the Workout tab, then come back to put it on your calendar.")
             }
         }
-        .confirmationDialog(
-            "Add \(events.count) workout\(events.count == 1 ? "" : "s") to iOS Calendar?",
-            isPresented: $confirmAdd, titleVisibility: .visible
-        ) {
-            Button("Add \(events.count) workout\(events.count == 1 ? "" : "s")") { addToCalendar() }
-            Button("Cancel", role: .cancel) {}
-        } message: {
-            Text("Platón will ask for write-only calendar permission. It cannot read your calendar, and adding again later creates duplicates.")
+        // Patch 678: on an overlay dialog host with the
+        // scoped accent tint (Patch 663 rule) — Cancel
+        // reads Apple's blue; tinting the page would
+        // re-tint everything under it.
+        .overlay {
+            Color.clear.platonDialogHost()
+                .tint(PlatonColor.accent)
+                .confirmationDialog(
+                    "Add \(events.count) workout\(events.count == 1 ? "" : "s") to iOS Calendar?",
+                    isPresented: $confirmAdd, titleVisibility: .visible
+                ) {
+                    Button("Add \(events.count) workout\(events.count == 1 ? "" : "s")") { addToCalendar() }
+                    Button("Cancel", role: .cancel) {}
+                } message: {
+                    Text("Platón will ask for write-only calendar permission. It cannot read your calendar, and adding again later creates duplicates.")
+                }
         }
     }
 

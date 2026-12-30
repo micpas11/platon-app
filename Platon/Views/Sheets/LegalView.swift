@@ -300,9 +300,11 @@ struct LegalView: View {
                 }
             }
             .padding(PlatonLayout.margin)
-            // Pushed pages hide the tab bar, so bottom padding
-            // is the page margin, not tab clearance.
-            .padding(.bottom, PlatonLayout.margin)
+            // Patch 678: shared 118pt clearance (Patch 673
+            // sweep). The tab pill persists on pushed pages
+            // (Patch 570); margin-only left the last card
+            // behind it.
+            .padding(.bottom, PlatonLayout.bottomClearance)
         }
         .platonSheetTopChrome(title: document.title)
         .onAppear {
