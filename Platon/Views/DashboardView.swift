@@ -210,6 +210,9 @@ struct DashboardView: View {
     /// keys (Mesocycle.swift); the row renders only while
     /// today's check-in is still due.
     @State private var showMesocycleCheckIn = false
+    /// Patch 682: the streak tile answers its tap (it looked
+    /// tappable and did nothing) with the streak rule.
+    @State private var showStreakInfo = false
     @AppStorage(mesocycleCheckInDaysStorageKey) private var mesocycleCheckInDaysRaw = ""
 
     // Patch 265: the greeting tick/timer moved into
@@ -1083,6 +1086,11 @@ struct DashboardView: View {
         // when DEXA is off; the tile's internal gate remains
         // authoritative for what renders.
         HStack(alignment: .top, spacing: PlatonLayout.gap) {
+            // Patch 682: whole tile is the button — same
+            // explainer the Progress streak tile shows.
+            Button {
+                showStreakInfo = true
+            } label: {
             PlatonCard {
                 // Reference `.stat` (v.126 L412-431): 28pt
                 // icon circle (amber 16% bg, 20×20 two-path
@@ -1109,6 +1117,10 @@ struct DashboardView: View {
                     }
                     VStack(alignment: .leading, spacing: PlatonLayout.space4) {
                         Text("\(snap.streak)")
+                            // Patch 682: explicit ink — inside
+                            // the new Button the tint would
+                            // otherwise recolour the number.
+                            .foregroundStyle(PlatonColor.text)
                             .platonFont(PlatonType.title3, weight: .bold)
                             .tracking(PlatonType.trackingCardTitle)
                             .monospacedDigit()
@@ -1127,7 +1139,20 @@ struct DashboardView: View {
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             }
+            }
+            .buttonStyle(PlatonPressOpacityStyle())
+            .accessibilityLabel("\(snap.streak) day streak")
+            .accessibilityHint("Tap for how the streak counts")
             .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .overlay {
+                Color.clear.platonDialogHost()
+                    .platonNativeInfo(
+                        isPresented: $showStreakInfo,
+                        title: "Day streak",
+                        message: "Your streak is how many days in a row you've done at least one daily task: log your weight, finish a workout, log food, or log any activity in the Workout tab. If you haven't done one yet today, your streak through yesterday is still going.",
+                        buttonLabel: "Done",
+                        clear: { showStreakInfo = false })
+            }
             if profile?.dexaEnabled == true, profile?.dexaDate != nil {
                 dexaCountdownTile
                     .frame(maxWidth: .infinity, maxHeight: .infinity)

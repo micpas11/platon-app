@@ -188,7 +188,7 @@ struct SettingsView: View {
                         icon: "arrow.clockwise",
                         title: "Mesocycle",
                         subtitle: profile.mesocycleEnabled
-                            ? "\(profile.mesocycleHardWeeks) hard weeks · Deload \(Int((profile.mesocycleEditingPercentages.deloadWeightPct * 100).rounded()))% / \(Int((profile.mesocycleEditingPercentages.deloadRepsPct * 100).rounded()))% / \(Int((profile.mesocycleEditingPercentages.deloadSetsPct * 100).rounded()))%"
+                            ? "\(profile.mesocycleHardWeeks) hard weeks, then an easier deload week"
                             : (profile.mesocyclePausedAt != nil
                                 ? "Paused — resumes where it left off"
                                 : "Off — advanced training blocks"),
@@ -1065,11 +1065,17 @@ struct SettingsView: View {
     /// service always reports unavailable, so "Connected" cannot
     /// appear until HealthKit is entitled.
     private func healthSubtitle(_ profile: Profile) -> String {
+        // Patch 682: honest label first — while this build
+        // cannot connect, the row says so whatever the
+        // toggle holds, instead of "Off" implying a tap
+        // would turn sync on.
+        if HealthKitService.dormantReason != nil {
+            return profile.healthSyncEnabled
+                ? "Turned on, but not connected in this build"
+                : "Not connected in this build"
+        }
         guard profile.healthSyncEnabled else {
             return "Off — Apple Health sync is off"
-        }
-        if HealthKitService.dormantReason != nil {
-            return "On, but not connected in this build — open to turn off"
         }
         switch healthStatus {
         case .connected:
@@ -1089,7 +1095,9 @@ struct SettingsView: View {
     /// detail page's status card is the honest connection state.
     private func pelotonSubtitle(_ profile: Profile) -> String {
         guard profile.pelotonEnabled else {
-            return "Off — Peloton sync is off"
+            // Patch 682: "off by default" (Privacy) and the
+            // row now say the same thing in the same words.
+            return "Off — optional, tap to connect"
         }
         // Patch 206 (W5-20d): honest connection state from the
         // Keychain, not the stored email alone.
@@ -1100,9 +1108,9 @@ struct SettingsView: View {
             }
             return "On · Connected"
         case .absent:
-            return "On — not connected yet"
+            return "Turned on, not connected — tap to sign in"
         case .unreadable:
-            return "On — sign-in could not be read"
+            return "Turned on — sign-in could not be read"
         }
     }
 
@@ -3054,6 +3062,24 @@ private func setSectionHeading(_ title: String, isFirst: Bool = false) -> some V
     PlatonSectionHeader(title: title, topPadding: 0)
 }
 
+/// Patch 682: section heading whose technical wording is
+/// explained behind the shared info circle (Dec 28 rule)
+/// instead of a paragraph under the heading.
+private func setSectionHeading(
+    _ title: String,
+    infoTitle: String,
+    infoMessage: String,
+    infoLabel: String
+) -> some View {
+    PlatonSectionHeader(title: title, topPadding: 0) {
+        PlatonInfoButton(
+            title: infoTitle,
+            message: infoMessage,
+            accessibilityLabel: infoLabel,
+            glyphAlignment: .trailing)
+    }
+}
+
 /// `.set-note` explainer: faint 14/500, line-height 1.45
 /// (14pt × 1.45 ≈ 20.3pt; the 3pt line spacing is the derived
 /// addition over SwiftUI's default leading for 14pt type).
@@ -3908,7 +3934,11 @@ struct MesocycleDetailView: View {
                 // Patch 268: ramp-up. Off by default; when on,
                 // hard weeks scale reps from the start % in
                 // week 1 to the end % in the final hard week.
-                setSectionHeading("Ramp up")
+                setSectionHeading(
+                    "Ramp up",
+                    infoTitle: "Ramp up",
+                    infoMessage: "With ramp up on, your rep targets start at the Week 1 share of your usual reps and build each hard week to the final-week share. 70% of a usual 10 reps is 7 reps. The last hard week is your peak — usual reps plus one.\n\nThe percentages scale reps only; the weight stays your usual weight.",
+                    infoLabel: "About ramp up percentages")
                 mesoToggleRow(label: "Ramp up reps", isOn: rampEnabledBinding)
                 if profile.mesocycleEditingPercentages.rampEnabled {
                     setNoteText("Week 1 starts easier and each hard week builds to the final week before your deload. Exercise targets show the week's single rep number.")
@@ -3929,7 +3959,11 @@ struct MesocycleDetailView: View {
                     setNoteText(rampPreviewText)
                 }
 
-                setSectionHeading("Deload")
+                setSectionHeading(
+                    "Deload",
+                    infoTitle: "Deload percentages",
+                    infoMessage: "In a deload week every exercise scales to these shares of your usual, so you recover while still training.\n\nReps 60% of a usual 10 is 6 reps. Sets 67% of a usual 3 sets is 2 sets. Weight 100% keeps your usual weight; lower it if you want the week lighter as well.",
+                    infoLabel: "About deload percentages")
                 setNoteText("During a deload week, every exercise in the workout shows its scaled targets — reps, sets and weight.")
                 // Patch 59 (M-06): deload groups are `.prow`
                 // (column, gap 10) + `.meso-pct` buttons. Option
@@ -4387,7 +4421,18 @@ struct NutritionTargetsDetailView: View {
             // build (dormant HealthKit, P1-18).
             // Patch 59 (N-04): `.set-note` — faint 14/500,
             // line-height 1.45.
-            setNoteText("Your starting estimate comes from your profile and activity level, and any formula like this can be off by about 10%. Logged cardio and steps can raise it, but they never lower it — if you didn't log activity, we don't assume you did none. The weekly check-in gives a better number based on what you actually ate and how your weight changed over 28 days. Apple Health isn't connected in this build, so log your steps by hand for them to count. Only set your own target here if you have a specific number in mind.")
+            // Patch 682: the long explanation moved behind
+            // the info circle (Dec 28 rule); the page opens
+            // with the one line that matters.
+            HStack(alignment: .top, spacing: PlatonLayout.space6) {
+                setNoteText("Only set your own target here if you have a specific number in mind.")
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                PlatonInfoButton(
+                    title: "How your targets are set",
+                    message: "Your starting estimate comes from your profile and activity level, and any formula like this can be off by about 10%. Logged cardio and steps can raise it, but they never lower it — if you didn't log activity, we don't assume you did none.\n\nThe weekly check-in gives a better number based on what you actually ate and how your weight changed over 28 days. That number is your Estimated TDEE: roughly how many calories you burn in a day. Eat near it and your weight holds; eat under it to lose, over it to gain.\n\nApple Health isn't connected in this build, so log your steps by hand for them to count.",
+                    accessibilityLabel: "How your targets are set")
+                    .frame(height: PlatonLayout.space15)
+            }
 
             // Patch 67 (V-73): JS `renderNutOverridePanel`
             // (L42258–42273) — four `.prow` rows (Calories /

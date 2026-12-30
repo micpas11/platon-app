@@ -841,11 +841,11 @@ struct CheckInFlowView: View {
     private var tdeeExplainer: (heading: String, text: String) {
         switch tdeeTier {
         case .great:
-            return ("HIGH CONFIDENCE", "This number comes from your logs: what you ate over the last 28 days and how your weight trend moved. Keep logging and it stays accurate.")
+            return ("HIGH CONFIDENCE", "TDEE is roughly how many calories you burn in a day. This number comes from your logs: what you ate over the last 28 days and how your weight trend moved. Keep logging and it stays accurate.")
         case .good:
-            return ("STARTING ESTIMATE", "This is only a starting estimate from your profile and activity level. Once you have enough food logs and weigh-ins, your logs set this number instead.")
+            return ("STARTING ESTIMATE", "TDEE is roughly how many calories you burn in a day. This is only a starting estimate from your profile and activity level. Once you have enough food logs and weigh-ins, your logs set this number instead.")
         case .low:
-            return ("STARTING ESTIMATE", "This is only a starting estimate from your profile and activity level. Once you have enough food logs and weigh-ins, your logs set this number instead.")
+            return ("STARTING ESTIMATE", "TDEE is roughly how many calories you burn in a day. This is only a starting estimate from your profile and activity level. Once you have enough food logs and weigh-ins, your logs set this number instead.")
         case .none:
             return ("NO ESTIMATE YET", "Complete your profile and log your weight to estimate your TDEE.")
         }

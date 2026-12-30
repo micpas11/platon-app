@@ -4242,7 +4242,16 @@ struct WorkoutView: View {
                             .platonFont(PlatonType.body, weight: .bold)
                             .tracking(PlatonType.trackingSection)
                             .foregroundStyle(PlatonColor.text)
+                        // Patch 682: ramp %, deload %, volume
+                        // check and reps-in-reserve explained
+                        // in plain English behind the circle
+                        // (Dec 28 rule), not on the card.
+                        PlatonInfoButton(
+                            title: "Mesocycle",
+                            message: "A mesocycle is a block of hard training weeks followed by an easier deload week, then it repeats.\n\nRamp week reps %: in a ramp week your rep target is that share of your usual reps — 77% of a usual 10 reps is about 8. It builds week by week to the final hard week.\n\nDeload %: in the deload week, weight, reps and sets scale to those shares of usual so you recover.\n\nReps in reserve: how many more reps you could have done when you stop a set.\n\nVolume check: muscles under 10 sets a week may be under-trained; over 20 may be more than you can recover from. Secondary muscles count half a set.",
+                            accessibilityLabel: "About mesocycle percentages")
                             .frame(maxWidth: .infinity, alignment: .leading)
+                            .frame(height: PlatonLayout.space15)
                         // Patch 206 (F228): shared chip, soft
                         // token fills via `pillBackground`.
                         PlatonChip(text: state.pillText, color: state.pillForeground, uppercase: true, background: state.pillBackground)
@@ -5169,7 +5178,10 @@ struct FatigueCheckInSheet: View {
                     .lineSpacing(3)
                     .padding(.top, PlatonLayout.space8)
                     .padding(.bottom, PlatonLayout.space6)
-                checkinSectionHeading("Soreness (1–5)")
+                // Patch 682: direction named — 1 is barely
+                // sore, 5 is very sore (the audit could not
+                // tell which end was which).
+                checkinSectionHeading("Soreness — 1 barely sore, 5 very sore")
                 checkinToggleRow(
                     titles: ["1", "2", "3", "4", "5"],
                     isSelected: { soreness == Int($0) ?? 0 },
@@ -14919,11 +14931,11 @@ struct DayTargetMusclesRow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             headingRow
-            if fitsOnScreen {
-                fitsOnScreenCards
-            } else {
-                previewRail
-            }
+            // Patch 682: preview uses the same fit-on-screen
+            // rows as Edit day (Patch 504/665) — the sideways
+            // rail cut the last card off at the right edge
+            // with no sign more existed beyond the fade.
+            fitsOnScreenCards
             if showsMoreChip {
                 moreChip
             }
@@ -15018,23 +15030,6 @@ struct DayTargetMusclesRow: View {
             }
         }
         .padding(.top, PlatonLayout.space8)
-    }
-
-    /// Preview form: the Patch 571 horizontal rail (edge
-    /// fade, peek, view-aligned snap; Patch 132.1's equal
-    /// 8/8 vertical padding rides as the rail's
-    /// verticalPadding, so the first card rests on the
-    /// margin), now fed the visible top 4 / expanded all.
-    private var previewRail: some View {
-        PlatonHorizontalRail(
-            spacing: PlatonLayout.space10,
-            verticalPadding: 8
-        ) {
-            ForEach(visibleTargets, id: \.name) { target in
-                DayTargetMuscleChip(name: target.name, percent: target.percent)
-            }
-        }
-        .padding(.top, PlatonLayout.space11)
     }
 
     /// Patch 665: "+N more" / "Show less" — the shared
@@ -15324,11 +15319,13 @@ struct TargetMusclesView: View {
             // row per canonical muscle, so names are unique; the
             // list below keeps its existing offset ids.
             if !shares.isEmpty {
-                // Patch 571 (#23): the one horizontal rail
-                // — edge fade, peek, view-aligned snap.
-                PlatonHorizontalRail(spacing: PlatonLayout.space10) {
+                // Patch 682: tiles wrap to a second row
+                // instead of scrolling sideways cut off at
+                // the right edge (was the Patch 571 rail).
+                BadgeFlow(spacing: PlatonLayout.space10) {
                     ForEach(Array(shares.enumerated()), id: \.offset) { _, row in
                         MuscleArtTile(muscleName: row.name, size: 66)
+                            .accessibilityLabel("\(muscleDisplayName(row.name)), \(row.percent)% of the work")
                     }
                 }
             }

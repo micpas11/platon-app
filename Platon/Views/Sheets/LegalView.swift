@@ -50,7 +50,7 @@ struct LegalView: View {
                 return [
                     "Logs, photos, and settings stay on this device",
                     "Food lookup sends only the search text or barcode",
-                    "Peloton sync is optional and off by default",
+                    "Peloton sync is optional — nothing syncs until you sign in and tap Sync",
                 ]
             case .terms:
                 return [

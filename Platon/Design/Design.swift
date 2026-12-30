@@ -4046,6 +4046,48 @@ enum PlatonChipKind {
     case solid
 }
 
+/// Patch 682: the ONE info circle for technical wording
+/// (Dec 28 rule: small circle + plain-English explanation
+/// instead of long on-screen text). Geometry matches the
+/// Patch 605 Waist-Hip / Patch 665 target-muscles circles:
+/// small muted glyph in an invisible 44pt hit target,
+/// leading-aligned so it sits beside its heading. The
+/// explanation is the shared native info alert (Patch 568).
+struct PlatonInfoButton: View {
+    var title: String
+    var message: String
+    var accessibilityLabel: String
+    /// Leading beside a heading; trailing in a header's
+    /// trailing slot so the glyph hugs the right edge.
+    var glyphAlignment: Alignment = .leading
+    @State private var showInfo = false
+
+    var body: some View {
+        Button {
+            showInfo = true
+        } label: {
+            Image(systemName: "info.circle")
+                .platonFont(PlatonType.caption, weight: .semibold)
+                .foregroundStyle(PlatonColor.muted)
+                .frame(width: PlatonLayout.hitTarget,
+                       height: PlatonLayout.hitTarget,
+                       alignment: glyphAlignment)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(PlatonPressOpacityStyle())
+        .accessibilityLabel(accessibilityLabel)
+        .overlay {
+            Color.clear.platonDialogHost()
+                .platonNativeInfo(
+                    isPresented: $showInfo,
+                    title: title,
+                    message: message,
+                    buttonLabel: "Done",
+                    clear: { showInfo = false })
+        }
+    }
+}
+
 struct PlatonChip: View {
     let text: String
     var color: Color = PlatonColor.accent

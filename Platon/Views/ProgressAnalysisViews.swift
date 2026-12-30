@@ -1962,6 +1962,18 @@ struct WeightMiniCardsView: View {
 /// "--" for the change (the `areAdjacentWeeks` rule). Values
 /// keep the rendering: one-decimal medians (Patch 173), arrow +
 /// `cleanNumber` changes (amber up / volt down).
+/// Patch 682: a week is current (partial) from its start
+/// day through its sixth day; the seventh day starts the
+/// next week. Pure, so the so-far label is testable.
+func weightWeekIsCurrent(weekStart: Date, today: Date) -> Bool {
+    let calendar = Calendar.current
+    let start = calendar.startOfDay(for: weekStart)
+    let day = calendar.startOfDay(for: today)
+    guard let end = calendar.date(byAdding: .day, value: 7, to: start)
+    else { return false }
+    return start <= day && day < end
+}
+
 struct WeightChangeTableView: View {
     /// Patch 560: wrap at accessibility sizes (see
     /// `AnalysisSectionDisclosure`).
@@ -1987,7 +1999,7 @@ struct WeightChangeTableView: View {
         return formatter
     }()
 
-    private var rowData: [(weekStart: Date, label: String, medianLbs: Double, changeVsPrior: Double?)] {
+    private var rowData: [(weekStart: Date, label: String, medianLbs: Double, changeVsPrior: Double?, loggedDays: Int, isCurrentWeek: Bool)] {
         medians.enumerated().map { index, week in
             let end = Calendar.current.date(byAdding: .day, value: 6, to: week.weekStart) ?? week.weekStart
             // Patch 206 (W4-21): the year is shown, so multi-year
@@ -1997,12 +2009,17 @@ struct WeightChangeTableView: View {
             let label = sameYear
                 ? "\(Self.rangeLabelFormatter.string(from: week.weekStart)) - \(Self.yearLabelFormatter.string(from: end))"
                 : "\(Self.yearLabelFormatter.string(from: week.weekStart)) - \(Self.yearLabelFormatter.string(from: end))"
-            if index == 0 { return (week.weekStart, label, week.medianLbs, week.changeVsPrior) }
+            // Patch 682: the current week is partial until
+            // it ends — a Monday-only median must not read
+            // as a finished week beside full weeks.
+            let isCurrentWeek = weightWeekIsCurrent(
+                weekStart: week.weekStart, today: Date())
+            if index == 0 { return (week.weekStart, label, week.medianLbs, week.changeVsPrior, week.loggedDays, isCurrentWeek) }
             let previous = medians[index - 1]
             guard areAdjacentWeeks(previous.weekStart, week.weekStart) else {
-                return (week.weekStart, label, week.medianLbs, nil)
+                return (week.weekStart, label, week.medianLbs, nil, week.loggedDays, isCurrentWeek)
             }
-            return (week.weekStart, label, week.medianLbs, week.changeVsPrior)
+            return (week.weekStart, label, week.medianLbs, week.changeVsPrior, week.loggedDays, isCurrentWeek)
         }
     }
 
@@ -2075,7 +2092,7 @@ struct WeightChangeTableView: View {
     }
 
     private func weeklyRow(
-        _ row: (weekStart: Date, label: String, medianLbs: Double, changeVsPrior: Double?),
+        _ row: (weekStart: Date, label: String, medianLbs: Double, changeVsPrior: Double?, loggedDays: Int, isCurrentWeek: Bool),
         isLatest: Bool
     ) -> some View {
         HStack(spacing: PlatonLayout.space10) {
@@ -2085,7 +2102,9 @@ struct WeightChangeTableView: View {
                     .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
                     .minimumScaleFactor(dynamicTypeSize.isAccessibilitySize ? 1 : 0.75)
                 if isLatest {
-                    Text("Latest week")
+                    Text(row.isCurrentWeek
+                        ? "This week so far · \(row.loggedDays) day\(row.loggedDays == 1 ? "" : "s") logged"
+                        : "Latest week")
                         .platonFont(PlatonType.caption, weight: .bold)
                         .foregroundStyle(PlatonColor.accent)
                         .lineLimit(1)
@@ -2454,6 +2473,12 @@ struct WeightAnalysisView: View {
                 // range (weeks overlapping it; each row's change
                 // still compares with the true prior week).
                 AnyView(WeightChangeTableView(medians: tableMedians))
+                // Patch 682: with the Patch 681 fill, this
+                // spacer spreads a short page so the last
+                // card rests above the tab pill instead of
+                // the page ending mid-screen; long pages
+                // scroll fully clear on the same clearance.
+                Spacer(minLength: 0)
                 AnyView(CheckInSummaryCardView(checkIns: checkIns, profile: profile, onOpen: onOpenCheckInHistory))
             }
         }

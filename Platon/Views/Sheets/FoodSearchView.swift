@@ -637,6 +637,10 @@ struct FoodSearchView: View {
             .contentShape(Rectangle())
         }
         .accessibilityLabel("Filter foods")
+        // Patch 682: "Smart" alone said nothing — VoiceOver
+        // hears the active filter and what Smart means.
+        .accessibilityValue(listFilter.label)
+        .accessibilityHint("Smart ranks your usual foods first. Favorites and Custom narrow the list; All is alphabetical.")
     }
 
     /// "Search results" header (Patch 116, F53): the title,

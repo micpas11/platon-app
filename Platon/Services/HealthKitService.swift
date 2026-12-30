@@ -123,7 +123,10 @@ final class HealthKitService: ObservableObject {
     /// permission remain.
     static var dormantReason: String? {
         guard !isEntitlementEnabled else { return nil }
-        return "Apple Health is not connected in this build. The HealthKit code is built in but switched off: it needs a paid Developer account and an entitlement this build does not include, so nothing syncs yet. Steps you log by hand still count toward your targets."
+        // Patch 682: plain English on the user screen — the
+        // paid-account/entitlement reason stays in this
+        // file's header comment, not in front of the user.
+        return "Apple Health isn't connected in this build yet, so nothing syncs. Steps you log by hand still count toward your targets."
     }
 
     // MARK: - Types

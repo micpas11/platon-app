@@ -1159,6 +1159,7 @@ struct NutritionView: View {
                     }
                     .buttonStyle(NutHeadButtonStyle())
                     .accessibilityLabel("Display settings")
+                    .accessibilityHint("Choose what the Meals card shows")
                     // Patch 563 (Apple-feel #8): native Menu
                     // on the copy button — system morph and
                     // drag-through; the fixed anchored card
@@ -1200,6 +1201,7 @@ struct NutritionView: View {
                     }
                     .buttonStyle(NutHeadButtonStyle())
                     .accessibilityLabel("Copy meals or save meal")
+                    .accessibilityHint("Copy meals from another day, save this meal, or open saved meals and recipes")
                 }
                 .padding(.bottom, PlatonLayout.gap)
                 // Patch 278: no "No logged foods yet." line — an
@@ -5507,7 +5509,9 @@ private struct FullBreakdownPage: View {
                 }
             }
             if hasMicroData([.vitaminC, .vitaminD, .vitaminB12], snap: snap) {
-                breakdownSection(title: "Vitamins") {
+                breakdownSection(
+                    title: "Vitamins",
+                    infoMessage: "Vitamin D is shown in IU (International Units), the unit on most supplement labels. 1 mcg of vitamin D is 40 IU, so a 15 mcg target reads 600 IU.\n\nVitamin C is in mg and vitamin B12 in mcg (micrograms — a thousandth of a milligram).") {
                     microRows(for: [.vitaminC, .vitaminD, .vitaminB12], snap: snap)
                 }
             }
@@ -5527,13 +5531,29 @@ private struct FullBreakdownPage: View {
     /// only, no top padding of its own (every section,
     /// including the first, which follows the date line). The
     /// card is surface, radius 18, padding 6/16.
-    private func breakdownSection<Content: View>(title: String, @ViewBuilder content: () -> Content) -> some View {
+    private func breakdownSection<Content: View>(
+        title: String,
+        infoMessage: String? = nil,
+        @ViewBuilder content: () -> Content
+    ) -> some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text(title)
-                .platonFont(PlatonType.body, weight: .bold)
-                .tracking(PlatonType.trackingSection)
-                .foregroundStyle(PlatonColor.text)
-                .padding(.bottom, PlatonLayout.space10)
+            HStack(alignment: .center, spacing: PlatonLayout.space6) {
+                Text(title)
+                    .platonFont(PlatonType.body, weight: .bold)
+                    .tracking(PlatonType.trackingSection)
+                    .foregroundStyle(PlatonColor.text)
+                // Patch 682: technical units (IU) explained
+                // behind the circle, Dec 28 rule.
+                if let infoMessage {
+                    PlatonInfoButton(
+                        title: title,
+                        message: infoMessage,
+                        accessibilityLabel: "About \(title.lowercased()) units")
+                        .frame(height: PlatonLayout.space15)
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(.bottom, PlatonLayout.space10)
             VStack(alignment: .leading, spacing: 0) { content() }
                 .padding(.horizontal, PlatonLayout.cardPadH)
                 .padding(.vertical, PlatonLayout.space6)

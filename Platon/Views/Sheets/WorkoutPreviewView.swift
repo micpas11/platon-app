@@ -1072,6 +1072,7 @@ struct WorkoutPreviewView: View {
                     }
                     .buttonStyle(PlatonPressOpacityStyle())
                     .accessibilityLabel("Edit workout")
+                    .accessibilityHint("Rename this day or change its exercises")
                 }
             }
             .padding(.top, PlatonLayout.space2)
@@ -1095,6 +1096,7 @@ struct WorkoutPreviewView: View {
             }
             .buttonStyle(PlatonPressOpacityStyle())
             .accessibilityLabel("Open the Exercise Library")
+            .accessibilityHint("Browse every exercise")
         }
     }
 

@@ -520,3 +520,21 @@ final class Patch681VolumePillTests: XCTestCase {
             currentText: "1,000 lbs·reps", previousText: ""))
     }
 }
+
+final class Patch682PartialWeekTests: XCTestCase {
+    func testCurrentWeekBoundaries() {
+        let calendar = Calendar.current
+        let monday = calendar.startOfDay(for: Date())
+        // Day one of the week: partial.
+        XCTAssertTrue(weightWeekIsCurrent(weekStart: monday, today: monday))
+        // Sixth day: still the same partial week.
+        let sixth = calendar.date(byAdding: .day, value: 6, to: monday)!
+        XCTAssertTrue(weightWeekIsCurrent(weekStart: monday, today: sixth))
+        // Seventh day: next week, no longer current.
+        let seventh = calendar.date(byAdding: .day, value: 7, to: monday)!
+        XCTAssertFalse(weightWeekIsCurrent(weekStart: monday, today: seventh))
+        // Before the week starts: not current.
+        let before = calendar.date(byAdding: .day, value: -1, to: monday)!
+        XCTAssertFalse(weightWeekIsCurrent(weekStart: monday, today: before))
+    }
+}

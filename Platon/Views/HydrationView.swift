@@ -3632,6 +3632,8 @@ private struct BeverageSearchView: View {
             .contentShape(Rectangle())
         }
         .accessibilityLabel("Filter beverages")
+        .accessibilityValue(drinkFilter.label)
+        .accessibilityHint("Smart ranks your usual drinks first. Favorites and Custom narrow the list; All is alphabetical.")
     }
 
     /// "Results" header (Patch 117): the shared section

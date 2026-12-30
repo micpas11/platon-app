@@ -950,6 +950,7 @@ struct ProgressView: View {
                         }
                         .buttonStyle(PlatonPressOpacityStyle())
                         .accessibilityLabel("Open check-in")
+                        .accessibilityHint("Edit this weekly check-in")
                         Button { deleteCheckIn(record) } label: {
                             Image(systemName: "trash")
                                 .platonFont(PlatonType.sub, weight: .medium)
@@ -959,6 +960,7 @@ struct ProgressView: View {
                         }
                         .buttonStyle(PlatonPressOpacityStyle())
                         .accessibilityLabel("Delete check-in")
+                        .accessibilityHint("Deletes it, with Undo")
                     }
                 }
             }
@@ -1717,6 +1719,9 @@ struct ProgressView: View {
 
     private var tdeeDialogContent: some View {
         VStack(alignment: .leading, spacing: PlatonLayout.space6) {
+            // Patch 682: say what TDEE means before the rows.
+            Text("TDEE is roughly how many calories you burn in a day. Eat near it and your weight holds; eat under it to lose, over it to gain.")
+                .platonFont(PlatonType.sub, weight: .medium).foregroundStyle(PlatonColor.muted)
             if let breakdown = tdeeBreakdown, let profile {
                 if let logged = PlatonTargets.loggedTDEE(profile: profile) {
                     Text("From your logs")
@@ -7504,6 +7509,12 @@ private struct DailyCheckInTrendCard: View {
                             .foregroundStyle(PlatonColor.muted)
                     } else {
                         chart
+                        // Patch 682: two series, two scales —
+                        // say so under the chart instead of
+                        // letting one axis imply they compare.
+                        Text("Blue bars: sleep hours. Amber line: soreness, 1 barely sore to 5 very sore. The two use different scales.")
+                            .platonFont(PlatonType.footnote, weight: .medium)
+                            .foregroundStyle(PlatonColor.muted)
                     }
                 }
             }
