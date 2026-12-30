@@ -2043,9 +2043,27 @@ struct ProgramWeekEditorView: View {
     /// `isDayOnly` stays false — this is a template write, not
     /// a date-scoped addition). The target day's stored id is
     /// kept; the source program is never written.
+    ///
+    /// Patch 668: the copy overwrites whatever the target day
+    /// held — a training day the picker confirmed replacing,
+    /// or a rest day filled instantly with no confirmation
+    /// (kept: filling a rest day stays one tap). A rest day
+    /// can still hold a hidden name + exercises under
+    /// `isRest` (Patch 264), so "it looked empty" never meant
+    /// nothing was lost. Either way the whole prior
+    /// `program.days` is snapshotted before the write and
+    /// offered back on the shared Undo pill, mirroring
+    /// Activate (Patch 648): Undo only after the copy's
+    /// checked save lands, and the restore itself is a
+    /// checked save, so a failed save never shows a pill for
+    /// a change that rolled back. The snapshot is the whole
+    /// week, so Undo also brings back the hidden rest-day
+    /// data and removes a day the copy appended where none
+    /// was stored.
     @discardableResult
     private func copyWorkout(from source: ProgramDay, toWeekday weekday: Int) -> Bool {
-        var days = program.days
+        let priorDays = program.days
+        var days = priorDays
         let existing = days.first { $0.weekday == weekday }
         let name = source.workoutName.trimmingCharacters(in: .whitespacesAndNewlines)
         let copied = source.exercises.map { exercise in
@@ -2073,7 +2091,26 @@ struct ProgramWeekEditorView: View {
             days.append(day)
         }
         program.days = days
-        return modelContext.platonSaveChecked()
+        // Patch 668: mirror Activate — no Undo pill for a
+        // copy that never saved (the checked save rolls back
+        // and the shared alert says so).
+        guard modelContext.platonSaveChecked() else { return false }
+        let targetProgram = program
+        let context = modelContext
+        let weekdaySymbols = Calendar.current.weekdaySymbols
+        let dayLabel = weekdaySymbols.indices.contains(weekday - 1)
+            ? weekdaySymbols[weekday - 1] : "that day"
+        // A training target was confirmed as a replacement;
+        // a rest (or unstored) target was filled. The pill
+        // names which one just happened.
+        let message = existing?.isRest == false
+            ? "Replaced \(dayLabel)'s workout with \(day.workoutName)"
+            : "Added \(day.workoutName) to \(dayLabel)"
+        PlatonUndoCenter.shared.show(message: message) {
+            targetProgram.days = priorDays
+            return context.platonSaveChecked()
+        }
+        return true
     }
 
     // Patch 24: no NavigationStack of its own — this view is
@@ -2216,6 +2253,20 @@ struct ProgramWeekEditorView: View {
                             }
                         },
                         clear: { pendingDeleteWeekday = nil })
+            }
+            // Patch 668: the shared Undo pill, hosted here
+            // too — the copy lands on this pushed page when
+            // the picker sheet dismisses, and the programs
+            // list's copy (Patch 648) sits on the list root
+            // under this push, so without this host the
+            // copy Undo would expire unseen. Same pill, same
+            // centre: popping back to the list (or closing
+            // the sheet) inside the window hands it to that
+            // host. No sticky footer here, so the pill sits
+            // one gap above the sheet's bottom edge.
+            .overlay(alignment: .bottom) {
+                PlatonUndoPill()
+                    .padding(.bottom, PlatonLayout.gap)
             }
             // Patch 73 (SH-02): shared `.sheet-top` chrome.
             // `paintsField: true` preserves the field background
@@ -2567,7 +2618,12 @@ struct TemplateWorkoutPickerView: View {
                                 program.day(forWeekday: weekday).map { target in
                                     let dayLabel = Calendar.current.weekdaySymbols[weekday - 1]
                                     let currentLabel = target.workoutName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "the current workout" : target.workoutName
-                                    return "\(currentLabel) (\(target.exercises.count) \(target.exercises.count == 1 ? "exercise" : "exercises")) will be replaced by \(picked.workoutName) (\(pendingPickSource)) every week. Workouts you already recorded are kept. This cannot be undone."
+                                    // Patch 668: the copy now
+                                    // offers Undo (see
+                                    // `copyWorkout`), so the
+                                    // confirm no longer claims
+                                    // it cannot be undone.
+                                    return "\(currentLabel) (\(target.exercises.count) \(target.exercises.count == 1 ? "exercise" : "exercises")) will be replaced by \(picked.workoutName) (\(pendingPickSource)) every week. Workouts you already recorded are kept. You can undo this right after."
                                 }
                             } ?? "",
                             confirmLabel: "Replace workout",
