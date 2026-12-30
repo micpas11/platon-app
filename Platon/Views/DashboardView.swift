@@ -905,9 +905,8 @@ struct DashboardView: View {
                         }
                     }
                 }
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                .frame(maxWidth: .infinity, alignment: .topLeading)
             }
-            .frame(maxHeight: .infinity)
         }
         .buttonStyle(PlatonPressOpacityStyle())
         .accessibilityLabel("DEXA date passed \(abs(days)) \(days == -1 ? "day" : "days") ago — set a new date in Settings")
@@ -929,8 +928,8 @@ struct DashboardView: View {
         NavigationLink(value: DashboardPage.dexaDetail) {
             PlatonCard {
                 // D-18: `.stat` gap 7 is icon↔wrapper; number→label
-                // is 4 (`.lbl` margin-top). D-19: maxHeight stretch
-                // keeps the row level.
+                // is 4 (`.lbl` margin-top). Patch 692: NO vertical
+                // maxHeight stretch (see streakAndDexaRow).
                 VStack(alignment: .leading, spacing: PlatonLayout.space7) {
                     ZStack {
                         Circle()
@@ -963,9 +962,8 @@ struct DashboardView: View {
                         }
                     }
                 }
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                .frame(maxWidth: .infinity, alignment: .topLeading)
             }
-            .frame(maxHeight: .infinity)
         }
         .buttonStyle(PlatonPressOpacityStyle())
         .accessibilityLabel(days == 0 ? "DEXA is today — open Settings" : days == 1 ? "DEXA is tomorrow, \(date.formatted(date: .abbreviated, time: .omitted)) — open Settings" : "\(days) days to next DEXA, \(date.formatted(date: .abbreviated, time: .omitted)) — open Settings")
@@ -1085,6 +1083,23 @@ struct DashboardView: View {
         // HStack holds no EmptyView (and no extra spacing)
         // when DEXA is off; the tile's internal gate remains
         // authoritative for what renders.
+        //
+        // Patch 692 (revert to pre-681 height): neither tile
+        // carries `maxHeight: .infinity` any more. Before
+        // Patch 681 the ScrollView proposed an indefinite
+        // height, so that stretch collapsed to the tiles'
+        // natural ~116pt and only levelled the row. Patch
+        // 681's `platonFillMinHeight` now gives the column a
+        // finite minimum height, and a maxHeight-infinity
+        // tile is a flexible child competing with the
+        // Spacer above the cycle section for the slack —
+        // so both top cards grew tall and empty. Width
+        // stretch stays (1fr 1fr); height is natural again,
+        // levelled by the matched structure + two reserved
+        // footnote lines on both tiles (Patch 295). The
+        // Spacer is once more the ONLY slack absorber, so
+        // the column still fills to one gap above the tab
+        // pill exactly as Patch 681 intended.
         HStack(alignment: .top, spacing: PlatonLayout.gap) {
             // Patch 682: whole tile is the button — same
             // explainer the Progress streak tile shows.
@@ -1100,8 +1115,8 @@ struct DashboardView: View {
                 // block (footnote 12). Patch 78: the subline
                 // ALWAYS shows (D-03 — the reference never
                 // conditions it); gap 7 is icon↔wrapper and
-                // number→label is 4 (D-18); maxHeight stretch
-                // keeps the row level (D-19).
+                // number→label is 4 (D-18). Patch 692: NO
+                // vertical maxHeight stretch (see below).
                 VStack(alignment: .leading, spacing: PlatonLayout.space7) {
                     ZStack {
                         Circle()
@@ -1137,13 +1152,13 @@ struct DashboardView: View {
                         }
                     }
                 }
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                .frame(maxWidth: .infinity, alignment: .topLeading)
             }
             }
             .buttonStyle(PlatonPressOpacityStyle())
             .accessibilityLabel("\(snap.streak) day streak")
             .accessibilityHint("Tap for how the streak counts")
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .frame(maxWidth: .infinity)
             .overlay {
                 Color.clear.platonDialogHost()
                     .platonNativeInfo(
@@ -1155,7 +1170,7 @@ struct DashboardView: View {
             }
             if profile?.dexaEnabled == true, profile?.dexaDate != nil {
                 dexaCountdownTile
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .frame(maxWidth: .infinity)
             }
         }
     }
@@ -1575,6 +1590,10 @@ struct DashboardView: View {
                 AnyView(PlatonEmptyState(message: "Start with a weigh-in, a meal, or a workout.", systemImage: "philosopher", compact: true, title: "No activity yet"))
             }
             AnyView(checklistCard(snap))
+            // Patch 692: sole vertical slack absorber in
+            // this column — no section above may carry
+            // maxHeight: .infinity or it will share the
+            // fill slack and grow empty (the top cards did).
             Spacer(minLength: 0)
             AnyView(cycleSection)
         }
