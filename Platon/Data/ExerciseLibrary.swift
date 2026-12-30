@@ -136,6 +136,268 @@ extension ExerciseEntry {
     }
 }
 
+/// Patch 660: exercise-specific search ranking. Exercise
+/// search no longer shares food's `searchMatchRank`
+/// (FoodDatabase.swift, untouched by this patch — food
+/// ranking is unchanged): the shared ranks could not tell
+/// "Leg Press, 45-Degree…" (the leg press) from "Leg Press
+/// Calf Raise" (both name-prefix, alphabetical put the calf
+/// raise first), ranked the "row" inside Crow/Throw level
+/// with real rows, and let a single-character token ("leg
+/// e") substring-match almost every name. Tiers, best
+/// first:
+///   0 exact folded name
+///   1 head exact — the part before the first comma or
+///     parenthesis is exactly the query ("Leg Press, 45…",
+///     "Pendlay Row (barbell)")
+///   2 phrase prefix — the folded name starts with the
+///     whole folded query
+///   3 every token is a word-prefix in the name, with a
+///     consecutive bonus (subrank 0: tokens match adjacent
+///     words in query order; 1: in order, not adjacent;
+///     2: any order, so "press leg" still finds it)
+///   4 exact-word anchored — at least one token is a whole
+///     word and every token at least substring-matches
+///     ("eg press" still finds Leg Press, below tier 3)
+///   5 substring — every token substring-matches the name
+///     ("row" finds Crow Pose / Medicine Ball Side Throw,
+///     last, still findable)
+///   6 haystack — every token matches the wider haystack
+///     (equipment, muscles, group, aliases, …)
+/// Aliases rank as alternate names in tiers 0–5 but sort
+/// just behind a visible-name match of the same tier
+/// (`viaAlias`), so an exact old name ("Low Incline Smith
+/// Machine Press") surfaces its exercise first without ever
+/// beating a real exact name. A single-character token is
+/// satisfied ONLY by a word-prefix in the name or an alias
+/// — never by a substring, and never by the haystack — so
+/// "leg e" means a leg exercise with an e-word (Leg
+/// Extension), not every name containing the letter e, and
+/// "t-bar row" means a T-Bar row, not every row whose
+/// muscles contain a t-word. Pure and testable without the
+/// bundle; folding is the shared `foldedSearchText`, so
+/// punctuation and accents fold exactly as before.
+struct ExerciseSearchRank: Comparable, Equatable {
+    let tier: Int
+    let viaAlias: Bool
+    let subrank: Int
+
+    static func < (lhs: ExerciseSearchRank, rhs: ExerciseSearchRank) -> Bool {
+        if lhs.tier != rhs.tier { return lhs.tier < rhs.tier }
+        if lhs.viaAlias != rhs.viaAlias { return !lhs.viaAlias }
+        return lhs.subrank < rhs.subrank
+    }
+}
+
+/// Patch 660: the one exercise-search haystack, shared by
+/// every surface (picker, browse, swap, live-workout Add
+/// through `ExerciseLibrary.search`). The pick list used to
+/// search name/group/primaries only, so equipment and alias
+/// words found nothing there while finding the exercise in
+/// the library; now every surface searches the same fields.
+func exerciseSearchHaystack(for entry: ExerciseEntry) -> String {
+    ([entry.name, entry.group, entry.equipment]
+        + entry.primaryMuscles + entry.secondaryMuscles
+        + (entry.aliases ?? [])
+        + [entry.level, entry.mechanic, entry.force, entry.category]
+            .compactMap { $0 })
+        .joined(separator: " ")
+}
+
+/// Patch 660: tiers 0–5 for one visible name (or one
+/// alias). Nil when the name itself does not match; the
+/// caller then tries the haystack tier.
+private func exerciseNameSearchRank(
+    name: String, query: String, tokens: [String]
+) -> ExerciseSearchRank? {
+    let foldedName = foldedSearchText(name)
+    guard !foldedName.isEmpty else { return nil }
+    if foldedName == query {
+        return ExerciseSearchRank(tier: 0, viaAlias: false, subrank: 0)
+    }
+    // Head exact: cut the RAW name at the first comma or
+    // parenthesis before folding (folding turns both into
+    // spaces and the boundary would be lost).
+    let headEnd = name.firstIndex(where: { $0 == "," || $0 == "(" })
+        ?? name.endIndex
+    let foldedHead = foldedSearchText(String(name[..<headEnd]))
+    if foldedHead == query, foldedHead != foldedName {
+        return ExerciseSearchRank(tier: 1, viaAlias: false, subrank: 0)
+    }
+    if foldedName.hasPrefix(query) {
+        return ExerciseSearchRank(tier: 2, viaAlias: false, subrank: 0)
+    }
+    let words = foldedName.split(separator: " ").map(String.init)
+    func isWordPrefix(_ token: String) -> Bool {
+        words.contains { $0.hasPrefix(token) }
+    }
+    guard !tokens.isEmpty else {
+        // Stopword-only query ("with", "a"): no tokens to
+        // rank by. A single character still means
+        // word-prefix only; anything longer keeps the old
+        // substring fallback.
+        if query.count == 1 {
+            return isWordPrefix(query)
+                ? ExerciseSearchRank(tier: 3, viaAlias: false, subrank: 0)
+                : nil
+        }
+        return foldedName.contains(query)
+            ? ExerciseSearchRank(tier: 5, viaAlias: false, subrank: 0)
+            : nil
+    }
+    if tokens.allSatisfy(isWordPrefix) {
+        // Consecutive bonus: the tokens match adjacent
+        // words in query order ("cable row" inside "Seated
+        // Cable Row"), then in-order, then any order.
+        var consecutive = false
+        if tokens.count <= words.count {
+            for start in 0...(words.count - tokens.count) {
+                if tokens.indices.allSatisfy({
+                    words[start + $0].hasPrefix(tokens[$0])
+                }) {
+                    consecutive = true
+                    break
+                }
+            }
+        }
+        if consecutive {
+            return ExerciseSearchRank(tier: 3, viaAlias: false, subrank: 0)
+        }
+        var wordIndex = 0
+        var inOrder = true
+        for token in tokens {
+            var found = false
+            while wordIndex < words.count {
+                let word = words[wordIndex]
+                wordIndex += 1
+                if word.hasPrefix(token) {
+                    found = true
+                    break
+                }
+            }
+            if !found {
+                inOrder = false
+                break
+            }
+        }
+        return ExerciseSearchRank(
+            tier: 3, viaAlias: false, subrank: inOrder ? 1 : 2)
+    }
+    // Substring tiers. A single-character token counts
+    // only as a word-prefix here too — it must never be
+    // satisfied by a letter buried inside a word.
+    let substringMatches = tokens.allSatisfy { token in
+        token.count == 1 ? isWordPrefix(token) : foldedName.contains(token)
+    }
+    guard substringMatches else { return nil }
+    let exactWordCount = tokens.filter { words.contains($0) }.count
+    if exactWordCount > 0 {
+        // Fewer exact words = larger subrank = later within
+        // the tier.
+        return ExerciseSearchRank(
+            tier: 4, viaAlias: false,
+            subrank: tokens.count - exactWordCount)
+    }
+    return ExerciseSearchRank(tier: 5, viaAlias: false, subrank: 0)
+}
+
+/// Patch 660: the best rank for one exercise — name and
+/// aliases in tiers 0–5, then the haystack in tier 6.
+/// `tokens` is `descriptionTokens(query)` (folded,
+/// stopwords dropped), computed once by the caller.
+func exerciseSearchRank(
+    name: String, aliases: [String], haystack: String,
+    query: String, tokens: [String]
+) -> ExerciseSearchRank? {
+    let foldedQuery = foldedSearchText(query)
+    guard !foldedQuery.isEmpty else { return nil }
+    var best: ExerciseSearchRank?
+    func consider(_ rank: ExerciseSearchRank?) {
+        guard let rank else { return }
+        if let current = best, current <= rank { return }
+        best = rank
+    }
+    consider(exerciseNameSearchRank(
+        name: name, query: foldedQuery, tokens: tokens))
+    for alias in aliases {
+        if let rank = exerciseNameSearchRank(
+            name: alias, query: foldedQuery, tokens: tokens) {
+            consider(ExerciseSearchRank(
+                tier: rank.tier, viaAlias: true, subrank: rank.subrank))
+        }
+    }
+    // Tier 6: every token in the wider haystack. A
+    // single-character token is the exception — it must
+    // word-prefix-match the name or an alias (already
+    // checked above for the name tiers), never the
+    // haystack, or "leg e" floods back in through
+    // equipment/muscle words.
+    let haystackMatches: Bool
+    if tokens.isEmpty {
+        haystackMatches = foldedQuery.count > 1
+            && foldedSearchText(haystack).contains(foldedQuery)
+    } else {
+        var visibleWords: [String] = []
+        if tokens.contains(where: { $0.count == 1 }) {
+            visibleWords = ([name] + aliases).flatMap {
+                foldedSearchText($0).split(separator: " ").map(String.init)
+            }
+        }
+        let foldedHaystack = foldedSearchText(haystack)
+        haystackMatches = tokens.allSatisfy { token in
+            token.count == 1
+                ? visibleWords.contains { $0.hasPrefix(token) }
+                : foldedHaystack.contains(token)
+        }
+    }
+    if haystackMatches {
+        consider(ExerciseSearchRank(tier: 6, viaAlias: false, subrank: 0))
+    }
+    return best
+}
+
+/// Patch 660: ranked exercise search over given candidates,
+/// best rank first. Within one rank the user's custom
+/// exercises lead (a custom the user made should not sit
+/// below bundled namesakes of the same rank), then
+/// alphabetical — the boost never crosses a rank, so a
+/// bundled exact name still beats a custom substring
+/// match. NO result cap: the pick list's old 40-cap
+/// silently cut real matches ("row" has more than 40,
+/// T-Bar Row among the cut) with nothing saying the list
+/// was incomplete; every list that shows these results is
+/// a LazyVStack, so the full ranked list costs no more to
+/// render than the capped one. An empty query returns []
+/// (callers own their no-query list).
+func rankedExerciseEntries(
+    _ candidates: [(entry: ExerciseEntry, haystack: String)],
+    query: String
+) -> [ExerciseEntry] {
+    let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !trimmed.isEmpty else { return [] }
+    let tokens = descriptionTokens(trimmed)
+    var ranked: [(entry: ExerciseEntry, rank: ExerciseSearchRank)] = []
+    ranked.reserveCapacity(candidates.count)
+    for candidate in candidates {
+        if let rank = exerciseSearchRank(
+            name: candidate.entry.name,
+            aliases: candidate.entry.aliases ?? [],
+            haystack: candidate.haystack,
+            query: trimmed, tokens: tokens) {
+            ranked.append((entry: candidate.entry, rank: rank))
+        }
+    }
+    ranked.sort {
+        if $0.rank != $1.rank { return $0.rank < $1.rank }
+        if $0.entry.isCustomExercise != $1.entry.isCustomExercise {
+            return $0.entry.isCustomExercise
+        }
+        return $0.entry.name.localizedCaseInsensitiveCompare($1.entry.name)
+            == .orderedAscending
+    }
+    return ranked.map(\.entry)
+}
+
 /// Access to the bundled exercise library (`exercises.json`).
 ///
 /// Note: the XcodeGen project must include `Platon/Resources` as a
@@ -302,8 +564,11 @@ public enum ExerciseLibrary {
         let alphabetical = entries
             .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
             .map { entry in
-                (entry: entry,
-                 haystack: ([entry.name, entry.equipment] + entry.primaryMuscles + entry.secondaryMuscles + (entry.aliases ?? []) + [entry.level, entry.mechanic, entry.force, entry.category].compactMap { $0 }).joined(separator: " "))
+                // Patch 660: the one shared haystack (now
+                // including the group, as the picker always
+                // searched), so this search and the browser
+                // rank over identical fields.
+                (entry: entry, haystack: exerciseSearchHaystack(for: entry))
             }
         combinedCache = (version, entries, byId, alphabetical)
         return (entries, byId, alphabetical)
@@ -871,13 +1136,17 @@ public enum ExerciseLibrary {
         }.count
     }()
 
-    /// Case-insensitive search over name, equipment, and primary /
-    /// secondary muscles. An empty query returns everything,
-    /// alphabetical by name. No result cap: the library is small
-    /// (381 entries, Patch 250) and a cap silently hid exercises with no
+    /// Case-insensitive search over name, group, equipment,
+    /// primary / secondary muscles, and aliases. An empty
+    /// query returns everything, alphabetical by name. No
+    /// result cap: a cap silently hid exercises with no
     /// indication that the list was incomplete. Patch 283
     /// (QA W13): custom exercises search alongside the
-    /// bundled library, same ranking.
+    /// bundled library, same ranking. Patch 660: the
+    /// exercise-specific ranker (`rankedExerciseEntries`),
+    /// shared with the picker/browse/swap browser — this
+    /// search is the live-workout Add list, so Add now
+    /// ranks exactly like every other exercise search.
     public static func search(_ query: String) -> [ExerciseEntry] {
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
         // Patch 377: alphabetical order + haystacks cached
@@ -887,23 +1156,6 @@ public enum ExerciseLibrary {
         guard !trimmed.isEmpty else {
             return alphabetical.map(\.entry)
         }
-        // Patch 99: token ranking shared with food search
-        // (`searchMatchRank`) — every query word must appear
-        // somewhere in the name/equipment/muscles, in any order,
-        // so "barbell squat" finds "Barbell Back Squat". Ranked
-        // best-first, alphabetical within a rank; no cap.
-        let tokens = descriptionTokens(trimmed)
-        var ranked: [(entry: ExerciseEntry, rank: Int)] = []
-        ranked.reserveCapacity(alphabetical.count)
-        for (entry, haystack) in alphabetical {
-            if let rank = searchMatchRank(name: entry.name, haystack: haystack, query: trimmed, tokens: tokens) {
-                ranked.append((entry: entry, rank: rank))
-            }
-        }
-        ranked.sort {
-            if $0.rank != $1.rank { return $0.rank < $1.rank }
-            return $0.entry.name.localizedCaseInsensitiveCompare($1.entry.name) == .orderedAscending
-        }
-        return ranked.map(\.entry)
+        return rankedExerciseEntries(alphabetical, query: trimmed)
     }
 }

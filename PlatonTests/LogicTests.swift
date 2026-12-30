@@ -3708,3 +3708,202 @@ final class Patch542DeloadIntervalTests: XCTestCase {
             [2, 3])
     }
 }
+
+// MARK: - Patch 660 exercise search ranking
+
+final class Patch660ExerciseSearchTests: XCTestCase {
+
+    private func entry(
+        _ id: String, _ name: String,
+        equipment: String = "Bodyweight",
+        primaryMuscles: [String] = ["quadriceps"],
+        aliases: [String]? = nil,
+        isCustom: Bool? = nil
+    ) -> ExerciseEntry {
+        ExerciseEntry(
+            id: id, name: name, group: "BACK",
+            primaryMuscles: primaryMuscles, secondaryMuscles: [],
+            equipment: equipment, instructions: ["x"],
+            repRange: nil, isCustom: isCustom, aliases: aliases)
+    }
+
+    private func searchNames(
+        _ entries: [ExerciseEntry], _ query: String
+    ) -> [String] {
+        rankedExerciseEntries(
+            entries.map {
+                (entry: $0, haystack: exerciseSearchHaystack(for: $0))
+            },
+            query: query).map(\.name)
+    }
+
+    /// "leg press" is the 45-degree leg press, not the calf
+    /// raise on it: head-before-comma exact (tier 1) beats
+    /// phrase prefix (tier 2), and a plain exact name beats
+    /// both.
+    func testLegPressHeadExactBeatsPhrasePrefix() {
+        let results = ExerciseLibrary.search("leg press")
+        XCTAssertEqual(
+            results.first?.name,
+            "Leg Press, 45-Degree, Standard Foot Placement (machine)")
+        XCTAssertEqual(
+            results.dropFirst().first?.name,
+            "Leg Press Calf Raise (machine)")
+
+        XCTAssertEqual(
+            searchNames([
+                entry("calf", "Leg Press Calf Raise (machine)"),
+                entry("45", "Leg Press, 45-Degree (machine)"),
+                entry("plain", "Leg Press"),
+            ], "leg press"),
+            ["Leg Press",
+             "Leg Press, 45-Degree (machine)",
+             "Leg Press Calf Raise (machine)"])
+    }
+
+    /// A single-character token is word-prefix only, in the
+    /// name or an alias — never a substring, never the
+    /// haystack. "leg e" is the leg extensions, not every
+    /// leg exercise whose name/equipment contains an e, and
+    /// "t-bar row" is the T-Bar rows, not every row working
+    /// a t-muscle.
+    func testSingleCharacterTokenIsWordPrefixOnly() {
+        XCTAssertEqual(
+            ExerciseLibrary.search("leg e").map(\.name),
+            ["Leg Extensions Isometric",
+             "Seated Leg Extensions",
+             "Single-Leg Extension"])
+
+        XCTAssertEqual(
+            searchNames([
+                entry("barbell-row", "Barbell Row",
+                      equipment: "Barbell",
+                      primaryMuscles: ["triceps"]),
+                entry("chest-t", "Chest-Supported T-Bar Row"),
+                entry("t-bar", "T-Bar Row"),
+            ], "t-bar row"),
+            ["T-Bar Row", "Chest-Supported T-Bar Row"])
+    }
+
+    /// "row" has more than 40 matches: no cap cuts T-Bar
+    /// Row off the end, every real row ranks above the
+    /// substring-only Crow/Throw, and those two stay
+    /// findable, last.
+    func testRowHasNoCapAndSubstringMatchesRankLast() {
+        let results = ExerciseLibrary.search("row")
+        XCTAssertGreaterThan(results.count, 40)
+        let names = results.map(\.name)
+        let tBar = names.firstIndex(of: "T-Bar Row")
+        XCTAssertNotNil(tBar)
+        XCTAssertLessThan(
+            tBar ?? .max, names.firstIndex(of: "Crow Pose") ?? .max)
+        XCTAssertLessThan(
+            tBar ?? .max,
+            names.firstIndex(of: "Medicine Ball Side Throw") ?? .max)
+        XCTAssertEqual(
+            Array(names.suffix(2)),
+            ["Crow Pose", "Medicine Ball Side Throw"])
+    }
+
+    /// Customs lead their own rank, and only their rank: a
+    /// bundled exact name still beats a custom word-prefix
+    /// match, and a bundled real row still beats a custom
+    /// substring match.
+    func testCustomBoostStaysWithinRank() {
+        XCTAssertEqual(
+            searchNames([
+                entry("alpha", "Alpha Row"),
+                entry("zulu", "Zulu Row", isCustom: true),
+            ], "row"),
+            ["Zulu Row", "Alpha Row"])
+
+        XCTAssertEqual(
+            searchNames([
+                entry("zulu", "Zulu Row", isCustom: true),
+                entry("plain", "Row"),
+            ], "row"),
+            ["Row", "Zulu Row"])
+
+        XCTAssertEqual(
+            searchNames([
+                entry("crow", "Crow Pose", isCustom: true),
+                entry("alpha", "Alpha Row"),
+            ], "row"),
+            ["Alpha Row", "Crow Pose"])
+    }
+
+    /// Alias regressions: an exact old/alternate name
+    /// surfaces its exercise first, and an alias match never
+    /// beats a visible exact name.
+    func testAliasSearchRegressions() {
+        XCTAssertEqual(
+            ExerciseLibrary.search("EZ-Bar Lying Tricep Extension")
+                .first?.id,
+            "skull-crusher-lying-ez-bar-triceps-extension")
+        XCTAssertEqual(
+            ExerciseLibrary.search("Low Incline Smith Machine Press")
+                .first?.id,
+            "smith-machine-incline-bench-press")
+        XCTAssertEqual(
+            ExerciseLibrary.search("dumbbell flyes").first?.name,
+            "Dumbbell Fly (flat bench)")
+        XCTAssertEqual(
+            ExerciseLibrary.search("chin-up").first?.name,
+            "Chin-Up (bodyweight)")
+        XCTAssertEqual(
+            ExerciseLibrary.search("lat focused cable row").first?.name,
+            "Seated Cable Row (lat focused)")
+
+        XCTAssertEqual(
+            searchNames([
+                entry("other", "Other Curl", aliases: ["Spider Curl"]),
+                entry("spider", "Spider Curl"),
+            ], "spider curl"),
+            ["Spider Curl", "Other Curl"])
+    }
+
+    /// Word-prefix tokens: consecutive beats in-order beats
+    /// any-order (names are reverse-alphabetical on purpose,
+    /// so only the subrank can produce this order); an
+    /// exact-word anchor beats a pure substring match.
+    func testConsecutiveBonusAndExactWordTier() {
+        XCTAssertEqual(
+            searchNames([
+                entry("any", "Aardvark Row Cable"),
+                entry("in-order", "Alpha Cable Seated Row"),
+                entry("consecutive", "Zulu Seated Cable Row"),
+            ], "cable row"),
+            ["Zulu Seated Cable Row",
+             "Alpha Cable Seated Row",
+             "Aardvark Row Cable"])
+
+        XCTAssertEqual(
+            searchNames([
+                entry("substring", "Alpha Leg Pressing"),
+                entry("exact-word", "Zulu Leg Press"),
+            ], "eg press"),
+            ["Zulu Leg Press", "Alpha Leg Pressing"])
+
+        // Word order stays free.
+        XCTAssertTrue(
+            ExerciseLibrary.search("press leg")
+                .contains { $0.name.hasPrefix("Leg Press, 45-Degree") })
+    }
+
+    /// Equipment is in the pick haystack now (tier 6), below
+    /// every name match; an empty query ranks nothing (the
+    /// callers own their no-query lists).
+    func testEquipmentHaystackAndEmptyQuery() {
+        XCTAssertEqual(
+            searchNames([
+                entry("pushdown", "Alpha Pushdown",
+                      equipment: "Cable machine"),
+                entry("curl", "Zulu Cable Curl",
+                      equipment: "Cable machine"),
+            ], "cable"),
+            ["Zulu Cable Curl", "Alpha Pushdown"])
+
+        XCTAssertEqual(
+            searchNames([entry("row", "T-Bar Row")], "  "), [])
+    }
+}

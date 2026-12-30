@@ -14765,10 +14765,15 @@ struct ExerciseBrowserView: View {
         query.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
-    /// Token-ranked search (the shared `searchMatchRank`):
-    /// browse/swap rank over name/equipment/muscles with no
-    /// cap; pick ranks over name/group/primaries with the
-    /// 40-cap. Best rank first, alphabetical within a rank.
+    /// Patch 660: token-ranked search on the
+    /// exercise-specific ranker (`rankedExerciseEntries`),
+    /// one rule for pick, browse, and swap — and, through
+    /// `ExerciseLibrary.search`, the live-workout Add list.
+    /// Every mode searches the same haystack (name, group,
+    /// equipment, muscles, aliases; pick used to miss
+    /// equipment and aliases) and no mode caps the results
+    /// (pick's 40-cap silently cut real matches). Best rank
+    /// first, customs leading their rank, then alphabetical.
     /// Patch 527: the search field writes through this
     /// binding so the query and its results change in the
     /// SAME update — no frame ever pairs a new query with
@@ -14788,35 +14793,16 @@ struct ExerciseBrowserView: View {
     private func computeSearchResults(for rawQuery: String) -> [ExerciseEntry] {
         let trimmed = rawQuery.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return [] }
-        let tokens = descriptionTokens(trimmed)
-        switch mode {
-        case .pick:
-            return rankedSearch(modeEntries, query: trimmed, tokens: tokens, includeEquipmentAndSecondaries: false, cap: 40)
-        case .browse, .swap:
-            return rankedSearch(modeEntries, query: trimmed, tokens: tokens, includeEquipmentAndSecondaries: true, cap: nil)
-        }
-    }
-
-    private func rankedSearch(_ entries: [ExerciseEntry], query: String, tokens: [String], includeEquipmentAndSecondaries: Bool, cap: Int?) -> [ExerciseEntry] {
-        var ranked: [(entry: ExerciseEntry, rank: Int)] = []
-        for entry in entries {
-            let haystack: String
-            if includeEquipmentAndSecondaries {
-                haystack = ([entry.name, entry.equipment] + entry.primaryMuscles + entry.secondaryMuscles).joined(separator: " ")
-            } else {
-                haystack = ([entry.name, entry.group] + entry.primaryMuscles).joined(separator: " ")
-            }
-            if let rank = searchMatchRank(name: entry.name, haystack: haystack, query: query, tokens: tokens) {
-                ranked.append((entry: entry, rank: rank))
-            }
-        }
-        ranked.sort {
-            if $0.rank != $1.rank { return $0.rank < $1.rank }
-            return $0.entry.name.localizedCaseInsensitiveCompare($1.entry.name) == .orderedAscending
-        }
-        let ordered = ranked.map(\.entry)
-        if let cap { return Array(ordered.prefix(cap)) }
-        return ordered
+        // Patch 660: mode no longer changes the matching
+        // rules — `modeEntries` already carries each mode's
+        // exclusions (Cardio, the swapped-out exercise,
+        // already-listed ids), and the ranking, haystack,
+        // and no-cap rule are the shared ones.
+        return rankedExerciseEntries(
+            modeEntries.map {
+                (entry: $0, haystack: exerciseSearchHaystack(for: $0))
+            },
+            query: trimmed)
     }
 
     /// Swap candidates (W-23, tiered in Patch 99.9): the
