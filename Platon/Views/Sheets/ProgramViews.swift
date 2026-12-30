@@ -6427,9 +6427,19 @@ struct AccessoryWorkoutsView: View {
             + (names.isEmpty ? "" : " · " + names.joined(separator: ", "))
         return PlatonCard(density: .flat, flatFill: PlatonColor.surface) {
         VStack(alignment: .leading, spacing: 0) {
-            Text(routine.name)
-                .platonFont(PlatonType.body, weight: .semibold)
-                .foregroundStyle(PlatonColor.text)
+            HStack(alignment: .top, spacing: PlatonLayout.space4) {
+                Text(routine.name)
+                    .platonFont(PlatonType.body, weight: .semibold)
+                    .foregroundStyle(PlatonColor.text)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                // Patch 685: Edit/Delete in press-and-hold
+                // + kebab; Start stays visible.
+                Menu { accessoryMenuItems(routine) } label: {
+                    PlatonKebabGlyph()
+                }
+                .buttonStyle(PlatonPressOpacityStyle())
+                .accessibilityLabel("Routine options")
+            }
             Text(subtitle)
                 .platonFont(PlatonType.sub, weight: .medium)
                 .foregroundStyle(PlatonColor.muted)
@@ -6444,21 +6454,35 @@ struct AccessoryWorkoutsView: View {
                 .platonPrimary()
                 .disabled(routine.exercises.isEmpty)
                 .accessibilityHint(routine.exercises.isEmpty ? "Add an exercise to this routine before starting it." : "")
-                Button("Edit") {
-                    editingRoutine = routine
-                    showEditor = true
-                }
-                .platonSecondary()
-                Button("Delete", role: .destructive) {
-                    routineToDelete = routine
-                    showDeleteConfirm = true
-                }
-                .platonDanger()
-                .tint(PlatonColor.danger) // Patch 663: icon/ink red, not global volt
             }
             .padding(.top, PlatonLayout.space12)
         }
         }
+        .contextMenu { accessoryMenuItems(routine) }
+        .accessibilityActions {
+            Button("Edit routine") {
+                editingRoutine = routine
+                showEditor = true
+            }
+            Button("Delete routine", role: .destructive) {
+                routineToDelete = routine
+                showDeleteConfirm = true
+            }
+        }
+    }
+
+    /// Patch 685: one builder for kebab + press-and-hold.
+    @ViewBuilder
+    private func accessoryMenuItems(_ routine: AccessoryRoutine) -> some View {
+        Button {
+            editingRoutine = routine
+            showEditor = true
+        } label: { Label("Edit", systemImage: "pencil") }
+        Button(role: .destructive) {
+            routineToDelete = routine
+            showDeleteConfirm = true
+        } label: { Label("Delete", systemImage: "trash") }
+        .tint(PlatonColor.danger)
     }
 }
 

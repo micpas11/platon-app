@@ -869,6 +869,7 @@ struct ProgressView: View {
         let delta = checkInDelta(record)
         PlatonCard {
             VStack(alignment: .leading, spacing: 0) {
+                HStack(alignment: .top, spacing: PlatonLayout.space4) {
                 Button {
                     // Patch 569 (#12): shared disclosure —
                     // this row sprang but never ticked.
@@ -922,10 +923,27 @@ struct ProgressView: View {
                 .buttonStyle(PlatonPressOpacityStyle())
                 .accessibilityLabel("Check-in, \(record.weekStartDate.formatted(date: .abbreviated, time: .omitted)), \(record.verdict)")
                 .accessibilityHint(expanded ? "Tap to collapse" : "Tap for details")
+                // Patch 685: Edit/Delete in press-and-hold
+                // on the header + kebab; tap still expands.
+                .contextMenu { checkInMenuItems(record) }
+                .accessibilityActions {
+                    Button("Edit check-in") {
+                        editingCheckInRecord = record
+                        path.append(.checkIn)
+                    }
+                    Button("Delete check-in", role: .destructive) {
+                        deleteCheckIn(record)
+                    }
+                }
+                Menu { checkInMenuItems(record) } label: { PlatonKebabGlyph() }
+                    .buttonStyle(PlatonPressOpacityStyle())
+                    .accessibilityLabel("Check-in options")
+                }
                 if expanded {
                     Divider()
                         .padding(.vertical, PlatonLayout.gap)
                     checkInEvidence(record)
+                    if checkInOutcomeLabel(record) != nil {
                     HStack(spacing: PlatonLayout.space8) {
                         // Patch 513: the label names the actual
                         // outcome. An accepted record whose
@@ -940,31 +958,24 @@ struct ProgressView: View {
                                 .platonFont(PlatonType.footnote, weight: .semibold)
                                 .foregroundStyle(outcome.applied ? PlatonColor.volt : PlatonColor.muted)
                         }
-                        Spacer()
-                        Button { editingCheckInRecord = record; path.append(.checkIn) } label: {
-                            Image(systemName: "pencil")
-                                .platonFont(PlatonType.sub, weight: .medium)
-                                .foregroundStyle(PlatonColor.muted)
-                                .frame(width: 44, height: 44)
-                                .contentShape(Rectangle())
-                        }
-                        .buttonStyle(PlatonPressOpacityStyle())
-                        .accessibilityLabel("Open check-in")
-                        .accessibilityHint("Edit this weekly check-in")
-                        Button { deleteCheckIn(record) } label: {
-                            Image(systemName: "trash")
-                                .platonFont(PlatonType.sub, weight: .medium)
-                                .foregroundStyle(PlatonColor.danger)
-                                .frame(width: 44, height: 44)
-                                .contentShape(Rectangle())
-                        }
-                        .buttonStyle(PlatonPressOpacityStyle())
-                        .accessibilityLabel("Delete check-in")
-                        .accessibilityHint("Deletes it, with Undo")
+                    }
                     }
                 }
             }
         }
+    }
+
+    /// Patch 685: one builder for kebab + press-and-hold.
+    @ViewBuilder
+    private func checkInMenuItems(_ record: CheckInRecord) -> some View {
+        Button {
+            editingCheckInRecord = record
+            path.append(.checkIn)
+        } label: { Label("Edit", systemImage: "pencil") }
+        Button(role: .destructive) {
+            deleteCheckIn(record)
+        } label: { Label("Delete", systemImage: "trash") }
+        .tint(PlatonColor.danger)
     }
 
     /// Patch 558 (Apple-feel #3): deletes one weekly

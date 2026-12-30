@@ -2051,6 +2051,7 @@ private struct DexaDetailContent: View {
         let isExpanded = expandedResultID == ObjectIdentifier(result)
         return prowRow {
             VStack(alignment: .leading, spacing: PlatonLayout.gapRow) {
+                HStack(alignment: .top, spacing: PlatonLayout.space4) {
                 Button {
                     // Patch 569 (#12): shared disclosure —
                     // sprang already, now ticks too.
@@ -2080,29 +2081,39 @@ private struct DexaDetailContent: View {
                 .buttonStyle(PlatonPressOpacityStyle())
                 .frame(minHeight: 44)
                 .accessibilityLabel("DEXA result, \(result.date.formatted(date: .abbreviated, time: .omitted))")
-                if isExpanded {
-                    Divider()
-                    dexaResultDetail(result)
-                    // Patch 295: edit in place — before, a
-                    // wrong entry could only be deleted and
-                    // re-logged field by field.
+                // Patch 685: Edit/Delete in press-and-hold
+                // on the header + kebab; tap still expands.
+                .contextMenu { dexaMenuItems(result) }
+                .accessibilityActions {
                     Button("Edit this result") { editTarget = result }
-                        .platonFont(PlatonType.body, weight: .semibold)
-                        .foregroundStyle(PlatonColor.accent)
-                        .frame(maxWidth: .infinity, minHeight: 44)
-                        .buttonStyle(PlatonPressOpacityStyle())
                     Button("Delete this result", role: .destructive) {
                         deleteTarget = result
                         showDeleteConfirm = true
                     }
-                    .tint(PlatonColor.danger) // Patch 663: icon/ink red, not global volt
-                    .platonFont(PlatonType.body, weight: .semibold)
-                    .foregroundStyle(PlatonColor.danger)
-                    .frame(maxWidth: .infinity, minHeight: 44)
+                }
+                Menu { dexaMenuItems(result) } label: { PlatonKebabGlyph() }
                     .buttonStyle(PlatonPressOpacityStyle())
+                    .accessibilityLabel("DEXA result options")
+                }
+                if isExpanded {
+                    Divider()
+                    dexaResultDetail(result)
                 }
             }
         }
+    }
+
+    /// Patch 685: one builder for kebab + press-and-hold.
+    @ViewBuilder
+    private func dexaMenuItems(_ result: DEXAResult) -> some View {
+        Button { editTarget = result } label: {
+            Label("Edit", systemImage: "pencil")
+        }
+        Button(role: .destructive) {
+            deleteTarget = result
+            showDeleteConfirm = true
+        } label: { Label("Delete", systemImage: "trash") }
+        .tint(PlatonColor.danger)
     }
 
     /// Expanded detail: all entered fields, grouped

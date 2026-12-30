@@ -732,7 +732,7 @@ struct CycleTrackingView: View {
                 }
             }
             .padding(.top, PlatonLayout.gap)
-            Text("Delete a wrong date, then log the correct one, to fix a mistyped start.")
+            Text("Press and hold a date to edit or delete it. Delete a wrong date, then log the correct one, to fix a mistyped start.")
                 .platonFont(PlatonType.sub, weight: .medium)
                 .foregroundStyle(PlatonColor.muted)
                 .padding(.top, PlatonLayout.space12)
@@ -764,25 +764,40 @@ struct CycleTrackingView: View {
                         .foregroundStyle(PlatonColor.muted)
                 }
                 Spacer()
-                Button("Edit") {
+                // Patch 685: Edit/Delete in press-and-hold
+                // + kebab, one shared menu; no row tap.
+                Menu { cycleHistoryMenuItems(start: start) } label: {
+                    PlatonKebabGlyph()
+                }
+                .buttonStyle(PlatonPressOpacityStyle())
+                .accessibilityLabel("Period options")
+            }
+            .padding(.vertical, PlatonLayout.space6)
+            .contentShape(Rectangle())
+            .contextMenu { cycleHistoryMenuItems(start: start) }
+            .accessibilityActions {
+                Button("Edit period start") {
                     editingStart = start
                     showLogSheet = true
                 }
-                // Patch 158 (W4-10): 44pt hit targets — the
-                // text is unchanged; the frame carries the
-                // target (was text-only). The row's own
-                // vertical padding is removed below so the
-                // 44pt target does not stack on top of it.
-                .frame(minWidth: 44, minHeight: 44)
-                .platonFont(PlatonType.sub, weight: .medium)
-                .foregroundStyle(PlatonColor.accent)
-                Button("Delete") { pendingDeleteStart = start }
-                    .frame(minWidth: 44, minHeight: 44)
-                    .platonFont(PlatonType.sub, weight: .medium)
-                    .foregroundStyle(PlatonColor.danger)
+                Button("Delete period start", role: .destructive) {
+                    pendingDeleteStart = start
+                }
             }
-            .padding(.vertical, 0)
         }
+    }
+
+    /// Patch 685: one builder for kebab + press-and-hold.
+    @ViewBuilder
+    private func cycleHistoryMenuItems(start: Date) -> some View {
+        Button {
+            editingStart = start
+            showLogSheet = true
+        } label: { Label("Edit", systemImage: "pencil") }
+        Button(role: .destructive) {
+            pendingDeleteStart = start
+        } label: { Label("Delete", systemImage: "trash") }
+        .tint(PlatonColor.danger)
     }
 
     /// `.cy-toggle-row` (v.126 L2864): space-between, gap 12,

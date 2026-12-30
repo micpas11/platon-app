@@ -3933,11 +3933,10 @@ private struct SavedMealsManagePage: View {
                     // immediate with an Undo pill (no dialog);
                     // Rename is unchanged.
                     ForEach(savedMeals) { meal in
-                        // Patch 534: one shared swipe language --
-                        // swipe right Rename, swipe left Delete
-                        // (full swipe fires either). The visible
-                        // Rename/Delete buttons stay; the swipe
-                        // is the same two actions, faster.
+                        // Patch 534: swipe right Rename, swipe
+                        // left Delete (full swipe fires either).
+                        // Patch 685: visible pair removed;
+                        // press-and-hold/kebab carry the same.
                         SavedMealRow(
                             meal: meal,
                             onDelete: { onDelete(meal) },
@@ -4004,6 +4003,10 @@ private struct SavedMealRow: View {
                     Button("Rename \(meal.name)") { onRenameRequest() }
                     Button("Delete \(meal.name)", role: .destructive) { onDelete() }
                 }
+                // Patch 685: Apple press-and-hold — menu
+                // anchored to this card, same Rename/Delete
+                // as swipe/VO. Tap unchanged.
+                .contextMenu { savedMealMenuItems }
         } actions: {
             PlatonSwipeDeleteButton(width: PlatonLayout.swipeActionWidth) {
                 isOpen = false
@@ -4020,10 +4023,10 @@ private struct SavedMealRow: View {
         // 12/500 faint. Patch 120 (N-16): trailing
         // `.lm1`/`.lm2` meta, summed from the
         // snapshot entries.
-        // Patch 295: two rows — name/meta, then
-        // actions — instead of one crowded line
-        // squeezing the name at 375pt.
-        VStack(alignment: .leading, spacing: PlatonLayout.space2) {
+        // Patch 685: one compact row — Rename/Delete
+        // moved to press-and-hold + kebab (same menu),
+        // swipe and VoiceOver actions unchanged.
+        HStack(alignment: .top, spacing: PlatonLayout.space4) {
             HStack(alignment: .top) {
                 VStack(alignment: .leading, spacing: PlatonLayout.space1) {
                     Text(meal.name)
@@ -4045,23 +4048,28 @@ private struct SavedMealRow: View {
                         .monospacedDigit()
                 }
             }
-            HStack(spacing: PlatonLayout.gap) {
-                Spacer()
-                Button("Rename") { onRenameRequest() }
-                    .platonFont(PlatonType.sub, weight: .semibold)
-                    .frame(minHeight: PlatonLayout.hitTarget)
-                    .contentShape(Rectangle())
-                Button("Delete", role: .destructive) { onDelete() }
-                    .tint(PlatonColor.danger) // Patch 663: icon/ink red, not global volt
-                    .platonFont(PlatonType.sub, weight: .semibold)
-                    .frame(minHeight: PlatonLayout.hitTarget)
-                    .contentShape(Rectangle())
-            }
+            Menu { savedMealMenuItems } label: { PlatonKebabGlyph() }
+                .buttonStyle(PlatonPressOpacityStyle())
+                .accessibilityLabel("Saved meal options")
         }
         .padding(.horizontal, PlatonLayout.cardPadH)
         .padding(.vertical, PlatonLayout.cardPadV)
         .background(PlatonColor.surface)
         .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS, style: .continuous))
+    }
+
+    /// Patch 685: one builder for kebab + press-and-hold.
+    @ViewBuilder
+    private var savedMealMenuItems: some View {
+        Button {
+            isOpen = false; isLeadingOpen = false
+            onRenameRequest()
+        } label: { Label("Rename", systemImage: "pencil") }
+        Button(role: .destructive) {
+            isOpen = false; isLeadingOpen = false
+            onDelete()
+        } label: { Label("Delete", systemImage: "trash") }
+        .tint(PlatonColor.danger)
     }
 }
 

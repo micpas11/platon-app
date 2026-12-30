@@ -4940,6 +4940,33 @@ struct PlatonKebabGlyph: View {
     }
 }
 
+/// Patch 685: conditional Apple press-and-hold menu.
+/// Native `.contextMenu` anchors to the held card/row
+/// (never screen-centre); when disabled the view is
+/// untouched, so tap/scroll/text-selection keep their
+/// exact behaviour. One shared modifier app-wide.
+struct PlatonConditionalContextMenu<MenuContent: View>: ViewModifier {
+    var isEnabled: Bool
+    @ViewBuilder var menu: () -> MenuContent
+
+    func body(content: Content) -> some View {
+        if isEnabled {
+            content.contextMenu { menu() }
+        } else {
+            content
+        }
+    }
+}
+
+extension View {
+    func platonContextMenu<MenuContent: View>(
+        isEnabled: Bool = true,
+        @ViewBuilder menu: @escaping () -> MenuContent
+    ) -> some View {
+        modifier(PlatonConditionalContextMenu(isEnabled: isEnabled, menu: menu))
+    }
+}
+
 /// Patch 206 (F225): the one day pager — 44pt surface circles
 /// with `glyphChevron` semibold chevrons, centred title
 /// (body bold, `trackingRow`, `text` ink) over the date

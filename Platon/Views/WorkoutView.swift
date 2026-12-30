@@ -14069,6 +14069,16 @@ private struct NotesHistoryView: View {
                         .foregroundStyle(PlatonColor.muted)
                         .lineLimit(1)
                 }
+                // Patch 685: Edit/Delete in press-and-hold
+                // + kebab (non-editing only, so the text
+                // field's own long-press is untouched).
+                if editingIndex != index {
+                    Menu { noteMenuItems(index: index, note: item.note) } label: {
+                        PlatonKebabGlyph()
+                    }
+                    .buttonStyle(PlatonPressOpacityStyle())
+                    .accessibilityLabel("Note options")
+                }
             }
             if editingIndex == index {
                 // `.note-edit-in` (W-44): surface-2, line
@@ -14119,36 +14129,6 @@ private struct NotesHistoryView: View {
                     .platonFont(PlatonType.body)
                     .lineSpacing(3)
                     .padding(.top, PlatonLayout.space6)
-                // `.note-acts` (W-44): flex 1, surface-2, line
-                // border, r12, 600/14, 12/10 padding, 52pt
-                // min-height. Delete takes the danger text. No
-                // shared button composition, so no 52pt/700
-                // stacking.
-                HStack(spacing: PlatonLayout.gapRow) {
-                    Button("Edit") {
-                        editingIndex = index
-                        draftText = item.note
-                    }
-                    .platonFont(PlatonType.sub, weight: .semibold)
-                    .padding(.vertical, PlatonLayout.gap)
-                    .padding(.horizontal, PlatonLayout.compactPadH)
-                    .frame(maxWidth: .infinity, minHeight: 44)
-                    .background(PlatonColor.surfaceSecondary)
-                    .overlay(RoundedRectangle(cornerRadius: PlatonLayout.radiusM, style: .continuous).stroke(PlatonColor.line, lineWidth: 1))
-                    Button("Delete", role: .destructive) {
-                        pendingDeleteIndex = index
-                        showDeleteAlert = true
-                    }
-                    .tint(PlatonColor.danger) // Patch 663: icon/ink red, not global volt
-                    .platonFont(PlatonType.sub, weight: .semibold)
-                    .foregroundStyle(PlatonColor.danger)
-                    .padding(.vertical, PlatonLayout.gap)
-                    .padding(.horizontal, PlatonLayout.compactPadH)
-                    .frame(maxWidth: .infinity, minHeight: 44)
-                    .background(PlatonColor.surfaceSecondary)
-                    .overlay(RoundedRectangle(cornerRadius: PlatonLayout.radiusM, style: .continuous).stroke(PlatonColor.line, lineWidth: 1))
-                }
-                .padding(.top, PlatonLayout.space8)
             }
         }
         // `.note-card` (W-44): surface fill, transparent border
@@ -14159,6 +14139,37 @@ private struct NotesHistoryView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(PlatonColor.surface)
         .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS, style: .continuous))
+        // Patch 685: anchored press-and-hold, non-editing
+        // only. Tap behaviour unchanged (none).
+        .platonContextMenu(isEnabled: editingIndex != index) {
+            noteMenuItems(index: index, note: item.note)
+        }
+        .accessibilityActions {
+            if editingIndex != index {
+                Button("Edit note") {
+                    editingIndex = index
+                    draftText = item.note
+                }
+                Button("Delete note", role: .destructive) {
+                    pendingDeleteIndex = index
+                    showDeleteAlert = true
+                }
+            }
+        }
+    }
+
+    /// Patch 685: one builder for kebab + press-and-hold.
+    @ViewBuilder
+    private func noteMenuItems(index: Int, note: String) -> some View {
+        Button {
+            editingIndex = index
+            draftText = note
+        } label: { Label("Edit", systemImage: "pencil") }
+        Button(role: .destructive) {
+            pendingDeleteIndex = index
+            showDeleteAlert = true
+        } label: { Label("Delete", systemImage: "trash") }
+        .tint(PlatonColor.danger)
     }
 
     private func saveEdit(at index: Int) {
