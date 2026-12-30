@@ -1429,6 +1429,17 @@ private struct DraftSupersetMenuButton: View {
 
     var body: some View {
         Menu {
+            menuItems
+        } label: {
+            PlatonKebabGlyph()
+        }
+        .buttonStyle(PlatonPressOpacityStyle())
+        .accessibilityLabel("Exercise options")
+    }
+
+    /// Patch 687: one builder for kebab + press-and-hold.
+    @ViewBuilder
+    var menuItems: some View {
             if linked || nextName != nil {
                 Button {
                     onToggle()
@@ -1449,11 +1460,6 @@ private struct DraftSupersetMenuButton: View {
                 Text(deleteDescription)
             }
             .tint(PlatonColor.danger) // Patch 663: icon/ink red, not global volt
-        } label: {
-            PlatonKebabGlyph()
-        }
-        .buttonStyle(PlatonPressOpacityStyle())
-        .accessibilityLabel("Exercise options")
     }
 }
 
@@ -3812,6 +3818,12 @@ struct ProgramDayEditorView: View {
             // Header only — note field/steppers below
             // never start it.
             .modifier(dragHandle ?? HoldDragHandle(gesture: nil))
+            // Patch 687: press-and-hold header for the same
+            // menu as the kebab. Hold-and-move still
+            // reorders (Patch 570 precedent); tap unchanged.
+            .platonContextMenu(isEnabled: !reorderDragging) {
+                exerciseMenuItems(index: index)
+            }
             .accessibilityActions {
                 Button("Move exercise up") { _ = stepEditorExercise(at: index, direction: -1) }
                 Button("Move exercise down") { _ = stepEditorExercise(at: index, direction: 1) }
@@ -3875,6 +3887,18 @@ struct ProgramDayEditorView: View {
     /// is not duplicated here.
     private func exerciseKebabButton(index: Int) -> some View {
         Menu {
+            exerciseMenuItems(index: index)
+        } label: {
+            PlatonKebabGlyph()
+        }
+        .buttonStyle(PlatonPressOpacityStyle(dimsWhenDisabled: false)) // Patch 565: 564 drag-inert, no dim
+        .disabled(reorderDragging)
+        .accessibilityLabel("Exercise options")
+    }
+
+    /// Patch 687: one builder for kebab + press-and-hold.
+    @ViewBuilder
+    private func exerciseMenuItems(index: Int) -> some View {
             Button {
                 // Patch 658: same resign chain as Add
                 // exercise — name/note field included.
@@ -3927,12 +3951,6 @@ struct ProgramDayEditorView: View {
                 Text("Remove this exercise from the workout.")
             }
             .tint(PlatonColor.danger) // Patch 663: icon/ink red, not global volt
-        } label: {
-            PlatonKebabGlyph()
-        }
-        .buttonStyle(PlatonPressOpacityStyle(dimsWhenDisabled: false)) // Patch 565: 564 drag-inert, no dim
-        .disabled(reorderDragging)
-        .accessibilityLabel("Exercise options")
     }
 
     // MARK: - Patch 553 exercise hold-and-drag
@@ -5309,7 +5327,7 @@ struct AddWorkoutBuilderView: View {
     /// superset with next + Delete (mockup A) as a native
     /// Menu on the kebab. Draft-only: nothing persists
     /// until Save/Start, as before.
-    private func builderMenuButton(index: Int) -> some View {
+    private func builderDraftMenu(index: Int) -> DraftSupersetMenuButton {
         let links = exercises.map(\.isSupersetWithNext)
         let nextName = index + 1 < exercises.count
             ? ExerciseLibrary.entry(forId: exercises[index + 1].exerciseId)?.name
@@ -5340,7 +5358,11 @@ struct AddWorkoutBuilderView: View {
                 exercises.remove(at: index)
             }
         )
-        .disabled(reorderDragging)
+    }
+
+    private func builderMenuButton(index: Int) -> some View {
+        builderDraftMenu(index: index)
+            .disabled(reorderDragging)
     }
 
     /// One builder exercise row: the day-editor `.exrow`
@@ -5401,6 +5423,9 @@ struct AddWorkoutBuilderView: View {
             }
             // Patch 553: hold the header and drag.
             .modifier(dragHandle ?? HoldDragHandle(gesture: nil))
+            .platonContextMenu(isEnabled: !reorderDragging) {
+                builderDraftMenu(index: index).menuItems
+            }
             .accessibilityActions {
                 Button("Move exercise up") { _ = stepBuilderExercise(at: index, direction: -1) }
                 Button("Move exercise down") { _ = stepBuilderExercise(at: index, direction: 1) }
@@ -6887,7 +6912,7 @@ struct AccessoryRoutineEditorView: View {
     /// superset with next + Delete (mockup A) as a native
     /// Menu on the kebab. Draft-only: nothing persists
     /// until Save routine, as before.
-    private func accessoryMenuButton(index: Int) -> some View {
+    private func accessoryDraftMenu(index: Int) -> DraftSupersetMenuButton {
         let links = items.map(\.isSupersetWithNext)
         let nextName = index + 1 < items.count
             ? ExerciseLibrary.entry(forId: items[index + 1].exerciseId)?.name
@@ -6918,7 +6943,11 @@ struct AccessoryRoutineEditorView: View {
                 items.remove(at: index)
             }
         )
-        .disabled(reorderDragging)
+    }
+
+    private func accessoryMenuButton(index: Int) -> some View {
+        accessoryDraftMenu(index: index)
+            .disabled(reorderDragging)
     }
 
     /// One `pgmItemRow` (v.126 L43199–43208, `.pgm-edrow`
@@ -6965,6 +6994,11 @@ struct AccessoryRoutineEditorView: View {
             // Patch 553: hold the name area and drag —
             // Sets/Reps inputs and kebab never start it.
             .modifier(dragHandle ?? HoldDragHandle(gesture: nil))
+            .platonContextMenu(isEnabled: !reorderDragging && rowIndex != nil) {
+                if let rowIndex {
+                    accessoryDraftMenu(index: rowIndex).menuItems
+                }
+            }
             .accessibilityActions {
                 Button("Move exercise up") {
                     if let rowIndex { _ = stepAccessoryItem(at: rowIndex, direction: -1) }
