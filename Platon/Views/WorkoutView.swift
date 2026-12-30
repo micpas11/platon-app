@@ -12356,8 +12356,13 @@ private struct SupersetPickerSheet: View {
 /// one card, shared by the exercise browser (browse / pick /
 /// swap) and the live workout's Add exercise page, so an
 /// exercise missing from the library is never a dead end on
-/// any of them. Sits at the top of the list, above the
-/// results, search or no search.
+/// any of them. Patch 661: it sits at the BOTTOM of the
+/// list — under typed-search results, under the no-results
+/// empty state, and as the last row of every empty-query
+/// list (the food sheet's Patch 120.1 precedent, kept in
+/// empty-query here so creating is still reachable without
+/// typing first). It is never pinned at the top, where it
+/// spent a row above every list (Dec 29 video).
 private struct CreateCustomExerciseRow: View {
     var action: () -> Void
 
@@ -12830,20 +12835,15 @@ private struct AddExerciseSheet: View {
             // keyboard as before.
             ScrollView {
                 VStack(spacing: 0) {
-                    // Patch 283 (QA W13): create-custom row first,
-                    // search or no search — a missing exercise is
-                    // never a dead end here.
-                    CreateCustomExerciseRow { showCreateCustom = true }
-                        .padding(.bottom, PlatonLayout.gapRow)
                     if results.isEmpty {
                         // Patch 535: proper empty state — icon,
                         // the unmatched search named, and a
                         // Clear search pill that clears the
                         // query only (results recompute from
                         // the same `query`, so empty and
-                        // results still never co-show). The
-                        // create-custom row above stays the
-                        // add-your-own path.
+                        // results still never co-show). Patch
+                        // 661: the create-custom row below the
+                        // empty state is the add-your-own path.
                         PlatonEmptyState(
                             icon: "magnifyingglass",
                             title: trimmedQuery.isEmpty ? "No exercises yet" : "No exercises match \"\(trimmedQuery)\"",
@@ -12851,7 +12851,6 @@ private struct AddExerciseSheet: View {
                             actionTitle: trimmedQuery.isEmpty ? nil : "Clear search",
                             action: { query = "" }
                         )
-                        .padding(.bottom, PlatonLayout.bottomClearance)
                     } else {
                         LazyVStack(spacing: PlatonLayout.gapRow) {
                             ForEach(results, id: \.id) { entry in
@@ -12868,8 +12867,15 @@ private struct AddExerciseSheet: View {
                                 .accessibilityLabel("\(entry.name). Open form guide.")
                             }
                         }
-                        .padding(.bottom, PlatonLayout.bottomClearance)
                     }
+                    // Patch 661: create-custom is the last
+                    // row — under the typed results, under
+                    // the no-results empty state, and at the
+                    // foot of the empty-query alphabetical
+                    // list. Never pinned at the top.
+                    CreateCustomExerciseRow { showCreateCustom = true }
+                        .padding(.top, PlatonLayout.gapRow)
+                        .padding(.bottom, PlatonLayout.bottomClearance)
                 }
             }
             .scrollDismissesKeyboard(.interactively)
@@ -14682,7 +14688,8 @@ struct ExerciseBrowserView: View {
     /// the pop.
     @State private var showCreateCustom = false
     @State private var pendingCreatedEntry: ExerciseEntry? = nil
-    /// Patch 541: A-Z scrubber state (browse-All only) —
+    /// Patch 541: A-Z scrubber state (browse/pick All;
+    /// pick joined in Patch 661) —
     /// the letter under the finger while rail-dragging,
     /// driving the big bubble; nil at rest.
     @State private var scrubLetter: String? = nil
@@ -14946,25 +14953,55 @@ struct ExerciseBrowserView: View {
         }
     }
 
-    // MARK: - Patch 541 A-Z rail (browse-All only)
+    // MARK: - Patch 541 A-Z rail (browse/pick All)
 
-    /// The browse-All list: whole library, alphabetical.
-    private var browseAllEntries: [ExerciseEntry] {
+    /// The alphabetical All list for this mode: the whole
+    /// library this mode may offer, A–Z, uncapped (browse
+    /// since Patch 541; pick since Patch 661 — it used to
+    /// show 40 rows in file order). `modeEntries` already
+    /// carries each mode's exclusions (Cardio in pick, the
+    /// swapped-out exercise, already-listed ids).
+    private var alphabeticalAllEntries: [ExerciseEntry] {
         ExerciseLibrary.search("").filter { entry in
             modeEntryIds.contains(entry.id)
         }
     }
 
-    /// Rail shows only on the one alphabetical list:
-    /// browse mode, All segment, no search, no drill-down.
+    /// Patch 661: pick-All composition. Customs sit once,
+    /// under their own "Your exercises" header at the top
+    /// (they used to lead the 40-cap unexplained — Dec 29
+    /// video), alphabetical among themselves; the A–Z list
+    /// below them is the bundled remainder, so no exercise
+    /// is listed twice and the letter anchors/rail describe
+    /// exactly the list they jump through.
+    private var pickCustomEntries: [ExerciseEntry] {
+        alphabeticalAllEntries.filter(\.isCustomExercise)
+    }
+
+    private var pickAlphabeticalEntries: [ExerciseEntry] {
+        alphabeticalAllEntries.filter { !$0.isCustomExercise }
+    }
+
+    /// The list the rail's letters/anchors describe: browse
+    /// jumps through the whole alphabetical list (customs
+    /// integrated A–Z there, unchanged); pick jumps through
+    /// the bundled A–Z list under "Your exercises".
+    private var railEntries: [ExerciseEntry] {
+        mode == .pick ? pickAlphabeticalEntries : alphabeticalAllEntries
+    }
+
+    /// Rail shows only on an alphabetical list: browse or
+    /// pick, All segment, no search, no drill-down. Never
+    /// swap (ranked sections would lie) and never while
+    /// searching (ranked results would lie).
     private var showsLetterRail: Bool {
-        mode == .browse && segment == .all
+        (mode == .browse || mode == .pick) && segment == .all
             && !isSearching && drillBucket == nil
     }
 
-    /// Letters present in the browse-All list, in order.
-    private var browseAllLetters: [String] {
-        ExerciseLetterRail.letters(in: browseAllEntries.map(\.name))
+    /// Letters present in the rail's list, in order.
+    private var railEntryLetters: [String] {
+        ExerciseLetterRail.letters(in: railEntries.map(\.name))
     }
 
     /// First entry id per letter (the scroll anchor row),
@@ -14982,13 +15019,14 @@ struct ExerciseBrowserView: View {
     /// Patch 571 (#21): which letter's section is at the
     /// top, from the realized headers' frames. The last
     /// header at or above the top edge owns the position;
-    /// before the first header reaches it (the create row
-    /// still showing), the first letter does. Only writes
+    /// before the first header reaches it (pick's "Your
+    /// exercises" section still showing), the first letter
+    /// does. Only writes
     /// state on an actual change, so scrolling inside one
     /// section never re-renders the list.
     private func updateCurrentLetter(frames: [String: CGFloat]) {
         guard showsLetterRail else { return }
-        let letters = railLetters.isEmpty ? browseAllLetters : railLetters
+        let letters = railLetters.isEmpty ? railEntryLetters : railLetters
         guard !letters.isEmpty else { return }
         let passed = letters.filter { (frames[$0] ?? .infinity) <= 12 }
         let candidate: String
@@ -15084,7 +15122,9 @@ struct ExerciseBrowserView: View {
                     // itself became the fault — a sliced card
                     // floated as a detached sliver under the
                     // pills. The spacing now lives inside the
-                    // scroll content (create row top padding),
+                    // scroll content (the list's own top
+                    // padding; Patch 661 moved the create row
+                    // that used to carry it to the bottom),
                     // so at rest the gap is identical, and
                     // scrolling cards clip flush at the pill
                     // row's bottom edge instead of stranding a
@@ -15100,18 +15140,29 @@ struct ExerciseBrowserView: View {
                     // Patch 567 (#13): scroll-reset anchor.
                     Color.clear.frame(height: 0)
                         .id("platonLibraryTop")
-                    // Patch 283 (QA W13): create-custom row at
-                    // the top of every mode's list — browse,
-                    // pick, and swap, searching or not.
+                    // Patch 661: no create-custom row at
+                    // the top. The content's own space12 top
+                    // padding carries the at-rest gap under
+                    // the pills (Patch 552's clip-edge rule:
+                    // the scroll clip sits flush under the
+                    // pill row, the 12 lives inside the
+                    // scroll content). Drill-down keeps 12.
+                    contentView
+                    // Patch 661: create-custom is the last
+                    // row of every list — under typed-search
+                    // results, under the no-results empty
+                    // state, and at the foot of the
+                    // empty-query lists (browse All, pick
+                    // All, Muscle/Health buckets and their
+                    // drill-downs, swap sections). The food
+                    // sheet's bottom-of-search precedent
+                    // (Patch 120.1), kept in empty-query
+                    // here so creating never requires typing
+                    // first. Gap is the row gap, so it reads
+                    // as the list's next card.
                     CreateCustomExerciseRow { showCreateCustom = true }
                         .padding(.horizontal, horizontalPadding)
-                        // Patch 552: 12 here carries the
-                        // at-rest gap under the pills (was
-                        // 10 below the pill + 2 here); the
-                        // scroll clip edge sits flush under
-                        // the pill row. Drill-down keeps 12.
-                        .padding(.top, PlatonLayout.space12)
-                    contentView
+                        .padding(.top, PlatonLayout.gapRow)
                 }
                 .padding(.bottom, bottomPadding)
             }
@@ -15127,8 +15178,8 @@ struct ExerciseBrowserView: View {
             // scroll with content and sits above it by
             // construction; inside this ZStack the A–Z
             // rail still draws above the band. At rest
-            // the band covers only the empty create-row
-            // gap, so the look is unchanged.
+            // the band covers only the empty gap above
+            // the first card, so the look is unchanged.
             .overlay(alignment: .top) {
                 PlatonHeaderBand()
                     .frame(
@@ -15159,22 +15210,27 @@ struct ExerciseBrowserView: View {
             // offset, never clamped-jumping.
             .onChange(of: segment) { _, _ in
                 scrollProxy.scrollTo("platonLibraryTop", anchor: .top)
-                if showsLetterRail { railLetters = browseAllLetters }
+                if showsLetterRail { railLetters = railEntryLetters }
             }
             .onChange(of: drillBucket) { _, _ in
                 scrollProxy.scrollTo("platonLibraryTop", anchor: .top)
-                if showsLetterRail { railLetters = browseAllLetters }
+                if showsLetterRail { railLetters = railEntryLetters }
             }
-            // Patch 541: Contacts-style A-Z rail, browse-All
-            // ONLY (749 alphabetical). Never pick/swap (ranked
-            // lists would lie) and never while searching or
-            // drilled into a bucket. It overlays the trailing
-            // margin — cards keep their full width — with a
-            // 44pt invisible drag strip.
+            // Patch 541: Contacts-style A-Z rail on the
+            // alphabetical All lists (browse since 541,
+            // pick since Patch 661). Never swap (ranked
+            // sections would lie) and never while searching
+            // or drilled into a bucket. It overlays the
+            // trailing margin — cards keep their full width
+            // — with a 44pt invisible drag strip. The rail
+            // geometry fix (cards narrow so letters sit in a
+            // reserved margin, not on cards) is Patch 664,
+            // reserved; pick inherits today's overlay until
+            // then.
             if showsLetterRail {
                 ExerciseLetterRail(
                     letters: railLetters.isEmpty
-                        ? browseAllLetters : railLetters,
+                        ? railEntryLetters : railLetters,
                     scrubLetter: $scrubLetter,
                     currentLetter: currentLetter
                 ) { letter in
@@ -15284,7 +15340,7 @@ struct ExerciseBrowserView: View {
             // Patch 571 (#21): refresh the cached rail
             // letters (a just-created custom exercise can
             // add a letter) off the scroll path.
-            if showsLetterRail { railLetters = browseAllLetters }
+            if showsLetterRail { railLetters = railEntryLetters }
         }
         // Patch 602: no Done pill — swipe the keyboard
         // down or tap a row (Apple way).
@@ -15444,16 +15500,17 @@ struct ExerciseBrowserView: View {
             // The library search with an empty query: the whole
             // library, alphabetical, no cap. Patch 541: rows
             // carry first-of-letter anchors for the A-Z rail.
-            cardList(browseAllEntries, letterAnchors: true)
+            cardList(alphabeticalAllEntries, letterAnchors: true)
         case .pick:
-            // The picker list: file order, 40-cap. Patch 283
-            // (QA W13): custom exercises lead (alphabetical),
-            // or the 40-cap would bury every one of them past
-            // the bundled file order.
-            let customs = modeEntries.filter(\.isCustomExercise)
-                .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
-            let bundled = modeEntries.filter { !$0.isCustomExercise }
-            cardList(Array((customs + bundled).prefix(40)))
+            // Patch 661: the picker All list is the library
+            // list — full, alphabetical, uncapped, letter
+            // headers + A–Z rail — with customs lifted into
+            // a "Your exercises" section at the top instead
+            // of leading a 40-row file-order cap unexplained.
+            // Added rows keep their state in both sections
+            // (same `entryRow`).
+            cardList(pickAlphabeticalEntries, letterAnchors: true,
+                     leadingCustoms: pickCustomEntries)
         case .swap:
             swapSections
         }
@@ -15558,14 +15615,14 @@ struct ExerciseBrowserView: View {
         .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusRow, style: .continuous))
     }
 
-    private func cardList(_ entries: [ExerciseEntry], emptyText: String = "No exercises yet.", letterAnchors: Bool = false) -> some View {
+    private func cardList(_ entries: [ExerciseEntry], emptyText: String = "No exercises yet.", letterAnchors: Bool = false, leadingCustoms: [ExerciseEntry] = []) -> some View {
         // Patch 512: one ranked pass per list, not per row.
         let reasonsById: [String: [String]] = {
             if case .swap = mode { return swapReasonsById(from: rankedSuggestions) }
             return [:]
         }()
         return Group {
-            if entries.isEmpty {
+            if entries.isEmpty && leadingCustoms.isEmpty {
                 // Patch 535: proper empty state. Searching
                 // names the unmatched search and offers
                 // Clear search, which goes through
@@ -15574,8 +15631,8 @@ struct ExerciseBrowserView: View {
                 // 527 — empty and results never co-show,
                 // search still runs once per change). Not
                 // searching, `emptyText` is the title and
-                // the create-custom row above is the way
-                // forward, so no action pill.
+                // the create-custom row below (Patch 661)
+                // is the way forward, so no action pill.
                 PlatonEmptyState(
                     icon: isSearching ? "magnifyingglass" : "dumbbell",
                     title: isSearching ? "No exercises match \"\(trimmedQuery)\"" : emptyText,
@@ -15583,7 +15640,7 @@ struct ExerciseBrowserView: View {
                         ? (emptyText == "No exercises match that search."
                             ? "Check the spelling, or try fewer words."
                             : emptyText)
-                        : "Create a custom exercise above, or try another group.",
+                        : "Create a custom exercise below, or try another group.",
                     compact: true,
                     actionTitle: isSearching ? "Clear search" : nil,
                     action: { setQuery("") }
@@ -15594,10 +15651,24 @@ struct ExerciseBrowserView: View {
                 let anchorMap = letterAnchors
                     ? firstEntryIDByLetter(in: entries) : [:]
                 LazyVStack(spacing: PlatonLayout.gapRow) {
+                    // Patch 661: pick-All's "Your exercises"
+                    // section — the shared section header
+                    // (same furniture as the letter headers
+                    // below it) over the custom rows, which
+                    // keep their Added state and "· Custom"
+                    // subline. Empty on every other list.
+                    if !leadingCustoms.isEmpty {
+                        PlatonSectionHeader(title: "Your exercises")
+                            .accessibilityAddTraits(.isHeader)
+                        ForEach(leadingCustoms, id: \.id) { entry in
+                            entryRow(entry, swapReasonsById: reasonsById,
+                                     isTipAnchor: entry.id == leadingCustoms.first?.id)
+                        }
+                    }
                     ForEach(entries, id: \.id) { entry in
                         // Patch 571 (#21): Contacts
                         // furniture — a letter header opens
-                        // each section (browse-All only;
+                        // each section (browse/pick All only;
                         // other lists pass letterAnchors:
                         // false and get plain rows exactly
                         // as before). The header carries the
@@ -15620,7 +15691,8 @@ struct ExerciseBrowserView: View {
                                 .id(ExerciseLetterRail.anchorID(for: letter))
                         }
                         entryRow(entry, swapReasonsById: reasonsById,
-                                 isTipAnchor: entry.id == entries.first?.id)
+                                 isTipAnchor: leadingCustoms.isEmpty
+                                     && entry.id == entries.first?.id)
                     }
                 }
                 .padding(.horizontal, horizontalPadding)
@@ -16274,6 +16346,22 @@ struct ExerciseThumbnailView: View {
 
     private func load() {
         let requestedId = exerciseId
+        // Patch 661: a custom exercise always wears the one
+        // uniform character-figure tile (the existing
+        // `character-figure-front` asset, same padded
+        // neutral-tile treatment as the muscle-card path
+        // below) — never an equipment picture matched by
+        // name or a per-muscle card, which made customs
+        // read as mixed styles among the bundled rows
+        // (Dec 29 video). The subline still names muscle ·
+        // equipment · Custom. Bundled rows are untouched.
+        if let entry = ExerciseLibrary.entry(forId: requestedId),
+           entry.isCustomExercise,
+           let figure = UIImage(named: "character-figure-front") {
+            imageIsEquipment = true
+            image = figure
+            return
+        }
         // Patch 288: supplied character frame wins. Patch 407:
         // no frame = RepDB equipment thumbnail where one fits
         // (Michael's call), else the plain equipment glyph.
@@ -16296,8 +16384,9 @@ struct ExerciseThumbnailView: View {
         // art, never as the exercise pose (Patch 409/411
         // lesson); character frames and equipment pictures
         // above still win. Neck/recovery have no muscle card
-        // yet: the character figure shows. Custom exercises
-        // get the same treatment from their primary muscle.
+        // yet: the character figure shows. (Customs never
+        // reach here since Patch 661 — uniform figure tile
+        // above.)
         if let entry = ExerciseLibrary.entry(forId: requestedId),
            let primary = entry.primaryMuscles.first {
             let assetName = muscleTileAssetName(for: primary)
