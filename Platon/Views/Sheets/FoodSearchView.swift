@@ -2208,50 +2208,16 @@ struct FoodSearchView: View {
                                     .platonFont(PlatonType.caption, weight: .bold)
                                     .foregroundStyle(PlatonColor.accent)
                                     // Patch 295: 44pt hit target.
-                                    // Patch 672: it stays 44x44,
-                                    // invisible — only the
-                                    // capsule below got thinner.
                                     .frame(width: PlatonLayout.hitTarget, height: PlatonLayout.hitTarget)
                                     .contentShape(Rectangle())
                             }
                             .buttonStyle(PlatonPressOpacityStyle())
-                            // Patch 672: the x's layout slot
-                            // is 20pt wide (negative padding,
-                            // the Patch 566 star/trash
-                            // precedent), so the visible
-                            // capsule hugs the name instead
-                            // of carrying a 44pt-wide empty
-                            // slot. The 44pt hit frame stays
-                            // centred on the glyph: it
-                            // reaches 12pt each side, ending
-                            // exactly at the capsule's
-                            // trailing edge (12pt padding)
-                            // and over the last few points
-                            // of the name, which is not
-                            // itself tappable.
-                            .padding(.horizontal, -(PlatonLayout.hitTarget - 20) / 2)
                             .accessibilityLabel("Remove \(queued.item.name) from selection")
                         }
                         .padding(.horizontal, PlatonLayout.margin)
-                        // Patch 672: visible capsule 34pt
-                        // (was ~60: 44pt x + 8pt padding top
-                        // and bottom), centred in a 44pt
-                        // layout row. The row must stay 44
-                        // or the rail would clip the x's
-                        // 44pt hit target to the capsule —
-                        // the strip still gives back 16pt
-                        // to the results below. No
-                        // clipShape: the capsule is the
-                        // background shape only, so nothing
-                        // clips the invisible hit frame.
-                        .frame(height: PlatonLayout.hitTarget)
-                        .background {
-                            // 44 - 5 - 5 = 34 visible
-                            // (the segment-pill precedent).
-                            Capsule()
-                                .fill(PlatonColor.surfaceSecondary)
-                                .padding(.vertical, (PlatonLayout.hitTarget - 34) / 2)
-                        }
+                        .padding(.vertical, PlatonLayout.space8)
+                        .background(PlatonColor.surfaceSecondary)
+                        .clipShape(Capsule())
                         .id(queued.id)
                     }
             }
@@ -3107,33 +3073,23 @@ private struct SearchTile: View {
     let action: () -> Void
 
     var body: some View {
-        // `.foodtile`: surface fill, radiusMD. Patch 120
+        // `.foodtile`: radius 16, surface fill, 12/600 label,
+        // min-height 76, gap 7, padding 13/4/11. Patch 120
         // (N-14): icon + label in link ink; no subtitle line
-        // (AI Scan explains itself on its own page).
-        // Patch 672: 56pt tall, uniform across Scan /
-        // Describe / Quick Log (was ~68: gap 7, padding
-        // 13/11). Icon slot 20, gap 4, padding 8/8, and a
-        // 56pt floor — the glyph (tileLargeGlyph) and the
-        // label (footnote semibold) keep their locked
-        // sizes; only the air around them shrank, giving
-        // 12pt back to the results below. One component,
-        // so the three tiles cannot drift apart; pick
-        // mode's two tiles use the same 56.
+        // (AI Scan explains itself on its own page). The 22pt
+        // icon stands in for the reference 22x22 stroke-2 SVG
+        // glyphs — device-only.
         Button(action: action) {
-            VStack(spacing: PlatonLayout.space4) {
-                Image(systemName: systemImage)
-                    .platonFont(PlatonLayout.tileLargeGlyph, maxScale: 1.3)
-                    .frame(height: 20)
-                Text(title)
-                    .platonFont(PlatonType.footnote, weight: .semibold)
-                    .lineLimit(1)
+            VStack(spacing: PlatonLayout.space7) {
+                Image(systemName: systemImage).platonFont(PlatonLayout.tileLargeGlyph, maxScale: 1.3)
+                Text(title).platonFont(PlatonType.footnote, weight: .semibold)
             }
             .frame(maxWidth: .infinity)
             .foregroundStyle(PlatonColor.accent)
-            .padding(.top, PlatonLayout.space8)
+            .padding(.top, PlatonLayout.space13)
             .padding(.horizontal, PlatonLayout.space4)
-            .padding(.bottom, PlatonLayout.space8)
-            .frame(minHeight: 56)
+            .padding(.bottom, PlatonLayout.space11)
+            .frame(minHeight: 44)
             .background(PlatonColor.surface)
             .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusMD, style: .continuous))
             .overlay(

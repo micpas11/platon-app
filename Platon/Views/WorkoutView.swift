@@ -12,41 +12,12 @@ import TipKit
 // opening the workout preloads them. With no program, days fall
 // back to recorded sessions (Sunday rest), exactly as before.
 
-/// Patch 670: where a schedule day's assignment came
-/// from, decided once in `buildWeekIfNeeded` (and kept
-/// current by the in-place override paths below).
-/// Display only: nothing persists it and no scheduling
-/// logic reads it — the schedule row's quiet
-/// "This week only" chip is its only consumer.
-enum WeekDayPlanSource {
-    /// The active program's repeating template, as
-    /// written (or a plain empty/rest fallback day with
-    /// nothing to label).
-    case template
-    /// A date-scoped override that diverges from the
-    /// template for that weekday: a replaces-template
-    /// record (drag reorder), a day-only name, day-only
-    /// exercises, or a date-scoped superset-link
-    /// override. An override that happens to match the
-    /// template exactly reads `.template` — there is
-    /// nothing to warn about.
-    case thisWeekOnly
-    /// No program day for the weekday, so the row's
-    /// name comes from the recorded session that day.
-    case recorded
-}
-
 struct WeekDayPlan: Identifiable {
     let id = UUID()
     var date: Date
     var workoutName: String
     var isRest: Bool
     var exercises: [ProgramExercise] = []
-    /// Patch 670: see `WeekDayPlanSource`. Defaults to
-    /// `.template` so drafts/copies that only move an
-    /// assignment around keep compiling unchanged;
-    /// `buildWeekIfNeeded` always sets it explicitly.
-    var source: WeekDayPlanSource = .template
 }
 
 /// Patch 679: whole weeks from the current week to a
@@ -704,22 +675,6 @@ struct WorkoutView: View {
                     // there scrolled (mockup C) — see
                     // `scheduleHeaderMenu` below.
                     PlatonTabHeader(title: weekOffset == 0 ? "This Week's Schedule" : "Workout Schedule")
-
-                    // Patch 670: which program this week
-                    // is reading from, named quietly
-                    // under the title — with several
-                    // saved programs, the schedule alone
-                    // never said which one was active.
-                    // No caption with no active program:
-                    // the setup card below already says
-                    // so. Display only.
-                    if let activeProgram,
-                       !activeProgram.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                        Text("Program: \(activeProgram.name)")
-                            .platonFont(PlatonType.sub, weight: .medium)
-                            .foregroundStyle(PlatonColor.muted)
-                            .lineLimit(2)
-                    }
 
                     // Patch 679: week pager (Dashboard
                     // 654 pattern) — backdating before
@@ -1741,76 +1696,28 @@ struct WorkoutView: View {
                     .sorted { ($0.planIndex ?? 0) < ($1.planIndex ?? 0) }
                     .map(\.row)
                     + dayOnlyPairs.filter { $0.planIndex == nil }.map(\.row)
-                // Patch 670: this-week-only only when
-                // the override actually diverges from
-                // the template assignment for the
-                // weekday (name/rest/exercises by
-                // content — `sameAssignment`). An
-                // override dragged back to exactly the
-                // template reads as template, no chip.
-                // With no template day at all, the
-                // date assignment stands alone and
-                // does not repeat, so it is labelled.
-                var plan = WeekDayPlan(
+                return WeekDayPlan(
                     date: date,
                     workoutName: dayNameRecord.name,
                     isRest: dayNameRecord.isRestOverride ?? false,
-                    exercises: ordered,
-                    source: .thisWeekOnly
+                    exercises: ordered
                 )
-                if let day = activeProgram?.day(forWeekday: weekday),
-                   sameAssignment(plan, templateAssignment(day, date: date)) {
-                    plan.source = .template
-                }
-                return plan
             }
             if let day = activeProgram?.day(forWeekday: weekday) {
-                // Patch 331: a rest day's stored exercises
-                // are hidden template rows — merging them
-                // leaked them into day-only workouts and
-                // the rest card's count.
-                let merged = mergedPlan(
-                    template: day.isRest ? [] : day.exercises,
-                    storedTemplateIds: Set(day.exercises.map(\.id)))
-                // Patch 670: the template day diverges
-                // for this date only when a day-only
-                // name renames it (or turns a rest day
-                // into a training day), day-only
-                // exercises ride along, or a
-                // date-scoped superset-link override
-                // (Patch 505) differs from the stored
-                // template link. Otherwise the row is
-                // the repeating template as written.
-                let storedTemplateIds = Set(day.exercises.map(\.id))
-                let linkOverrideDiverges = dayOnlyPairs.contains { pair in
-                    storedTemplateIds.contains(pair.row.id)
-                        && day.exercises.first(where: { $0.id == pair.row.id })?.isSupersetWithNext != pair.row.isSupersetWithNext
-                }
-                let nameDiverges = dayOnlyName != nil
-                    && (day.isRest || dayOnlyName != day.workoutName)
-                let diverges = nameDiverges
-                    || merged.contains(where: { $0.isDayOnly })
-                    || linkOverrideDiverges
                 return WeekDayPlan(
                     date: date,
                     workoutName: dayOnlyName ?? (day.isRest ? "" : day.workoutName),
                     isRest: dayOnlyName == nil && day.isRest,
-                    exercises: merged,
-                    source: diverges ? .thisWeekOnly : .template
+                    // Patch 331: a rest day's stored exercises
+                    // are hidden template rows — merging them
+                    // leaked them into day-only workouts and
+                    // the rest card's count.
+                    exercises: mergedPlan(
+                        template: day.isRest ? [] : day.exercises,
+                        storedTemplateIds: Set(day.exercises.map(\.id)))
                 )
             }
-            // Patch 670: no program day for this
-            // weekday. A day-only name or day-only
-            // exercises are a this-week-only assignment;
-            // otherwise the row's name is the recorded
-            // session's, and a plain empty/rest day
-            // has nothing to label.
-            let merged = mergedPlan(template: [])
-            let fallbackSource: WeekDayPlanSource =
-                (dayOnlyName != nil || merged.contains(where: { $0.isDayOnly }))
-                ? .thisWeekOnly
-                : (session != nil ? .recorded : .template)
-            return WeekDayPlan(date: date, workoutName: dayOnlyName ?? session?.workoutName ?? "", isRest: dayOnlyName == nil && session == nil && weekday == 1, exercises: merged, source: fallbackSource)
+            return WeekDayPlan(date: date, workoutName: dayOnlyName ?? session?.workoutName ?? "", isRest: dayOnlyName == nil && session == nil && weekday == 1, exercises: mergedPlan(template: []))
         }
     }
 
@@ -2523,36 +2430,6 @@ struct WorkoutView: View {
         }.map(\.id))
     }
 
-    /// Patch 670: a program day as the schedule would
-    /// show it with no date override — rest days show
-    /// no name and no exercises (Patch 331's hidden
-    /// rows). The yardstick an override is compared
-    /// against for the "This week only" chip.
-    private func templateAssignment(_ day: ProgramDay, date: Date) -> WeekDayPlan {
-        WeekDayPlan(
-            date: date,
-            workoutName: day.isRest ? "" : day.workoutName,
-            isRest: day.isRest,
-            exercises: day.isRest ? [] : day.exercises,
-            source: .template)
-    }
-
-    /// Patch 670: source for a date assignment just
-    /// written in place (drag reorder, swap into an
-    /// override date, delete on an override date) —
-    /// those paths do not rebuild the week, so the
-    /// flag is refreshed here or the chip would lag
-    /// until the next rebuild. Same divergence rule
-    /// as `buildWeekIfNeeded`; display only.
-    private func overrideSource(for plan: WeekDayPlan) -> WeekDayPlanSource {
-        let weekday = Calendar.current.component(.weekday, from: plan.date)
-        guard let day = activeProgram?.day(forWeekday: weekday) else {
-            return .thisWeekOnly
-        }
-        return sameAssignment(plan, templateAssignment(day, date: plan.date))
-            ? .template : .thisWeekOnly
-    }
-
     /// Patch 529: whether two assignments are the same
     /// workout (name, rest, and exercise rows by content —
     /// row ids and day-only flags are storage, not identity).
@@ -2623,9 +2500,6 @@ struct WorkoutView: View {
                 copy.isDayOnly = true
                 return copy
             }
-            // Patch 670: label the traded day at once
-            // (this path never rebuilds the week).
-            nextPlans[index].source = overrideSource(for: nextPlans[index])
         }
         weekPlans = nextPlans
         // savePlanEdits skips the changed dates outright
@@ -2770,10 +2644,6 @@ struct WorkoutView: View {
             weekPlans[index].workoutName = ""
             weekPlans[index].isRest = true
             weekPlans[index].exercises = []
-            // Patch 670: a rest override over a
-            // training template is this-week-only; over
-            // a rest template it matches, no chip.
-            weekPlans[index].source = overrideSource(for: weekPlans[index])
             let dayStart = Calendar.current.startOfDay(for: plan.date)
             for record in dayNames where Calendar.current.startOfDay(for: record.date) == dayStart {
                 record.name = ""
@@ -3727,26 +3597,7 @@ struct WorkoutView: View {
         .padding(.top, PlatonLayout.space15)
     }
 
-    /// Patch 670: the quiet "This week only" chip —
-    /// same muted outline chip as the collapsed row's
-    /// "+N more", so it reads as a note, not a status.
-    /// Shown only when the day's source is a diverging
-    /// date override; template and recorded days carry
-    /// no chip (Complete/Missed already say recorded).
-    @ViewBuilder
-    private func thisWeekOnlyChip(_ plan: WeekDayPlan) -> some View {
-        if plan.source == .thisWeekOnly {
-            // Patch 679: a date override in a past week
-            // is that week's, not this week's.
-            let planWeek = Calendar.current.startOfWeek(for: plan.date, weekStart: profile?.weekStart ?? .monday)
-            let currentWeek = Calendar.current.startOfWeek(for: Date(), weekStart: profile?.weekStart ?? .monday)
-            PlatonChip(text: planWeek == currentWeek ? "This week only" : "That week only", color: PlatonColor.muted, background: .clear)
-                .overlay(
-                    Capsule()
-                        .stroke(PlatonColor.line, lineWidth: 1)
-                )
-        }
-    }
+
 
     // Patch 549: expanded-day header, verbatim from dayRow
     // (see the call site). State writes (expandedDay,
@@ -3815,9 +3666,6 @@ struct WorkoutView: View {
                                             .platonFont(PlatonType.sub, weight: .medium)
                                             .foregroundStyle(PlatonColor.muted)
                                     }
-                                    // Patch 670: expanding a
-                                    // day keeps its label.
-                                    thisWeekOnlyChip(plan)
                                 }
                                 .frame(maxWidth: .infinity, alignment: .leading)
                             }
@@ -3916,20 +3764,13 @@ struct WorkoutView: View {
                                             .tracking(PlatonType.trackingRow)
                                             .foregroundStyle(isCompleted ? PlatonColor.muted : PlatonColor.text)
                                     }
-                                    if plan.source == .thisWeekOnly || dayActivityCount > 0 {
-                                        HStack(spacing: PlatonLayout.space5) {
-                                            // Patch 670: quiet
-                                            // source label.
-                                            thisWeekOnlyChip(plan)
-                                            if dayActivityCount > 0 {
-                                                // Patch 206 (F228): shared chip.
-                                                PlatonChip(text: "+ \(dayActivityCount) more", color: PlatonColor.muted, background: .clear)
-                                                    .overlay(
-                                                        Capsule()
-                                                            .stroke(PlatonColor.line, lineWidth: 1)
-                                                    )
-                                            }
-                                        }
+                                    if dayActivityCount > 0 {
+                                        // Patch 206 (F228): shared chip.
+                                        PlatonChip(text: "+ \(dayActivityCount) more", color: PlatonColor.muted, background: .clear)
+                                            .overlay(
+                                                Capsule()
+                                                    .stroke(PlatonColor.line, lineWidth: 1)
+                                            )
                                     }
                                     }
                                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -3980,9 +3821,6 @@ struct WorkoutView: View {
                         copy.isDayOnly = true
                         return copy
                     }
-                    // Patch 670: swapping the template's
-                    // own workout back in clears the chip.
-                    weekPlans[index].source = overrideSource(for: weekPlans[index])
                     let dayStart = Calendar.current.startOfDay(for: plan.date)
                     for record in dayNames where Calendar.current.startOfDay(for: record.date) == dayStart {
                         record.name = newName
@@ -14737,20 +14575,8 @@ func exerciseMuscleLabel(_ entry: ExerciseEntry) -> String {
     return muscleDisplayName(entry.group)
 }
 
-/// Patch 665: the fixed anatomical order Target Muscles
-/// ties break by — head to toe, so the same day always
-/// lists its muscles the same way. Before this, ties broke
-/// by first-seen order, so reordering the day's exercises
-/// reshuffled equal muscles (and could move the
-/// largest-remainder point between them). Canonical names
-/// only (the `canonicalMuscleNames(for:)` outputs, incl.
-/// every name in `ExerciseLibrary.canonicalMuscles` plus
-/// the legacy/generic buckets canonicalization can still
-/// pass through); the non-muscle markers sit last, in the
-/// order a recovery day would read them. A name not listed
-/// here (a future/custom bucket) sorts after every listed
-/// muscle, alphabetically — still fixed, never first-seen.
-/// File scope so tests pin the ordering.
+
+/// Patch 665 ordering helpers kept (logic); +N/info presentation reverted in Patch 695.
 let targetMuscleAnatomicalOrder: [String] = [
     "neck flexors", "neck extensors",
     "traps",
@@ -14786,25 +14612,10 @@ func targetMuscleComesFirst(_ a: String, _ b: String) -> Bool {
     return a < b
 }
 
-/// Patch 665: how many Target Muscles cards show before
-/// the "+N more" chip. Presentation only — the shares
-/// themselves are all computed and returned.
-let dayTargetMuscleCollapsedCount = 4
 
-/// Patch 665: rank accumulated day weights into shares.
-/// Percent-descending; tied percents (and tied
-/// largest-remainder points, because the listing fed to
-/// `largestRemainderPercents` is anatomical) break by
-/// `targetMuscleComesFirst`, never by the order exercises
-/// happen to sit in the day. ALL muscles are returned —
-/// the old `prefix(4)` hid the rest with no hint they
-/// existed; `DayTargetMusclesRow` now truncates for
-/// display and offers the "+N more" expansion. The total
-/// sums in anatomical order too, so dictionary iteration
-/// order cannot nudge a boundary percent. Maths otherwise
-/// unchanged: same weights in, largest-remainder percents
-/// summing to 100 out. File scope so tests pin ordering
-/// without the exercise library.
+/// Patch 665 ranking helper kept (logic): percent-descending
+/// shares with anatomical tiebreak; all muscles returned.
+/// The +N/info presentation was reverted in Patch 695.
 func rankedDayTargetMuscleShares(
     weights: [String: Double],
     firstExercise: [String: String]
@@ -14823,47 +14634,18 @@ func rankedDayTargetMuscleShares(
                 exerciseId: firstExercise[$0.0] ?? "") }
 }
 
-/// Patch 665: the cards a Target Muscles row shows —
-/// top 4 collapsed, every muscle expanded. Pure, so tests
-/// pin the truncation both surfaces share.
-func visibleDayTargetMuscles(
-    _ targets: [(name: String, percent: Int, exerciseId: String)],
-    expanded: Bool
-) -> [(name: String, percent: Int, exerciseId: String)] {
-    expanded ? targets
-        : Array(targets.prefix(dayTargetMuscleCollapsedCount))
-}
-
-/// Patch 665: muscles hidden behind the "+N more" chip
-/// (0 expanded, or when the day fits in the top 4 — then
-/// no chip renders at all).
-func hiddenDayTargetMuscleCount(
-    _ targets: [(name: String, percent: Int, exerciseId: String)],
-    expanded: Bool
-) -> Int {
-    expanded ? 0
-        : max(0, targets.count - dayTargetMuscleCollapsedCount)
-}
-
 /// Day-level target-muscle shares (N-09, delegated counting
 /// rule): each exercise contributes 1.0 per primary muscle
 /// and 0.5 per secondary; share = muscle weight ÷ total day
-/// weight × 100. Largest-remainder rounding (sums to 100%).
-/// Patch 665: every muscle is returned, percent-descending
-/// with the fixed anatomical tiebreak above (was top 4,
-/// first-seen ties — the rest were silently dropped and
-/// equal muscles reshuffled with exercise order); the row
-/// truncates to the top 4 behind a "+N more" chip. Sets do
-/// NOT weight the shares — an exercise counts once however
-/// many sets it has; whether they should is a flagged
-/// decision, deliberately not changed here. Each entry
-/// carries the first exercise (in day order) that trains
-/// the muscle, whose thumbnail substitutes for the
-/// reference muscle art. PROPORTIONAL EQUIVALENCE
-/// (verified): 1.0/0.5 here equals the 2/1 weights in
-/// `TargetMusclesView.shares` — both reduce to the same
-/// fractions. Patch 143 (F77): raw muscle strings are
-/// normalized through `canonicalMuscleNames(for:)` before
+/// weight × 100. Largest-remainder rounding (sums to 100%
+/// before slicing), percent-descending with first-seen
+/// tiebreak, top 4. Each entry carries the first exercise
+/// (in day order) that trains the muscle, whose thumbnail
+/// substitutes for the reference muscle art. PROPORTIONAL
+/// EQUIVALENCE (verified): 1.0/0.5 here equals the 2/1
+/// weights in `TargetMusclesView.shares` — both reduce to
+/// the same fractions. Patch 143 (F77): raw muscle strings
+/// are normalized through `canonicalMuscleNames(for:)` before
 /// accumulating, so spelling variants combine into one chip
 /// with combined weight; a slash composite splits its weight
 /// evenly across its muscles. A muscle listed as both primary
@@ -14871,7 +14653,9 @@ func hiddenDayTargetMuscleCount(
 /// (literal application of the rule).
 func dayTargetMuscleShares(exerciseIds: [String]) -> [(name: String, percent: Int, exerciseId: String)] {
     var weights: [String: Double] = [:]
+    var firstSeen: [String: Int] = [:]
     var firstExercise: [String: String] = [:]
+    var order = 0
     for id in exerciseIds {
         // Patch 512: entry(forId:) — a removed/merged
         // exercise in the day still counts toward the
@@ -14887,7 +14671,9 @@ func dayTargetMuscleShares(exerciseIds: [String]) -> [(name: String, percent: In
                 guard !names.isEmpty else { continue }
                 let each = weight / Double(names.count)
                 for name in names {
-                    if firstExercise[name] == nil {
+                    if firstSeen[name] == nil {
+                        firstSeen[name] = order
+                        order += 1
                         firstExercise[name] = id
                     }
                     weights[name, default: 0] += each
@@ -14921,170 +14707,49 @@ func dayTargetMuscleShares(exerciseIds: [String]) -> [(name: String, percent: In
 struct DayTargetMusclesRow: View {
     var targets: [(name: String, percent: Int, exerciseId: String)]
     /// Patch 504 (Edit day mockup A, Michael's pick): the
-    /// editing windows render target cards on screen at
+    /// editing windows render every target card on screen at
     /// equal width — full name wrapping under the tile, no
     /// sideways scroll cutting the last card off. The workout
     /// preview keeps the scrolling row it already had.
-    /// Patch 665: expanded, the extra muscles wrap into
-    /// further rows of 4 at the same card width.
     var fitsOnScreen: Bool = false
-
-    @State private var expanded = false
-    @State private var showInfo = false
-
-    private var visibleTargets: [(name: String, percent: Int, exerciseId: String)] {
-        visibleDayTargetMuscles(targets, expanded: expanded)
-    }
-
-    private var hiddenCount: Int {
-        hiddenDayTargetMuscleCount(targets, expanded: expanded)
-    }
-
-    /// The chip only exists when there is something behind
-    /// it (or to fold back): a day of 4 or fewer muscles
-    /// renders exactly as before, no chip, no dead row.
-    private var showsMoreChip: Bool {
-        targets.count > dayTargetMuscleCollapsedCount
-    }
-
-    /// Patch 665: visible cards in rows of 4 for the
-    /// fits-on-screen form (one row collapsed, wrapping
-    /// rows expanded).
-    private var visibleRows: [[(name: String, percent: Int, exerciseId: String)]] {
-        stride(from: 0, to: visibleTargets.count,
-               by: dayTargetMuscleCollapsedCount).map { start in
-            Array(visibleTargets[
-                start..<min(start + dayTargetMuscleCollapsedCount,
-                            visibleTargets.count)])
-        }
-    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            headingRow
-            // Patch 682: preview uses the same fit-on-screen
-            // rows as Edit day (Patch 504/665) — the sideways
-            // rail cut the last card off at the right edge
-            // with no sign more existed beyond the fade.
-            fitsOnScreenCards
-            if showsMoreChip {
-                moreChip
-            }
-        }
-        // Patch 665: same native info pattern as the
-        // Waist-Hip card (Patch 605) / Progress tiles
-        // (Patch 568) — alert, Done, no custom chrome.
-        .overlay {
-            Color.clear.platonDialogHost()
-                .platonNativeInfo(
-                    isPresented: $showInfo,
-                    title: "Target muscles",
-                    message: "Each percentage is that muscle's share of this day's muscle work, and they add up to 100%.\n\nEvery exercise counts 1 point for each primary muscle — the muscle it mainly works — and 0.5 points for each secondary muscle it helps with. A muscle's percentage is its points divided by all the points for the day.\n\nThe number of sets doesn't change it: each exercise counts once, whether it has 2 sets or 5.",
-                    buttonLabel: "Done",
-                    clear: { showInfo = false })
-        }
-    }
-
-    /// Heading + info circle. The circle keeps the Patch
-    /// 605 geometry — small muted glyph, invisible 44pt hit
-    /// target — and the row's fixed height means the target
-    /// overflows into the heading's existing top padding and
-    /// the gap above the cards instead of adding dead height
-    /// to the page.
-    private var headingRow: some View {
-        HStack(alignment: .center, spacing: PlatonLayout.space6) {
             if fitsOnScreen {
                 Text("TARGET MUSCLES")
                     .platonEyebrow()
-            } else {
-                Text("Target muscles")
-                    .platonFont(PlatonType.title3, weight: .bold)
-                    .tracking(PlatonType.trackingSection)
-            }
-            Button {
-                showInfo = true
-            } label: {
-                Image(systemName: "info.circle")
-                    .platonFont(PlatonType.caption, weight: .semibold)
-                    .foregroundStyle(PlatonColor.muted)
-                    // Leading-aligned in its 44pt target so
-                    // the glyph sits beside the heading text,
-                    // not centred 17pt away from it; the
-                    // invisible target extends right into
-                    // the heading row's empty space.
-                    .frame(width: PlatonLayout.hitTarget,
-                           height: PlatonLayout.hitTarget,
-                           alignment: .leading)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(PlatonPressOpacityStyle())
-            .accessibilityLabel("About target muscle percentages")
-            Spacer(minLength: 0)
-        }
-        .frame(height: fitsOnScreen ? 18 : 22)
-        .padding(.top, PlatonLayout.space13)
-    }
-
-    /// Patch 504 form, Patch 665 truncation: a day that
-    /// fits in the top 4 keeps the single equal-width row
-    /// exactly as before (cards stretch to fill); a bigger
-    /// day lays out in rows of 4 so expanded cards keep the
-    /// collapsed row's width instead of squeezing, with
-    /// clear placeholders holding the last row's columns.
-    private var fitsOnScreenCards: some View {
-        Group {
-            if showsMoreChip {
-                VStack(alignment: .leading, spacing: PlatonLayout.space8) {
-                    ForEach(Array(visibleRows.enumerated()), id: \.offset) { _, row in
-                        HStack(alignment: .top, spacing: PlatonLayout.space8) {
-                            ForEach(row, id: \.name) { target in
-                                DayTargetMuscleChip(name: target.name, percent: target.percent, compact: true)
-                                    .frame(maxWidth: .infinity, alignment: .leading)
-                            }
-                            if row.count < dayTargetMuscleCollapsedCount {
-                                ForEach(0..<(dayTargetMuscleCollapsedCount - row.count), id: \.self) { _ in
-                                    Color.clear
-                                        .frame(maxWidth: .infinity)
-                                        .accessibilityHidden(true)
-                                }
-                            }
-                        }
-                    }
-                }
-            } else {
+                    .padding(.top, PlatonLayout.space13)
                 HStack(alignment: .top, spacing: PlatonLayout.space8) {
-                    ForEach(visibleTargets, id: \.name) { target in
+                    ForEach(targets, id: \.name) { target in
                         DayTargetMuscleChip(name: target.name, percent: target.percent, compact: true)
                             .frame(maxWidth: .infinity, alignment: .leading)
                     }
                 }
+                .padding(.top, PlatonLayout.space8)
+            } else {
+                Text("Target muscles")
+                    .platonFont(PlatonType.title3, weight: .bold)
+                    .tracking(PlatonType.trackingSection)
+                    .padding(.top, PlatonLayout.space13)
+                // Patch 571 (#23): the one horizontal rail
+                // — edge fade, peek, and the view-aligned
+                // snap this row already had is now the
+                // shared rule. Patch 132.1's equal 8/8
+                // vertical padding rides as the rail's
+                // verticalPadding; the old -2 horizontal
+                // fudge is the rail's margin bleed now, so
+                // the first card rests on the margin.
+                PlatonHorizontalRail(
+                    spacing: PlatonLayout.space10,
+                    verticalPadding: 8
+                ) {
+                    ForEach(targets, id: \.name) { target in
+                        DayTargetMuscleChip(name: target.name, percent: target.percent)
+                    }
+                }
+                .padding(.top, PlatonLayout.space11)
             }
         }
-        .padding(.top, PlatonLayout.space8)
-    }
-
-    /// Patch 665: "+N more" / "Show less" — the shared
-    /// chip in a 44pt hit row under the cards, left-aligned
-    /// with the heading. Disclosure motion is the shared
-    /// critically-damped token (Patch 593), Reduce-Motion
-    /// aware at the source.
-    private var moreChip: some View {
-        Button {
-            withAnimation(PlatonMotion.disclosure) {
-                expanded.toggle()
-            }
-        } label: {
-            PlatonChip(
-                text: expanded ? "Show less" : "+\(hiddenCount) more",
-                systemImage: expanded ? "chevron.up" : "chevron.down")
-                .frame(minHeight: PlatonLayout.hitTarget)
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(PlatonPressOpacityStyle())
-        .accessibilityLabel(expanded
-            ? "Show fewer target muscles"
-            : "Show \(hiddenCount) more target muscles")
-        .padding(.top, PlatonLayout.space4)
     }
 }
 
@@ -17985,7 +17650,7 @@ struct ExerciseDetailView: View {
                         Button("Delete custom exercise", role: .destructive) {
                             showDeleteCustomConfirm = true
                         }
-                        .platonDanger() // 663.2 order kept: Button-only style before .tint
+                        .platonDanger() // Patch 663.1: Button-only style before .tint (some View)
                         .tint(PlatonColor.danger) // Patch 663: icon/ink red, not global volt
                     }
                     // Patch 99: add from the Library — only the
