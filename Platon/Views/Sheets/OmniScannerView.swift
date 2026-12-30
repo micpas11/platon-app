@@ -214,7 +214,7 @@ struct OmniScannerPage: View {
 
                 if phase == .checking || phase == .capturing {
                     HStack(spacing: PlatonLayout.gapRow) {
-                        ProgressView()
+                        SwiftUI.ProgressView()
                         Text(phase == .checking ? "Looking up…" : "Reading photo…")
                             .platonFont(PlatonType.sub, weight: .medium)
                             .foregroundStyle(PlatonColor.muted)

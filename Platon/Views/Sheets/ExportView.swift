@@ -163,7 +163,11 @@ struct ExportView: View {
             VStack(alignment: .leading, spacing: PlatonLayout.gap) {
             PlatonSectionHeader(title: "Import from CSV")
             HStack(spacing: PlatonLayout.gapRow) {
-                ProgressView()
+                // Patch 691.8: qualified — bare ProgressView() is
+                // Platón's Progress TAB (name shadow), which
+                // inserted its NavigationStack here and popped
+                // Dashboard->Settings->Export on tap.
+                SwiftUI.ProgressView()
                 Text(isImporting ? "Importing…" : "Opening Files…")
                     .platonFont(PlatonType.sub, weight: .medium)
                     .foregroundStyle(PlatonColor.muted)
@@ -275,7 +279,7 @@ struct ExportView: View {
                 ZStack {
                     if isExporting || isImporting {
                         HStack(spacing: PlatonLayout.gapRow) {
-                            ProgressView()
+                            SwiftUI.ProgressView()
                             Text(isExporting ? "Preparing export…" : "Importing…")
                                 .platonFont(PlatonType.sub, weight: .medium)
                                 .foregroundStyle(PlatonColor.muted)
@@ -357,7 +361,7 @@ struct ExportView: View {
                 } label: {
                     HStack(spacing: PlatonLayout.gap) {
                         if isExporting && activeExportIsAll == false {
-                            ProgressView().controlSize(.small)
+                            SwiftUI.ProgressView().controlSize(.small)
                         }
                         Text(isExporting && activeExportIsAll == false ? "Preparing export…" : "Share selected (\(selectedFilenames.count))")
                             .platonFont(PlatonType.body, weight: .bold)
