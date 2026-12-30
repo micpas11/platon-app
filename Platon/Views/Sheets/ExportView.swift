@@ -265,9 +265,11 @@ struct ExportView: View {
                         isBusy: isExporting && activeExportIsAll == true)
                 }
                 .platonPrimary()
-                .disabled(isExporting || isImporting)
+                .disabled(isImporting)
 
-                if isExporting || isImporting {
+                // Patch 691.5: row always in layout; inserting it
+                // on tap shifted the scroll content/stack.
+                Group {
                     HStack(spacing: PlatonLayout.gapRow) {
                         ProgressView()
                         Text(isExporting ? "Preparing export…" : "Importing…")
@@ -281,6 +283,8 @@ struct ExportView: View {
                         }
                     }
                     .frame(maxWidth: .infinity)
+                    .opacity(isExporting || isImporting ? 1 : 0)
+                    .allowsHitTesting(isExporting)
                 }
 
                 // Patch 67 (V-81): each section is a `.set-row`
@@ -368,7 +372,7 @@ struct ExportView: View {
                     .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS, style: .continuous))
                 }
                 .buttonStyle(PlatonPressOpacityStyle())
-                .disabled(selectedFilenames.isEmpty || isExporting || isImporting)
+                .disabled(selectedFilenames.isEmpty || isImporting)
                 .accessibilityHint(selectedFilenames.isEmpty ? "Select at least one file to share." : "")
 
                 // Patch 100: CSV import (backup/restore). Same
@@ -449,12 +453,6 @@ struct ExportView: View {
         // overlay host (the three results never show
         // together); native alert / detent sheets.
         .overlay { importDialogs }
-        // Patch 691.4: SwiftUI-managed share sheet.
-        .sheet(item: $shareItem, onDismiss: finishShareSheet) { item in
-            ExportActivityView(urls: item.urls) { completed in
-                shareCompleted = completed
-            }
-        }
         // Patch 265 (P0-2): refresh the quarantine notice on
         // appear and whenever a blob is quarantined while
         // this page is up.
@@ -986,27 +984,29 @@ struct ExportView: View {
     /// controller presents full-screen on iPhone).
     @MainActor
     private func presentShareSheet(urls: [URL], sections: [ExportSection]) {
-        // Patch 691.4: SwiftUI sheet, not UIKit root
-        // presentation (691.1-691.3 popped the stack).
-        pendingShareURLs = urls
-        pendingShareSections = sections
-        shareCompleted = false
-        shareItem = ExportShareItem(urls: urls)
-    }
-
-    private func finishShareSheet() {
-        isExporting = false
-        activeExportIsAll = nil
-        currentExportRequest = nil
-        if shareCompleted {
-            for section in pendingShareSections {
-                downloadedFilenames.insert(section.filename)
+        let request = ExportShareRequest(urls: urls) { [self] outcome in
+            Task { @MainActor in
+                self.isExporting = false
+                self.activeExportIsAll = nil
+                self.currentExportRequest = nil
+                switch outcome {
+                case .finished(let completed):
+                    if completed {
+                        for section in sections {
+                            self.downloadedFilenames.insert(section.filename)
+                        }
+                    }
+                case .cancelled:
+                    break
+                case .failedToPresent:
+                    self.exportErrorMessage = "Your export is ready, but the share sheet couldn't open. Nothing was shared."
+                    self.showExportError = true
+                }
+                CSVExportService.cleanupExportFiles(urls)
             }
         }
-        CSVExportService.cleanupExportFiles(pendingShareURLs)
-        pendingShareURLs = []
-        pendingShareSections = []
-        shareCompleted = false
+        currentExportRequest = request
+        NotificationCenter.default.post(name: .platonOpenExportShare, object: request)
     }
 
     /// The topmost view controller in the key window's chain.
