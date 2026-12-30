@@ -6453,8 +6453,8 @@ struct AccessoryWorkoutsView: View {
                     routineToDelete = routine
                     showDeleteConfirm = true
                 }
-                .tint(PlatonColor.danger) // Patch 663: icon/ink red, not global volt
                 .platonDanger()
+                .tint(PlatonColor.danger) // Patch 663: icon/ink red, not global volt
             }
             .padding(.top, PlatonLayout.space12)
         }
