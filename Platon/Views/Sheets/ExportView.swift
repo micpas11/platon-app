@@ -61,6 +61,10 @@ struct ExportView: View {
     @State private var lastSelectedFilenames: [String] = []
     @State private var exportGeneration = 0
     @State private var currentExportRequest: ExportShareRequest?
+    @State private var shareItem: ExportShareItem?
+    @State private var shareCompleted = false
+    @State private var pendingShareSections: [ExportSection] = []
+    @State private var pendingShareURLs: [URL] = []
     /// Patch 100: import picker / summary / error state. The
     /// summary text is the per-file added/updated/skipped
     /// report; the error text covers picker failures and
@@ -445,6 +449,12 @@ struct ExportView: View {
         // overlay host (the three results never show
         // together); native alert / detent sheets.
         .overlay { importDialogs }
+        // Patch 691.4: SwiftUI-managed share sheet.
+        .sheet(item: $shareItem, onDismiss: finishShareSheet) { item in
+            ExportActivityView(urls: item.urls) { completed in
+                shareCompleted = completed
+            }
+        }
         // Patch 265 (P0-2): refresh the quarantine notice on
         // appear and whenever a blob is quarantined while
         // this page is up.
@@ -976,50 +986,27 @@ struct ExportView: View {
     /// controller presents full-screen on iPhone).
     @MainActor
     private func presentShareSheet(urls: [URL], sections: [ExportSection]) {
-        let request = ExportShareRequest(urls: urls) { [self] outcome in
-            // Patch 525: called after the share sheet and
-            // the root host cover have both dismissed (see
-            // MainTabView's export share host). State work
-            // only, on the main actor — nothing here
-            // dismisses anything (Patch 122.1).
-            Task { @MainActor in
-            self.isExporting = false
-            self.activeExportIsAll = nil
-            self.currentExportRequest = nil
-            switch outcome {
-            case .finished(let completed):
-                // Patch 154 (F114): only a completed share
-                // marks sections downloaded. Cancel (and a
-                // failed save) leaves `completed` false, so
-                // the sublines keep their pre-share wording
-                // instead of rewriting to "Downloaded".
-                // Patch 206 (W6-17): the host folds the
-                // activity error into `completed`, so a
-                // completed share with an error never marks.
-                if completed {
-                    for section in sections {
-                        self.downloadedFilenames.insert(section.filename)
-                    }
-                }
-            case .cancelled:
-                // Patch 691: Cancel on the opening card is a
-                // clean return to this page, no banner.
-                break
-            case .failedToPresent:
-                // Patch 691: files were written; presentation
-                // failed or timed out. Say so accurately and
-                // offer Retry in the banner.
-                self.exportErrorMessage = "Your export is ready, but the share sheet couldn't open. Nothing was shared."
-                self.showExportError = true
-            }
-            // Patch 206 (W6-16): remove the unique temp
-            // export directories on every completion path.
-            CSVExportService.cleanupExportFiles(urls)
+        // Patch 691.4: SwiftUI sheet, not UIKit root
+        // presentation (691.1-691.3 popped the stack).
+        pendingShareURLs = urls
+        pendingShareSections = sections
+        shareCompleted = false
+        shareItem = ExportShareItem(urls: urls)
+    }
+
+    private func finishShareSheet() {
+        isExporting = false
+        activeExportIsAll = nil
+        currentExportRequest = nil
+        if shareCompleted {
+            for section in pendingShareSections {
+                downloadedFilenames.insert(section.filename)
             }
         }
-        currentExportRequest = request
-        NotificationCenter.default.post(
-            name: .platonOpenExportShare, object: request)
+        CSVExportService.cleanupExportFiles(pendingShareURLs)
+        pendingShareURLs = []
+        pendingShareSections = []
+        shareCompleted = false
     }
 
     /// The topmost view controller in the key window's chain.
@@ -1772,6 +1759,29 @@ struct ExportView: View {
 /// once, after the share sheet and the host cover have
 /// both dismissed; ExportView hops to the main actor
 /// inside it, as the old completion handler did.
+struct ExportShareItem: Identifiable {
+    let id = UUID()
+    let urls: [URL]
+}
+
+struct ExportActivityView: UIViewControllerRepresentable {
+    let urls: [URL]
+    let onComplete: (Bool) -> Void
+    @Environment(\.dismiss) private var dismiss
+
+    func makeUIViewController(context: Context) -> UIActivityViewController {
+        let controller = UIActivityViewController(activityItems: urls, applicationActivities: nil)
+        controller.setValue("Platón export", forKey: "subject")
+        controller.completionWithItemsHandler = { _, completed, _, error in
+            onComplete(completed && error == nil)
+            dismiss()
+        }
+        return controller
+    }
+
+    func updateUIViewController(_ controller: UIActivityViewController, context: Context) {}
+}
+
 final class ExportShareRequest {
     enum Outcome {
         /// The sheet dismissed; `completed` is true only
