@@ -3547,12 +3547,39 @@ struct MesocycleDetailView: View {
     /// builds upward.
     private var rampEnabledBinding: Binding<Bool> {
         Binding(get: { profile.mesocycleEditingPercentages.rampEnabled },
-                set: { value in applyPercentageEdit { $0.rampEnabled = value } })
+                set: { value in
+                    // Patch 702: first turn-on adopts the
+                    // settled 70% week-1 default only when
+                    // the stored 60% is the untouched old
+                    // default; an explicit pick (even a
+                    // chosen 60%) and any profile that has
+                    // had the ramp on keep their % exactly.
+                    // Ramp stays off by default — this runs
+                    // only on the user's own turn-on.
+                    let userSet = profile.mesocycleRampStartPctUserSet
+                    let everOn = profile.mesocyclePercentageSchedule
+                        .contains { $0.percentages.rampEnabled }
+                    applyPercentageEdit {
+                        $0.rampEnabled = value
+                        if value {
+                            $0.rampStartRepsPct =
+                                mesocycleRampStartPctOnEnable(
+                                    current: $0.rampStartRepsPct,
+                                    userSet: userSet,
+                                    everRampEnabledInSchedule: everOn)
+                        }
+                    }
+                })
     }
 
     private var rampStartBinding: Binding<Double> {
         Binding(get: { profile.mesocycleEditingPercentages.rampStartRepsPct },
                 set: { value in
+                    // Patch 702: a chip tap is an explicit
+                    // pick — record it before the edit saves,
+                    // so a chosen 60% is never later read as
+                    // the old untouched default.
+                    profile.mesocycleRampStartPctUserSet = true
                     applyPercentageEdit {
                         $0.rampStartRepsPct = min(value, $0.rampEndRepsPct)
                     }
@@ -3568,8 +3595,8 @@ struct MesocycleDetailView: View {
                 })
     }
 
-    /// Per-week ramp preview, e.g. "Week 1: 60% · Week 2:
-    /// 70% · … · Week 5: 100%".
+    /// Per-week ramp preview, e.g. "Week 1: 70% · Week 2:
+    /// 78% · … · Week 5: 100%" (Patch 702 default).
     private var rampPreviewText: String {
         (1...max(1, profile.mesocycleHardWeeks)).map { week in
             let pct = mesocycleRampRepsPct(

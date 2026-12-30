@@ -696,11 +696,25 @@ final class Profile {
     /// Ramp-up (Patch 268): hard weeks scale reps from
     /// `mesocycleRampStartRepsPct` in week 1 to
     /// `mesocycleRampEndRepsPct` in the final hard week.
-    /// Defaulted (off, 60% → 100%) so existing stores migrate
-    /// and nobody's targets change until they turn it on.
+    /// Patch 702: the settled week-1 default is 70%
+    /// (45 lb x 10 usual -> 7 in week 1), ramp still OFF
+    /// by default, deload reps stay 60%. The property
+    /// default only seeds new profiles / migrated stores;
+    /// a stored value is never rewritten here — turning
+    /// the ramp on for the first time adopts 70% only
+    /// when the stored 60% is the untouched old default
+    /// (see `mesocycleRampStartPctOnEnable`).
     var mesocycleRampEnabled: Bool = false
-    var mesocycleRampStartRepsPct: Double = 0.60
+    var mesocycleRampStartRepsPct: Double = 0.70
     var mesocycleRampEndRepsPct: Double = 1.0
+    /// Patch 702: true once the user explicitly picks a
+    /// ramp week-1 % (Settings chip or an import that
+    /// carries one as a chosen value), so a chosen 60%
+    /// is never mistaken for the old untouched default
+    /// and bumped to 70% on a later ramp turn-on. Nil =
+    /// predates Patch 702 / never picked. Optional for
+    /// lightweight migration.
+    var mesocycleRampStartPctUserSet: Bool? = nil
     var mesocycleStartDate: Date?
     var unitsWeight: UnitPreference
     var unitsLength: UnitPreference
@@ -814,7 +828,7 @@ final class Profile {
          mesocycleDeloadWeightPct: Double = 1.0,
          mesocycleDeloadWeeks: Int = 1,
          mesocycleRampEnabled: Bool = false,
-         mesocycleRampStartRepsPct: Double = 0.60,
+         mesocycleRampStartRepsPct: Double = 0.70,
          mesocycleRampEndRepsPct: Double = 1.0,
          mesocycleStartDate: Date? = nil,
          unitsWeight: UnitPreference = .pounds,
@@ -837,7 +851,8 @@ final class Profile {
          ageRecordedAt: Date? = nil, restSecondsPreference: Int = 90,
          goalChangedAt: Date? = nil, transitionOriginGoalRaw: String? = nil,
          transitionStartedAt: Date? = nil,
-         transitionDestinationCentre: Double? = nil) {
+         transitionDestinationCentre: Double? = nil,
+         mesocycleRampStartPctUserSet: Bool? = nil) {
         self.firstName = firstName
         self.sex = sex
         self.ageYears = ageYears
@@ -890,6 +905,7 @@ final class Profile {
         self.transitionOriginGoalRaw = transitionOriginGoalRaw
         self.transitionStartedAt = transitionStartedAt
         self.transitionDestinationCentre = transitionDestinationCentre
+        self.mesocycleRampStartPctUserSet = mesocycleRampStartPctUserSet
     }
 }
 

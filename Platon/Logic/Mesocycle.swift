@@ -1408,6 +1408,40 @@ public func mesocycleReadinessCutApplies(
         extraDeloadWeeks: extraDeloadWeeks)
 }
 
+/// Patch 702: settled ramp week-1 default — 70% of
+/// usual reps (45 lb x 10 -> 7), ramp off by default.
+/// Deload reps stay at the standing 60%
+/// (`mesocycleStandingPreset`). 60% was the pre-702
+/// ramp-start default, which is why it needs care
+/// below: a stored 60% may be that untouched default
+/// or a percentage the user actually chose.
+public let mesocycleRampStartDefaultPct: Double = 0.70
+public let mesocycleRampStartLegacyDefaultPct: Double = 0.60
+
+/// Patch 702: the ramp week-1 % to use when the ramp
+/// is turned ON. Only the untouched old default moves:
+/// a stored 60% with no explicit pick recorded and no
+/// percentage-schedule segment that ever had the ramp
+/// on (the % chips only show while the ramp is on, so
+/// that profile never chose a start %) adopts the
+/// settled 70%. Everything else is preserved exactly —
+/// an explicit pick (including a chosen 60%), any
+/// non-60% value, and a profile that has had the ramp
+/// on under the schedule. Nothing is migrated on
+/// launch or while the ramp stays off.
+public func mesocycleRampStartPctOnEnable(
+    current: Double, userSet: Bool?,
+    everRampEnabledInSchedule: Bool
+) -> Double {
+    if userSet == true || everRampEnabledInSchedule {
+        return current
+    }
+    if abs(current - mesocycleRampStartLegacyDefaultPct) < 0.0005 {
+        return mesocycleRampStartDefaultPct
+    }
+    return current
+}
+
 /// Ramp chip options on the detail page (Patch 268).
 public let mesocycleRampStartChipOptions: [Double] = [0.50, 0.60, 0.70, 0.80]
 public let mesocycleRampEndChipOptions: [Double] = [0.90, 1.00]
