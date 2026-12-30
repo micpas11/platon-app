@@ -1493,8 +1493,8 @@ struct FoodSearchView: View {
                     // Patch 588 (Michael, Dec 27 11:36 PM):
                     // Add Food opens keyboard-DOWN — recents/
                     // tiles first, tap search to type. Reverses
-                    // Patch 567 auto-focus on this sheet only;
-                    // beverage/exercise search unchanged.
+                    // Patch 567 auto-focus here; beverage
+                    // followed in 614, exercise in 683.
                     PlatonSearchField(placeholder: "Search for a food", text: $query)
                         .onSubmit(runSearch)
                         .onChange(of: query) { _, newValue in

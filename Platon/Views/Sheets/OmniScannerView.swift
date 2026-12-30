@@ -444,7 +444,12 @@ struct OmniScannerPage: View {
                 }
                 .platonSecondary()
             }
-            if barcodeNotFound || lookupFailed {
+            // Patch 683: one Add-as-custom button only.
+            // When a found-but-untrusted prefill already
+            // carries name/brand/barcode (above), this
+            // blank-barcode twin must not stack under it.
+            if (barcodeNotFound || lookupFailed),
+               noNutritionPrefill == nil {
                 Button("Add as a custom food") {
                     var prefill = LabelPrefill()
                     prefill.barcode = barcodeText.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -592,6 +597,17 @@ struct OmniScannerPage: View {
 
     private func manualLookUp() {
         guard phase != .checking else { return }
+        // Patch 683: Return on an empty field said
+        // nothing at all — say it plainly instead of a
+        // silent no-op (the Look up button is already
+        // disabled while empty).
+        guard !barcodeText
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .isEmpty else {
+            status = "Type the barcode digits first."
+            message = "Type or paste the barcode digits, then tap Look up — or point the camera at the barcode."
+            return
+        }
         lookUp(code: barcodeText)
     }
 
@@ -765,8 +781,21 @@ struct OmniScannerPage: View {
             // (stored when this barcode was last resolved or
             // logged) answers where the live lookup would
             // run, instead of paying the network again on
-            // every rescan.
-            let cachedLive = LiveFoodCache.itemsByFoodKey()[canonicalFoodKey(code)]
+            // every rescan. Patch 683: matched on barcode
+            // variants (UPC-E scan, UPC-A cache entry), and
+            // held to the same plausibility gate as every
+            // other scanned source — an imported/restored
+            // cache row with values that do not add up must
+            // not win as if it were the box.
+            let cachedLive = LiveFoodCache.item(
+                forBarcode: code,
+                in: LiveFoodCache.itemsByFoodKey()
+            ).flatMap { item -> FoodItem? in
+                guard OpenFoodFactsService.barcodeNutritionIsPlausible(
+                    calories: item.calories, protein: item.protein,
+                    carbs: item.carbs, fat: item.fat) else { return nil }
+                return item
+            }
             let bundled = await Task.detached(priority: .userInitiated) {
                 FoodDatabase.lookupBarcode(code)
             }.value
@@ -818,7 +847,18 @@ struct OmniScannerPage: View {
                         return abs(item.serving - bundled.serving) <= 0.001
                             && item.servingUnit.lowercased() == bundled.servingUnit.lowercased()
                     }
-                    if let cachedLive, sameBasis(cachedLive) {
+                    // Patch 683: the cached row only answers
+                    // the cross-check if it is not itself the
+                    // suspicious shape — a cached 0 Cal / 1 g
+                    // carbs twin proves nothing over the
+                    // bundled row it mirrors.
+                    if let cachedLive, sameBasis(cachedLive),
+                       !OpenFoodFactsService.barcodeNutritionNeedsCrossCheck(
+                           calories: cachedLive.calories,
+                           protein: cachedLive.protein,
+                           carbs: cachedLive.carbs,
+                           fat: cachedLive.fat,
+                           fiber: cachedLive.fiber) {
                         selectFound(identityOverlay(cachedLive), generation: generation)
                         return
                     }
@@ -884,9 +924,26 @@ struct OmniScannerPage: View {
                 message = "Found \(name), but the nutrition values listed for it do not add up, so they can't be trusted. Add it as a custom food with the values from its label."
                 status = "Found, but its listed values look wrong."
             case .failure(.notFound):
-                barcodeNotFound = true
-                message = "No match for this barcode in the built-in or live database."
-                status = "No match found."
+                // Patch 683: "no match" only when neither
+                // database has the product. A built-in row
+                // whose values do not add up IS a match —
+                // found but untrusted, like badNutrition —
+                // and its name/brand prefill the custom
+                // form instead of a blank one.
+                if let bundled {
+                    var prefill = LabelPrefill()
+                    prefill.name = bundled.name
+                    prefill.brand = bundled.brand ?? ""
+                    prefill.barcode = bundled.barcode ?? code
+                    noNutritionPrefill = prefill
+                    suppressedCode = code
+                    message = "Found \(bundled.name) in the built-in database, but the nutrition values listed for it do not add up, and the live database has no match. Add it as a custom food with the values from its label."
+                    status = "Found, but its listed values look wrong."
+                } else {
+                    barcodeNotFound = true
+                    message = "No match for this barcode in the built-in or live database."
+                    status = "No match found."
+                }
             case .failure(.unavailable):
                 // Patch 240: timeout/unavailable is its own
                 // state — Retry, manual digits, and custom
@@ -895,7 +952,21 @@ struct OmniScannerPage: View {
                 // instantly re-trigger.
                 lookupFailed = true
                 suppressedCode = code
-                message = "Live lookup timed out or is unavailable, and there is no match in the built-in database. Retry, type the digits, or add it as a custom food."
+                // Patch 683: same honesty split as
+                // not-found — a built-in row with values
+                // that do not add up is not "no match",
+                // and it prefills the custom form while
+                // Retry stays available.
+                if let bundled {
+                    var prefill = LabelPrefill()
+                    prefill.name = bundled.name
+                    prefill.brand = bundled.brand ?? ""
+                    prefill.barcode = bundled.barcode ?? code
+                    noNutritionPrefill = prefill
+                    message = "Found \(bundled.name) in the built-in database, but the nutrition values listed for it do not add up, and the live lookup didn't finish. Retry, or add it as a custom food with the values from its label."
+                } else {
+                    message = "Live lookup timed out or is unavailable, and there is no match in the built-in database. Retry, type the digits, or add it as a custom food."
+                }
                 status = "Lookup didn't finish."
                 phase = .idle
                 return

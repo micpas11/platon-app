@@ -8307,7 +8307,9 @@ struct LiveWorkoutView: View {
                         compact: true,
                         actionTitle: "Add exercise",
                         // Patch 658: resign before the
-                        // auto-focused search presents.
+                        // search presents (Patch 683:
+                        // keyboard-down, resign still
+                        // clears a focused set field).
                         action: {
                             PlatonKeyboard.resign()
                             showAddExercise = true
@@ -8620,8 +8622,9 @@ struct LiveWorkoutView: View {
     /// is a plain `.live-foot` button inside each card).
     private var liveAddExerciseRow: some View {
         // Patch 658: resign a focused set field
-        // before the auto-focused search presents,
-        // so Back does not resurrect its keyboard.
+        // before the search presents, so Back does
+        // not resurrect its keyboard (Patch 683:
+        // the search itself opens keyboard-down).
         Button("+ Add exercise") {
             PlatonKeyboard.resign()
             showAddExercise = true
@@ -11858,7 +11861,8 @@ struct LiveWorkoutView: View {
             Button("Swap exercise") {
                 closeLiveOverlays()
                 // Patch 658: resign before the swap
-                // sheet's auto-focused search presents.
+                // sheet's search presents (Patch 683:
+                // keyboard-down on open).
                 PlatonKeyboard.resign()
                 swapExerciseIndex = index
             }
@@ -13600,7 +13604,13 @@ private struct AddExerciseSheet: View {
     // the row tap is a gesture, not a nested Button.
     var body: some View {
         VStack(alignment: .leading, spacing: PlatonLayout.gap) {
-            PlatonSearchField(placeholder: "Search exercises", text: $query, autoFocus: true) // Patch 567 (#4): add-exercise search
+            // Patch 683 (flagged default, Michael: build
+            // everything): live Add exercise opens
+            // keyboard-DOWN like Add Food (588) and Add
+            // beverage (614) — list first, tap search to
+            // type. Reverses the Patch 567 auto-focus
+            // carve-out on this page.
+            PlatonSearchField(placeholder: "Search exercises", text: $query)
             // `#lib-mode-note` (W-24, JS L38797): `.sheet-note`,
             // margin-top 26 — composed as the 12pt stack spacing
             // + the note's 14pt top padding.
@@ -16132,7 +16142,8 @@ struct ExerciseBrowserView: View {
     // MARK: - Body
 
     /// Patch 658: the pick/swap tap, one place —
-    /// resign the auto-focused search BEFORE
+    /// resign the search (Patch 683: focused only
+    /// if the user tapped it) BEFORE
     /// `onSelect` dismisses the sheet (or collapses
     /// the accessory editor's inline list), so the
     /// keyboard leaves with the picker instead of
@@ -16182,7 +16193,13 @@ struct ExerciseBrowserView: View {
             if drillBucket != nil {
                 backRow
             }
-            PlatonSearchField(placeholder: searchPlaceholder, text: searchBinding, autoFocus: mode != .browse) // Patch 567 (#4): pick/swap search opens keyboard-up; library browse does not
+            // Patch 683 (flagged default): pick/swap open
+            // keyboard-DOWN too, like Add Food (588) —
+            // the list/segments first, tap search to type.
+            // Browse already did; this reverses the last
+            // Patch 567 auto-focus carve-out, so no
+            // exercise search raises the keyboard on open.
+            PlatonSearchField(placeholder: searchPlaceholder, text: searchBinding)
                 .padding(.horizontal, horizontalPadding)
             if drillBucket == nil {
                 // Patch 206 (F168): the shared segment control.

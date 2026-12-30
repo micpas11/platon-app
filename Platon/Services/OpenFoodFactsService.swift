@@ -1086,6 +1086,42 @@ enum LiveFoodCache {
         load(from: defaults).mapValues(\.item)
     }
 
+    /// Patch 683: the cached item for a scanned code,
+    /// matched on barcode VARIANTS like the saved-copy
+    /// override (Patch 399) — a copy cached under the
+    /// UPC-A form must answer a compressed UPC-E scan
+    /// (and the reverse), or an offline rescan read as
+    /// lookup-failed while the answer sat on device.
+    /// Exact canonical key wins first; then any cached
+    /// barcode whose variant set meets the scan's.
+    /// Pure over the passed store, unit-testable.
+    static func item(
+        forBarcode code: String, in items: [String: FoodItem]
+    ) -> FoodItem? {
+        if let exact = items[canonicalFoodKey(code)] {
+            return exact
+        }
+        let wanted = Set(
+            FoodDatabase.barcodeLookupVariants(code)
+                .map { FoodDatabase.normalizedBarcode($0) })
+            .subtracting([""])
+        guard !wanted.isEmpty else { return nil }
+        // Sorted keys: deterministic if two cached forms
+        // of one product somehow coexist.
+        for key in items.keys.sorted() {
+            guard let item = items[key],
+                  let barcode = item.barcode, !barcode.isEmpty
+            else { continue }
+            let variants = Set(
+                FoodDatabase.barcodeLookupVariants(barcode)
+                    .map { FoodDatabase.normalizedBarcode($0) })
+            if !variants.isDisjoint(with: wanted) {
+                return item
+            }
+        }
+        return nil
+    }
+
     /// Stores one live food the user interacted with. A no-op
     /// for bundled/custom items and barcode-less items.
     /// Re-storing refreshes the eviction date.

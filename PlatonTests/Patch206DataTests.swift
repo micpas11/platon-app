@@ -331,6 +331,43 @@ final class Patch206DataTests: XCTestCase {
             calories: 9000, protein: 9, carbs: 5.5, fat: 4.5))
     }
 
+    func testLiveCacheMatchesBarcodeVariants() {
+        // Patch 683: a live food cached under its UPC-A
+        // form answers the compressed UPC-E scan (and the
+        // reverse), like the saved-copy override — an
+        // offline rescan must not read lookup-failed
+        // while the answer sits on device.
+        func cachedItem(barcode: String) -> FoodItem {
+            FoodItem(
+                name: "Cached", brand: nil, serving: 100,
+                servingUnit: "g", calories: 100, protein: 5,
+                carbs: 10, fat: 2, fiber: nil, sugar: nil,
+                sodium: nil, barcode: barcode,
+                source: "Open Food Facts",
+                servingWeightGrams: 100)
+        }
+        // 04992903 is the Dec 14 device-console UPC-E;
+        // barcodeLookupVariants expands it to UPC-A.
+        let expanded = FoodDatabase.barcodeLookupVariants("04992903")
+        XCTAssertEqual(expanded.count, 2)
+        let longForm = expanded[1]
+        let byLong = [canonicalFoodKey(longForm): cachedItem(barcode: longForm)]
+        XCTAssertEqual(
+            LiveFoodCache.item(forBarcode: "04992903", in: byLong)?.barcode,
+            longForm)
+        let byShort = [canonicalFoodKey("04992903"): cachedItem(barcode: "04992903")]
+        XCTAssertEqual(
+            LiveFoodCache.item(forBarcode: longForm, in: byShort)?.barcode,
+            "04992903")
+        // Exact canonical (zero-padding) still wins, and
+        // an unrelated code matches nothing.
+        XCTAssertNotNil(LiveFoodCache.item(
+            forBarcode: "0" + longForm, in: byLong))
+        XCTAssertNil(LiveFoodCache.item(
+            forBarcode: "1234567890123", in: byLong))
+        XCTAssertNil(LiveFoodCache.item(forBarcode: "", in: byLong))
+    }
+
     func testServingSizeParser() {
         XCTAssertEqual(
             OpenFoodFactsService.parseServingSize("2 Tbsp (32g)"),

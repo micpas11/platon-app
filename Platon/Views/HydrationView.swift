@@ -4010,8 +4010,7 @@ private struct BeverageSearchView: View {
                 // opens keyboard-DOWN, like Add Food since
                 // Patch 588 — recents/favourites first, tap
                 // search to type. Reverses Patch 567
-                // auto-focus on this page only; exercise
-                // search unchanged.
+                // auto-focus here; exercise followed in 683.
                 PlatonSearchField(placeholder: "Search beverages", text: $query, iconColor: PlatonColor.accent)
 
                 // Single list (Patch 76, H-26): no section

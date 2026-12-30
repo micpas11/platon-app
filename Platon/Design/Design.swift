@@ -782,8 +782,9 @@ extension View {
 }
 
 /// Patch 658: the one shared keyboard resign. The
-/// exercise pick/swap search auto-focuses on open
-/// (Patch 567, untouched), but nothing ever resigned
+/// exercise pick/swap search used to auto-focus on
+/// open (Patch 567; Patch 683 opens it keyboard-
+/// down like Add Food), but nothing ever resigned
 /// the field behind the sheet — the day-name /
 /// builder-name / routine-name / note field
 /// (`PlatonTextInput` carries no `FocusState`, so
@@ -804,7 +805,9 @@ extension View {
 /// editor's drag and the profile save/discard
 /// already spelled out inline — now named once, so
 /// every surface resigns the same way. No look
-/// change; auto-focus itself is not touched.
+/// change. Patch 683: the chain stays — a search
+/// the user tapped into, or a name field behind
+/// the sheet, must still not resurrect.
 enum PlatonKeyboard {
     static func resign() {
         UIApplication.shared.sendAction(
@@ -6177,12 +6180,13 @@ struct PlatonSearchField: View {
     /// optional so any `iconColor: nil` call site still compiles
     /// (nil resolves to the same link color).
     var iconColor: Color? = PlatonColor.accent
-    /// Patch 567 (Apple handling #4): search sheets whose
-    /// purpose is searching open with the keyboard up, so
-    /// typing starts without the extra tap — the way Apple
-    /// search sheets open. Browse surfaces (the exercise
-    /// library) leave this off. Default off: every existing
-    /// call site is unchanged until it opts in.
+    /// Patch 567 (Apple handling #4) added opt-in
+    /// auto-focus; Patch 683 retires its last callers —
+    /// food (588), beverage (614), and now exercise
+    /// pick/swap/live-Add all open keyboard-down, list
+    /// first, tap search to type. No call site opts in;
+    /// the flag stays only so a future surface can ask
+    /// explicitly. Default off.
     var autoFocus: Bool = false
     @FocusState private var searchFocused: Bool
 
@@ -6239,7 +6243,9 @@ struct PlatonSearchField: View {
         .onAppear {
             // Patch 567 (#4): focus on the next runloop so
             // the keyboard rises with the sheet instead of
-            // fighting its first layout pass.
+            // fighting its first layout pass. Patch 683:
+            // no caller passes autoFocus, so search fields
+            // open keyboard-down everywhere.
             if autoFocus {
                 DispatchQueue.main.async { searchFocused = true }
             }
