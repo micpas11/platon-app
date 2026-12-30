@@ -801,7 +801,18 @@ struct ProfileSetupView: View {
                                 // Numbers-and-punctuation keyboard
                                 // so ' and " are one tap away;
                                 // "6 1" and "6ft 1in" also parse.
-                                PlatonPInput(placeholder: "6'1\"", text: $heightText, width: 110, keyboardType: .numbersAndPunctuation, fontWeight: .semibold, accessibilityName: "Height, feet and inches")
+                                // Patch 701: the placeholder is
+                                // "—", never an example height.
+                                // Patch 679 made this change and
+                                // Patch 696's visual revert undid
+                                // it, so an EMPTY field showed
+                                // 6'1" as if entered and the
+                                // first Save said "Enter your
+                                // height" (reproduced at 699).
+                                // The example lives in the
+                                // accessibility name and the
+                                // validation message instead.
+                                PlatonPInput(placeholder: "—", text: $heightText, width: 110, keyboardType: .numbersAndPunctuation, fontWeight: .semibold, accessibilityName: "Height, feet and inches, for example 6 feet 1 inch")
                             }
                         }
                         if let heightError {
@@ -899,15 +910,28 @@ struct ProfileSetupView: View {
         sex = profile.sex
         // Patch 331: effective age, matching every other surface.
         if let age = profile.effectiveAgeYears { ageText = String(age) }
+        // Patch 701: commit the stored height into BOTH
+        // representations — the visible ft/in field, its
+        // hidden feet/inches drafts, and the cm field —
+        // whichever unit is showing. Before, only the
+        // showing unit was filled, so the other unit's
+        // field stayed blank behind a height that looked
+        // entered, and Save answered "Enter your height"
+        // until it was retyped (reproduced at Patch 699).
+        // No stored height clears every height draft, so
+        // Discard cannot leave a typed height standing as
+        // if it were the stored one.
         if let height = profile.heightInches {
-            if useMetricLength {
-                heightCmText = String(format: "%.1f", height * 2.54)
-            } else {
-                let parts = feetInchesText(totalInches: height)
-                feetText = parts.feet
-                inchesText = parts.inches
-                heightText = formatHeightFeetInches(totalInches: height)
-            }
+            let parts = feetInchesText(totalInches: height)
+            feetText = parts.feet
+            inchesText = parts.inches
+            heightText = formatHeightFeetInches(totalInches: height)
+            heightCmText = String(format: "%.1f", height * 2.54)
+        } else {
+            feetText = ""
+            inchesText = ""
+            heightText = ""
+            heightCmText = ""
         }
         // Weight is NEVER prefilled in edit mode: there is no weight
         // field to fill (the rolling trend shows read-only).
