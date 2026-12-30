@@ -1014,10 +1014,10 @@ struct HydrationView: View {
                 onCreateCustomDrink: { path.append(.newDrink(date: date)) },
                 // Patch 686: press-and-hold Edit on a custom
                 // drink opens the same editor as detail.
-                onEditDrink: { path.append(.editDrink($0)) },
                 onOpenDrink: { name, oz, isCustom, category, brand in
                     path.append(.logDrink(name: name, defaultOz: oz, isCustom: isCustom, date: date, category: category, brand: brand))
-                }
+                },
+                onEditDrink: { path.append(.editDrink($0)) }
             )
         case .logDrink(let name, let oz, let isCustom, let date, let category, let brand):
             BeverageDetailPage(
