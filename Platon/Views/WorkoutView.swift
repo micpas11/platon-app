@@ -3591,6 +3591,13 @@ struct WorkoutView: View {
                     }
                 }
             }
+            // Patch 689: press-and-hold the day card for
+            // the same menu as its kebab, anchored to the
+            // card. Hold-and-move still reorders days
+            // (Patch 570 precedent); tap still expands.
+            .platonContextMenu(isEnabled: !scheduleReorderDragging) {
+                dayMenuItems(plan: plan)
+            }
         }
         // PUSHED (Patch 28): SwapDaySheet is defined in this file
         // with no own NavigationStack anymore, so it pushes onto
@@ -4148,6 +4155,18 @@ struct WorkoutView: View {
         // content, so they are only computed when the menu
         // opens, not on every schedule render.
         return Menu {
+            dayMenuItems(plan: plan)
+        } label: {
+            PlatonKebabGlyph()
+                .frame(width: 44, height: 44)
+        }
+        .buttonStyle(PlatonPressOpacityStyle(dimsWhenDisabled: false))
+        .disabled(scheduleReorderDragging)
+    }
+
+    /// Patch 689: one builder for kebab + press-and-hold.
+    @ViewBuilder
+    private func dayMenuItems(plan: WeekDayPlan) -> some View {
             let hasSession = session(for: plan.date) != nil
             let hasOutsideFull = activities.contains { $0.date.isSameDay(as: plan.date) && $0.kind == .fullWorkout }
             Button {
@@ -4165,15 +4184,6 @@ struct WorkoutView: View {
                 }
                 .tint(PlatonColor.danger) // Patch 663: icon/ink red, not global volt
             }
-        } label: {
-            PlatonKebabGlyph()
-                .frame(width: 44, height: 44)
-        }
-        .buttonStyle(PlatonPressOpacityStyle(dimsWhenDisabled: false)) // Patch 565: 564 drag-inert, no dim
-        // Patch 564: inert while a day card is lifted,
-        // so a hold starting on the kebab drags the
-        // card instead of opening this menu.
-        .disabled(scheduleReorderDragging)
     }
 
     /// Patch 563: the "This Week's Schedule" header ⋯ menu
