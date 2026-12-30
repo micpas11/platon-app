@@ -371,6 +371,80 @@ enum ExerciseReorder {
         return result
     }
 
+    /// Patch 674: set counts a fresh workout seeds, with
+    /// the mesocycle cuts applied to ROUNDS. Order is
+    /// load-bearing: equalize a superset to its round
+    /// count FIRST (Patch 650), then cut the rounds —
+    /// deload sets % of the rounds, then the readiness
+    /// −1. Cutting each member first and equalizing
+    /// after read as a gain for the shorter member
+    /// (stored A2/B4 at 67% deload: A cut to 1, B cut
+    /// to 3, equalize back up to 3/3 — A "gained" a set
+    /// in a deload week). Equalized first, the same
+    /// group is 4 rounds cut to 3/3: a cut from the
+    /// rounds a normal week seeds, never a gain.
+    /// Singles are their own round count, so the same
+    /// cuts land on them unchanged. Every fresh-seed
+    /// surface (program day, Preview label, accessory
+    /// routine, repeat, second workout) reads this one
+    /// rule, so what Preview promises is what Start
+    /// seeds. Minimum 1 set throughout; stored rows are
+    /// never rewritten by seeding.
+    static func seededSetCounts(
+        linkedWithNext: [Bool], setCounts: [Int],
+        deloadSetsPct: Double?, readinessCut: Bool
+    ) -> [Int] {
+        let rounds = equalizedSupersetSetCounts(
+            linkedWithNext: linkedWithNext,
+            setCounts: setCounts.map { max(1, $0) })
+        return rounds.map { count in
+            var seeded = count
+            if let deloadSetsPct {
+                seeded = max(1, Int((Double(seeded) * deloadSetsPct).rounded()))
+            }
+            if readinessCut {
+                seeded = max(1, seeded - 1)
+            }
+            return seeded
+        }
+    }
+
+    /// Patch 674: which exercises gain a set when "Add a
+    /// set" is tapped on the exercise at `index` — every
+    /// member of its superset group (one full round,
+    /// matching the shared "+ Add Set" foot), or just
+    /// itself when it is a single. The kebab used to
+    /// append to the tapped member only, leaving the
+    /// group ragged (3A with no 3B). Empty when `index`
+    /// is out of range.
+    static func addSetTargetIndices(
+        linkedWithNext: [Bool], at index: Int
+    ) -> [Int] {
+        guard linkedWithNext.indices.contains(index) else { return [] }
+        return groups(linkedWithNext: linkedWithNext)
+            .first { $0.contains(index) } ?? [index]
+    }
+
+    /// Patch 674: which members lose a set when the
+    /// round at `position` is deleted — the members
+    /// that actually hold a set there (a ragged tail
+    /// round belongs to its holder alone). Nil when no
+    /// member holds that position, or when deleting
+    /// would leave a holder with no sets at all (the
+    /// last-set protection the swipe already had).
+    static func roundDeleteTargetIndices(
+        memberIndices: [Int], setCounts: [Int], position: Int
+    ) -> [Int]? {
+        let affected = memberIndices.filter {
+            setCounts.indices.contains($0) && position >= 0
+                && position < setCounts[$0]
+        }
+        guard !affected.isEmpty,
+              affected.allSatisfy({ setCounts[$0] > 1 })
+        else { return nil }
+        return affected
+    }
+
     /// Patch 653: program set counts after a live workout
     /// answered "Future sessions too". The live change is
     /// measured against the SEEDED baseline, not the stored

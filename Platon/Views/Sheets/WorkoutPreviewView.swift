@@ -77,6 +77,10 @@ struct WorkoutPreviewView: View {
     /// Patch 283 (QA W51): equipment tags for the warmup
     /// planner (band work only when a band is on record).
     @Query private var profiles: [Profile]
+    /// Patch 674: the readiness Apply day (Patch 275's
+    /// key), so Preview can promise the seeded count
+    /// Start will actually open with.
+    @AppStorage("platon.fatigue.readinessAppliedDay") private var readinessAppliedDay = ""
     @State private var detailEntry: ExerciseEntry?
     @State private var showWarmup = false
     /// Patch 99.11: the `+` picker sheet — the exercise
@@ -248,6 +252,36 @@ struct WorkoutPreviewView: View {
         dayTargetMuscleShares(exerciseIds: sourceExerciseIds)
     }
 
+    /// Patch 674: the set counts Start will seed for
+    /// this plan, parallel to `plan.exercises` —
+    /// supersets equalized to rounds first, then the
+    /// deload sets % (judged on the plan's date) and
+    /// today's applied readiness −1 cut the rounds,
+    /// the same rule `templateExercises` seeds with
+    /// (`ExerciseReorder.seededSetCounts`). Preview
+    /// used to label the stored program count, so a
+    /// deload day promised 4 sets and opened with 3.
+    /// Recorded rows never read this — history stays
+    /// as performed — and neither does the Edit-sets
+    /// sheet, which edits the stored program count.
+    private var seededPlanSetCounts: [Int] {
+        let profile = profiles.first
+        let deloadSetsPct: Double? = {
+            guard let profile, profile.mesocycleEnabled,
+                  let start = profile.mesocycleStartDate,
+                  phase(startDate: start, today: plan.date, hardWeeks: profile.mesocycleHardWeeks, deloadWeeks: profile.mesocycleDeloadWeeks, extraDeloadWeeks: profile.mesocycleDeloadExtensionWeeks ?? 0) == .deload
+            else { return nil }
+            return profile.mesocycleDeloadSetsPct
+        }()
+        let readinessCut = readinessAppliedDay == mesocycleCheckInDayKey(for: Date())
+            && Calendar.current.isDateInToday(plan.date)
+        return ExerciseReorder.seededSetCounts(
+            linkedWithNext: plan.exercises.map(\.isSupersetWithNext),
+            setCounts: plan.exercises.map(\.sets),
+            deloadSetsPct: deloadSetsPct,
+            readinessCut: readinessCut)
+    }
+
     /// One preview row: the day's exercises as the reference
     /// `renderWoBody` lists them. Program rows carry the
     /// prescribed sets + rep range; session rows carry the
@@ -315,12 +349,17 @@ struct WorkoutPreviewView: View {
         // Patch 206 (F151): even when the session emptied,
         // tombstoned plan rows do not come back as the
         // fallback list.
+        // Patch 674: the startable preview labels the
+        // SEEDED count (rounds, then deload/readiness
+        // cuts) — what Start opens with — not the
+        // stored program count.
+        let seededCounts = seededPlanSetCounts
         return plan.exercises.enumerated().filter { !tombstonedPlanIds.contains($0.element.exerciseId) }.map { index, programExercise in
             PreviewRow(
                 id: programExercise.id,
                 exerciseId: programExercise.exerciseId,
                 name: ExerciseLibrary.entry(forId: programExercise.exerciseId)?.name ?? programExercise.exerciseId,
-                sets: programExercise.sets,
+                sets: seededCounts.indices.contains(index) ? seededCounts[index] : programExercise.sets,
                 repLower: programExercise.repRangeLower,
                 repUpper: programExercise.repRangeUpper,
                 isSupersetWithNext: programExercise.isSupersetWithNext,

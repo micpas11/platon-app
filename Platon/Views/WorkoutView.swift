@@ -106,17 +106,29 @@ func supersetSyncedProgramExercises(
 }
 
 /// Patch 650: a fresh live template's superset members
-/// seed equal rounds (see
-/// `ExerciseReorder.equalizedSupersetSetCounts`). Pads
-/// shorter members with blank sets; never trims, never
-/// touches recorded sessions.
-func equalizedSupersetTemplate(_ rows: [LoggedExercise]) -> [LoggedExercise] {
-    let counts = ExerciseReorder.equalizedSupersetSetCounts(
+/// seed equal rounds. Patch 674: the mesocycle cuts
+/// ride the same seeding — equalize to rounds first,
+/// then deload/readiness cut the rounds (see
+/// `ExerciseReorder.seededSetCounts`) — on every
+/// fresh-seed surface, so an accessory routine, a
+/// repeat, or a second workout in a deload week seeds
+/// the cut count the program day already seeded, not
+/// the full count. Rows are fresh templates (blank
+/// sets), so trimming to the seeded count loses
+/// nothing; recorded sessions are never passed here.
+func seededSupersetTemplate(
+    _ rows: [LoggedExercise],
+    deloadSetsPct: Double?, readinessCut: Bool
+) -> [LoggedExercise] {
+    let counts = ExerciseReorder.seededSetCounts(
         linkedWithNext: rows.map(\.isSupersetWithNext),
-        setCounts: rows.map { $0.sets.count })
+        setCounts: rows.map { $0.sets.count },
+        deloadSetsPct: deloadSetsPct,
+        readinessCut: readinessCut)
     return rows.enumerated().map { index, row in
         var row = row
         while row.sets.count < counts[index] { row.sets.append(LoggedSet()) }
+        while row.sets.count > counts[index] { row.sets.removeLast() }
         return row
     }
 }
@@ -722,7 +734,12 @@ struct WorkoutView: View {
                     // the flag a second-workout start set.
                     liveSuppressSaveScope = false
                     liveWorkoutDate = Date()
-                    liveWorkoutTemplate = equalizedSupersetTemplate(routine.exercises.map { item in
+                    // Patch 674: an accessory routine seeds
+                    // the same deload/readiness cuts as the
+                    // program day — it used to open full
+                    // count in a deload week.
+                    let accessoryCuts = mesocycleSetCuts(for: liveWorkoutDate)
+                    liveWorkoutTemplate = seededSupersetTemplate(routine.exercises.map { item in
                         LoggedExercise(
                             exerciseId: item.exerciseId,
                             // Patch 512: entry(forId:) resolves removed/
@@ -733,7 +750,8 @@ struct WorkoutView: View {
                             sets: Array(repeating: LoggedSet(), count: max(1, item.sets)),
                             note: item.note,
                             isSupersetWithNext: item.isSupersetWithNext)
-                    })
+                    }, deloadSetsPct: accessoryCuts.deloadSetsPct,
+                       readinessCut: accessoryCuts.readinessCut)
                     // Patch 275: same overwrite warning as a
                     // normal fresh start — never silently
                     // replace a saved unfinished workout.
@@ -826,32 +844,46 @@ struct WorkoutView: View {
                             : nil,
                         onRepeatWorkout: {
                             if let recorded = session(for: date) {
+                                // Patch 674: a repeat seeds
+                                // today's cuts over the
+                                // recorded counts, rounds
+                                // first — repeating a full
+                                // workout in a deload week
+                                // no longer re-seeds it full.
+                                let repeatCuts = mesocycleSetCuts(for: date)
                                 pendingSecondStart = (
                                     name: recorded.workoutName.isEmpty ? "Workout" : recorded.workoutName,
                                     date: date,
-                                    template: equalizedSupersetTemplate(recorded.exercises.map { exercise in
+                                    template: seededSupersetTemplate(recorded.exercises.map { exercise in
                                         LoggedExercise(
                                             exerciseId: exercise.exerciseId,
                                             exerciseName: exercise.exerciseName,
                                             sets: Array(repeating: LoggedSet(), count: max(1, exercise.sets.count)),
                                             note: exercise.note,
                                             isSupersetWithNext: exercise.isSupersetWithNext)
-                                    }))
+                                    }, deloadSetsPct: repeatCuts.deloadSetsPct,
+                                       readinessCut: repeatCuts.readinessCut))
                             }
                             addWorkoutMenuDate = nil
                         },
                         onStartSecondWorkout: addWorkoutMenuIsSecond ? { (name: String, exercises: [ProgramExercise]) in
+                            // Patch 674: a second workout
+                            // seeds the same cuts as the
+                            // first — deload/readiness
+                            // included, rounds first.
+                            let secondCuts = mesocycleSetCuts(for: date)
                             pendingSecondStart = (
                                 name: name,
                                 date: date,
-                                template: equalizedSupersetTemplate(exercises.map { exercise in
+                                template: seededSupersetTemplate(exercises.map { exercise in
                                     LoggedExercise(
                                         exerciseId: exercise.exerciseId,
                                         exerciseName: ExerciseLibrary.entry(forId: exercise.exerciseId)?.name ?? exercise.exerciseId,
                                         sets: Array(repeating: LoggedSet(), count: max(1, exercise.sets)),
                                         note: exercise.note,
                                         isSupersetWithNext: exercise.isSupersetWithNext)
-                                }))
+                                }, deloadSetsPct: secondCuts.deloadSetsPct,
+                                   readinessCut: secondCuts.readinessCut))
                             addWorkoutMenuDate = nil
                         } : nil
                     )
@@ -2999,42 +3031,57 @@ struct WorkoutView: View {
         showLiveWorkout = true
     }
 
+    /// Patch 674: the mesocycle set cuts in force for a
+    /// workout seeded on `date` — the deload sets % when
+    /// that date falls in a deload week (judged on the
+    /// workout's own date, so a backdated deload day
+    /// seeds deload sets too), and the readiness −1
+    /// only for TODAY's workout when the suggestion was
+    /// applied today (Patch 275: never silent — Apply
+    /// tap in the mesocycle card). One reader for every
+    /// fresh-seed surface: program day, accessory
+    /// routine, repeat, second workout. Preview reads
+    /// the same rule over its plan rows.
+    private func mesocycleSetCuts(
+        for date: Date
+    ) -> (deloadSetsPct: Double?, readinessCut: Bool) {
+        let deloadSetsPct: Double? = {
+            guard let profile, profile.mesocycleEnabled,
+                  let start = profile.mesocycleStartDate,
+                  phase(startDate: start, today: date, hardWeeks: profile.mesocycleHardWeeks, deloadWeeks: profile.mesocycleDeloadWeeks, extraDeloadWeeks: profile.mesocycleDeloadExtensionWeeks ?? 0) == .deload
+            else { return nil }
+            return profile.mesocycleDeloadSetsPct
+        }()
+        let readinessCut = readinessAppliedDay == mesocycleCheckInDayKey(for: Date())
+            && Calendar.current.isDateInToday(date)
+        return (deloadSetsPct, readinessCut)
+    }
+
     /// Template exercises for opening a workout: the program day's
     /// exercises with their set counts, names resolved from the
     /// library, weights blank (the Previous column carries last
     /// time's values). In a deload week the template seeds FEWER
-    /// sets: the deload sets % of the program sets, rounded to the
+    /// sets: the deload sets % of the rounds, rounded to the
     /// nearest whole set exactly as deloadReps rounds reps, minimum
     /// 1 (67% of 3 → 2 sets, of 4 → 3, of 5 → 3, of 2 → 1, of 1 → 1).
-    /// The phase is judged on the schedule day's date, so opening a
-    /// backdated deload day seeds deload sets too.
+    /// Patch 674: equalize to rounds FIRST, then cut the
+    /// rounds — cutting each member first let the shorter
+    /// member gain a set back at equalize (A2/B4 → 3/3).
     private func templateExercises(for plan: WeekDayPlan) -> [LoggedExercise] {
-        let isDeloadWeek: Bool = {
-            guard let profile, profile.mesocycleEnabled, let start = profile.mesocycleStartDate else { return false }
-            return phase(startDate: start, today: plan.date, hardWeeks: profile.mesocycleHardWeeks, deloadWeeks: profile.mesocycleDeloadWeeks, extraDeloadWeeks: profile.mesocycleDeloadExtensionWeeks ?? 0) == .deload
-        }()
-        let setsPct = profile?.mesocycleDeloadSetsPct ?? 1
-        let ownSetCounts = plan.exercises.map { programExercise in
-            let baseSetCount = isDeloadWeek
-                ? deloadSetCount(programSets: programExercise.sets, setsPct: setsPct)
-                : max(1, programExercise.sets)
-            // Patch 275: an applied readiness suggestion drops
-            // one set per exercise for TODAY's workout only
-            // (never silent — Apply tap in the mesocycle card).
-            return (readinessAppliedDay == mesocycleCheckInDayKey(for: Date())
-                && Calendar.current.isDateInToday(plan.date))
-                ? max(1, baseSetCount - 1) : baseSetCount
-        }
+        let cuts = mesocycleSetCuts(for: plan.date)
         // Patch 650: a superset seeds rounds, not each
         // member's own stored count — a stored 2-vs-3 group
         // opened 1A, 1B, 2A, 2B, 3B live while Preview
         // labelled it 3 sets. Every member seeds the
         // group's round count (max), as live grouping
-        // already pads (Patch 248). The stored program
-        // rows are untouched.
-        let seedSetCounts = ExerciseReorder.equalizedSupersetSetCounts(
+        // already pads (Patch 248), and Patch 674 cuts
+        // those rounds. The stored program rows are
+        // untouched.
+        let seedSetCounts = ExerciseReorder.seededSetCounts(
             linkedWithNext: plan.exercises.map(\.isSupersetWithNext),
-            setCounts: ownSetCounts)
+            setCounts: plan.exercises.map(\.sets),
+            deloadSetsPct: cuts.deloadSetsPct,
+            readinessCut: cuts.readinessCut)
         return plan.exercises.enumerated().map { index, programExercise in
             // Patch 512: entry(forId:), not the listed-only
             // library — a removed exercise already in the
@@ -9644,12 +9691,23 @@ struct LiveWorkoutView: View {
         // Patch 536: the swipe was used — retire its tip.
         swipeSetDeleteTip.invalidate(reason: .actionPerformed)
         closeLiveOverlays()
-        if let groupIndices {
-            let affected = groupIndices.filter {
-                $0 < exercises.count && setIndex < exercises[$0].sets.count
-            }
-            guard !affected.isEmpty,
-                  affected.allSatisfy({ exercises[$0].sets.count > 1 }) else { return }
+        // Patch 674: a grouped exercise deletes its
+        // ROUND even when the caller passed no group
+        // (the set-type sheet did, and ragged the
+        // group). The affected members are the ones
+        // holding a set at this position; a ragged
+        // tail round deletes from its holder alone,
+        // and no holder may be left with zero sets.
+        let effectiveGroup = groupIndices ?? (isInSupersetGroup(exerciseIndex)
+            ? ExerciseReorder.addSetTargetIndices(
+                linkedWithNext: exercises.map(\.isSupersetWithNext),
+                at: exerciseIndex)
+            : nil)
+        if let effectiveGroup {
+            guard let affected = ExerciseReorder.roundDeleteTargetIndices(
+                memberIndices: effectiveGroup,
+                setCounts: exercises.map { $0.sets.count },
+                position: setIndex) else { return }
             if affected.contains(where: { setHasData(exercises[$0].sets[setIndex]) }) {
                 pendingDeleteExerciseIndex = nil
                 pendingDeleteSetIndex = nil
@@ -9682,12 +9740,18 @@ struct LiveWorkoutView: View {
     /// a superset round never when a member would be left
     /// with none.
     private func canRemoveSet(exerciseIndex: Int, setIndex: Int, groupIndices: [Int]?) -> Bool {
-        if let groupIndices {
-            let affected = groupIndices.filter {
-                $0 < exercises.count && setIndex < exercises[$0].sets.count
-            }
-            return !affected.isEmpty
-                && affected.allSatisfy { exercises[$0].sets.count > 1 }
+        // Patch 674: same round rule as the delete
+        // itself, via the one helper.
+        let effectiveGroup = groupIndices ?? (isInSupersetGroup(exerciseIndex)
+            ? ExerciseReorder.addSetTargetIndices(
+                linkedWithNext: exercises.map(\.isSupersetWithNext),
+                at: exerciseIndex)
+            : nil)
+        if let effectiveGroup {
+            return ExerciseReorder.roundDeleteTargetIndices(
+                memberIndices: effectiveGroup,
+                setCounts: exercises.map { $0.sets.count },
+                position: setIndex) != nil
         }
         return exerciseIndex < exercises.count
             && exercises[exerciseIndex].sets.count > 1
@@ -9887,6 +9951,10 @@ struct LiveWorkoutView: View {
                             .platonFont(PlatonType.sub, weight: .bold)
                             .tracking(PlatonType.trackingEyebrow)
                             .foregroundStyle(PlatonColor.accent)
+                            // Patch 674: pill label never
+                            // wraps (header sweep).
+                            .lineLimit(1)
+                            .fixedSize(horizontal: true, vertical: false)
                     }
                     .padding(.vertical, PlatonLayout.space6)
                     .padding(.horizontal, PlatonLayout.margin)
@@ -10027,6 +10095,15 @@ struct LiveWorkoutView: View {
         // row. Same tap, same history sheet; an existing
         // note shows its first line, truncated, in the
         // sub role so it matches the subline it rides on.
+        // Patch 674: the label never wraps. Beside a long
+        // ramp target the button was squeezed until
+        // "NOTES" broke NO/TE/S down the card — the
+        // target text carried fixedSize and won every
+        // point. The pencil + label now hold their full
+        // content width (fixedSize, one line, high
+        // layout priority) and the target truncates
+        // instead. An existing note still truncates to
+        // one line; only the bare NOTES label is fixed.
         return Button {
             notesHistoryExercise = exercise
         } label: {
@@ -10034,6 +10111,7 @@ struct LiveWorkoutView: View {
                 Image(systemName: "pencil")
                     .platonFont(PlatonType.sub, weight: .semibold)
                     .foregroundStyle(PlatonColor.text)
+                    .fixedSize()
                 if let noteText {
                     Text(noteText)
                         .platonFont(PlatonType.sub, weight: .medium)
@@ -10045,11 +10123,14 @@ struct LiveWorkoutView: View {
                         .platonFont(PlatonType.sub, weight: .bold)
                         .tracking(PlatonType.trackingEyebrow)
                         .foregroundStyle(PlatonColor.text)
+                        .lineLimit(1)
+                        .fixedSize(horizontal: true, vertical: false)
                 }
             }
             .frame(minHeight: 28)
             .contentShape(Rectangle())
         }
+        .layoutPriority(noteText == nil ? 2 : 0)
         .buttonStyle(PlatonPressOpacityStyle(dimsWhenDisabled: false)) // Patch 565: 564 drag-inert, no dim
         .disabled(liveReorderDragging)
         .accessibilityLabel(noteText != nil ? "Exercise notes. Open notes history." : "Notes. Open notes history.")
@@ -10330,8 +10411,16 @@ struct LiveWorkoutView: View {
         // expanded keeps 46.
         let isCollapsedSingle = groupLetter == nil && !headerOnly
             && collapsedExerciseIDs.contains(exercise.id)
+        // Patch 674 header sweep: thumbnail, letter
+        // badge, kebab, and chevron hold their fixed
+        // widths (layoutPriority 1); the name/subline
+        // stack between them is the only flexible part,
+        // so a long name or ramp target truncates/wraps
+        // there instead of squeezing a control or the
+        // NOTES label.
         return HStack(alignment: .top, spacing: PlatonLayout.gap) {
             ExerciseThumbnailView(exerciseId: exercise.exerciseId, size: (headerOnly || isCollapsedSingle) ? 40 : 46)
+                .layoutPriority(1)
             // Patch 178.2 (H4): name/subline gap 5 → 7pt (the
             // ~6–8pt reference estimate, veto-flagged).
             VStack(alignment: .leading, spacing: PlatonLayout.space3) {
@@ -10354,7 +10443,12 @@ struct LiveWorkoutView: View {
                         // Patch 295: long names wrap to two
                         // lines (the header comment's rule)
                         // instead of truncating at one.
+                        // Patch 674: past two lines the
+                        // tail truncates — the name block
+                        // is the header's flexible part,
+                        // never the controls beside it.
                         .lineLimit(2)
+                        .truncationMode(.tail)
                         .fixedSize(horizontal: false, vertical: true)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
@@ -10378,12 +10472,18 @@ struct LiveWorkoutView: View {
                 if showsTargetSubline, let targetSubline {
                     // Patch 537: NOTES inline beside the
                     // ramp/target subline (mockup A).
+                    // Patch 674: the target is the
+                    // flexible text now — one line,
+                    // tail-truncated. Its old fixedSize
+                    // claimed its full width first and
+                    // squeezed NOTES into NO/TE/S.
                     HStack(spacing: PlatonLayout.gapRow) {
                         Text(targetSubline)
                             .platonFont(PlatonType.sub, weight: .medium)
                             .foregroundStyle(PlatonColor.muted)
                             .lineLimit(1)
-                            .fixedSize(horizontal: true, vertical: false)
+                            .truncationMode(.tail)
+                            .layoutPriority(0)
                         if showNotes {
                             exerciseNotesInline(index: index, fingerprint: fingerprint)
                         }
@@ -10425,10 +10525,13 @@ struct LiveWorkoutView: View {
                 Text(groupLetter)
                     .platonFont(PlatonType.body, weight: .bold)
                     .foregroundStyle(PlatonColor.buttonInk)
+                    .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
                     .frame(width: PlatonLayout.iconButtonSize, height: PlatonLayout.iconButtonSize)
                     .background(PlatonColor.accent)
                     .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusXS, style: .continuous))
                     .padding(.top, PlatonLayout.space7)
+                    .layoutPriority(1)
             }
             // Patch 563 (Apple-feel #8): native Menu on the
             // kebab. The simultaneous tap keeps Patch 175's
@@ -10437,6 +10540,7 @@ struct LiveWorkoutView: View {
             liveMenu(index: index)
                 .simultaneousGesture(TapGesture().onEnded { closeLiveOverlays() })
                 .accessibilityLabel("Exercise options")
+                .layoutPriority(1)
             // Patch 180: no per-item chevron inside groups —
             // reference group items show a kebab but no
             // chevron; only the group-level chevron controls
@@ -10447,6 +10551,7 @@ struct LiveWorkoutView: View {
                     toggleExerciseCollapse(id: exercise.id)
                 }
                 .accessibilityLabel(collapsedExerciseIDs.contains(exercise.id) ? "Expand exercise" : "Collapse exercise")
+                .layoutPriority(1)
             }
         }
         // Patch 618: tapping anywhere on the header
@@ -10497,6 +10602,10 @@ struct LiveWorkoutView: View {
         case .done: PlatonColor.volt
         case .pr: PlatonColor.amber
         }
+        // Patch 674: a header chip holds its full width
+        // — beside DONE/PR, NOTES truncates/wraps
+        // nothing; in the badge flow the whole chip
+        // wraps to the next line instead of shrinking.
         return PlatonChip(
             text: spec.text,
             color: color,
@@ -10504,6 +10613,7 @@ struct LiveWorkoutView: View {
             systemImage: spec.style == .done ? "checkmark" : spec.systemImage,
             kind: spec.style == .range ? .plain : .soft
         )
+        .fixedSize(horizontal: true, vertical: false)
     }
 
     /// Patch 512: the rep range prescribed for this live
@@ -11366,7 +11476,18 @@ struct LiveWorkoutView: View {
             Button("Add a set") {
                 closeLiveOverlays()
                 guard exercises.indices.contains(index) else { return }
-                exercises[index].sets.append(LoggedSet())
+                // Patch 674: inside a superset this adds
+                // one full ROUND — a blank set on every
+                // member, matching the shared "+ Add
+                // Set" foot. Appending to the tapped
+                // member only left the group ragged
+                // (3A with no 3B). A single gains its
+                // one set as before.
+                for member in ExerciseReorder.addSetTargetIndices(
+                    linkedWithNext: exercises.map(\.isSupersetWithNext),
+                    at: index) {
+                    exercises[member].sets.append(LoggedSet())
+                }
             }
             Button("Swap exercise") {
                 closeLiveOverlays()
@@ -11433,6 +11554,20 @@ struct LiveWorkoutView: View {
 
     private func setTypeSheetContent(exerciseIndex: Int, setIndex: Int) -> some View {
         let currentType = exercises[exerciseIndex].sets[setIndex].type
+        // Patch 674: inside a superset Delete removes
+        // the whole ROUND (same rule + confirm as the
+        // swipe), never one member's set alone — that
+        // ragged the group. Nil targets hide the row
+        // when the round delete would empty a member.
+        let inSuperset = isInSupersetGroup(exerciseIndex)
+        let roundTargets = inSuperset
+            ? ExerciseReorder.roundDeleteTargetIndices(
+                memberIndices: ExerciseReorder.addSetTargetIndices(
+                    linkedWithNext: exercises.map(\.isSupersetWithNext),
+                    at: exerciseIndex),
+                setCounts: exercises.map { $0.sets.count },
+                position: setIndex)
+            : nil
         return VStack(spacing: PlatonLayout.space4) {
             ForEach([SetType.working, SetType.warmup, SetType.drop, SetType.deload], id: \.self) { type in
                 PlatonPickerOptionRow(
@@ -11449,12 +11584,20 @@ struct LiveWorkoutView: View {
                 }
             }
             // Patch 293.1: delete set lives here (per-row x removed).
-            if exercises[exerciseIndex].sets.count > 1 {
+            if inSuperset ? roundTargets != nil
+                : exercises[exerciseIndex].sets.count > 1 {
                 Button(role: .destructive) {
-                    pendingDeleteExerciseIndex = exerciseIndex
-                    pendingDeleteSetIndex = setIndex
-                    pendingDeleteGroupIndices = nil
-                    pendingDeleteGroupSetIndex = nil
+                    if let roundTargets {
+                        pendingDeleteExerciseIndex = nil
+                        pendingDeleteSetIndex = nil
+                        pendingDeleteGroupIndices = roundTargets
+                        pendingDeleteGroupSetIndex = setIndex
+                    } else {
+                        pendingDeleteExerciseIndex = exerciseIndex
+                        pendingDeleteSetIndex = setIndex
+                        pendingDeleteGroupIndices = nil
+                        pendingDeleteGroupSetIndex = nil
+                    }
                     closeLiveOverlays()
                     // Patch 568: let the sheet finish
                     // dismissing before the alert presents,
@@ -11463,7 +11606,7 @@ struct LiveWorkoutView: View {
                         showDeleteSetAlert = true
                     }
                 } label: {
-                    Text("Delete set")
+                    Text(inSuperset ? "Delete round" : "Delete set")
                         .platonFont(PlatonType.body, weight: .semibold)
                         .foregroundStyle(PlatonColor.danger)
                         .frame(maxWidth: .infinity, minHeight: 44)

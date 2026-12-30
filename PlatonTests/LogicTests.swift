@@ -3801,6 +3801,119 @@ final class Patch542DeloadIntervalTests: XCTestCase {
                 linkedWithNext: [false, false], setCounts: [2, 3]),
             [2, 3])
     }
+
+    // Patch 674: cuts land on ROUNDS. Equalize first,
+    // then deload/readiness cut — the shorter member
+    // never gains a set back at equalize, and every
+    // fresh-seed surface (program day, Preview,
+    // accessory, repeat, second) reads this one rule.
+    func testSeededSetCountsCutRounds() {
+        // Stored A2/B4, no cut: 4 rounds seeded.
+        XCTAssertEqual(
+            ExerciseReorder.seededSetCounts(
+                linkedWithNext: [true, false], setCounts: [2, 4],
+                deloadSetsPct: nil, readinessCut: false),
+            [4, 4])
+        // A2/B4 at 67% deload: 4 rounds cut to 3/3 —
+        // a cut from the seeded rounds, not A gaining
+        // from its stored 2 via cut-then-equalize.
+        XCTAssertEqual(
+            ExerciseReorder.seededSetCounts(
+                linkedWithNext: [true, false], setCounts: [2, 4],
+                deloadSetsPct: 0.67, readinessCut: false),
+            [3, 3])
+        // Readiness −1 cuts the rounds too.
+        XCTAssertEqual(
+            ExerciseReorder.seededSetCounts(
+                linkedWithNext: [true, false], setCounts: [2, 4],
+                deloadSetsPct: nil, readinessCut: true),
+            [3, 3])
+        // Deload + readiness stack on the rounds:
+        // 4 → 3 → 2.
+        XCTAssertEqual(
+            ExerciseReorder.seededSetCounts(
+                linkedWithNext: [true, false], setCounts: [2, 4],
+                deloadSetsPct: 0.67, readinessCut: true),
+            [2, 2])
+        // Singles cut exactly as before (67% table).
+        XCTAssertEqual(
+            ExerciseReorder.seededSetCounts(
+                linkedWithNext: [false, false, false, false],
+                setCounts: [3, 4, 5, 2],
+                deloadSetsPct: 0.67, readinessCut: false),
+            [2, 3, 3, 1])
+        // Minimum 1 under both cuts, group and single.
+        XCTAssertEqual(
+            ExerciseReorder.seededSetCounts(
+                linkedWithNext: [true, false, false],
+                setCounts: [1, 1, 1],
+                deloadSetsPct: 0.5, readinessCut: true),
+            [1, 1, 1])
+        // A group beside singles: only the group
+        // equalizes; cuts land everywhere.
+        XCTAssertEqual(
+            ExerciseReorder.seededSetCounts(
+                linkedWithNext: [false, true, false, false],
+                setCounts: [4, 2, 3, 1],
+                deloadSetsPct: 0.67, readinessCut: false),
+            [3, 2, 2, 1])
+    }
+
+    // Patch 674: kebab "Add a set" inside a superset
+    // adds one full round — every member — never the
+    // tapped member alone.
+    func testAddSetTargetIndices() {
+        XCTAssertEqual(
+            ExerciseReorder.addSetTargetIndices(
+                linkedWithNext: [true, false, false], at: 0),
+            [0, 1])
+        XCTAssertEqual(
+            ExerciseReorder.addSetTargetIndices(
+                linkedWithNext: [true, false, false], at: 1),
+            [0, 1])
+        XCTAssertEqual(
+            ExerciseReorder.addSetTargetIndices(
+                linkedWithNext: [true, true, false], at: 2),
+            [0, 1, 2])
+        XCTAssertEqual(
+            ExerciseReorder.addSetTargetIndices(
+                linkedWithNext: [true, false, false], at: 2),
+            [2])
+        XCTAssertEqual(
+            ExerciseReorder.addSetTargetIndices(
+                linkedWithNext: [true, false], at: 5),
+            [])
+    }
+
+    // Patch 674: round delete removes the position
+    // from every holder, a ragged tail from its holder
+    // alone, and never leaves a holder with zero sets.
+    func testRoundDeleteTargetIndices() {
+        // Even round: both members.
+        XCTAssertEqual(
+            ExerciseReorder.roundDeleteTargetIndices(
+                memberIndices: [0, 1], setCounts: [3, 3], position: 1),
+            [0, 1])
+        // Ragged tail (A3/B2, position 3): A alone.
+        XCTAssertEqual(
+            ExerciseReorder.roundDeleteTargetIndices(
+                memberIndices: [0, 1], setCounts: [3, 2], position: 2),
+            [0])
+        // Last set protection: B would empty.
+        XCTAssertNil(
+            ExerciseReorder.roundDeleteTargetIndices(
+                memberIndices: [0, 1], setCounts: [3, 1], position: 0))
+        // Nobody holds that position.
+        XCTAssertNil(
+            ExerciseReorder.roundDeleteTargetIndices(
+                memberIndices: [0, 1], setCounts: [2, 2], position: 2))
+        // Out-of-range member indices are ignored, not
+        // crashed on.
+        XCTAssertEqual(
+            ExerciseReorder.roundDeleteTargetIndices(
+                memberIndices: [0, 9], setCounts: [3, 3], position: 0),
+            [0])
+    }
 }
 
 // MARK: - Patch 660 exercise search ranking
