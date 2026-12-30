@@ -2234,6 +2234,92 @@ struct ProgramWeekEditorView: View {
     }
 }
 
+// MARK: - Picker workout row (Patch 667)
+
+/// Patch 667 (mockup panel 667, "Duplicates"): the one
+/// workout-row label both pickers share — the Add-workout
+/// menu and the template (Swap / Add) picker. Every row
+/// carries its source under the workout name, "Mon ·
+/// 6-Day" (plus "· Active" when that program is the
+/// active one), so two workouts with the same name — the
+/// video's identical duplicate rows — are told apart by
+/// weekday and program without deleting or merging
+/// anything: every saved program and day still lists,
+/// and tapping a row still picks that exact source day.
+/// The exercise count stays at the right; the weekday
+/// moved from beside the count into the source line, so
+/// nothing the row said before is lost. A long program
+/// name truncates at the tail — the weekday leads the
+/// line and is never the part cut.
+private enum PickerWorkoutSource {
+    /// "Mon · 6-Day" / "Mon · 6-Day · Active". An empty
+    /// program name is omitted rather than invented; a
+    /// stored weekday outside 1...7 omits the weekday
+    /// instead of indexing past the symbol table (the
+    /// old row indexed it directly).
+    static func label(day: ProgramDay, program: TrainingProgram) -> String {
+        var parts: [String] = []
+        let symbols = Calendar.current.shortWeekdaySymbols
+        if symbols.indices.contains(day.weekday - 1) {
+            parts.append(symbols[day.weekday - 1])
+        }
+        let programName = program.name.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !programName.isEmpty {
+            parts.append(programName)
+        }
+        if program.isActive {
+            parts.append("Active")
+        }
+        return parts.joined(separator: " · ")
+    }
+
+    /// Whether a program has any pickable (non-rest) day —
+    /// the auto-expand candidate test (Patch 667), read
+    /// off the stored days so a search query cannot
+    /// change which card opens by default.
+    static func hasPickableWorkout(_ program: TrainingProgram) -> Bool {
+        program.days.contains { !$0.isRest }
+    }
+}
+
+private struct PickerWorkoutRowLabel: View {
+    var day: ProgramDay
+    var program: TrainingProgram
+
+    var body: some View {
+        HStack(spacing: PlatonLayout.space10) {
+            VStack(alignment: .leading, spacing: PlatonLayout.space2) {
+                Text(day.workoutName)
+                    .platonFont(PlatonType.sub, weight: .semibold)
+                    .foregroundStyle(PlatonColor.text)
+                    .lineLimit(1)
+                Text(PickerWorkoutSource.label(day: day, program: program))
+                    .platonFont(PlatonType.sub, weight: .medium)
+                    .foregroundStyle(PlatonColor.muted)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+            }
+            Spacer()
+            Text("\(day.exercises.count) exercise\(day.exercises.count == 1 ? "" : "s")")
+                .platonFont(PlatonType.sub, weight: .medium)
+                .monospacedDigit()
+                .foregroundStyle(PlatonColor.muted)
+                .lineLimit(1)
+                .fixedSize(horizontal: true, vertical: false)
+            Image(systemName: "chevron.right")
+                .platonFont(PlatonLayout.glyphChevron, weight: .semibold, maxScale: 1.3)
+                .foregroundStyle(PlatonColor.faint)
+        }
+        .padding(.vertical, PlatonLayout.gapRow)
+        .frame(minHeight: PlatonLayout.hitTarget)
+        .contentShape(Rectangle())
+        // VoiceOver hears the source even though it is the
+        // quieter line: name, weekday, program, count.
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(day.workoutName), \(PickerWorkoutSource.label(day: day, program: program)), \(day.exercises.count) exercise\(day.exercises.count == 1 ? "" : "s")")
+    }
+}
+
 // MARK: - Template workout picker (Patch 100.10)
 
 /// The Swap / Add workout picker for the week editor's day
@@ -2267,11 +2353,20 @@ struct TemplateWorkoutPickerView: View {
 
     @State private var query = ""
     @State private var expandedProgramIds: Set<PersistentIdentifier> = []
+    /// Patch 667: cards the user collapsed by hand. The
+    /// default-open card (below) is derived, not seeded,
+    /// so collapsing it needs its own record — otherwise
+    /// the derivation would reopen it on the next render.
+    @State private var collapsedProgramIds: Set<PersistentIdentifier> = []
     @State private var showDayEditor = false
     @State private var dayEditorReturned = false
     /// Patch 295: pick staged while the replace
     /// confirmation is up (target day already trains).
     @State private var pendingPick: ProgramDay?
+    /// Patch 667: the staged pick's source line ("Mon ·
+    /// 6-Day"), so the replace confirmation names which
+    /// same-named workout is coming in, not just its name.
+    @State private var pendingPickSource = ""
 
     /// Patch 528: this program's own pickable workouts,
     /// Monday-first, search-filtered like the other
@@ -2287,6 +2382,54 @@ struct TemplateWorkoutPickerView: View {
     /// above under FROM THIS PROGRAM).
     private var otherPrograms: [TrainingProgram] {
         programs.filter { $0.persistentModelID != program.persistentModelID }
+    }
+
+    /// Patch 667: the OTHER PROGRAMS card that opens by
+    /// itself so the sheet does not sit mostly empty —
+    /// the active program when it is among the others,
+    /// else the first other program, either way only when
+    /// it actually has workouts to show. Nil while THIS
+    /// program has pickable workouts: its card is always
+    /// open and already fills the sheet, so opening a
+    /// second card would only push the rest down. Derived
+    /// from the stored days (not the search-filtered
+    /// lists), so typing cannot move the default.
+    private var defaultExpandedProgramId: PersistentIdentifier? {
+        let thisHasPickable = program.days.contains {
+            !$0.isRest && $0.weekday != weekday
+        }
+        guard !thisHasPickable else { return nil }
+        let candidates = otherPrograms.filter(PickerWorkoutSource.hasPickableWorkout)
+        return (candidates.first(where: { $0.isActive }) ?? candidates.first)?
+            .persistentModelID
+    }
+
+    /// Patch 667: searching still expands every shown
+    /// program; otherwise a card is open when the user
+    /// opened it or it is the default-open card and the
+    /// user has not collapsed it by hand.
+    private func isExpanded(_ source: TrainingProgram) -> Bool {
+        if !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            return true
+        }
+        if expandedProgramIds.contains(source.persistentModelID) { return true }
+        return source.persistentModelID == defaultExpandedProgramId
+            && !collapsedProgramIds.contains(source.persistentModelID)
+    }
+
+    /// Patch 667: one toggle for the derived default —
+    /// collapsing records the hand-collapse (and clears
+    /// any hand-open), opening does the reverse.
+    private func toggleExpansion(_ source: TrainingProgram) {
+        PlatonDisclosure.toggle {
+            if isExpanded(source) {
+                expandedProgramIds.remove(source.persistentModelID)
+                collapsedProgramIds.insert(source.persistentModelID)
+            } else {
+                collapsedProgramIds.remove(source.persistentModelID)
+                expandedProgramIds.insert(source.persistentModelID)
+            }
+        }
     }
 
     /// Other programs matching the search (program name or
@@ -2424,7 +2567,7 @@ struct TemplateWorkoutPickerView: View {
                                 program.day(forWeekday: weekday).map { target in
                                     let dayLabel = Calendar.current.weekdaySymbols[weekday - 1]
                                     let currentLabel = target.workoutName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "the current workout" : target.workoutName
-                                    return "\(currentLabel) (\(target.exercises.count) \(target.exercises.count == 1 ? "exercise" : "exercises")) will be replaced by \(picked.workoutName) every week. Workouts you already recorded are kept. This cannot be undone."
+                                    return "\(currentLabel) (\(target.exercises.count) \(target.exercises.count == 1 ? "exercise" : "exercises")) will be replaced by \(picked.workoutName) (\(pendingPickSource)) every week. Workouts you already recorded are kept. This cannot be undone."
                                 }
                             } ?? "",
                             confirmLabel: "Replace workout",
@@ -2434,7 +2577,7 @@ struct TemplateWorkoutPickerView: View {
                                     dismiss()
                                 }
                             },
-                            clear: { pendingPick = nil })
+                            clear: { pendingPick = nil; pendingPickSource = "" })
                 }
             }
         }
@@ -2451,16 +2594,21 @@ struct TemplateWorkoutPickerView: View {
         PlatonCard(density: .flat, flatFill: PlatonColor.surface, verticalPadding: PlatonLayout.gapRow) {
             VStack(alignment: .leading, spacing: 0) {
                 ForEach(thisProgramWorkouts) { day in
-                    workoutRow(day, isLast: day.id == thisProgramWorkouts.last?.id)
+                    workoutRow(day, source: program, isLast: day.id == thisProgramWorkouts.last?.id)
                 }
             }
         }
     }
 
     /// One pickable workout row, shared by FROM THIS
-    /// PROGRAM and the expanded OTHER PROGRAMS cards:
-    /// name, weekday + exercise count, chevron.
-    private func workoutRow(_ day: ProgramDay, isLast: Bool) -> some View {
+    /// PROGRAM and the expanded OTHER PROGRAMS cards.
+    /// Patch 667: the shared annotated label — name over
+    /// "Mon · Program", exercise count at the right — so
+    /// same-named workouts from different days/programs
+    /// read as different rows. `source` is the program
+    /// the day belongs to; picking still hands back that
+    /// exact day, untouched.
+    private func workoutRow(_ day: ProgramDay, source: TrainingProgram, isLast: Bool) -> some View {
         VStack(spacing: 0) {
             Button {
                 // Patch 295: replacing a training day
@@ -2468,25 +2616,12 @@ struct TemplateWorkoutPickerView: View {
                 // straight away.
                 if let target = program.day(forWeekday: weekday), !target.isRest {
                     pendingPick = day
+                    pendingPickSource = PickerWorkoutSource.label(day: day, program: source)
                 } else if onPick(day) {
                     dismiss()
                 }
             } label: {
-                HStack(spacing: PlatonLayout.space10) {
-                    Text(day.workoutName)
-                        .platonFont(PlatonType.sub, weight: .semibold)
-                        .foregroundStyle(PlatonColor.text)
-                    Spacer()
-                    Text("\(Calendar.current.shortWeekdaySymbols[day.weekday - 1]) · \(day.exercises.count) exercise\(day.exercises.count == 1 ? "" : "s")")
-                        .platonFont(PlatonType.sub, weight: .medium)
-                        .monospacedDigit()
-                        .foregroundStyle(PlatonColor.muted)
-                    Image(systemName: "chevron.right")
-                        .platonFont(PlatonLayout.glyphChevron, weight: .semibold, maxScale: 1.3)
-                        .foregroundStyle(PlatonColor.faint)
-                }
-                .frame(minHeight: 44)
-                .contentShape(Rectangle())
+                PickerWorkoutRowLabel(day: day, program: source)
             }
             .buttonStyle(PlatonPressOpacityStyle())
             if !isLast {
@@ -2504,24 +2639,18 @@ struct TemplateWorkoutPickerView: View {
     /// Mirrors the Add-workout menu's card.
     private func programCard(_ source: TrainingProgram) -> some View {
         let workouts = menuWorkouts(for: source)
-        let searching = !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-        let isExpanded = searching || expandedProgramIds.contains(source.persistentModelID)
+        // Patch 667: derived default-open card included.
+        let expanded = isExpanded(source)
         return PlatonCard(density: .flat, flatFill: PlatonColor.surface, verticalPadding: PlatonLayout.gapRow) {
         VStack(alignment: .leading, spacing: 0) {
             Button {
                 // Patch 569 (#12): shared disclosure — the
                 // card cut and the chevron swapped glyph.
-                PlatonDisclosure.toggle {
-                    if expandedProgramIds.contains(source.persistentModelID) {
-                        expandedProgramIds.remove(source.persistentModelID)
-                    } else {
-                        expandedProgramIds.insert(source.persistentModelID)
-                    }
-                }
+                toggleExpansion(source)
             } label: {
                 HStack(spacing: PlatonLayout.space10) {
                     Image(systemName: "chevron.right")
-                        .platonDisclosureChevron(expanded: isExpanded, pointsRightWhenCollapsed: true)
+                        .platonDisclosureChevron(expanded: expanded, pointsRightWhenCollapsed: true)
                         .platonFont(PlatonLayout.glyphChevron, weight: .semibold, maxScale: 1.3)
                         .foregroundStyle(PlatonColor.faint)
                         .frame(width: 20)
@@ -2538,9 +2667,9 @@ struct TemplateWorkoutPickerView: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(PlatonPressOpacityStyle())
-            if isExpanded {
+            if expanded {
                 ForEach(workouts) { day in
-                    workoutRow(day, isLast: day.id == workouts.last?.id)
+                    workoutRow(day, source: source, isLast: day.id == workouts.last?.id)
                 }
                 .padding(.top, PlatonLayout.space4)
             }
@@ -4118,12 +4247,21 @@ struct AddWorkoutMenuView: View {
 
     @State private var query = ""
     @State private var expandedProgramIds: Set<PersistentIdentifier> = []
+    /// Patch 667: cards the user collapsed by hand — the
+    /// default-open card is derived (below), so collapsing
+    /// it needs its own record or the derivation would
+    /// reopen it on the next render.
+    @State private var collapsedProgramIds: Set<PersistentIdentifier> = []
     @State private var showBuilder = false
     @State private var builderSaved = false
     /// Patch 295: pick staged while the merge/rename
     /// confirmation is up (the date already has a day-only
     /// workout or a template workout).
     @State private var pendingPick: ProgramDay?
+    /// Patch 667: the staged pick's source line ("Mon ·
+    /// 6-Day"), so the merge confirmation names which
+    /// same-named workout is being added.
+    @State private var pendingPickSource = ""
 
     /// Programs matching the search (program name or any
     /// workout name); all programs when the search is empty.
@@ -4133,6 +4271,51 @@ struct AddWorkoutMenuView: View {
         return programs.filter { program in
             program.name.lowercased().contains(trimmed)
                 || program.days.contains { !$0.isRest && $0.workoutName.lowercased().contains(trimmed) }
+        }
+    }
+
+    /// Patch 667: the program card that opens by itself
+    /// so the sheet does not sit mostly empty (the
+    /// video's bottom-half dead space) — the active
+    /// program, else the first saved program, either way
+    /// only when it actually has workouts to show; an
+    /// active program with no training days falls through
+    /// to the first program that has some. Derived from
+    /// the stored days (not the search-filtered list), so
+    /// typing cannot move the default, and read-only: no
+    /// program is activated, renamed, merged or deleted
+    /// to choose it.
+    private var defaultExpandedProgramId: PersistentIdentifier? {
+        let candidates = programs.filter(PickerWorkoutSource.hasPickableWorkout)
+        return (candidates.first(where: { $0.isActive }) ?? candidates.first)?
+            .persistentModelID
+    }
+
+    /// Patch 667: searching still expands every shown
+    /// program; otherwise a card is open when the user
+    /// opened it or it is the default-open card and the
+    /// user has not collapsed it by hand.
+    private func isExpanded(_ program: TrainingProgram) -> Bool {
+        if !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            return true
+        }
+        if expandedProgramIds.contains(program.persistentModelID) { return true }
+        return program.persistentModelID == defaultExpandedProgramId
+            && !collapsedProgramIds.contains(program.persistentModelID)
+    }
+
+    /// Patch 667: one toggle for the derived default —
+    /// collapsing records the hand-collapse (and clears
+    /// any hand-open), opening does the reverse.
+    private func toggleExpansion(_ program: TrainingProgram) {
+        PlatonDisclosure.toggle {
+            if isExpanded(program) {
+                expandedProgramIds.remove(program.persistentModelID)
+                collapsedProgramIds.insert(program.persistentModelID)
+            } else {
+                collapsedProgramIds.remove(program.persistentModelID)
+                expandedProgramIds.insert(program.persistentModelID)
+            }
         }
     }
 
@@ -4260,7 +4443,7 @@ struct AddWorkoutMenuView: View {
                             title: "Add to this day?",
                             message: pendingPick.flatMap { picked in
                                 existingDayDescription.map { existing in
-                                    "This day already has \(existing). Adding \(picked.workoutName) renames the day to \(picked.workoutName) and merges its exercises in — exercises already there are not duplicated, and nothing is removed. Your repeating program is unchanged."
+                                    "This day already has \(existing). Adding \(picked.workoutName) (\(pendingPickSource)) renames the day to \(picked.workoutName) and merges its exercises in — exercises already there are not duplicated, and nothing is removed. Your repeating program is unchanged."
                                 }
                             } ?? "",
                             confirmLabel: "Add and merge",
@@ -4270,7 +4453,7 @@ struct AddWorkoutMenuView: View {
                                     pickWorkout(picked)
                                 }
                             },
-                            clear: { pendingPick = nil })
+                            clear: { pendingPick = nil; pendingPickSource = "" })
                 }
             }
         }
@@ -4284,24 +4467,18 @@ struct AddWorkoutMenuView: View {
     /// program so matches are visible without tapping.
     private func programCard(_ program: TrainingProgram) -> some View {
         let workouts = menuWorkouts(for: program)
-        let searching = !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-        let isExpanded = searching || expandedProgramIds.contains(program.persistentModelID)
+        // Patch 667: derived default-open card included.
+        let expanded = isExpanded(program)
         return PlatonCard(density: .flat, flatFill: PlatonColor.surface, verticalPadding: PlatonLayout.gapRow) {
         VStack(alignment: .leading, spacing: 0) {
             Button {
                 // Patch 569 (#12): shared disclosure — the
                 // card cut and the chevron swapped glyph.
-                PlatonDisclosure.toggle {
-                    if expandedProgramIds.contains(program.persistentModelID) {
-                        expandedProgramIds.remove(program.persistentModelID)
-                    } else {
-                        expandedProgramIds.insert(program.persistentModelID)
-                    }
-                }
+                toggleExpansion(program)
             } label: {
                 HStack(spacing: PlatonLayout.space10) {
                     Image(systemName: "chevron.right")
-                        .platonDisclosureChevron(expanded: isExpanded, pointsRightWhenCollapsed: true)
+                        .platonDisclosureChevron(expanded: expanded, pointsRightWhenCollapsed: true)
                         .platonFont(PlatonLayout.glyphChevron, weight: .semibold, maxScale: 1.3)
                         .foregroundStyle(PlatonColor.faint)
                         .frame(width: 20)
@@ -4318,7 +4495,7 @@ struct AddWorkoutMenuView: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(PlatonPressOpacityStyle())
-            if isExpanded {
+            if expanded {
                 ForEach(workouts) { day in
                     Button {
                         // Patch 547: second-workout mode —
@@ -4331,25 +4508,15 @@ struct AddWorkoutMenuView: View {
                             // Patch 295: merging into / renaming
                             // an existing day confirms first.
                             pendingPick = day
+                            pendingPickSource = PickerWorkoutSource.label(day: day, program: program)
                         } else {
                             pickWorkout(day)
                         }
                     } label: {
-                        HStack(spacing: PlatonLayout.space10) {
-                            Text(day.workoutName)
-                                .platonFont(PlatonType.sub, weight: .semibold)
-                                .foregroundStyle(PlatonColor.text)
-                            Spacer()
-                            Text("\(Calendar.current.shortWeekdaySymbols[day.weekday - 1]) · \(day.exercises.count) exercise\(day.exercises.count == 1 ? "" : "s")")
-                                .platonFont(PlatonType.sub, weight: .medium)
-                                .monospacedDigit()
-                                .foregroundStyle(PlatonColor.muted)
-                            Image(systemName: "chevron.right")
-                                .platonFont(PlatonLayout.glyphChevron, weight: .semibold, maxScale: 1.3)
-                                .foregroundStyle(PlatonColor.faint)
-                        }
-                        .frame(minHeight: 44)
-                        .contentShape(Rectangle())
+                        // Patch 667: shared annotated label
+                        // (name over "Mon · Program") — the
+                        // same row the template picker shows.
+                        PickerWorkoutRowLabel(day: day, program: program)
                     }
                     .buttonStyle(PlatonPressOpacityStyle())
                     if day.id != workouts.last?.id {
