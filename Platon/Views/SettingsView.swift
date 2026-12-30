@@ -31,6 +31,9 @@ import UniformTypeIdentifiers
 /// step content directly in this stack instead of nesting its own
 /// PlatonSheet + NavigationStack (fixed in Patch 28).
 struct SettingsView: View {
+    /// Patch 691.6: detail-host mode when Dashboard stack
+    /// root registers SettingsDetail destination.
+    var initialDetail: SettingsDetail? = nil
     @Environment(\.modelContext) private var modelContext
     @Environment(\.dismiss) private var dismiss
     @Query private var profiles: [Profile]
@@ -142,6 +145,18 @@ struct SettingsView: View {
     private var appearance: PlatonAppearance { PlatonAppearance(rawValue: appearanceRaw) ?? .light }
 
     var body: some View {
+        if let initialDetail {
+            if let profile {
+                detailDestination(initialDetail, profile: profile)
+            } else {
+                PlatonEmptyState(message: "No profile yet.", systemImage: "person")
+            }
+        } else {
+            settingsListBody
+        }
+    }
+
+    private var settingsListBody: some View {
         // Patch 100.8: the row groups below are type-erased with
         // AnyView (see dashboardContent in DashboardView for the
         // full note). Same device crash, same cause: resolving
@@ -315,17 +330,6 @@ struct SettingsView: View {
         // painted by the shared `.sheet-top` chrome (Patch 73,
         // SH-02).
         .platonSheetTopChrome(title: "Settings")
-        // Patch 691.3: value-based detail navigation. Typeless
-        // destination links mixed into Dashboard's value path
-        // desynced the stack: Export All popped to Dashboard
-        // before the share sheet and gear died after.
-        .navigationDestination(for: SettingsDetail.self) { detail in
-            if let profile {
-                detailDestination(detail, profile: profile)
-            } else {
-                PlatonEmptyState(message: "No profile yet.", systemImage: "person")
-            }
-        }
         // Patch 359: current weight updates from the trend
         // whenever Settings opens (covers weigh-in imports too).
         .onAppear { syncStoredWeightToTrend() }
@@ -3231,7 +3235,7 @@ func mesoPctRow(labels: [String], selectedIndex: Int?, slideSelect: Bool = false
 // the stored profile (see WorkoutView), so nothing hidden
 // shapes suggestions with no page left to change it.
 
-private enum SettingsDetail: Identifiable, Hashable {
+enum SettingsDetail: Identifiable, Hashable {
     case profile, appearance, mesocycle, dexa, checkin, preferences, health, peloton, cycle, nutrition, export, cycleLog, calendar
     case legal(LegalView.Document)
 

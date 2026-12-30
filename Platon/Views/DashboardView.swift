@@ -1810,6 +1810,12 @@ struct DashboardView: View {
             .navigationDestination(for: DashboardPage.self) { page in
                 dashboardDestination(for: page)
             }
+            // Patch 691.6: register Settings detail destination
+            // at stack root, not inside pushed Settings page
+            // (comparisonTypeMismatch crash opening Export).
+            .navigationDestination(for: SettingsDetail.self) { detail in
+                SettingsView(initialDetail: detail)
+            }
             // Patch 100.7: the tab-bar hide/show write is deferred
             // one runloop turn. Writing `pushedPage` synchronously
             // inside the push transition's own update cycle nests
