@@ -4496,6 +4496,158 @@ extension View {
     }
 }
 
+/// Patch 698: one menu-item model for surfaces where
+/// hold-and-drag and press-and-hold share a row. The
+/// kebab renders it as a native `Menu`; the second
+/// stage of the hold (Patch 576 two-beat) renders the
+/// same model in an anchored popover by the held card.
+/// A native `.contextMenu` cannot do this job: it
+/// presents at the same 0.5s threshold that lifts the
+/// card for dragging, so the menu opened first and the
+/// card dragged underneath it (Michael's Dec 30 video).
+struct PlatonHoldMenuItem: Identifiable {
+    var title: String
+    var subtitle: String? = nil
+    var systemImage: String? = nil
+    var isDestructive: Bool = false
+    var action: () -> Void
+    var id: String { title }
+}
+
+struct PlatonHoldMenuSection: Identifiable {
+    var header: String? = nil
+    var items: [PlatonHoldMenuItem]
+    var id: String { (header ?? "") + (items.first?.title ?? "") }
+}
+
+/// Patch 698: the model as native menu items — the
+/// kebab entrance, unchanged look and order.
+struct PlatonMenuSectionsView: View {
+    var sections: [PlatonHoldMenuSection]
+    var body: some View {
+        ForEach(sections) { section in
+            Section {
+                ForEach(section.items) { item in
+                    Button(role: item.isDestructive ? .destructive : nil) {
+                        item.action()
+                    } label: {
+                        if let systemImage = item.systemImage {
+                            Label(item.title, systemImage: systemImage)
+                        } else {
+                            Text(item.title)
+                        }
+                        if let subtitle = item.subtitle {
+                            Text(subtitle)
+                        }
+                    }
+                }
+            } header: {
+                if let header = section.header {
+                    Text(header)
+                }
+            }
+        }
+    }
+}
+
+/// Patch 698: the model as an anchored popover menu,
+/// presented by the hold's second stage. Anchored to
+/// the held card/row (never screen-centre), flips by
+/// the system near screen edges, tap-outside dismisses.
+/// A tap dismisses first and runs the action after the
+/// popover settles, so sheet/dialog actions the item
+/// raises are never dropped by the dismissal.
+private struct PlatonHoldMenuPopover: ViewModifier {
+    var isPresented: Binding<Bool>
+    var sections: [PlatonHoldMenuSection]
+
+    func body(content: Content) -> some View {
+        content.popover(
+            isPresented: isPresented,
+            attachmentAnchor: .rect(.bounds),
+            arrowEdge: .top
+        ) {
+            PlatonHoldMenuList(sections: sections)
+                .presentationCompactAdaptation(.popover)
+        }
+    }
+}
+
+private struct PlatonHoldMenuList: View {
+    var sections: [PlatonHoldMenuSection]
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            ForEach(sections) { section in
+                if let header = section.header {
+                    Text(header)
+                        .platonFont(PlatonType.caption, weight: .semibold)
+                        .foregroundStyle(PlatonColor.muted)
+                        .padding(.horizontal, PlatonLayout.cardPadH)
+                        .padding(.top, PlatonLayout.space12)
+                        .padding(.bottom, PlatonLayout.space4)
+                }
+                ForEach(section.items) { item in
+                    if item.id != section.items.first?.id {
+                        Divider()
+                            .padding(.leading, PlatonLayout.cardPadH)
+                    }
+                    Button {
+                        dismiss()
+                        let action = item.action
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+                            action()
+                        }
+                    } label: {
+                        HStack(spacing: PlatonLayout.space12) {
+                            VStack(alignment: .leading, spacing: PlatonLayout.space2) {
+                                Text(item.title)
+                                    .platonFont(PlatonType.body, weight: .medium)
+                                    .foregroundStyle(item.isDestructive
+                                        ? PlatonColor.danger : PlatonColor.text)
+                                if let subtitle = item.subtitle {
+                                    Text(subtitle)
+                                        .platonFont(PlatonType.sub, weight: .medium)
+                                        .foregroundStyle(PlatonColor.muted)
+                                        .fixedSize(horizontal: false, vertical: true)
+                                }
+                            }
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            if let systemImage = item.systemImage {
+                                Image(systemName: systemImage)
+                                    .platonFont(PlatonType.body, weight: .medium)
+                                    .foregroundStyle(item.isDestructive
+                                        ? PlatonColor.danger : PlatonColor.text)
+                            }
+                        }
+                        .padding(.horizontal, PlatonLayout.cardPadH)
+                        .padding(.vertical, PlatonLayout.space10)
+                        .frame(minHeight: 44)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(PlatonPressOpacityStyle())
+                }
+            }
+        }
+        .padding(.vertical, PlatonLayout.space4)
+        .frame(width: 300)
+    }
+}
+
+extension View {
+    /// Patch 698: anchored hold menu (see
+    /// `PlatonHoldMenuItem`). `sections` is evaluated
+    /// on every render, like a menu builder.
+    func platonHoldMenu(
+        isPresented: Binding<Bool>,
+        sections: [PlatonHoldMenuSection]
+    ) -> some View {
+        modifier(PlatonHoldMenuPopover(
+            isPresented: isPresented, sections: sections))
+    }
+}
+
 /// Patch 206 (F225): the one day pager — 44pt surface circles
 /// with `glyphChevron` semibold chevrons, centred title
 /// (body bold, `trackingRow`, `text` ink) over the date
@@ -9491,7 +9643,11 @@ private struct HoldDragScrollProbe: UIViewRepresentable {
 /// gesture — see HoldDragRecognizerView for why.
 struct HoldDragHandle: ViewModifier {
     var isEnabled = false
-    var onBegan: (() -> Void)?
+    /// Patch 698: which member of a superset unit this
+    /// handle sits on, so the hold's second stage opens
+    /// that member's menu, never the first member's.
+    var tag: AnyHashable? = nil
+    var onBegan: ((AnyHashable?) -> Void)?
     var onChanged: ((CGSize, CGPoint) -> Void)?
     var onEnded: ((CGFloat) -> Void)?
     var onCancelled: (() -> Void)?
@@ -9501,7 +9657,7 @@ struct HoldDragHandle: ViewModifier {
     init(gesture: AnyGesture<Void>? = nil) {}
 
     init(
-        onBegan: @escaping () -> Void,
+        onBegan: @escaping (AnyHashable?) -> Void,
         onChanged: @escaping (CGSize, CGPoint) -> Void,
         onEnded: @escaping (CGFloat) -> Void,
         onCancelled: @escaping () -> Void
@@ -9513,12 +9669,19 @@ struct HoldDragHandle: ViewModifier {
         self.onCancelled = onCancelled
     }
 
+    /// Patch 698: the same handle, naming its member.
+    func tagged(_ tag: AnyHashable) -> HoldDragHandle {
+        var copy = self
+        copy.tag = tag
+        return copy
+    }
+
     func body(content: Content) -> some View {
         if isEnabled, let onBegan, let onChanged,
            let onEnded, let onCancelled {
             content.overlay {
                 HoldDragRecognizerView(
-                    onBegan: onBegan,
+                    onBegan: { onBegan(tag) },
                     onChanged: onChanged,
                     onEnded: onEnded,
                     onCancelled: onCancelled)
@@ -9837,6 +10000,17 @@ where Item.ID: Hashable {
     /// Moving after lift is reorder and cancels
     /// this for the touch; nil everywhere else.
     var onLongHoldSelect: ((Item) -> Void)? = nil
+    /// Patch 698: keep holding still after the lift
+    /// and the list opens this row's menu instead of
+    /// reorder — the Patch 576 two-beat, generalised.
+    /// Moving after lift is reorder and cancels this
+    /// for the touch, so a drag can never open the
+    /// menu and the menu can never cover a drag (the
+    /// old `.contextMenu` on these rows fired at the
+    /// lift threshold itself). The tag names the held
+    /// superset member when the caller tagged its
+    /// handle; nil on whole-row surfaces.
+    var onLongHoldMenu: ((Item, AnyHashable?) -> Void)? = nil
     /// True: hold anywhere on the row. False: the row
     /// attaches the passed handle to its header only.
     var gestureOnWholeRow: Bool = true
@@ -9976,8 +10150,13 @@ where Item.ID: Hashable {
         // Patch 576: a single row cannot reorder but
         // can still long-hold into select, so the
         // gesture attaches for either job.
-        let canHold = isEnabled && isDraggable(item)
-            && (items.count > 1 || onLongHoldSelect != nil)
+        // Patch 698: a menu row holds even when it
+        // cannot reorder (single exercise, expanded
+        // Schedule day) — lift, hold still, menu;
+        // travel never drags it (see dragChanged).
+        let canHold = canReorder(item)
+            || (isEnabled && onLongHoldSelect != nil)
+            || onLongHoldMenu != nil
         row(item, index, gestureOnWholeRow || !canHold
             ? HoldDragHandle()
             : makeHandle(item: item))
@@ -10041,6 +10220,11 @@ where Item.ID: Hashable {
                         onLongHoldSelect(item)
                     }
                 }
+                if let onLongHoldMenu {
+                    Button("Options for \(accessibilityName(item))") {
+                        onLongHoldMenu(item, nil)
+                    }
+                }
                 if isEnabled, items.count > 1, isDraggable(item) {
                     Button("Move \(accessibilityName(item)) up") {
                         step(item: item, direction: -1)
@@ -10080,12 +10264,13 @@ where Item.ID: Hashable {
     /// tap never reach these callbacks.
     private func makeHandle(item: Item) -> HoldDragHandle {
         HoldDragHandle(
-            onBegan: {
+            onBegan: { tag in
                 guard draggingID == nil, !isSettling,
-                      isEnabled, isDraggable(item),
-                      items.count > 1 || onLongHoldSelect != nil
+                      canReorder(item)
+                        || (isEnabled && onLongHoldSelect != nil)
+                        || onLongHoldMenu != nil
                 else { return }
-                lift(item: item)
+                lift(item: item, tag: tag)
             },
             onChanged: { translation, location in
                 guard draggingID == item.id else { return }
@@ -10118,7 +10303,14 @@ where Item.ID: Hashable {
     /// recogniser's translation starts at zero on
     /// lift, so the row starts exactly where it
     /// sits (553.2, holding can never jump it).
-    private func lift(item: Item) {
+    /// Patch 698: reorder needs the whole-list gate,
+    /// the per-row gate, and a neighbour to trade
+    /// with. Menu/select holds do not.
+    private func canReorder(_ item: Item) -> Bool {
+        isEnabled && isDraggable(item) && items.count > 1
+    }
+
+    private func lift(item: Item, tag: AnyHashable? = nil) {
         dragSession += 1
         draggingID = item.id
         translationY = 0
@@ -10143,7 +10335,7 @@ where Item.ID: Hashable {
         // Patch 564: light, like Apple's lift —
         // medium read as a thud (audit #9).
         PlatonHaptics.light()
-        armSelectHold(item: item, session: dragSession)
+        armSecondStage(item: item, tag: tag, session: dragSession)
     }
 
     /// Patch 585: post-lift drag events from the
@@ -10177,6 +10369,11 @@ where Item.ID: Hashable {
             selectHoldTask = nil
         }
         fingerGlobalY = location.y
+        // Patch 698: a menu-only hold (single row,
+        // expanded day) never travels — movement only
+        // cancels the menu stage above, the card stays
+        // home, and release commits nothing.
+        guard canReorder(item) else { return }
         // Patch 571 (#20): rubber-band at the list
         // ends, never a hard stop.
         translationY = HoldDragReorderMath.rubberBandedTranslation(
@@ -10202,21 +10399,28 @@ where Item.ID: Hashable {
     /// opens at 1.0s total, the same two-beat hold
     /// Apple uses where one press carries two jobs
     /// (hold an app icon: menu, keep holding: edit).
-    private func armSelectHold(item: Item, session: Int) {
-        guard onLongHoldSelect != nil else { return }
+    private func armSecondStage(
+        item: Item, tag: AnyHashable?, session: Int
+    ) {
+        guard onLongHoldSelect != nil || onLongHoldMenu != nil
+        else { return }
         selectHoldTask?.cancel()
         selectHoldTask = Task { @MainActor in
             try? await Task.sleep(for: .milliseconds(500))
             guard !Task.isCancelled, dragSession == session,
                   draggingID == item.id, !isSettling,
-                  abs(translationY) <= 10,
-                  let onLongHoldSelect else { return }
+                  abs(translationY) <= 10 else { return }
             // Clear first: scroll freeze releases and
             // the row un-lifts before select renders
-            // its checks under the still-down finger.
+            // its checks, or the menu anchors to the
+            // settled card, under the still-down finger.
             clearDrag()
             PlatonHaptics.selection()
-            onLongHoldSelect(item)
+            if let onLongHoldSelect {
+                onLongHoldSelect(item)
+            } else if let onLongHoldMenu {
+                onLongHoldMenu(item, tag)
+            }
         }
     }
 
@@ -10360,6 +10564,14 @@ where Item.ID: Hashable {
         stopAutoScroll()
         guard let originIndex, let hoverTarget = targetIndex else {
             clearDrag()
+            return
+        }
+        // Patch 698: a menu-only hold never commits,
+        // however hard the release flicks.
+        guard canReorder(items[originIndex]) else {
+            isSettling = true
+            onDraggingChanged(false)
+            slideHome(session: dragSession)
             return
         }
         // Patch 571 (#20): flick velocity picks the

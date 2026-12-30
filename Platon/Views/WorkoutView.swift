@@ -393,6 +393,9 @@ struct WorkoutView: View {
     /// no Done pill, no menu page. True only while a
     /// card is lifted (scroll freeze).
     @State private var scheduleReorderDragging = false
+    /// Patch 698: day whose hold menu is up (by date;
+    /// WeekDayPlan ids are rebuilt every render).
+    @State private var holdMenuPlanDate: Date?
     /// Draft held while the recorded-day confirmation
     /// is up; cancelling leaves the week untouched.
     @State private var pendingScheduleReorderDraft: [WeekDayPlan]?
@@ -1517,6 +1520,12 @@ struct WorkoutView: View {
                 },
                 onCommit: { from, to, _ in
                     commitScheduleHoldDrag(from: from, to: to)
+                },
+                // Patch 698: hold still past the lift
+                // opens the day's menu; hold and move
+                // only ever trades days.
+                onLongHoldMenu: { plan, _ in
+                    holdMenuPlanDate = plan.date
                 }
             ) { plan, _, _ in
                 let dayData = scheduleData[plan.date.dayStart]
@@ -3456,13 +3465,19 @@ struct WorkoutView: View {
                     }
                 }
             }
-            // Patch 689: press-and-hold the day card for
-            // the same menu as its kebab, anchored to the
-            // card. Hold-and-move still reorders days
-            // (Patch 570 precedent); tap still expands.
-            .platonContextMenu(isEnabled: !scheduleReorderDragging) {
-                dayMenuItems(plan: plan)
-            }
+            // Patch 698: hold still past the lift opens
+            // the same menu as its kebab, anchored to
+            // the card; hold-and-move only reorders
+            // days; tap still expands.
+            .platonHoldMenu(
+                isPresented: Binding(
+                    get: {
+                        holdMenuPlanDate.map {
+                            Calendar.current.isDate($0, inSameDayAs: plan.date)
+                        } ?? false
+                    },
+                    set: { if !$0 { holdMenuPlanDate = nil } }),
+                sections: dayMenuSections(plan: plan))
         }
         // PUSHED (Patch 28): SwapDaySheet is defined in this file
         // with no own NavigationStack anymore, so it pushes onto
@@ -3988,7 +4003,7 @@ struct WorkoutView: View {
         // content, so they are only computed when the menu
         // opens, not on every schedule render.
         return Menu {
-            dayMenuItems(plan: plan)
+            PlatonMenuSectionsView(sections: dayMenuSections(plan: plan))
         } label: {
             PlatonKebabGlyph()
                 .frame(width: 44, height: 44)
@@ -3997,25 +4012,26 @@ struct WorkoutView: View {
         .disabled(scheduleReorderDragging)
     }
 
-    /// Patch 689: one builder for kebab + press-and-hold.
-    @ViewBuilder
-    private func dayMenuItems(plan: WeekDayPlan) -> some View {
-            let hasSession = session(for: plan.date) != nil
-            let hasOutsideFull = activities.contains { $0.date.isSameDay(as: plan.date) && $0.kind == .fullWorkout }
-            Button {
-                swapDay = plan
-            } label: {
-                Label("Swap workout", systemImage: "arrow.left.arrow.right")
-                Text("Replace this workout with one from your programs or saved workouts.")
-            }
-            if !(plan.isRest && plan.exercises.isEmpty && !hasSession && !hasOutsideFull) {
-                Button(role: .destructive) {
-                    pendingDeletePlan = plan
-                } label: {
-                    Label("Delete workout", systemImage: "trash")
-                    Text("Remove this workout and make it a rest day.")
-                }
-            }
+    /// Patch 698: one model for kebab + hold menu.
+    private func dayMenuSections(plan: WeekDayPlan) -> [PlatonHoldMenuSection] {
+        let hasSession = session(for: plan.date) != nil
+        let hasOutsideFull = activities.contains { $0.date.isSameDay(as: plan.date) && $0.kind == .fullWorkout }
+        var items: [PlatonHoldMenuItem] = [
+            PlatonHoldMenuItem(
+                title: "Swap workout",
+                subtitle: "Replace this workout with one from your programs or saved workouts.",
+                systemImage: "arrow.left.arrow.right"
+            ) { swapDay = plan },
+        ]
+        if !(plan.isRest && plan.exercises.isEmpty && !hasSession && !hasOutsideFull) {
+            items.append(PlatonHoldMenuItem(
+                title: "Delete workout",
+                subtitle: "Remove this workout and make it a rest day.",
+                systemImage: "trash",
+                isDestructive: true
+            ) { pendingDeletePlan = plan })
+        }
+        return [PlatonHoldMenuSection(items: items)]
     }
 
     /// Patch 563: the "This Week's Schedule" header ⋯ menu
@@ -6779,6 +6795,8 @@ struct LiveWorkoutView: View {
     /// order. No mode, no Done, no menu page. True only
     /// while a card is lifted (scroll freeze).
     @State private var liveReorderDragging = false
+    /// Patch 698: exercise whose hold menu is up.
+    @State private var holdMenuLiveIndex: Int?
     @Query(sort: \WorkoutSession.date, order: .reverse) private var sessions: [WorkoutSession]
     /// Patch 684 (Patch 674 flag): the readiness −1 set
     /// suggestion's applied day, same store the Workout
@@ -8163,6 +8181,12 @@ struct LiveWorkoutView: View {
                     },
                     onCommit: { from, to, _ in
                         commitLiveHoldDrag(fromUnit: from, toUnit: to)
+                    },
+                    // Patch 698: hold still past the
+                    // lift opens the held member's
+                    // menu; move only drags.
+                    onLongHoldMenu: { _, tag in
+                        holdMenuLiveIndex = tag?.base as? Int
                     },
                     gestureOnWholeRow: false
                 ) { unit, _, handle in
@@ -10736,14 +10760,17 @@ struct LiveWorkoutView: View {
         // Patch 553: hold the header and drag the card.
         // Header only, so set fields below never start
         // it; taps (name, kebab, chevron) are untouched.
-        .modifier(dragHandle ?? HoldDragHandle(gesture: nil))
-        // Patch 688: press-and-hold header for the same
-        // menu as the kebab, anchored to the header.
-        // Hold-and-move still reorders (Patch 570
-        // precedent); tap still toggles/opens as before.
-        .platonContextMenu(isEnabled: !liveReorderDragging) {
-            liveMenuItems(index: index)
-        }
+        .modifier((dragHandle ?? HoldDragHandle(gesture: nil))
+            .tagged(AnyHashable(index)))
+        // Patch 698: hold still past the lift opens
+        // the same menu as the kebab, anchored to the
+        // header; hold-and-move only reorders; tap
+        // still toggles/opens as before.
+        .platonHoldMenu(
+            isPresented: Binding(
+                get: { holdMenuLiveIndex == index },
+                set: { if !$0 { holdMenuLiveIndex = nil } }),
+            sections: liveMenuSections(index: index))
         .accessibilityActions {
             Button("Move exercise up") { _ = stepLiveExercise(at: index, direction: -1) }
             Button("Move exercise down") { _ = stepLiveExercise(at: index, direction: 1) }
@@ -11670,7 +11697,7 @@ struct LiveWorkoutView: View {
     /// lost in the move; Remove takes the destructive role.
     private func liveMenu(index: Int) -> some View {
         Menu {
-            liveMenuItems(index: index)
+            PlatonMenuSectionsView(sections: liveMenuSections(index: index))
         } label: {
             PlatonKebabGlyph(prominent: true)
                 .frame(width: 44, height: 44)
@@ -11679,10 +11706,10 @@ struct LiveWorkoutView: View {
         .disabled(liveReorderDragging)
     }
 
-    /// Patch 688: one builder for kebab + press-and-hold.
-    @ViewBuilder
-    private func liveMenuItems(index: Int) -> some View {
-            Button("Form guide") {
+    /// Patch 698: one model for kebab + hold menu.
+    private func liveMenuSections(index: Int) -> [PlatonHoldMenuSection] {
+        [PlatonHoldMenuSection(items: [
+            PlatonHoldMenuItem(title: "Form guide") {
                 closeLiveOverlays()
                 guard exercises.indices.contains(index) else { return }
                 if let entry = LiveExerciseLookup.entry(forId: exercises[index].exerciseId) {
@@ -11690,8 +11717,8 @@ struct LiveWorkoutView: View {
                 } else {
                     showMissingFormGuide = true
                 }
-            }
-            Button("Add a set") {
+            },
+            PlatonHoldMenuItem(title: "Add a set") {
                 closeLiveOverlays()
                 guard exercises.indices.contains(index) else { return }
                 // Patch 674: inside a superset this adds
@@ -11706,28 +11733,34 @@ struct LiveWorkoutView: View {
                     at: index) {
                     exercises[member].sets.append(LoggedSet())
                 }
-            }
-            Button("Swap exercise") {
+            },
+            PlatonHoldMenuItem(title: "Swap exercise") {
                 closeLiveOverlays()
                 // Patch 658: resign before the swap
                 // sheet's search presents (Patch 683:
                 // keyboard-down on open).
                 PlatonKeyboard.resign()
                 swapExerciseIndex = index
-            }
-            Button(isInSupersetGroup(index) ? "Remove from superset" : "Create superset") {
+            },
+            PlatonHoldMenuItem(
+                title: isInSupersetGroup(index)
+                    ? "Remove from superset" : "Create superset"
+            ) {
                 closeLiveOverlays()
                 if isInSupersetGroup(index) {
                     removeFromSuperset(at: index)
                 } else {
                     supersetSource = SupersetSourceSelection(index: index)
                 }
-            }
-            Button("Remove exercise", role: .destructive) {
+            },
+            PlatonHoldMenuItem(
+                title: "Remove exercise", isDestructive: true
+            ) {
                 closeLiveOverlays()
                 removeExerciseIndex = index
                 showRemoveExerciseAlert = true
-            }
+            },
+        ])]
     }
 
     /// Set-type picker (Patch 206, F167; Patch 568: a
