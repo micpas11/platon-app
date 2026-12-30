@@ -4740,6 +4740,19 @@ private struct RecipeInstructionRow: View {
                 Button("Edit instruction \(number)") { onEdit() }
                 Button("Delete instruction \(number)", role: .destructive) { onDelete() }
             }
+            // Patch 686: Apple press-and-hold anchored to
+            // this step; tap still edits, swipe unchanged.
+            .contextMenu {
+                Button {
+                    isOpen = false; isLeadingOpen = false
+                    onEdit()
+                } label: { Label("Edit", systemImage: "pencil") }
+                Button(role: .destructive) {
+                    isOpen = false; isLeadingOpen = false
+                    onDelete()
+                } label: { Label("Delete", systemImage: "trash") }
+                .tint(PlatonColor.danger)
+            }
         } actions: {
             PlatonSwipeDeleteButton(width: actionsWidth) {
                 isOpen = false

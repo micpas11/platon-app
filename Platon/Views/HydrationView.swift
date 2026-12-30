@@ -1012,6 +1012,9 @@ struct HydrationView: View {
             BeverageSearchView(
                 date: date,
                 onCreateCustomDrink: { path.append(.newDrink(date: date)) },
+                // Patch 686: press-and-hold Edit on a custom
+                // drink opens the same editor as detail.
+                onEditDrink: { path.append(.editDrink($0)) },
                 onOpenDrink: { name, oz, isCustom, category, brand in
                     path.append(.logDrink(name: name, defaultOz: oz, isCustom: isCustom, date: date, category: category, brand: brand))
                 }
@@ -2891,6 +2894,8 @@ private struct BeverageSearchView: View {
     /// catalogue category and brand (nil for custom drinks;
     /// brand added Patch 206, W3-8).
     var onOpenDrink: (String, Double, Bool, String?, String?) -> Void
+    /// Patch 686: edit a custom drink definition.
+    var onEditDrink: (PersistentIdentifier) -> Void = { _ in }
 
     @Environment(\.modelContext) private var modelContext
     @Environment(\.dismiss) private var dismiss
@@ -3807,7 +3812,8 @@ private struct BeverageSearchView: View {
                 modelContext.delete(drink)
                 modelContext.platonSaveChecked()
             },
-            onOpenDetail: { onOpenDrink(row.name, row.defaultOz, row.isCustom, row.category, row.brand) }
+            onOpenDetail: { onOpenDrink(row.name, row.defaultOz, row.isCustom, row.category, row.brand) },
+            onEditDrink: { drink in onEditDrink(drink.persistentModelID) }
         )
     }
 
@@ -4163,6 +4169,8 @@ private struct DrinkRowView: View {
     var onStar: () -> Void
     var onRequestDelete: (CustomDrink) -> Void
     var onOpenDetail: () -> Void
+    /// Patch 686: edit this custom drink (custom rows only).
+    var onEditDrink: (CustomDrink) -> Void = { _ in }
 
     /// Swipe-reveal state (Patch 91.1): mirrors HydrationRow —
     /// the Delete slot is collapsed at rest and opens on a
@@ -4319,7 +4327,25 @@ private struct DrinkRowView: View {
                 .accessibilityActions {
                     Button(isStarred ? "Unstar \(name)" : "Star \(name)") { onStar() }
                     if isCustom, let drink {
+                        Button("Edit \(name)") { onEditDrink(drink) }
                         Button("Delete \(name)", role: .destructive) { onRequestDelete(drink) }
+                    }
+                }
+                // Patch 686: Apple press-and-hold on custom
+                // drinks only — Edit/Delete anchored to the
+                // row. Tap still opens detail; star/swipe
+                // unchanged. Bundled rows get no menu.
+                .platonContextMenu(isEnabled: isCustom && drink != nil) {
+                    if let drink {
+                        Button {
+                            isDeleteOpen = false; isLeadingOpen = false
+                            onEditDrink(drink)
+                        } label: { Label("Edit", systemImage: "pencil") }
+                        Button(role: .destructive) {
+                            isDeleteOpen = false; isLeadingOpen = false
+                            onRequestDelete(drink)
+                        } label: { Label("Delete", systemImage: "trash") }
+                        .tint(PlatonColor.danger)
                     }
                 }
             } actions: {
