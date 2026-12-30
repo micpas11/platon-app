@@ -47,8 +47,14 @@ private struct SavedAutomaticallyCaption: View {
 /// Patch 656: the trailing Done action for the Edit-day /
 /// View-program chrome (mockup A — Done, not Save: the
 /// edits are already saved, Done only leaves). Same
-/// styling as the existing sheet-root Done actions
-/// (body semibold, accent, 44pt hit target).
+/// styling as the sheet-root Done actions this
+/// replaced in spirit (body semibold, accent, 44pt
+/// hit target); Patch 662 removed those sheet-root
+/// Dones — a sheet root's X already dismisses, so a
+/// trailing Done beside it was pure duplication
+/// (Patch 106.6 precedent). Pushed editors keep
+/// theirs: chevron goes back a page, Done leaves
+/// the editor.
 private struct EditorDoneButton: View {
     var action: () -> Void
 
@@ -1425,7 +1431,6 @@ private struct DraftSupersetBadge: View {
 /// rest; the Workout tab always reads the active program.
 struct ProgramsView: View {
     @Environment(\.modelContext) private var modelContext
-    @Environment(\.dismiss) private var dismiss
     @Query(sort: \TrainingProgram.createdAt, order: .reverse) private var programs: [TrainingProgram]
 
     @State private var showWizard = false
@@ -1510,18 +1515,17 @@ struct ProgramsView: View {
                 }
 
                 // Patch 73 (SH-02): the shared `.sheet-top` chrome
-                // (36pt back circle + centered title), with the
-                // committing Done in the trailing slot (Mesocycle
-                // pattern). `paintsField: false`: this view is
+                // (36pt exit circle + centered title). Patch 662:
+                // no trailing Done — it ran the identical
+                // `dismiss()` as the X (Patch 570 sheet root),
+                // so it was pure duplication (Patch 106.6
+                // precedent); the title stays centred in the
+                // full row (ZStack chrome, empty trailing slot).
+                // `paintsField: false`: this view is
                 // sheet-presented, so the sheet's `sheetBg`
                 // governs. Title "Your programs" is the
                 // reference sheet title (v.126 L4875).
-                .platonSheetTopChrome(title: "Your programs", paintsField: false, exit: .close("Close")) { // Patch 570 (#14): sheet root
-                    Button("Done") { dismiss() }
-                        .platonFont(PlatonType.body, weight: .semibold)
-                        .foregroundStyle(PlatonColor.accent)
-                        .frame(minHeight: PlatonLayout.hitTarget)
-                }
+                .platonSheetTopChrome(title: "Your programs", paintsField: false, exit: .close("Close")) // Patch 570 (#14): sheet root; Patch 662: no trailing Done — the X already dismisses
                 // Patch 568: native destructive confirm. A
                 // failed save still deletes nothing and says
                 // so (checked save); the alert itself
@@ -5145,7 +5149,6 @@ struct ProgramExercisePickerList: View {
 /// is marked consumed.
 struct ProgressReviewsView: View {
     @Environment(\.modelContext) private var modelContext
-    @Environment(\.dismiss) private var dismiss
     @Query(sort: \WorkoutSession.date) private var sessions: [WorkoutSession]
     @Query(sort: \TrainingProgram.createdAt) private var programs: [TrainingProgram]
 
@@ -5301,18 +5304,14 @@ struct ProgressReviewsView: View {
                 .padding(PlatonLayout.margin)
                 .padding(.bottom, PlatonLayout.bottomClearance)
             }
-            // Patch 73 (SH-02): the shared `.sheet-top` chrome,
-            // with the Done in the trailing slot (Mesocycle
-            // pattern). `paintsField: false`: this view is
+            // Patch 73 (SH-02): the shared `.sheet-top` chrome.
+            // Patch 662: no trailing Done — identical
+            // `dismiss()` to the X, pure duplication.
+            // `paintsField: false`: this view is
             // sheet-presented, so the sheet's `sheetBg` governs.
             // No NavigationStack remains: nothing pushes from
             // this page anymore (the QO-view push is removed).
-            .platonSheetTopChrome(title: "Progress reviews", paintsField: false, exit: .close("Close")) { // Patch 570 (#14): sheet root
-                Button("Done") { dismiss() }
-                    .platonFont(PlatonType.body, weight: .semibold)
-                    .foregroundStyle(PlatonColor.accent)
-                    .frame(minHeight: PlatonLayout.hitTarget)
-            }
+            .platonSheetTopChrome(title: "Progress reviews", paintsField: false, exit: .close("Close")) // Patch 570 (#14): sheet root; Patch 662: no trailing Done — the X already dismisses
         }
     }
 
@@ -5592,8 +5591,6 @@ struct ProgressReviewsView: View {
 /// "Why not change more often?" disclosure, and the research
 /// citations had no reference counterpart and are removed.
 struct PlanEvolvesView: View {
-    @Environment(\.dismiss) private var dismiss
-
     /// The five reference sections: heading + verbatim paragraph.
     private let sections: [(heading: String, body: String)] = [
         (
@@ -5638,18 +5635,14 @@ struct PlanEvolvesView: View {
                 .padding(PlatonLayout.margin)
                 .padding(.bottom, PlatonLayout.bottomClearance)
             }
-            // Patch 73 (SH-02): the shared `.sheet-top` chrome,
-            // with the Done in the trailing slot (Mesocycle
-            // pattern). `paintsField: false`: this view is
+            // Patch 73 (SH-02): the shared `.sheet-top` chrome.
+            // Patch 662: no trailing Done — identical
+            // `dismiss()` to the X, pure duplication.
+            // `paintsField: false`: this view is
             // sheet-presented, so the sheet's `sheetBg` governs.
             // No NavigationStack remains: nothing pushes from
             // this page.
-            .platonSheetTopChrome(title: "How your plan evolves", paintsField: false, exit: .close("Close")) { // Patch 570 (#14): sheet root
-                Button("Done") { dismiss() }
-                    .platonFont(PlatonType.body, weight: .semibold)
-                    .foregroundStyle(PlatonColor.accent)
-                    .frame(minHeight: PlatonLayout.hitTarget)
-            }
+            .platonSheetTopChrome(title: "How your plan evolves", paintsField: false, exit: .close("Close")) // Patch 570 (#14): sheet root; Patch 662: no trailing Done — the X already dismisses
         }
     }
 }
@@ -5809,16 +5802,12 @@ struct AccessoryWorkoutsView: View {
                 }
                 // W-18: the delete confirmation conversion is
                 // this patch's dialog (Patch 126, P10).
-                // Patch 73 (SH-02): the shared `.sheet-top` chrome,
-                // with the Done in the trailing slot (Mesocycle
-                // pattern). `paintsField: false`: this view is
+                // Patch 73 (SH-02): the shared `.sheet-top` chrome.
+                // Patch 662: no trailing Done — identical
+                // `dismiss()` to the X, pure duplication.
+                // `paintsField: false`: this view is
                 // sheet-presented, so the sheet's `sheetBg` governs.
-                .platonSheetTopChrome(title: "Accessory workouts", paintsField: false, exit: .close("Close")) { // Patch 570 (#14): sheet root
-                    Button("Done") { dismiss() }
-                        .platonFont(PlatonType.body, weight: .semibold)
-                        .foregroundStyle(PlatonColor.accent)
-                        .frame(minHeight: PlatonLayout.hitTarget)
-                }
+                .platonSheetTopChrome(title: "Accessory workouts", paintsField: false, exit: .close("Close")) // Patch 570 (#14): sheet root; Patch 662: no trailing Done — the X already dismisses
                 // Patch 568: native destructive confirm above
                 // the chrome. A failed save deletes nothing
                 // and says so; the alert dismisses.
