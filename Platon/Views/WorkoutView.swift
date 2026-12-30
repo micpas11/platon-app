@@ -12,12 +12,41 @@ import TipKit
 // opening the workout preloads them. With no program, days fall
 // back to recorded sessions (Sunday rest), exactly as before.
 
+/// Patch 670: where a schedule day's assignment came
+/// from, decided once in `buildWeekIfNeeded` (and kept
+/// current by the in-place override paths below).
+/// Display only: nothing persists it and no scheduling
+/// logic reads it — the schedule row's quiet
+/// "This week only" chip is its only consumer.
+enum WeekDayPlanSource {
+    /// The active program's repeating template, as
+    /// written (or a plain empty/rest fallback day with
+    /// nothing to label).
+    case template
+    /// A date-scoped override that diverges from the
+    /// template for that weekday: a replaces-template
+    /// record (drag reorder), a day-only name, day-only
+    /// exercises, or a date-scoped superset-link
+    /// override. An override that happens to match the
+    /// template exactly reads `.template` — there is
+    /// nothing to warn about.
+    case thisWeekOnly
+    /// No program day for the weekday, so the row's
+    /// name comes from the recorded session that day.
+    case recorded
+}
+
 struct WeekDayPlan: Identifiable {
     let id = UUID()
     var date: Date
     var workoutName: String
     var isRest: Bool
     var exercises: [ProgramExercise] = []
+    /// Patch 670: see `WeekDayPlanSource`. Defaults to
+    /// `.template` so drafts/copies that only move an
+    /// assignment around keep compiling unchanged;
+    /// `buildWeekIfNeeded` always sets it explicitly.
+    var source: WeekDayPlanSource = .template
 }
 
 /// Patch 481 (mockup 3A): the schedule row shows the workout
@@ -528,6 +557,22 @@ struct WorkoutView: View {
                     // there scrolled (mockup C) — see
                     // `scheduleHeaderMenu` below.
                     PlatonTabHeader(title: "This Week's Schedule")
+
+                    // Patch 670: which program this week
+                    // is reading from, named quietly
+                    // under the title — with several
+                    // saved programs, the schedule alone
+                    // never said which one was active.
+                    // No caption with no active program:
+                    // the setup card below already says
+                    // so. Display only.
+                    if let activeProgram,
+                       !activeProgram.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                        Text("Program: \(activeProgram.name)")
+                            .platonFont(PlatonType.sub, weight: .medium)
+                            .foregroundStyle(PlatonColor.muted)
+                            .lineLimit(2)
+                    }
 
                     if profile?.mesocycleEnabled == true, let profile {
                         mesocycleBlock(profile: profile)
@@ -1519,28 +1564,76 @@ struct WorkoutView: View {
                     .sorted { ($0.planIndex ?? 0) < ($1.planIndex ?? 0) }
                     .map(\.row)
                     + dayOnlyPairs.filter { $0.planIndex == nil }.map(\.row)
-                return WeekDayPlan(
+                // Patch 670: this-week-only only when
+                // the override actually diverges from
+                // the template assignment for the
+                // weekday (name/rest/exercises by
+                // content — `sameAssignment`). An
+                // override dragged back to exactly the
+                // template reads as template, no chip.
+                // With no template day at all, the
+                // date assignment stands alone and
+                // does not repeat, so it is labelled.
+                var plan = WeekDayPlan(
                     date: date,
                     workoutName: dayNameRecord.name,
                     isRest: dayNameRecord.isRestOverride ?? false,
-                    exercises: ordered
+                    exercises: ordered,
+                    source: .thisWeekOnly
                 )
+                if let day = activeProgram?.day(forWeekday: weekday),
+                   sameAssignment(plan, templateAssignment(day, date: date)) {
+                    plan.source = .template
+                }
+                return plan
             }
             if let day = activeProgram?.day(forWeekday: weekday) {
+                // Patch 331: a rest day's stored exercises
+                // are hidden template rows — merging them
+                // leaked them into day-only workouts and
+                // the rest card's count.
+                let merged = mergedPlan(
+                    template: day.isRest ? [] : day.exercises,
+                    storedTemplateIds: Set(day.exercises.map(\.id)))
+                // Patch 670: the template day diverges
+                // for this date only when a day-only
+                // name renames it (or turns a rest day
+                // into a training day), day-only
+                // exercises ride along, or a
+                // date-scoped superset-link override
+                // (Patch 505) differs from the stored
+                // template link. Otherwise the row is
+                // the repeating template as written.
+                let storedTemplateIds = Set(day.exercises.map(\.id))
+                let linkOverrideDiverges = dayOnlyPairs.contains { pair in
+                    storedTemplateIds.contains(pair.row.id)
+                        && day.exercises.first(where: { $0.id == pair.row.id })?.isSupersetWithNext != pair.row.isSupersetWithNext
+                }
+                let nameDiverges = dayOnlyName != nil
+                    && (day.isRest || dayOnlyName != day.workoutName)
+                let diverges = nameDiverges
+                    || merged.contains(where: { $0.isDayOnly })
+                    || linkOverrideDiverges
                 return WeekDayPlan(
                     date: date,
                     workoutName: dayOnlyName ?? (day.isRest ? "" : day.workoutName),
                     isRest: dayOnlyName == nil && day.isRest,
-                    // Patch 331: a rest day's stored exercises
-                    // are hidden template rows — merging them
-                    // leaked them into day-only workouts and
-                    // the rest card's count.
-                    exercises: mergedPlan(
-                        template: day.isRest ? [] : day.exercises,
-                        storedTemplateIds: Set(day.exercises.map(\.id)))
+                    exercises: merged,
+                    source: diverges ? .thisWeekOnly : .template
                 )
             }
-            return WeekDayPlan(date: date, workoutName: dayOnlyName ?? session?.workoutName ?? "", isRest: dayOnlyName == nil && session == nil && weekday == 1, exercises: mergedPlan(template: []))
+            // Patch 670: no program day for this
+            // weekday. A day-only name or day-only
+            // exercises are a this-week-only assignment;
+            // otherwise the row's name is the recorded
+            // session's, and a plain empty/rest day
+            // has nothing to label.
+            let merged = mergedPlan(template: [])
+            let fallbackSource: WeekDayPlanSource =
+                (dayOnlyName != nil || merged.contains(where: { $0.isDayOnly }))
+                ? .thisWeekOnly
+                : (session != nil ? .recorded : .template)
+            return WeekDayPlan(date: date, workoutName: dayOnlyName ?? session?.workoutName ?? "", isRest: dayOnlyName == nil && session == nil && weekday == 1, exercises: merged, source: fallbackSource)
         }
     }
 
@@ -2253,6 +2346,36 @@ struct WorkoutView: View {
         }.map(\.id))
     }
 
+    /// Patch 670: a program day as the schedule would
+    /// show it with no date override — rest days show
+    /// no name and no exercises (Patch 331's hidden
+    /// rows). The yardstick an override is compared
+    /// against for the "This week only" chip.
+    private func templateAssignment(_ day: ProgramDay, date: Date) -> WeekDayPlan {
+        WeekDayPlan(
+            date: date,
+            workoutName: day.isRest ? "" : day.workoutName,
+            isRest: day.isRest,
+            exercises: day.isRest ? [] : day.exercises,
+            source: .template)
+    }
+
+    /// Patch 670: source for a date assignment just
+    /// written in place (drag reorder, swap into an
+    /// override date, delete on an override date) —
+    /// those paths do not rebuild the week, so the
+    /// flag is refreshed here or the chip would lag
+    /// until the next rebuild. Same divergence rule
+    /// as `buildWeekIfNeeded`; display only.
+    private func overrideSource(for plan: WeekDayPlan) -> WeekDayPlanSource {
+        let weekday = Calendar.current.component(.weekday, from: plan.date)
+        guard let day = activeProgram?.day(forWeekday: weekday) else {
+            return .thisWeekOnly
+        }
+        return sameAssignment(plan, templateAssignment(day, date: plan.date))
+            ? .template : .thisWeekOnly
+    }
+
     /// Patch 529: whether two assignments are the same
     /// workout (name, rest, and exercise rows by content —
     /// row ids and day-only flags are storage, not identity).
@@ -2323,6 +2446,9 @@ struct WorkoutView: View {
                 copy.isDayOnly = true
                 return copy
             }
+            // Patch 670: label the traded day at once
+            // (this path never rebuilds the week).
+            nextPlans[index].source = overrideSource(for: nextPlans[index])
         }
         weekPlans = nextPlans
         // savePlanEdits skips the changed dates outright
@@ -2467,6 +2593,10 @@ struct WorkoutView: View {
             weekPlans[index].workoutName = ""
             weekPlans[index].isRest = true
             weekPlans[index].exercises = []
+            // Patch 670: a rest override over a
+            // training template is this-week-only; over
+            // a rest template it matches, no chip.
+            weekPlans[index].source = overrideSource(for: weekPlans[index])
             let dayStart = Calendar.current.startOfDay(for: plan.date)
             for record in dayNames where Calendar.current.startOfDay(for: record.date) == dayStart {
                 record.name = ""
@@ -3388,6 +3518,23 @@ struct WorkoutView: View {
         .padding(.top, PlatonLayout.space15)
     }
 
+    /// Patch 670: the quiet "This week only" chip —
+    /// same muted outline chip as the collapsed row's
+    /// "+N more", so it reads as a note, not a status.
+    /// Shown only when the day's source is a diverging
+    /// date override; template and recorded days carry
+    /// no chip (Complete/Missed already say recorded).
+    @ViewBuilder
+    private func thisWeekOnlyChip(_ plan: WeekDayPlan) -> some View {
+        if plan.source == .thisWeekOnly {
+            PlatonChip(text: "This week only", color: PlatonColor.muted, background: .clear)
+                .overlay(
+                    Capsule()
+                        .stroke(PlatonColor.line, lineWidth: 1)
+                )
+        }
+    }
+
     // Patch 549: expanded-day header, verbatim from dayRow
     // (see the call site). State writes (expandedDay,
     // preview, menu) are the same view's, as before.
@@ -3455,6 +3602,9 @@ struct WorkoutView: View {
                                             .platonFont(PlatonType.sub, weight: .medium)
                                             .foregroundStyle(PlatonColor.muted)
                                     }
+                                    // Patch 670: expanding a
+                                    // day keeps its label.
+                                    thisWeekOnlyChip(plan)
                                 }
                                 .frame(maxWidth: .infinity, alignment: .leading)
                             }
@@ -3553,13 +3703,20 @@ struct WorkoutView: View {
                                             .tracking(PlatonType.trackingRow)
                                             .foregroundStyle(isCompleted ? PlatonColor.muted : PlatonColor.text)
                                     }
-                                    if dayActivityCount > 0 {
-                                        // Patch 206 (F228): shared chip.
-                                        PlatonChip(text: "+ \(dayActivityCount) more", color: PlatonColor.muted, background: .clear)
-                                            .overlay(
-                                                Capsule()
-                                                    .stroke(PlatonColor.line, lineWidth: 1)
-                                            )
+                                    if plan.source == .thisWeekOnly || dayActivityCount > 0 {
+                                        HStack(spacing: PlatonLayout.space5) {
+                                            // Patch 670: quiet
+                                            // source label.
+                                            thisWeekOnlyChip(plan)
+                                            if dayActivityCount > 0 {
+                                                // Patch 206 (F228): shared chip.
+                                                PlatonChip(text: "+ \(dayActivityCount) more", color: PlatonColor.muted, background: .clear)
+                                                    .overlay(
+                                                        Capsule()
+                                                            .stroke(PlatonColor.line, lineWidth: 1)
+                                                    )
+                                            }
+                                        }
                                     }
                                     }
                                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -3610,6 +3767,9 @@ struct WorkoutView: View {
                         copy.isDayOnly = true
                         return copy
                     }
+                    // Patch 670: swapping the template's
+                    // own workout back in clears the chip.
+                    weekPlans[index].source = overrideSource(for: weekPlans[index])
                     let dayStart = Calendar.current.startOfDay(for: plan.date)
                     for record in dayNames where Calendar.current.startOfDay(for: record.date) == dayStart {
                         record.name = newName
