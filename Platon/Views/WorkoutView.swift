@@ -14716,6 +14716,14 @@ struct ExerciseBrowserView: View {
     /// Patch 571 (#21): the lazy-landing correction (see
     /// the rail's onScrub) — one at a time, latest wins.
     @State private var railLandingTask: Task<Void, Never>? = nil
+    /// Patch 664: the pushed-page bottom reserve (Patch
+    /// 600 environment; 118pt under the floating tab
+    /// pill, 175.5 with the return-to-workout pill up,
+    /// 0 while the keyboard is up). Read only for the
+    /// browse rail's bottom clearance — see
+    /// `railBottomPadding`. Pick/swap sheets and the
+    /// inline list never read it (no tab pill there).
+    @Environment(\.platonPushedBottomReserve) private var pushedReserve
 
     /// Declaration order is the call-site label order (see the
     /// init-order skill): mode, onSelect, addedIds,
@@ -15009,6 +15017,56 @@ struct ExerciseBrowserView: View {
             && !isSearching && drillBucket == nil
     }
 
+    /// Patch 664 (mockup panel 664): trailing space the
+    /// cards give up while the rail shows, so the letters
+    /// sit in a reserved margin instead of on the cards'
+    /// right edge (over the pick rows' "Added" label).
+    /// The rail's strip stays 44pt wide with the letters
+    /// centred 22pt from the browser's trailing edge;
+    /// narrowing the cards 32pt puts the card edge 10pt
+    /// left of the letter centres, so a caption letter
+    /// (~8pt wide) clears the card by ~6pt. The strip's
+    /// invisible drag area still overlaps the card edge
+    /// by 12pt — Contacts' index does the same, and the
+    /// card's tap/long-press keep the rest of the row.
+    /// Zero whenever the rail is hidden, so search,
+    /// Muscle/Health, drill-downs, and swap keep their
+    /// full-width cards byte-for-byte.
+    private var railTrailingReserve: CGFloat {
+        showsLetterRail ? 32 : 0
+    }
+
+    /// Patch 664: the browse rail's bottom clearance
+    /// over the floating tab pill. Verified from code:
+    /// the Library host (`ExerciseLibraryView`) lifts
+    /// this browser's bottom edge 112pt above the screen
+    /// bottom (its `bottomClearance` 106 clear strip +
+    /// the stack's `space6`), and the pill's top edge
+    /// sits 108.5pt above the screen bottom (Patch
+    /// 615), so the rail — full height of the scroll
+    /// area — ended just 3.5pt above the pill, and with
+    /// the return-to-workout pill up (its top at
+    /// 166pt) the bottom letters sat behind it, fixed
+    /// overlay that cannot scroll clear. Browse now
+    /// pads the rail's bottom by at least one `gap`
+    /// (bottom edge 121.5pt up, 13pt clear of the pill)
+    /// and by however much more the pushed reserve
+    /// asks for (175.5 with the return pill, one `gap`
+    /// above it), following Patch 628.1's floor-plus-
+    /// reserve shape. The reserve reads 0 while the
+    /// keyboard is up; the `gap` floor then just lifts
+    /// the last letter a little above the keys. Pick
+    /// sheets have no tab pill (the rail ends at the
+    /// sheet's safe-area bottom) and the inline list's
+    /// rail ends above its Save/Cancel rows, so both
+    /// keep a flush bottom.
+    private var railBottomPadding: CGFloat {
+        guard mode == .browse else { return 0 }
+        let hostLift = PlatonLayout.bottomClearance
+            + PlatonLayout.space6
+        return max(PlatonLayout.gap, pushedReserve - hostLift)
+    }
+
     /// Letters present in the rail's list, in order.
     private var railEntryLetters: [String] {
         ExerciseLetterRail.letters(in: railEntries.map(\.name))
@@ -15172,6 +15230,12 @@ struct ExerciseBrowserView: View {
                     // as the list's next card.
                     CreateCustomExerciseRow { showCreateCustom = true }
                         .padding(.horizontal, horizontalPadding)
+                        // Patch 664: the foot row is a card
+                        // in the same list, so it narrows
+                        // with the rest while the rail
+                        // shows and keeps full width in
+                        // search/swap.
+                        .padding(.trailing, railTrailingReserve)
                         .padding(.top, PlatonLayout.gapRow)
                 }
                 .padding(.bottom, bottomPadding)
@@ -15230,13 +15294,13 @@ struct ExerciseBrowserView: View {
             // alphabetical All lists (browse since 541,
             // pick since Patch 661). Never swap (ranked
             // sections would lie) and never while searching
-            // or drilled into a bucket. It overlays the
-            // trailing margin — cards keep their full width
-            // — with a 44pt invisible drag strip. The rail
-            // geometry fix (cards narrow so letters sit in a
-            // reserved margin, not on cards) is Patch 664,
-            // reserved; pick inherits today's overlay until
-            // then.
+            // or drilled into a bucket. Patch 664: the
+            // cards narrow 32pt while it shows
+            // (`railTrailingReserve`), so the letters sit
+            // in the reserved trailing margin, not on the
+            // cards; the drag strip stays 44pt wide. In
+            // browse the rail's bottom also clears the
+            // floating tab pill (`railBottomPadding`).
             if showsLetterRail {
                 ExerciseLetterRail(
                     letters: railLetters.isEmpty
@@ -15270,6 +15334,7 @@ struct ExerciseBrowserView: View {
                     }
                 }
                 .padding(.trailing, 0)
+                .padding(.bottom, railBottomPadding) // Patch 664
             }
             if let scrubLetter, showsLetterRail {
                 Text(scrubLetter)
@@ -15656,6 +15721,10 @@ struct ExerciseBrowserView: View {
                     action: { setQuery("") }
                 )
                 .padding(.horizontal, horizontalPadding)
+                // Patch 664: same reserved margin as the
+                // cards (the rail can show over an empty
+                // All list); zero in search/drill/swap.
+                .padding(.trailing, railTrailingReserve)
                 .padding(.top, PlatonLayout.space12)
             } else {
                 let anchorMap = letterAnchors
@@ -15706,6 +15775,13 @@ struct ExerciseBrowserView: View {
                     }
                 }
                 .padding(.horizontal, horizontalPadding)
+                // Patch 664: cards (and the letter /
+                // "Your exercises" headers above them)
+                // narrow by the rail's reserved margin
+                // while it shows; search, drill-down,
+                // and swap lists pass zero here and keep
+                // full width.
+                .padding(.trailing, railTrailingReserve)
                 .padding(.top, PlatonLayout.space12)
             }
         }
@@ -15835,8 +15911,10 @@ private struct LetterHeaderFrameKey: PreferenceKey {
 /// Patch 541: the Contacts-style A-Z scrubber rail.
 /// Letters present in the list only (a letter with no
 /// exercises would jump nowhere — the rail never lies).
-/// The visible letters sit in the trailing margin; the
-/// invisible drag strip is 44pt wide. Dragging reports each
+/// Patch 664: the visible letters sit in the 32pt
+/// trailing margin the cards reserve while the rail
+/// shows; the invisible drag strip is 44pt wide.
+/// Dragging reports each
 /// new letter once (haptic tick in the rail), the caller
 /// scrolls and shows the big bubble. Pure letter helpers
 /// are static and unit-tested.
