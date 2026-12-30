@@ -4278,8 +4278,11 @@ struct WorkoutView: View {
     }
 
     /// Applies a suggestion (extend +1 week / bring forward:
-    /// reset extension to 0, move start back `hardWeeks*7`
-    /// days). Rules UNCHANGED. The day-scoped condition key
+    /// reset extension to 0, deload takes over the current
+    /// schedule week — Patch 675; anchoring `hardWeeks`
+    /// before today sat mid-week and the Patch 574 aligner
+    /// snapped it forward, leaving today in peak 6 of 7
+    /// days). The day-scoped condition key
     /// and the applied suggestion are remembered BEFORE
     /// mutating the schedule: bringing the deload forward
     /// changes the phase (and therefore the re-derived
@@ -4316,9 +4319,9 @@ struct WorkoutView: View {
             }
         case .bringDeloadForward:
             profile.mesocycleDeloadExtensionWeeks = 0
-            let start = Calendar.current.startOfDay(for: Date())
-            profile.mesocycleStartDate = Calendar.current.date(
-                byAdding: .day, value: -profile.mesocycleHardWeeks * 7, to: start)
+            profile.mesocycleStartDate = mesocycleBringDeloadForwardStartDate(
+                today: Date(), hardWeeks: profile.mesocycleHardWeeks,
+                weekStart: profile.weekStart)
         }
         modelContext.platonSaveChecked()
     }

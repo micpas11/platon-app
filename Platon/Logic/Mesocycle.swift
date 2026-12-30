@@ -175,6 +175,170 @@ public func mesocycleStoredStartDate(
         byAdding: .day, value: -anchorOffset, to: pickedStart) ?? pickedStart
 }
 
+/// Patch 675: first day of the schedule week containing
+/// `date` under `weekStart` (the week-start day on or
+/// before it). The forward snap above
+/// (`mesocycleAlignedStartDate`) is for scheduling a
+/// future start; this containing-week form is for edits
+/// that must keep today inside the same mesocycle week.
+public func mesocycleWeekStartDate(containing date: Date, weekStart: WeekStart) -> Date {
+    let start = mesocycleCalendar.startOfDay(for: date)
+    let targetWeekday = weekStart == .sunday ? 1 : 2
+    let weekday = mesocycleCalendar.component(.weekday, from: start)
+    let daysBack = (weekday - targetWeekday + 7) % 7
+    return mesocycleCalendar.date(byAdding: .day, value: -daysBack, to: start) ?? start
+}
+
+/// Patch 675 (P0, default pick flagged): the stored
+/// anchor to write when "bring deload forward" is
+/// applied. The old write anchored `hardWeeks` before
+/// TODAY, so on any day but the week-start day the
+/// anchor sat mid-week and the Patch 574 root aligner
+/// snapped it forward to the next week-start day —
+/// pushing the deload start into the future and
+/// leaving today in peak (audit Dec 29, 2026: broken
+/// 6 of 7 days). The deload instead takes over the
+/// CURRENT schedule week: the anchor is `hardWeeks`
+/// before this week's first day, so today is a deload
+/// day on every weekday, the anchor stays on the
+/// week-start day (the aligner is a no-op), the deload
+/// ends on the week's last day, and the next cycle's
+/// week 1 begins on the next week-start day. Days
+/// earlier this week read as deload too — that is the
+/// "deload now starts this week" the applied copy
+/// already promised. Applying on the week's last day
+/// leaves one deload day before the reset; flagged.
+public func mesocycleBringDeloadForwardStartDate(
+    today: Date, hardWeeks: Int, weekStart: WeekStart
+) -> Date {
+    let currentWeekStart = mesocycleWeekStartDate(containing: today, weekStart: weekStart)
+    return mesocycleCalendar.date(
+        byAdding: .day, value: -7 * max(1, hardWeeks), to: currentWeekStart
+    ) ?? currentWeekStart
+}
+
+/// Patch 675: the schedule an edit re-anchors to — the
+/// stored anchor plus the fatigue-extension weeks that
+/// belong with it. Both must be written together: an
+/// extension only ever rides the anchored first cycle
+/// (Patch 357), so moving the anchor without it would
+/// stretch or drop a deload invisibly.
+public struct MesocycleReanchoredSchedule: Equatable {
+    public var startDate: Date
+    public var extraDeloadWeeks: Int
+
+    public init(startDate: Date, extraDeloadWeeks: Int) {
+        self.startDate = startDate
+        self.extraDeloadWeeks = extraDeloadWeeks
+    }
+}
+
+/// Patch 675 (P0, default pick flagged): re-anchor a
+/// running mesocycle for a length or week-start edit
+/// so today keeps its week and phase. Length edits
+/// used to write only the new length and let the
+/// repeating-cycle math reinterpret every week from
+/// the original anchor: lengthening the deload in
+/// cycle 2 read today as peak (the deload cancelled
+/// itself), lengthening hard weeks during a deload
+/// did the same, and a week-start change snapped the
+/// anchor forward up to six days, dropping today a
+/// week. The new anchor is instead counted back from
+/// the current schedule week (under the week-start in
+/// force after the edit), preserving:
+/// - build weeks keep their week number, unless the
+///   cycle shrinks below them — then the last build
+///   week, because phase wins over week number when
+///   both cannot survive (a 1-hard-week cycle has no
+///   build week at all, so week 1 reads peak);
+/// - peak stays peak (it is always the final hard
+///   week, so its number moves with the length);
+/// - deload keeps its offset into the deload, so
+///   lengthening hard weeks or the deload can never
+///   cancel a deload already under way, and
+///   lengthening the deload extends its end by the
+///   added weeks. Shortening the deload past today
+///   keeps today as the final deload week via
+///   extension weeks, so the next cycle still runs
+///   the new plain length.
+/// The current cycle becomes the anchored first
+/// cycle, so the displayed cycle count restarts at 1
+/// after such an edit (no stored cycle count exists
+/// to preserve; flagged) and a stale extension from
+/// an earlier cycle is cleared rather than carried.
+/// Prestart (or an invalid old length) keeps the
+/// Patch 574 rule: the future anchor aligns forward
+/// to the week-start day and the new length simply
+/// governs the cycle when it begins.
+public func mesocycleReanchoredSchedule(
+    startDate: Date, today: Date,
+    oldHardWeeks: Int, oldDeloadWeeks: Int, extraDeloadWeeks: Int,
+    newHardWeeks: Int, newDeloadWeeks: Int, weekStart: WeekStart
+) -> MesocycleReanchoredSchedule {
+    let extra = max(0, extraDeloadWeeks)
+    guard oldHardWeeks >= 1, newHardWeeks >= 1,
+          let position = mesocycleCyclePosition(
+            startDate: startDate, today: today, hardWeeks: oldHardWeeks,
+            deloadWeeks: oldDeloadWeeks, extraDeloadWeeks: extra)
+    else {
+        return MesocycleReanchoredSchedule(
+            startDate: mesocycleAlignedStartDate(startDate, weekStart: weekStart),
+            extraDeloadWeeks: extra)
+    }
+    let week = position.weekIndex
+    let newWeek: Int
+    if week < oldHardWeeks - 1 {
+        newWeek = min(week, max(0, newHardWeeks - 2))
+    } else if week == oldHardWeeks - 1 {
+        newWeek = newHardWeeks - 1
+    } else {
+        newWeek = newHardWeeks + (week - oldHardWeeks)
+    }
+    var newExtra = position.cycleNumber == 1 ? extra : 0
+    if week >= oldHardWeeks {
+        let deloadOffset = week - oldHardWeeks
+        let newDeload = max(1, newDeloadWeeks)
+        if deloadOffset >= newDeload {
+            newExtra = max(newExtra, deloadOffset - newDeload + 1)
+        }
+    }
+    let currentWeekStart = mesocycleWeekStartDate(containing: today, weekStart: weekStart)
+    let anchor = mesocycleCalendar.date(
+        byAdding: .day, value: -7 * newWeek, to: currentWeekStart) ?? currentWeekStart
+    return MesocycleReanchoredSchedule(startDate: anchor, extraDeloadWeeks: newExtra)
+}
+
+/// Patch 675 (P0, default pick flagged): the start
+/// picker is an explicit reset, not a silent move.
+/// Picking a date restarts the cycle with week 1 on
+/// the week-start day of the picked week, and today
+/// is recalculated from there; the caller clears any
+/// fatigue extension, which belonged to the old
+/// cycle. The containing week (not the forward snap)
+/// is used so picking a day this week starts week 1
+/// this week instead of prestarting next week.
+public func mesocycleResetStartDate(pickedDate: Date, weekStart: WeekStart) -> Date {
+    mesocycleWeekStartDate(containing: pickedDate, weekStart: weekStart)
+}
+
+/// Patch 675: the start picker is constrained to
+/// today or earlier, so a reset can never silently
+/// prestart the cycle and turn today off. The one
+/// exception is a cycle already scheduled to start
+/// in the future (enabling mid-week begins next
+/// week-start day, Patch 574): its displayed start
+/// stays selectable, so the picker value is never
+/// outside its own range.
+public func mesocycleStartPickerRange(
+    today: Date, currentCycleStart: Date?
+) -> ClosedRange<Date> {
+    let todayStart = mesocycleCalendar.startOfDay(for: today)
+    let displayedStart = currentCycleStart.map {
+        mesocycleCalendar.startOfDay(for: $0)
+    } ?? todayStart
+    return Date.distantPast...max(todayStart, displayedStart)
+}
+
 /// The mesocycle phase on `today` for cycles anchored on
 /// `startDate` (Patch 357: cycles repeat — after the deload
 /// ends, the next cycle's week 1 begins the following day).

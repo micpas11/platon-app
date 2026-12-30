@@ -641,13 +641,24 @@ struct ProfileSetupView: View {
                             labels: ["Sunday", "Monday"],
                             selectedIndex: profile.weekStart == .monday ? 1 : 0,
                             onSelect: { index in
-                                profile.weekStart = index == 1 ? .monday : .sunday
-                                // Patch 574: keep the mesocycle
-                                // anchor on the week-start day.
+                                // Patch 675: re-anchor preserving
+                                // today's week/phase under the new
+                                // week-start day, same as Settings
+                                // → Preferences.
+                                let newWeekStart: WeekStart = index == 1 ? .monday : .sunday
                                 if let start = profile.mesocycleStartDate {
-                                    profile.mesocycleStartDate = mesocycleAlignedStartDate(
-                                        start, weekStart: profile.weekStart)
+                                    let schedule = mesocycleReanchoredSchedule(
+                                        startDate: start, today: Date(),
+                                        oldHardWeeks: profile.mesocycleHardWeeks,
+                                        oldDeloadWeeks: profile.mesocycleDeloadWeeks,
+                                        extraDeloadWeeks: max(0, profile.mesocycleDeloadExtensionWeeks ?? 0),
+                                        newHardWeeks: profile.mesocycleHardWeeks,
+                                        newDeloadWeeks: profile.mesocycleDeloadWeeks,
+                                        weekStart: newWeekStart)
+                                    profile.mesocycleStartDate = schedule.startDate
+                                    profile.mesocycleDeloadExtensionWeeks = schedule.extraDeloadWeeks
                                 }
+                                profile.weekStart = newWeekStart
                                 modelContext.platonSaveChecked()
                             }
                         )

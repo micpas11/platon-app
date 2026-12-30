@@ -802,14 +802,25 @@ struct SettingsView: View {
                         labels: ["Sunday", "Monday"],
                         selectedIndex: profile.weekStart == .monday ? 1 : 0,
                         onSelect: { index in
-                            profile.weekStart = index == 1 ? .monday : .sunday
-                            // Patch 574: mesocycle weeks follow
-                            // the week-start day, so changing it
-                            // re-aligns the cycle anchor.
+                            // Patch 675: re-anchor preserving
+                            // today's week/phase under the new
+                            // week-start day. Snapping the old
+                            // anchor forward (Patch 574) dropped
+                            // today up to a week.
+                            let newWeekStart: WeekStart = index == 1 ? .monday : .sunday
                             if let start = profile.mesocycleStartDate {
-                                profile.mesocycleStartDate = mesocycleAlignedStartDate(
-                                    start, weekStart: profile.weekStart)
+                                let schedule = mesocycleReanchoredSchedule(
+                                    startDate: start, today: Date(),
+                                    oldHardWeeks: profile.mesocycleHardWeeks,
+                                    oldDeloadWeeks: profile.mesocycleDeloadWeeks,
+                                    extraDeloadWeeks: max(0, profile.mesocycleDeloadExtensionWeeks ?? 0),
+                                    newHardWeeks: profile.mesocycleHardWeeks,
+                                    newDeloadWeeks: profile.mesocycleDeloadWeeks,
+                                    weekStart: newWeekStart)
+                                profile.mesocycleStartDate = schedule.startDate
+                                profile.mesocycleDeloadExtensionWeeks = schedule.extraDeloadWeeks
                             }
+                            profile.weekStart = newWeekStart
                             modelContext.platonSaveChecked()
                         }
                     )
@@ -3306,59 +3317,109 @@ struct MesocycleDetailView: View {
             set: { newValue in
                 profile.mesocycleEnabled = newValue
                 if newValue {
-                    // Patch 574: the anchor lands on the
-                    // week-start day, never mid-training-week.
-                    profile.mesocycleStartDate = mesocycleAlignedStartDate(
-                        mesocycleCommittedStartDate(
-                            enabled: true,
-                            storedStartDate: profile.mesocycleStartDate,
-                            draftStartDate: profile.mesocycleStartDate ?? Date()
-                        ) ?? Date(),
-                        weekStart: profile.weekStart)
+                    if let stored = profile.mesocycleStartDate {
+                        // Patch 675: resuming a stored cycle
+                        // keeps today's week/phase; snapping
+                        // the stored anchor forward to the
+                        // week-start day (Patch 574) moved
+                        // today up to a week. A prestart
+                        // anchor still aligns forward.
+                        let schedule = mesocycleReanchoredSchedule(
+                            startDate: stored, today: Date(),
+                            oldHardWeeks: profile.mesocycleHardWeeks,
+                            oldDeloadWeeks: profile.mesocycleDeloadWeeks,
+                            extraDeloadWeeks: max(0, profile.mesocycleDeloadExtensionWeeks ?? 0),
+                            newHardWeeks: profile.mesocycleHardWeeks,
+                            newDeloadWeeks: profile.mesocycleDeloadWeeks,
+                            weekStart: profile.weekStart)
+                        profile.mesocycleStartDate = schedule.startDate
+                        profile.mesocycleDeloadExtensionWeeks = schedule.extraDeloadWeeks
+                    } else {
+                        // Patch 574: a fresh anchor lands on
+                        // the week-start day, never
+                        // mid-training-week.
+                        profile.mesocycleStartDate = mesocycleAlignedStartDate(
+                            mesocycleCommittedStartDate(
+                                enabled: true,
+                                storedStartDate: nil,
+                                draftStartDate: Date()
+                            ) ?? Date(),
+                            weekStart: profile.weekStart)
+                    }
                 }
                 modelContext.platonSaveChecked()
             }
         )
     }
 
-    /// Write-through start-date binding (Patch 384): cycles
-    /// reset automatically the day after the deload ends
-    /// (Patch 357), so the picker displays the CURRENT
+    /// First day of the cycle containing today (Patch 384):
+    /// cycles reset automatically the day after the deload
+    /// ends (Patch 357), so the picker displays the CURRENT
     /// cycle's first day — after a reset that is the new
     /// cycle's start, not the original anchor the repeating
     /// math counts from. Showing the anchor made it look
     /// like nothing had reset and the start had to be moved
-    /// by hand (Michael, Dec 20, 2026). Picking a date moves
-    /// the current cycle to start that day, shifting the
-    /// stored anchor by the same delta so the cycle number
-    /// and week position are preserved; only the boundaries
-    /// move. No stored start displays today without writing.
+    /// by hand (Michael, Dec 20, 2026).
+    private var currentCycleStart: Date? {
+        mesocycleCurrentCycleStartDate(
+            startDate: profile.mesocycleStartDate,
+            hardWeeks: profile.mesocycleHardWeeks,
+            deloadWeeks: profile.mesocycleDeloadWeeks,
+            extraDeloadWeeks: max(0, profile.mesocycleDeloadExtensionWeeks ?? 0)
+        )
+    }
+
+    /// Write-through start-date binding. Patch 675
+    /// (default pick flagged): picking a date is an
+    /// explicit RESET — week 1 starts on the week-start
+    /// day of the picked week, today is recalculated from
+    /// there, and any fatigue extension from the old
+    /// cycle is cleared. The picker range constrains the
+    /// pick to today or earlier (see the row below), so
+    /// a reset can never silently prestart the cycle.
+    /// No stored start displays today without writing.
     private var startDateBinding: Binding<Date> {
         Binding(
-            get: {
-                mesocycleCurrentCycleStartDate(
-                    startDate: profile.mesocycleStartDate,
-                    hardWeeks: profile.mesocycleHardWeeks,
-                    deloadWeeks: profile.mesocycleDeloadWeeks,
-                    extraDeloadWeeks: max(0, profile.mesocycleDeloadExtensionWeeks ?? 0)
-                ) ?? Date()
-            },
+            get: { currentCycleStart ?? Date() },
             set: { newValue in
-                // Patch 574: a picked current-cycle start
-                // snaps forward to the week-start day, so
-                // the ramp week and the Schedule week are
-                // the same week.
-                profile.mesocycleStartDate = mesocycleStoredStartDate(
-                    forCurrentCycleStart: mesocycleAlignedStartDate(
-                        newValue, weekStart: profile.weekStart),
-                    storedStartDate: profile.mesocycleStartDate,
-                    hardWeeks: profile.mesocycleHardWeeks,
-                    deloadWeeks: profile.mesocycleDeloadWeeks,
-                    extraDeloadWeeks: max(0, profile.mesocycleDeloadExtensionWeeks ?? 0)
-                )
+                profile.mesocycleStartDate = mesocycleResetStartDate(
+                    pickedDate: newValue, weekStart: profile.weekStart)
+                profile.mesocycleDeloadExtensionWeeks = 0
                 modelContext.platonSaveChecked()
             }
         )
+    }
+
+    /// Patch 675: a hard/deload length edit re-anchors
+    /// the running cycle so today keeps its week and
+    /// phase (see `mesocycleReanchoredSchedule`) —
+    /// writing only the new length let the repeating
+    /// math reinterpret today, and lengthening the
+    /// deload in cycle 2 cancelled the deload itself.
+    /// Anchor and extension weeks are written together,
+    /// before the new lengths, from the old values.
+    private func applyLengthEdit(newHardWeeks: Int, newDeloadWeeks: Int) {
+        if let start = profile.mesocycleStartDate {
+            let schedule = mesocycleReanchoredSchedule(
+                startDate: start, today: Date(),
+                oldHardWeeks: profile.mesocycleHardWeeks,
+                oldDeloadWeeks: profile.mesocycleDeloadWeeks,
+                extraDeloadWeeks: max(0, profile.mesocycleDeloadExtensionWeeks ?? 0),
+                newHardWeeks: newHardWeeks,
+                newDeloadWeeks: newDeloadWeeks,
+                weekStart: profile.weekStart)
+            profile.mesocycleStartDate = schedule.startDate
+            profile.mesocycleDeloadExtensionWeeks = schedule.extraDeloadWeeks
+        }
+        profile.mesocycleHardWeeks = newHardWeeks
+        profile.mesocycleDeloadWeeks = newDeloadWeeks
+        modelContext.platonSaveChecked()
+    }
+
+    /// Patch 675: week-start day name for the reset /
+    /// set-start notes below.
+    private var weekStartDayName: String {
+        profile.weekStart == .sunday ? "Sunday" : "Monday"
     }
 
     /// Patch 206 (F147): hoisted typed deload bindings.
@@ -3528,8 +3589,9 @@ struct MesocycleDetailView: View {
                         Spacer()
                         HStack(spacing: PlatonLayout.space11) {
                             PlatonRepeatButton(action: {
-                                profile.mesocycleHardWeeks = max(1, profile.mesocycleHardWeeks - 1)
-                                modelContext.platonSaveChecked()
+                                applyLengthEdit(
+                                    newHardWeeks: max(1, profile.mesocycleHardWeeks - 1),
+                                    newDeloadWeeks: profile.mesocycleDeloadWeeks)
                             }) {
                                 Image(systemName: "minus")
                                     .platonFont(PlatonType.title3, weight: .bold)
@@ -3546,8 +3608,9 @@ struct MesocycleDetailView: View {
                                 .monospacedDigit()
                                 .frame(minWidth: 30)
                             PlatonRepeatButton(action: {
-                                profile.mesocycleHardWeeks = min(12, profile.mesocycleHardWeeks + 1)
-                                modelContext.platonSaveChecked()
+                                applyLengthEdit(
+                                    newHardWeeks: min(12, profile.mesocycleHardWeeks + 1),
+                                    newDeloadWeeks: profile.mesocycleDeloadWeeks)
                             }) {
                                 Image(systemName: "plus")
                                     .platonFont(PlatonType.title3, weight: .bold)
@@ -3573,8 +3636,9 @@ struct MesocycleDetailView: View {
                         Spacer()
                         HStack(spacing: PlatonLayout.space11) {
                             PlatonRepeatButton(action: {
-                                profile.mesocycleDeloadWeeks = max(1, profile.mesocycleDeloadWeeks - 1)
-                                modelContext.platonSaveChecked()
+                                applyLengthEdit(
+                                    newHardWeeks: profile.mesocycleHardWeeks,
+                                    newDeloadWeeks: max(1, profile.mesocycleDeloadWeeks - 1))
                             }) {
                                 Image(systemName: "minus")
                                     .platonFont(PlatonType.title3, weight: .bold)
@@ -3591,8 +3655,9 @@ struct MesocycleDetailView: View {
                                 .monospacedDigit()
                                 .frame(minWidth: 30)
                             PlatonRepeatButton(action: {
-                                profile.mesocycleDeloadWeeks = min(4, profile.mesocycleDeloadWeeks + 1)
-                                modelContext.platonSaveChecked()
+                                applyLengthEdit(
+                                    newHardWeeks: profile.mesocycleHardWeeks,
+                                    newDeloadWeeks: min(4, profile.mesocycleDeloadWeeks + 1))
                             }) {
                                 Image(systemName: "plus")
                                     .platonFont(PlatonType.title3, weight: .bold)
@@ -3623,7 +3688,11 @@ struct MesocycleDetailView: View {
                     // fell back to Date() and read as set.
                     PlatonLabeledRow(label: "Current cycle start") {
                         if profile.mesocycleStartDate != nil {
-                            PlatonDateField(date: startDateBinding)
+                            PlatonDateField(
+                                date: startDateBinding,
+                                range: mesocycleStartPickerRange(
+                                    today: Date(),
+                                    currentCycleStart: currentCycleStart))
                         } else {
                             Button("Set start date") {
                                 // Patch 574: aligned to the
@@ -3644,6 +3713,11 @@ struct MesocycleDetailView: View {
                 if profile.mesocycleStartDate != nil {
                     Button("Clear start date") {
                         profile.mesocycleStartDate = nil
+                        // Patch 675: the extension belonged
+                        // to the cleared cycle; keeping it
+                        // would stretch the next cycle's
+                        // deload invisibly.
+                        profile.mesocycleDeloadExtensionWeeks = 0
                         modelContext.platonSaveChecked()
                     }
                     .platonFont(PlatonType.body, weight: .semibold)
@@ -3654,7 +3728,7 @@ struct MesocycleDetailView: View {
                     // the date above moves by itself when a
                     // cycle rolls over, so it only needs
                     // touching to move the current cycle.
-                    setNoteText("Cycles reset automatically the day after the deload ends — the next cycle starts at week 1 and this date moves to its first day. Change it only to move the current cycle.")
+                    setNoteText("Cycles reset automatically the day after the deload ends — the next cycle starts at week 1 and this date moves to its first day. Changing this date resets the cycle: week 1 starts on the \(weekStartDayName) of the week you pick, and today is recalculated from there. To begin next week instead, clear the start date and set a new one.")
                 }
                 // Patch 59 (M-07): the two end-date rows are KEPT
                 // — the user explicitly requested them Nov 30
@@ -3689,7 +3763,7 @@ struct MesocycleDetailView: View {
                 if profile.mesocycleStartDate != nil {
                     mesoDots
                 } else {
-                    setNoteText("No cycle start date is set, so no week is current. Set a start date above to begin the cycle.")
+                    setNoteText("No cycle start date is set, so no week is current. Set a start date above to begin week 1 on the next \(weekStartDayName).")
                 }
 
                 // Patch 268: ramp-up. Off by default; when on,

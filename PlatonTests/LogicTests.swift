@@ -2551,6 +2551,272 @@ final class RepRangeTests: XCTestCase {
             mesocycleDeloadEndDate(startDate: aligned, hardWeeks: 5, today: dec27)
                 .map(mesocycleCheckInDayKey(for:)), "2027-01-31")
     }
+    /// Patch 675 (P0): bring deload forward works on
+    /// every weekday. The old anchor (hard weeks before
+    /// today) sat mid-week and the Patch 574 aligner
+    /// snapped it forward, leaving today in peak 6 of 7
+    /// days. The deload now takes over the current
+    /// schedule week: today is deload Mon–Sun under a
+    /// Monday start and Sun–Sat under a Sunday start,
+    /// the anchor is already aligned (aligner no-op),
+    /// and week 1 of the next cycle begins on the next
+    /// week-start day.
+    func testBringDeloadForwardEveryWeekday() throws {
+        // Monday start: week of Mon Dec 28, 2026.
+        let mondayWeek = try makeTestDate(year: 2026, month: 12, day: 28)
+        for offset in 0..<7 {
+            let today = try addingDays(mondayWeek, offset)
+            let anchor = mesocycleBringDeloadForwardStartDate(
+                today: today, hardWeeks: 5, weekStart: .monday)
+            XCTAssertEqual(mesocycleCheckInDayKey(for: anchor), "2026-11-23")
+            XCTAssertEqual(
+                mesocycleCheckInDayKey(for: mesocycleAlignedStartDate(anchor, weekStart: .monday)),
+                "2026-11-23")
+            XCTAssertEqual(phase(startDate: anchor, today: today, hardWeeks: 5), .deload)
+            XCTAssertEqual(
+                phase(startDate: anchor, today: try makeTestDate(year: 2027, month: 1, day: 3), hardWeeks: 5),
+                .deload)
+            XCTAssertEqual(
+                phase(startDate: anchor, today: try makeTestDate(year: 2027, month: 1, day: 4), hardWeeks: 5),
+                .build(week: 1))
+        }
+        // Sunday start: week of Sun Dec 27, 2026.
+        let sundayWeek = try makeTestDate(year: 2026, month: 12, day: 27)
+        for offset in 0..<7 {
+            let today = try addingDays(sundayWeek, offset)
+            let anchor = mesocycleBringDeloadForwardStartDate(
+                today: today, hardWeeks: 5, weekStart: .sunday)
+            XCTAssertEqual(mesocycleCheckInDayKey(for: anchor), "2026-11-22")
+            XCTAssertEqual(
+                mesocycleCheckInDayKey(for: mesocycleAlignedStartDate(anchor, weekStart: .sunday)),
+                "2026-11-22")
+            XCTAssertEqual(phase(startDate: anchor, today: today, hardWeeks: 5), .deload)
+            XCTAssertEqual(
+                phase(startDate: anchor, today: try makeTestDate(year: 2027, month: 1, day: 3), hardWeeks: 5),
+                .build(week: 1))
+        }
+    }
+
+    /// Patch 675 (P0): length edits preserve today's
+    /// week/phase by re-anchoring. Anchor Mon Dec 21,
+    /// 2026, 5 hard + 1 deload: build weeks Dec 21–
+    /// Jan 17, peak Jan 18–24, deload Jan 25–31, cycle
+    /// 2 from Feb 1 (its deload Mar 8–14).
+    func testLengthEditsPreserveWeekAndPhase() throws {
+        let anchor = try makeTestDate(year: 2026, month: 12, day: 21)
+        func reanchored(
+            today: Date, oldHard: Int, oldDeload: Int, extra: Int,
+            newHard: Int, newDeload: Int
+        ) -> MesocycleReanchoredSchedule {
+            mesocycleReanchoredSchedule(
+                startDate: anchor, today: today,
+                oldHardWeeks: oldHard, oldDeloadWeeks: oldDeload,
+                extraDeloadWeeks: extra,
+                newHardWeeks: newHard, newDeloadWeeks: newDeload,
+                weekStart: .monday)
+        }
+        // Build week 2 (Wed Dec 30), hard 5→6: same week,
+        // same anchor, peak simply moves a week later.
+        let dec30 = try makeTestDate(year: 2026, month: 12, day: 30)
+        var schedule = reanchored(
+            today: dec30, oldHard: 5, oldDeload: 1, extra: 0, newHard: 6, newDeload: 1)
+        XCTAssertEqual(mesocycleCheckInDayKey(for: schedule.startDate), "2026-12-21")
+        XCTAssertEqual(
+            phase(startDate: schedule.startDate, today: dec30, hardWeeks: 6),
+            .build(week: 2))
+        // Peak (Wed Jan 20), hard 5→6: still peak, not
+        // demoted to a build week; deload still follows.
+        let jan20 = try makeTestDate(year: 2027, month: 1, day: 20)
+        schedule = reanchored(
+            today: jan20, oldHard: 5, oldDeload: 1, extra: 0, newHard: 6, newDeload: 1)
+        XCTAssertEqual(
+            phase(startDate: schedule.startDate, today: jan20, hardWeeks: 6), .peak)
+        XCTAssertEqual(
+            phase(startDate: schedule.startDate,
+                  today: try makeTestDate(year: 2027, month: 1, day: 27), hardWeeks: 6),
+            .deload)
+        // Deload (Wed Jan 27), hard 5→6: deload is not
+        // cancelled into peak, and the next cycle still
+        // begins Mon Feb 1.
+        let jan27 = try makeTestDate(year: 2027, month: 1, day: 27)
+        schedule = reanchored(
+            today: jan27, oldHard: 5, oldDeload: 1, extra: 0, newHard: 6, newDeload: 1)
+        XCTAssertEqual(
+            phase(startDate: schedule.startDate, today: jan27, hardWeeks: 6), .deload)
+        XCTAssertEqual(
+            phase(startDate: schedule.startDate,
+                  today: try makeTestDate(year: 2027, month: 2, day: 1), hardWeeks: 6),
+            .build(week: 1))
+        // Lengthen deload 1→2 in cycle 1: still deload,
+        // end extends Jan 31 → Feb 7.
+        schedule = reanchored(
+            today: jan27, oldHard: 5, oldDeload: 1, extra: 0, newHard: 5, newDeload: 2)
+        XCTAssertEqual(
+            phase(startDate: schedule.startDate, today: jan27, hardWeeks: 5, deloadWeeks: 2),
+            .deload)
+        XCTAssertEqual(
+            mesocycleDeloadEndDate(
+                startDate: schedule.startDate, hardWeeks: 5, deloadWeeks: 2, today: jan27)
+                .map(mesocycleCheckInDayKey(for:)), "2027-02-07")
+        // Lengthen deload 1→2 in cycle 2 (Wed Mar 10):
+        // the naive length-only write read peak — the
+        // deload cancelling itself. Re-anchored, today
+        // stays deload and the end extends Mar 14 → 21.
+        let mar10 = try makeTestDate(year: 2027, month: 3, day: 10)
+        XCTAssertEqual(
+            phase(startDate: anchor, today: mar10, hardWeeks: 5, deloadWeeks: 2), .peak)
+        schedule = reanchored(
+            today: mar10, oldHard: 5, oldDeload: 1, extra: 0, newHard: 5, newDeload: 2)
+        XCTAssertEqual(mesocycleCheckInDayKey(for: schedule.startDate), "2027-02-01")
+        XCTAssertEqual(
+            phase(startDate: schedule.startDate, today: mar10, hardWeeks: 5, deloadWeeks: 2),
+            .deload)
+        XCTAssertEqual(
+            mesocycleDeloadEndDate(
+                startDate: schedule.startDate, hardWeeks: 5, deloadWeeks: 2, today: mar10)
+                .map(mesocycleCheckInDayKey(for:)), "2027-03-21")
+        // Lengthen hard 5→6 in cycle 2's deload: same
+        // protection, next cycle still begins Mar 15.
+        schedule = reanchored(
+            today: mar10, oldHard: 5, oldDeload: 1, extra: 0, newHard: 6, newDeload: 1)
+        XCTAssertEqual(
+            phase(startDate: schedule.startDate, today: mar10, hardWeeks: 6), .deload)
+        XCTAssertEqual(
+            phase(startDate: schedule.startDate,
+                  today: try makeTestDate(year: 2027, month: 3, day: 15), hardWeeks: 6),
+            .build(week: 1))
+        // Build week 4 (Wed Jan 13) shortened 5→3: phase
+        // wins over week number — last build week, peak
+        // next week, never a jump straight to deload.
+        let jan13 = try makeTestDate(year: 2027, month: 1, day: 13)
+        schedule = reanchored(
+            today: jan13, oldHard: 5, oldDeload: 1, extra: 0, newHard: 3, newDeload: 1)
+        XCTAssertEqual(
+            phase(startDate: schedule.startDate, today: jan13, hardWeeks: 3),
+            .build(week: 2))
+        XCTAssertEqual(
+            phase(startDate: schedule.startDate, today: jan20, hardWeeks: 3), .peak)
+        // Peak shortened 5→4: still peak.
+        schedule = reanchored(
+            today: jan20, oldHard: 5, oldDeload: 1, extra: 0, newHard: 4, newDeload: 1)
+        XCTAssertEqual(
+            phase(startDate: schedule.startDate, today: jan20, hardWeeks: 4), .peak)
+        // Second deload week (Wed Feb 3 of a 2-week
+        // deload) shortened 2→1: today stays deload as
+        // its final week (one extension week), and the
+        // next cycle begins Mon Feb 8 at the new length.
+        let feb3 = try makeTestDate(year: 2027, month: 2, day: 3)
+        schedule = reanchored(
+            today: feb3, oldHard: 5, oldDeload: 2, extra: 0, newHard: 5, newDeload: 1)
+        XCTAssertEqual(schedule.extraDeloadWeeks, 1)
+        XCTAssertEqual(
+            phase(startDate: schedule.startDate, today: feb3, hardWeeks: 5,
+                  deloadWeeks: 1, extraDeloadWeeks: schedule.extraDeloadWeeks),
+            .deload)
+        XCTAssertEqual(
+            phase(startDate: schedule.startDate,
+                  today: try makeTestDate(year: 2027, month: 2, day: 8), hardWeeks: 5,
+                  deloadWeeks: 1, extraDeloadWeeks: schedule.extraDeloadWeeks),
+            .build(week: 1))
+        // Prestart: the future anchor is untouched and
+        // today stays off; the new length governs the
+        // cycle when it begins.
+        let jan4 = try makeTestDate(year: 2027, month: 1, day: 4)
+        let prestart = mesocycleReanchoredSchedule(
+            startDate: jan4, today: dec30,
+            oldHardWeeks: 5, oldDeloadWeeks: 1, extraDeloadWeeks: 0,
+            newHardWeeks: 6, newDeloadWeeks: 2, weekStart: .monday)
+        XCTAssertEqual(mesocycleCheckInDayKey(for: prestart.startDate), "2027-01-04")
+        XCTAssertEqual(
+            phase(startDate: prestart.startDate, today: dec30, hardWeeks: 6, deloadWeeks: 2),
+            .off)
+    }
+
+    /// Patch 675 (P0): a week-start change preserves
+    /// today's week/phase on every weekday, in both
+    /// directions. Monday anchor Dec 21, 2026 has its
+    /// deload week Mon Jan 25–Sun Jan 31; Sunday anchor
+    /// Dec 20, 2026 has its deload Sun Jan 24–Sat
+    /// Jan 30. Snapping the old anchor forward used to
+    /// drop today up to a week.
+    func testWeekStartEditPreservesWeekAndPhaseEveryWeekday() throws {
+        let mondayAnchor = try makeTestDate(year: 2026, month: 12, day: 21)
+        let deloadMonday = try makeTestDate(year: 2027, month: 1, day: 25)
+        for offset in 0..<7 {
+            let today = try addingDays(deloadMonday, offset)
+            let schedule = mesocycleReanchoredSchedule(
+                startDate: mondayAnchor, today: today,
+                oldHardWeeks: 5, oldDeloadWeeks: 1, extraDeloadWeeks: 0,
+                newHardWeeks: 5, newDeloadWeeks: 1, weekStart: .sunday)
+            XCTAssertEqual(
+                mesocycleCyclePosition(
+                    startDate: schedule.startDate, today: today, hardWeeks: 5)?.weekIndex, 5)
+            XCTAssertEqual(
+                phase(startDate: schedule.startDate, today: today, hardWeeks: 5), .deload)
+            XCTAssertEqual(
+                mesocycleCheckInDayKey(
+                    for: mesocycleAlignedStartDate(schedule.startDate, weekStart: .sunday)),
+                mesocycleCheckInDayKey(for: schedule.startDate))
+        }
+        let sundayAnchor = try makeTestDate(year: 2026, month: 12, day: 20)
+        let deloadSunday = try makeTestDate(year: 2027, month: 1, day: 24)
+        for offset in 0..<7 {
+            let today = try addingDays(deloadSunday, offset)
+            let schedule = mesocycleReanchoredSchedule(
+                startDate: sundayAnchor, today: today,
+                oldHardWeeks: 5, oldDeloadWeeks: 1, extraDeloadWeeks: 0,
+                newHardWeeks: 5, newDeloadWeeks: 1, weekStart: .monday)
+            XCTAssertEqual(
+                mesocycleCyclePosition(
+                    startDate: schedule.startDate, today: today, hardWeeks: 5)?.weekIndex, 5)
+            XCTAssertEqual(
+                phase(startDate: schedule.startDate, today: today, hardWeeks: 5), .deload)
+            XCTAssertEqual(
+                mesocycleCheckInDayKey(
+                    for: mesocycleAlignedStartDate(schedule.startDate, weekStart: .monday)),
+                mesocycleCheckInDayKey(for: schedule.startDate))
+        }
+        // Build week too: Wed Dec 30 is build week 2
+        // under both week starts.
+        let dec30 = try makeTestDate(year: 2026, month: 12, day: 30)
+        let buildSchedule = mesocycleReanchoredSchedule(
+            startDate: mondayAnchor, today: dec30,
+            oldHardWeeks: 5, oldDeloadWeeks: 1, extraDeloadWeeks: 0,
+            newHardWeeks: 5, newDeloadWeeks: 1, weekStart: .sunday)
+        XCTAssertEqual(mesocycleCheckInDayKey(for: buildSchedule.startDate), "2026-12-20")
+        XCTAssertEqual(
+            phase(startDate: buildSchedule.startDate, today: dec30, hardWeeks: 5),
+            .build(week: 2))
+    }
+
+    /// Patch 675: the start picker is an explicit,
+    /// constrained reset — week 1 begins on the
+    /// week-start day of the picked week, and the
+    /// picker cannot select a future date (which would
+    /// silently prestart the cycle), except a start
+    /// already scheduled in the future stays selectable
+    /// so the displayed value is inside its own range.
+    func testStartPickerResetAndRange() throws {
+        let dec30 = try makeTestDate(year: 2026, month: 12, day: 30)
+        let reset = mesocycleResetStartDate(pickedDate: dec30, weekStart: .monday)
+        XCTAssertEqual(mesocycleCheckInDayKey(for: reset), "2026-12-28")
+        XCTAssertEqual(phase(startDate: reset, today: dec30, hardWeeks: 5), .build(week: 1))
+        // Picking the Sunday of the same week resets to
+        // the same Monday, not the next one.
+        let jan3 = try makeTestDate(year: 2027, month: 1, day: 3)
+        XCTAssertEqual(
+            mesocycleCheckInDayKey(
+                for: mesocycleResetStartDate(pickedDate: jan3, weekStart: .monday)),
+            "2026-12-28")
+        let dec21 = try makeTestDate(year: 2026, month: 12, day: 21)
+        let range = mesocycleStartPickerRange(today: dec30, currentCycleStart: dec21)
+        XCTAssertEqual(mesocycleCheckInDayKey(for: range.upperBound), "2026-12-30")
+        let jan4 = try makeTestDate(year: 2027, month: 1, day: 4)
+        let prestartRange = mesocycleStartPickerRange(today: dec30, currentCycleStart: jan4)
+        XCTAssertEqual(
+            mesocycleCheckInDayKey(for: prestartRange.upperBound), "2027-01-04")
+    }
+
 }
 
 // MARK: - Program generation
