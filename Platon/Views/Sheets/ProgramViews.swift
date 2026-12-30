@@ -1543,22 +1543,7 @@ struct ProgramsView: View {
                             destructive: true,
                             onConfirm: {
                                 if let program = programToDelete {
-                                    let wasActive = program.isActive
-                                    let remaining = programs.filter { $0.id != program.id }
-                                    let next = wasActive ? remaining.first : nil
-                                    modelContext.delete(program)
-                                    // Patch 648: promotion goes
-                                    // through the single-active
-                                    // writer, so deleting an
-                                    // active program can never
-                                    // leave two marked Active.
-                                    // Deleting an inactive one
-                                    // touches no flags (no
-                                    // auto-repair).
-                                    if let next {
-                                        ProgramGuardrail.makeSoleActive(next, among: remaining)
-                                    }
-                                    modelContext.platonSaveChecked()
+                                    deleteProgram(program)
                                 }
                             },
                             clear: {
@@ -1799,6 +1784,67 @@ struct ProgramsView: View {
         }
     }
 
+    /// Patch 669: deleting a program can be undone, the
+    /// same shape as Activate above. Every stored field is
+    /// snapshotted BEFORE the delete — name, custom flag,
+    /// creation date, the whole week and the accessory
+    /// routines (value types, so their day/exercise/routine
+    /// ids ride along exactly) — plus the exact prior
+    /// active flags. The delete itself is unchanged:
+    /// promotion of the newest remaining program still
+    /// goes through the single-active writer, and deleting
+    /// an inactive program still touches no flags. Undo
+    /// only appears once the delete's checked save lands
+    /// (a failed save rolls back, the shared alert says
+    /// so, and no pill is offered for a delete that never
+    /// happened); tapping it re-inserts the snapshot and
+    /// restores the prior flags — the promoted program
+    /// steps back, the restored one takes its old Active
+    /// state — under the same checked save. The pill is
+    /// the one this list already hosts (Patch 648), so it
+    /// shows here above the New-program footer, and
+    /// closing the sheet inside the window hands it to
+    /// the root copy.
+    private func deleteProgram(_ program: TrainingProgram) {
+        let name = program.name
+        let isCustom = program.isCustom
+        let createdAt = program.createdAt
+        let days = program.days
+        let accessoryRoutines = program.accessoryRoutines
+        let wasActive = program.isActive
+        let priorActiveIDs = Set(programs.filter { $0.isActive }.map { ObjectIdentifier($0) })
+        let remaining = programs.filter { $0.id != program.id }
+        let next = wasActive ? remaining.first : nil
+        let context = modelContext
+        modelContext.delete(program)
+        // Patch 648: promotion goes through the
+        // single-active writer, so deleting an active
+        // program can never leave two marked Active.
+        // Deleting an inactive one touches no flags (no
+        // auto-repair).
+        if let next {
+            ProgramGuardrail.makeSoleActive(next, among: remaining)
+        }
+        guard context.platonSaveChecked() else { return }
+        PlatonUndoCenter.shared.show(message: "Deleted \(name)") {
+            // The restored program is a new object, so its
+            // own prior flag comes from the snapshot; the
+            // remaining programs get theirs back by
+            // identity. Together that is the exact prior
+            // state — including "none active" or a
+            // pre-existing multiple-active state, which
+            // Undo returns as it was rather than repairing
+            // (the Activate Undo rule, Patch 648).
+            let restored = TrainingProgram(
+                name: name, isCustom: isCustom, isActive: wasActive,
+                createdAt: createdAt, days: days,
+                accessoryRoutines: accessoryRoutines)
+            context.insert(restored)
+            ProgramGuardrail.restoreActiveFlags(priorActiveIDs, among: remaining)
+            return context.platonSaveChecked()
+        }
+    }
+
     /// Patch 295: the full cost of deleting the staged
     /// program — its days and any accessory routines stored
     /// on it go too; recorded workouts do not.
@@ -1813,7 +1859,10 @@ struct ProgramsView: View {
         if program.isActive {
             text += " The newest remaining program becomes active."
         }
-        text += " Workouts you already recorded are kept. This cannot be undone."
+        // Patch 669: the delete now offers Undo on the
+        // pill, so the warning says so instead of claiming
+        // it cannot be undone.
+        text += " Workouts you already recorded are kept. You can undo this right after."
         return text
     }
 }
