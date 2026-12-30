@@ -736,10 +736,13 @@ struct WorkoutView: View {
     // day editor, add activity, live workout cover.
     private func scheduleChainStage2<Content: View>(_ content: Content) -> some View {
         content
-            // Patch 100: Add Workout menu as a partial sheet
-            // (the reference partial-sheet height: the same
-            // [.fraction(0.8), .large] detents as the
-            // exercise-browser sheets). `onSaved` rebuilds the
+            // Patch 100: Add Workout menu as a sheet.
+            // Patch 657: large only — the old
+            // [.fraction(0.8), .large] left a clipped
+            // schedule peek above the sheet and the
+            // search keyboard jumped it full-height,
+            // then it shrank back. One height, the
+            // height it stays at. `onSaved` rebuilds the
             // week for the pick path; `onDismiss` rebuilds too,
             // covering the +New builder path (whose save flows
             // through the menu, not this callback) and plain
@@ -807,7 +810,7 @@ struct WorkoutView: View {
                             addWorkoutMenuDate = nil
                         } : nil
                     )
-                    .presentationDetents([.fraction(0.8), .large])
+                    .presentationDetents([.large]) // Patch 657: large only (see above)
                     .presentationDragIndicator(.visible)
                 }
             }
@@ -12924,6 +12927,12 @@ struct SwapExerciseSheet: View {
     /// ranking. Read here so browse/pick surfaces never pay
     /// for the query.
     @Query(sort: \WorkoutSession.date) private var sessions: [WorkoutSession]
+    /// Patch 657: the header X closes the sheet. Every
+    /// call site presents this as a sheet root (live,
+    /// preview plan/session, day editor), so `dismiss()`
+    /// is the sheet's own exit; picking a row still
+    /// dismisses through the call site as before.
+    @Environment(\.dismiss) private var dismiss
 
     init(current: LoggedExercise, excludedExerciseIds: Set<String> = [], onSwap: @escaping (ExerciseEntry) -> Void) {
         self.currentExerciseId = current.exerciseId
@@ -12966,7 +12975,8 @@ struct SwapExerciseSheet: View {
                 bottomPadding: 24,
                 searchPlaceholder: "Search exercises (e.g. squats)",
                 excludedExerciseIds: excludedExerciseIds,
-                swapHistory: sessions.map { (date: $0.date, exercises: $0.exercises) }
+                swapHistory: sessions.map { (date: $0.date, exercises: $0.exercises) },
+                onClose: { dismiss() }
             )
             .toolbar(.hidden, for: .navigationBar)
             .navigationBarBackButtonHidden(true)
@@ -14614,6 +14624,14 @@ struct ExerciseBrowserView: View {
     /// where sheetBg governs. Default false: sheet hosts
     /// are the majority; field hosts opt in.
     var pushedPaintsField: Bool
+    /// Patch 657: sheet-root close. When set (picker /
+    /// swap / preview-picker sheets), the header — and
+    /// the drill-down back row — carry the shared exit
+    /// circle (X, "Close") at the trailing edge. Nil in
+    /// browse (Library, pushed-page chrome is the exit)
+    /// and inline (accessory editor), so those surfaces
+    /// are unchanged.
+    var onClose: (() -> Void)?
     // Patch 375: swap ranking no longer reads the stored
     // equipment/injury profile (Settings page removed), so
     // the browser carries no profile plumbing.
@@ -14686,7 +14704,8 @@ struct ExerciseBrowserView: View {
         searchPlaceholder: String = "Search exercises",
         excludedExerciseIds: Set<String> = [],
         swapHistory: [(date: Date, exercises: [LoggedExercise])] = [],
-        pushedPaintsField: Bool = false
+        pushedPaintsField: Bool = false,
+        onClose: (() -> Void)? = nil
     ) {
         self.mode = mode
         self.onSelect = onSelect
@@ -14701,6 +14720,7 @@ struct ExerciseBrowserView: View {
         self.excludedExerciseIds = excludedExerciseIds
         self.swapHistory = swapHistory
         self.pushedPaintsField = pushedPaintsField
+        self.onClose = onClose
     }
 
     // MARK: - Data
@@ -15239,14 +15259,27 @@ struct ExerciseBrowserView: View {
     /// the exercise you'd like to add." Pick and swap surfaces
     /// only — the Library has the pushed-page chrome title.
     private var headerView: some View {
-        VStack(alignment: .leading, spacing: PlatonLayout.space3) {
-            Text("Select exercise")
-                .platonFont(PlatonType.title, weight: .bold)
-                .foregroundStyle(PlatonColor.text)
-            Text(swapHeaderSubtitle)
-                .platonFont(PlatonType.sub, weight: .medium)
-                .foregroundStyle(PlatonColor.muted)
-                .lineSpacing(3)
+        // Patch 657: title/subtitle keep their exact
+        // look; a sheet root adds the shared exit
+        // circle at the trailing edge, centred on the
+        // title block (the large-title + X grammar).
+        // The 44pt hit frame is inside the header's
+        // own height, so the search field below does
+        // not move.
+        HStack(alignment: .center, spacing: PlatonLayout.gap) {
+            VStack(alignment: .leading, spacing: PlatonLayout.space3) {
+                Text("Select exercise")
+                    .platonFont(PlatonType.title, weight: .bold)
+                    .foregroundStyle(PlatonColor.text)
+                Text(swapHeaderSubtitle)
+                    .platonFont(PlatonType.sub, weight: .medium)
+                    .foregroundStyle(PlatonColor.muted)
+                    .lineSpacing(3)
+            }
+            Spacer(minLength: 0)
+            if let onClose {
+                PlatonExitCircleButton(exit: .close("Close"), action: onClose)
+            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, horizontalPadding)
@@ -15258,30 +15291,65 @@ struct ExerciseBrowserView: View {
 
     /// Drill-down back row: returns to the bucket list, with a
     /// fresh query. Label names the list it returns to.
+    @ViewBuilder
     private var backRow: some View {
-        Button {
-            drillBucket = nil
-            setQuery("")
-        } label: {
-            HStack(spacing: PlatonLayout.space6) {
-                Image(systemName: "chevron.left")
-                    .platonFont(PlatonLayout.glyphChevron, weight: .semibold, maxScale: 1.3)
-                Text(backLabel)
-                Spacer()
+        if let onClose {
+            // Patch 657: sheet root — back button and X
+            // as siblings (no nested buttons). The row
+            // is 44 tall between the same top/bottom
+            // paddings, so the search field sits where
+            // it sits under the root header instead of
+            // jumping up on drill-down.
+            HStack(spacing: PlatonLayout.gap) {
+                Button {
+                    drillBucket = nil
+                    setQuery("")
+                } label: {
+                    HStack(spacing: PlatonLayout.space6) {
+                        Image(systemName: "chevron.left")
+                            .platonFont(PlatonLayout.glyphChevron, weight: .semibold, maxScale: 1.3)
+                        Text(backLabel)
+                    }
+                    .platonFont(PlatonType.body, weight: .semibold)
+                    .foregroundStyle(PlatonColor.accent)
+                    .contentShape(Rectangle())
+                    .frame(minHeight: 44)
+                }
+                .buttonStyle(PlatonPressOpacityStyle())
+                Spacer(minLength: 0)
+                PlatonExitCircleButton(exit: .close("Close"), action: onClose)
             }
-            .platonFont(PlatonType.body, weight: .semibold)
-            .foregroundStyle(PlatonColor.accent)
             .padding(.horizontal, horizontalPadding)
-            // Patch 538: in pick/swap this row replaces the
-            // sheet header at the sheet top, so it takes the
-            // same corner clearance; browse is a pushed page
-            // under the chrome bar and keeps 8.
-            .padding(.top, mode == .browse ? 8 : PlatonLayout.sheetHeaderTop)
+            .padding(.top, PlatonLayout.sheetHeaderTop)
             .padding(.bottom, PlatonLayout.space4)
-            .contentShape(Rectangle())
-            .frame(minHeight: 44)
+        } else {
+            // Browse / inline: the pre-657 row, exact —
+            // pushed-page chrome (or the editor page)
+            // is the exit there, no X.
+            Button {
+                drillBucket = nil
+                setQuery("")
+            } label: {
+                HStack(spacing: PlatonLayout.space6) {
+                    Image(systemName: "chevron.left")
+                        .platonFont(PlatonLayout.glyphChevron, weight: .semibold, maxScale: 1.3)
+                    Text(backLabel)
+                    Spacer()
+                }
+                .platonFont(PlatonType.body, weight: .semibold)
+                .foregroundStyle(PlatonColor.accent)
+                .padding(.horizontal, horizontalPadding)
+                // Patch 538: in pick/swap this row replaces the
+                // sheet header at the sheet top, so it takes the
+                // same corner clearance; browse is a pushed page
+                // under the chrome bar and keeps 8.
+                .padding(.top, mode == .browse ? 8 : PlatonLayout.sheetHeaderTop)
+                .padding(.bottom, PlatonLayout.space4)
+                .contentShape(Rectangle())
+                .frame(minHeight: 44)
+            }
+            .buttonStyle(PlatonPressOpacityStyle())
         }
-        .buttonStyle(PlatonPressOpacityStyle())
     }
 
     /// Patch 260: swap header explains the ranking honestly —

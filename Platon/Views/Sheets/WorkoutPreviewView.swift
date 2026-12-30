@@ -657,7 +657,19 @@ struct WorkoutPreviewView: View {
                             showDayPicker = false
                         },
                         addedIds: Set(plan.exercises.map(\.exerciseId))
-                            .union(session?.exercises.map(\.exerciseId) ?? [])
+                            .union(session?.exercises.map(\.exerciseId) ?? []),
+                        // Patch 657: same sheet-root defects
+                        // as the day-editor picker — no
+                        // visible close, and the browser's
+                        // default 106pt tab-pill bottom
+                        // clearance inside a sheet. X in
+                        // the header; margin at the bottom.
+                        // (Detent stays 0.8 here — large-
+                        // only was scoped to the three
+                        // editing/picker sheets; see the
+                        // companion scope note.)
+                        bottomPadding: PlatonLayout.margin,
+                        onClose: { showDayPicker = false }
                     )
                     .toolbar(.hidden, for: .navigationBar)
                     .navigationBarBackButtonHidden(true)

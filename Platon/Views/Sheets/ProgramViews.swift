@@ -2141,7 +2141,13 @@ struct ProgramWeekEditorView: View {
                     .padding(.top, PlatonLayout.gap)
                 }
                 .padding(PlatonLayout.margin)
-                .padding(.bottom, PlatonLayout.bottomClearance)
+                // Patch 657: inside the programs sheet
+                // there is no tab pill to clear — the
+                // 106pt `bottomClearance` stranded dead
+                // space under the last day card. The
+                // sheet bottom takes the margin token
+                // (on top of the margin above, 24 total).
+                .padding(.bottom, PlatonLayout.margin)
             }
             .onDisappear { persistName() }
             // Pushed page (UM-22): the chrome back circle is
@@ -2165,9 +2171,16 @@ struct ProgramWeekEditorView: View {
                     TemplateWorkoutPickerView(program: program, weekday: weekday, title: pickerTitle) { picked in
                         copyWorkout(from: picked, toWeekday: weekday)
                     }
-                    // Patch 206 (F238): the one picker-sheet
-                    // detent rule (0.8, pinned).
-                    .presentationDetents([.fraction(0.8), .large]) // Patch 567 (#8): can grow to full height; opens at 0.8 as before
+                    // Patch 657: large only. The 0.8
+                    // detent left a clipped peek of the
+                    // week editor above the sheet, jumped
+                    // to full height when the search
+                    // keyboard rose, then shrank back —
+                    // an editing/picker sheet opens at
+                    // the one height it stays at, Apple
+                    // style. (Supersedes the Patch 206 /
+                    // 567 0.8 rule for this sheet.)
+                    .presentationDetents([.large])
                     .presentationDragIndicator(.visible)
                 }
             }
@@ -2342,7 +2355,10 @@ struct TemplateWorkoutPickerView: View {
                             }
                         }
                         .padding(.horizontal, PlatonLayout.margin)
-                        .padding(.bottom, PlatonLayout.bottomClearance)
+                        // Patch 657: sheet bottom — margin,
+                        // not the 106pt tab-pill clearance
+                        // (no tab pill inside a sheet).
+                        .padding(.bottom, PlatonLayout.margin)
                     }
                 }
                 .navigationDestination(isPresented: $showDayEditor) {
@@ -2354,7 +2370,11 @@ struct TemplateWorkoutPickerView: View {
                 // false`: sheet-presented, so the sheet's
                 // `sheetBg` governs. The "+ New" pill opens a
                 // blank day editor for the weekday.
-                .platonSheetTopChrome(title: title, paintsField: false) {
+                // Patch 657: this is a sheet root, so the
+                // exit is the X (Patch 570 sheet grammar),
+                // not the pushed-page back chevron it
+                // carried — same circle, same dismiss.
+                .platonSheetTopChrome(title: title, paintsField: false, exit: .close("Close")) {
                     Button("+ New") { showDayEditor = true }
                         .platonFont(PlatonType.body, weight: .semibold)
                         .foregroundStyle(PlatonColor.accent)
@@ -4033,7 +4053,10 @@ struct AddWorkoutMenuView: View {
                             }
                         }
                         .padding(.horizontal, PlatonLayout.margin)
-                        .padding(.bottom, PlatonLayout.bottomClearance)
+                        // Patch 657: sheet bottom — margin,
+                        // not the 106pt tab-pill clearance
+                        // (no tab pill inside a sheet).
+                        .padding(.bottom, PlatonLayout.margin)
                     }
                 }
                 .navigationDestination(isPresented: $showBuilder) {
@@ -4883,11 +4906,14 @@ struct ProgramExercisePickerView: View {
     @Environment(\.dismiss) private var dismiss
 
     // Sheet content (Patch 99.11): the picker list in a
-    // partial sheet — the reference "Select exercise" sheet.
-    // The detents live here, on the sheet content, so the one
-    // presentation site (the day editor) needs none. The
-    // pushed-page chrome is gone with the push: the browser's
-    // header is the title now.
+    // sheet — the reference "Select exercise" sheet.
+    // The detents live here, on the sheet content, so the
+    // presentation sites need none. The pushed-page
+    // chrome is gone with the push: the browser's header
+    // is the title now, and Patch 657 puts the shared
+    // exit circle (X, "Close") in that header — the
+    // sheet root previously had no visible way out but
+    // the drag.
     var body: some View {
         PlatonSheet {
             // Patch 570 (#15): the sheet owns a stack, so
@@ -4897,7 +4923,7 @@ struct ProgramExercisePickerView: View {
                 ProgramExercisePickerList(onPick: { entry in
                     onAdd(entry)
                     dismiss()
-                }, addedIds: addedIds)
+                }, addedIds: addedIds, onClose: { dismiss() })
                 .toolbar(.hidden, for: .navigationBar)
                 .navigationBarBackButtonHidden(true)
             }
@@ -4905,10 +4931,20 @@ struct ProgramExercisePickerView: View {
             // keyboard rises/falls (see SwapExerciseSheet).
             .ignoresSafeArea(.keyboard, edges: .bottom)
         }
-        // Patch 100 (N15): the picker sheet opens at ~80% of the
-        // screen (the reference top edge), pinned there (Patch
-        // 174) — the same height as the Edit Sets & Reps card.
-        .presentationDetents([.fraction(0.8), .large]) // Patch 567 (#8): can grow to full height; opens at 0.8 as before
+        // Patch 657: large only (supersedes the Patch
+        // 100/174/567 0.8 rule for this sheet). At 0.8
+        // the parent peeked clipped above the sheet,
+        // the search keyboard jumped it to full height,
+        // and dismissing the keyboard shrank it back —
+        // three heights for one picker. It now opens
+        // full height and stays there; the list scrolls
+        // before the sheet moves
+        // (`presentationContentInteraction(.scrolls)`,
+        // iOS 16.4+ — deployment target is 17.0), so a
+        // scroll starting on a row never drags the
+        // sheet. The X in the header is the close.
+        .presentationDetents([.large])
+        .presentationContentInteraction(.scrolls)
         .presentationDragIndicator(.visible)
         // Patch 449: no background interaction — it kept
         // the search keyboard from rising and let the
@@ -4952,6 +4988,10 @@ struct ProgramExercisePickerList: View {
     /// Bottom padding inside the scroll content. The sheet
     /// needs 24; the inline list ends the page and needs none.
     var bottomPadding: CGFloat = 24
+    /// Patch 657: sheet-root close (the X in the browser
+    /// header). Nil inline (accessory editor), where the
+    /// page chrome is the exit and no X shows.
+    var onClose: (() -> Void)? = nil
 
     var body: some View {
         // Patch 100 (M5): no `excludeCardio` argument — the
@@ -4970,7 +5010,8 @@ struct ProgramExercisePickerList: View {
             // sits in a field-painted pushed page; the
             // picker sheet's list sits on sheetBg. The
             // header flag is exactly that distinction.
-            pushedPaintsField: !showHeader
+            pushedPaintsField: !showHeader,
+            onClose: onClose
         )
     }
 }
