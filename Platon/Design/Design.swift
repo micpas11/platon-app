@@ -1005,24 +1005,73 @@ struct PlatonRepeatButton<Label: View>: View {
     /// False when the label already carries its own
     /// at-bound dim (the tape nudge), so it never dims twice.
     var dimsWhenDisabled: Bool = true
+    /// Patch 666 (mockup panel 666), OPT-IN only — every
+    /// existing caller keeps the Patch 567 touch-down step
+    /// exactly. When true (the Edit-day stepper pill, which
+    /// sits in a scrolling card list), the first step waits
+    /// out a short scroll-intent window instead of landing
+    /// on touch-down: a finger that travels past 10pt in
+    /// that window is scrolling, so the step is cancelled
+    /// and the press wash clears, the way
+    /// `PlatonPressHighlightModifier` already treats travel.
+    /// A tap released inside the window steps on release,
+    /// like a plain Button; a hold steps when the window
+    /// closes and then repeats on the SAME absolute
+    /// schedule as before (first repeat ~0.4s after
+    /// touch-down), so holding feels unchanged.
+    var scrollIntentGuard: Bool = false
+    /// Patch 666, opt-in: reports press on/off so a caller
+    /// can paint its own press state (the stepper pill's
+    /// segment wash). Nil everywhere else; the built-in
+    /// pressed opacity above is unchanged either way.
+    var onPressChange: ((Bool) -> Void)? = nil
     @ViewBuilder var label: () -> Label
 
     @Environment(\.isEnabled) private var isEnabled
     @State private var isPressed = false
     @State private var repeatTask: Task<Void, Never>?
+    @State private var guardTask: Task<Void, Never>?
     /// Patch 567: the repeat task outlives the render that
     /// started it, and some actions close over a value
     /// (Edit-day sets/reps) that changes with every step.
     /// The task always calls the LATEST action the body
     /// handed over, never the stale first closure.
+    /// Patch 666: the guarded-touch flags live in the same
+    /// box for the same reason — the guard task reads and
+    /// writes them after the render that scheduled it, and
+    /// neither flag paints anything, so neither needs
+    /// `@State` (writing them mid-scroll must not
+    /// invalidate the row).
     @State private var latest = LatestAction()
 
     private final class LatestAction {
         var action: () -> Void = {}
+        /// Patch 666: this touch already stepped (guarded
+        /// mode), so release/slide-back never steps again.
+        var hasStepped = false
+        /// Patch 666: this touch read as a scroll (or slid
+        /// off after stepping); nothing fires until the
+        /// finger lifts and the flags reset.
+        var touchCancelled = false
+        /// Patch 666: latest enabled state, mirrored in
+        /// `body` like `action`, so the guard task can
+        /// honour a bound reached during its window.
+        var isEnabled = true
+        /// Patch 666: where the guarded touch started.
+        /// A simultaneous drag in a scroll view normally
+        /// still reports its end on lift, but if a touch
+        /// is ever cancelled without an end report, the
+        /// cancelled/stepped flags would block the next
+        /// tap forever; a changed event whose start point
+        /// moved is a NEW touch, so the flags reset.
+        /// Same start point = same touch wandering back,
+        /// which stays cancelled.
+        var touchStart: CGPoint?
     }
 
     var body: some View {
         latest.action = action
+        latest.isEnabled = isEnabled
         return label()
             .opacity(
                 !isEnabled && dimsWhenDisabled
@@ -1038,34 +1087,157 @@ struct PlatonRepeatButton<Label: View>: View {
                 DragGesture(minimumDistance: 0)
                     .onChanged { value in
                         guard isEnabled else { return }
-                        let inside = abs(value.translation.width) < 44
-                            && abs(value.translation.height) < 44
-                        if inside, !isPressed {
-                            isPressed = true
-                            latest.action()
-                            startRepeating()
-                        } else if !inside, isPressed {
-                            isPressed = false
-                            stopRepeating()
+                        if scrollIntentGuard {
+                            guardedChanged(value)
+                        } else {
+                            let inside = abs(value.translation.width) < 44
+                                && abs(value.translation.height) < 44
+                            if inside, !isPressed {
+                                setPressed(true)
+                                latest.action()
+                                startRepeating()
+                            } else if !inside, isPressed {
+                                setPressed(false)
+                                stopRepeating()
+                            }
                         }
                     }
-                    .onEnded { _ in
-                        isPressed = false
-                        stopRepeating()
+                    .onEnded { value in
+                        if scrollIntentGuard {
+                            guardedEnded(value)
+                        } else {
+                            setPressed(false)
+                            stopRepeating()
+                        }
                     }
             )
             .accessibilityAddTraits(.isButton)
             .accessibilityAction {
                 if isEnabled { latest.action() }
             }
-            .onDisappear { stopRepeating() }
+            .onDisappear {
+                // Patch 666: a guarded touch must not step
+                // after its button leaves the screen.
+                guardTask?.cancel()
+                guardTask = nil
+                latest.hasStepped = false
+                latest.touchCancelled = false
+                latest.touchStart = nil
+                setPressed(false)
+                stopRepeating()
+            }
     }
 
-    private func startRepeating() {
+    /// Patch 666: one place writes `isPressed`, so the
+    /// opt-in press reporter can never drift from the
+    /// built-in pressed opacity. Same-value writes are
+    /// dropped (the Patch 575 rule: no invalidation for
+    /// no visual change).
+    private func setPressed(_ pressed: Bool) {
+        guard isPressed != pressed else { return }
+        isPressed = pressed
+        onPressChange?(pressed)
+    }
+
+    /// Patch 666: guarded touch-down / travel. The press
+    /// paints immediately (Apple highlight behaviour);
+    /// only the STEP waits. Travel past 10pt before the
+    /// step means the page is scrolling — cancel, clear
+    /// the press, and stay cancelled until lift, even if
+    /// the finger wanders back. After the step, the old
+    /// 44pt slide-off bound ends the repeat, and sliding
+    /// back in does not step again (the unguarded path
+    /// keeps its Patch 567 slide-back behaviour).
+    private func guardedChanged(_ value: DragGesture.Value) {
+        let travelled = max(
+            abs(value.translation.width),
+            abs(value.translation.height))
+        // Patch 666: a previous touch that never reported
+        // its end (system cancellation) must not block
+        // this one — a moved start point is a new touch.
+        if !isPressed,
+           latest.touchCancelled || latest.hasStepped,
+           let start = latest.touchStart,
+           hypot(value.startLocation.x - start.x,
+                 value.startLocation.y - start.y) > 1 {
+            latest.touchCancelled = false
+            latest.hasStepped = false
+            latest.touchStart = nil
+        }
+        if !isPressed, !latest.touchCancelled, !latest.hasStepped {
+            // Touch-down. A first event that already
+            // travelled is a flick-scroll that beat the
+            // gesture to its first report — never a tap.
+            latest.touchStart = value.startLocation
+            if travelled > 10 {
+                latest.touchCancelled = true
+                return
+            }
+            setPressed(true)
+            startGuardedFirstStep()
+            return
+        }
+        guard isPressed else { return }
+        if !latest.hasStepped {
+            if travelled > 10 {
+                latest.touchCancelled = true
+                guardTask?.cancel()
+                guardTask = nil
+                setPressed(false)
+            }
+        } else if travelled >= 44 {
+            latest.touchCancelled = true
+            setPressed(false)
+            stopRepeating()
+        }
+    }
+
+    /// Patch 666: guarded release. A tap let go inside
+    /// the window steps here, once; a hold already
+    /// stepped when the window closed; a scroll (travel
+    /// past 10pt, or a cancelled touch) steps never.
+    private func guardedEnded(_ value: DragGesture.Value) {
+        let travelled = max(
+            abs(value.translation.width),
+            abs(value.translation.height))
+        guardTask?.cancel()
+        guardTask = nil
+        if isPressed, isEnabled, !latest.hasStepped,
+           !latest.touchCancelled, travelled <= 10 {
+            latest.hasStepped = true
+            latest.action()
+        }
+        setPressed(false)
+        stopRepeating()
+        latest.hasStepped = false
+        latest.touchCancelled = false
+        latest.touchStart = nil
+    }
+
+    /// Patch 666: the scroll-intent window — about the
+    /// system's own scroll touch delay. If the finger is
+    /// still down and still (travel would have cancelled
+    /// this task), step once, then repeat with the
+    /// remaining delay so the first repeat lands ~0.4s
+    /// after touch-down, exactly where Patch 567 put it.
+    private func startGuardedFirstStep() {
+        guardTask?.cancel()
+        guardTask = Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(160))
+            guard !Task.isCancelled, latest.isEnabled,
+                  !latest.touchCancelled, !latest.hasStepped
+            else { return }
+            latest.hasStepped = true
+            latest.action()
+            startRepeating(initialDelayMilliseconds: 240)
+        }
+    }
+
+    private func startRepeating(initialDelayMilliseconds: Int = 400) {
         repeatTask?.cancel()
         repeatTask = Task { @MainActor in
             // Apple's repeat delay, then accelerating steps.
-            try? await Task.sleep(for: .milliseconds(400))
+            try? await Task.sleep(for: .milliseconds(initialDelayMilliseconds))
             var interval = 250
             while !Task.isCancelled {
                 latest.action()

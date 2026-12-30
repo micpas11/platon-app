@@ -2579,11 +2579,52 @@ struct TemplateWorkoutPickerView: View {
 /// clamping/persisting in `onChange`, exactly as the old
 /// stepper bindings did; the pill only bounds its own taps
 /// to `range` and dims the dead end.
-private struct EditDayStepperPill: View {
+/// Patch 666 (mockup panel 666): bigger −/+ glyphs (body
+/// semibold, inside the locked 296 scale — was sub bold),
+/// a selection haptic tick per real step, a pressed
+/// segment wash, and a scroll-intent guard so a scroll
+/// starting on the pill does not step it. The Patch 566
+/// −4 negative padding is gone: each end is a true,
+/// non-overlapping 44×44 target in layout, and the number
+/// overlays the centre (never a control) so a two-digit
+/// value can never truncate on a 375pt phone, where three
+/// pills leave only ~14pt between the two targets.
+/// Internal (was private) since Patch 666: the Preview
+/// "Edit sets & reps" sheets fold onto this same pill
+/// instead of grey native steppers.
+struct EditDayStepperPill: View {
     var label: String
     var value: Int
     var range: ClosedRange<Int>
     var onChange: (Int) -> Void
+
+    /// Patch 666: which segment is under the finger, for
+    /// the press wash. Reported by the repeat buttons'
+    /// opt-in `onPressChange`; clears the moment a scroll
+    /// takes the touch, like an Apple segment highlight.
+    @State private var pressedSide: Side?
+
+    private enum Side {
+        case minus
+        case plus
+    }
+
+    // Patch 666: explicit init — the pill is built from
+    // WorkoutPreviewView.swift now, and an explicit
+    // internal init keeps that call independent of how
+    // the synthesized memberwise init treats the private
+    // `@State` above.
+    init(
+        label: String,
+        value: Int,
+        range: ClosedRange<Int>,
+        onChange: @escaping (Int) -> Void
+    ) {
+        self.label = label
+        self.value = value
+        self.range = range
+        self.onChange = onChange
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: PlatonLayout.space4) {
@@ -2595,47 +2636,112 @@ private struct EditDayStepperPill: View {
                 .platonEyebrow()
                 .lineLimit(1)
             HStack(spacing: 0) {
-                PlatonRepeatButton(action: {
-                    onChange(max(range.lowerBound, value - 1))
-                }) {
-                    Image(systemName: "minus")
-                        .platonFont(PlatonType.sub, weight: .bold)
-                        .foregroundStyle(PlatonColor.accent)
-                        // Patch 566 (Apple-feel #15): 44pt
-                        // tap width; negative padding keeps
-                        // the pill's layout width (three pills
-                        // share one row) exactly as before —
-                        // the extra reach covers the number
-                        // and pill edge, which are not
-                        // controls.
-                        .frame(width: PlatonLayout.hitTarget, height: PlatonLayout.hitTarget)
-                        .contentShape(Rectangle())
-                        .padding(.horizontal, -4)
+                PlatonRepeatButton(
+                    action: { step(by: -1) },
+                    scrollIntentGuard: true,
+                    onPressChange: { pressChanged(.minus, $0) }
+                ) {
+                    glyph("minus")
                 }
                 .disabled(value <= range.lowerBound)
                 .accessibilityLabel("Decrease \(label.lowercased())")
-                Text("\(value)")
-                    .platonFont(PlatonType.body, weight: .bold)
-                    .monospacedDigit()
-                    .foregroundStyle(PlatonColor.accent)
-                    .frame(maxWidth: .infinity)
-                PlatonRepeatButton(action: {
-                    onChange(min(range.upperBound, value + 1))
-                }) {
-                    Image(systemName: "plus")
-                        .platonFont(PlatonType.sub, weight: .bold)
-                        .foregroundStyle(PlatonColor.accent)
-                        .frame(width: PlatonLayout.hitTarget, height: PlatonLayout.hitTarget)
-                        .contentShape(Rectangle())
-                        .padding(.horizontal, -4)
+                Spacer(minLength: 0)
+                PlatonRepeatButton(
+                    action: { step(by: 1) },
+                    scrollIntentGuard: true,
+                    onPressChange: { pressChanged(.plus, $0) }
+                ) {
+                    glyph("plus")
                 }
                 .disabled(value >= range.upperBound)
                 .accessibilityLabel("Increase \(label.lowercased())")
             }
-            .background(PlatonColor.linkSoft)
-            .clipShape(Capsule())
+            .background {
+                ZStack {
+                    Capsule().fill(PlatonColor.linkSoft)
+                    // Patch 666: pressed segment wash — the
+                    // row-highlight fill at the ONE pressed
+                    // wash opacity (Patch 567), over the
+                    // pressed half of the capsule, clipped
+                    // to the capsule by the ZStack's shape
+                    // below. Instant-feeling via the shared
+                    // press motion, Reduce-Motion cut at
+                    // source like every press state.
+                    HStack(spacing: 0) {
+                        wash(isPressed: pressedSide == .minus)
+                        wash(isPressed: pressedSide == .plus)
+                    }
+                }
+                .clipShape(Capsule())
+                .animation(PlatonMotion.press, value: pressedSide)
+            }
+            .overlay {
+                // Patch 666: centred over the spacer, not
+                // in the layout — see the type comment.
+                // Never hit-testable: a tap on the digits
+                // falls through to whichever 44pt end is
+                // underneath, and the spacer between the
+                // ends stays dead, as the centre was
+                // before.
+                Text("\(value)")
+                    .platonFont(PlatonType.body, weight: .bold)
+                    .monospacedDigit()
+                    .foregroundStyle(PlatonColor.accent)
+                    .lineLimit(1)
+                    .allowsHitTesting(false)
+            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    /// Patch 666: one step, ticked. The bound guard is
+    /// load-bearing, not just tidiness: holding into the
+    /// bound keeps the repeat firing clamped actions, and
+    /// without the guard each repeat would tick (and
+    /// re-persist the same value) at a number that is not
+    /// moving. `selection` is the Patch 566 grammar for a
+    /// value change. A caller-side cross-clamp (Reps from
+    /// already equals Reps to) can still tick without the
+    /// number moving — the pill cannot see that bound;
+    /// flagged in the Patch 666 companion, not papered
+    /// over by widening this pill's API.
+    private func step(by delta: Int) {
+        let newValue = min(
+            range.upperBound,
+            max(range.lowerBound, value + delta))
+        guard newValue != value else { return }
+        PlatonHaptics.selection()
+        onChange(newValue)
+    }
+
+    private func pressChanged(_ side: Side, _ pressed: Bool) {
+        if pressed {
+            pressedSide = side
+        } else if pressedSide == side {
+            // Only the side that owns the wash clears it,
+            // so a second finger on the other end keeps
+            // its highlight when the first lifts.
+            pressedSide = nil
+        }
+    }
+
+    /// Patch 666: body semibold glyph (locked scale) in a
+    /// true 44×44 frame — no negative padding, so the two
+    /// targets and the number's space never overlap.
+    private func glyph(_ systemName: String) -> some View {
+        Image(systemName: systemName)
+            .platonFont(PlatonType.body, weight: .semibold)
+            .foregroundStyle(PlatonColor.accent)
+            .frame(
+                width: PlatonLayout.hitTarget,
+                height: PlatonLayout.hitTarget)
+            .contentShape(Rectangle())
+    }
+
+    private func wash(isPressed: Bool) -> some View {
+        PlatonColor.rowHighlight
+            .opacity(isPressed ? 0.55 : 0)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }
 

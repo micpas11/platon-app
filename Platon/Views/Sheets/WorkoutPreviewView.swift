@@ -1574,21 +1574,23 @@ private struct EditPlanSetsSheet: View {
                         }
                         Spacer()
                     }
-                    Stepper("Sets: \(sets)", value: $sets, in: 1...8)
-                        .platonFont(PlatonType.body, weight: .semibold)
-                    VStack(spacing: PlatonLayout.space4) {
-                        Stepper("From: \(repLower)", value: Binding(
-                            get: { repLower },
-                            set: { repLower = min($0, repUpper) }
-                        ), in: 1...30)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        Stepper("To: \(repUpper)", value: Binding(
-                            get: { repUpper },
-                            set: { repUpper = max($0, repLower) }
-                        ), in: 1...30)
-                        .frame(maxWidth: .infinity, alignment: .leading)
+                    // Patch 666: the Edit-day stepper pills,
+                    // one row, instead of three stacked grey
+                    // native steppers — same ranges and the
+                    // same From/To cross-clamp the stepper
+                    // bindings applied, now in `onChange`.
+                    // Draft state only until Done, as before.
+                    HStack(alignment: .top, spacing: PlatonLayout.space8) {
+                        EditDayStepperPill(label: "Sets", value: sets, range: 1...8) { newValue in
+                            sets = newValue
+                        }
+                        EditDayStepperPill(label: "Reps from", value: repLower, range: 1...30) { newValue in
+                            repLower = min(newValue, repUpper)
+                        }
+                        EditDayStepperPill(label: "Reps to", value: repUpper, range: 1...30) { newValue in
+                            repUpper = max(newValue, repLower)
+                        }
                     }
-                    .platonFont(PlatonType.body, weight: .semibold)
                 }
                 }
                 Spacer()
@@ -1696,10 +1698,21 @@ private struct EditSessionSetsSheet: View {
                         }
                         Spacer()
                     }
-                    Stepper("Sets: \(sets)", value: $sets, in: 1...8)
-                        .platonFont(PlatonType.body, weight: .semibold)
-                    Stepper("Reps: \(reps)", value: $reps, in: 1...30)
-                        .platonFont(PlatonType.body, weight: .semibold)
+                    // Patch 666: same pills as Edit day /
+                    // the plan sheet above, instead of grey
+                    // native steppers. Two pills share the
+                    // row (recorded sets have no rep range);
+                    // draft state only until Done, and the
+                    // history-edit confirm below is
+                    // untouched.
+                    HStack(alignment: .top, spacing: PlatonLayout.space8) {
+                        EditDayStepperPill(label: "Sets", value: sets, range: 1...8) { newValue in
+                            sets = newValue
+                        }
+                        EditDayStepperPill(label: "Reps", value: reps, range: 1...30) { newValue in
+                            reps = newValue
+                        }
+                    }
                     Text("This edits the recorded workout itself, not your plan for next time.")
                         .platonFont(PlatonType.body, weight: .semibold)
                         .foregroundStyle(PlatonColor.muted)
