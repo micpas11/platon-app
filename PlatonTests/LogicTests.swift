@@ -4986,3 +4986,39 @@ final class Patch660ExerciseSearchTests: XCTestCase {
             searchNames([entry("row", "T-Bar Row")], "  "), [])
     }
 }
+
+/// Patch 679: Navy estimate pin + Workout week jump.
+final class Patch679Tests: XCTestCase {
+    /// His numbers: waist 28.4, neck 13.4, height
+    /// 6'1" (73 in), male reads 7.4% at one decimal —
+    /// and must produce an estimate at all (the
+    /// Simulator form showed none when the height
+    /// carried smart quotes / a placeholder).
+    func testNavyEstimatePatch679() {
+        let estimate = navyBodyFatPercent(
+            waist: 28.4, neck: 13.4, height: 73,
+            hip: nil, isFemale: false)
+        XCTAssertNotNil(estimate)
+        XCTAssertEqual(
+            String(format: "%.1f", estimate ?? 0), "7.4")
+    }
+
+    /// Week jump: same week 0, last week -1, three
+    /// weeks back -3, future capped at 0 (Monday
+    /// week start; Dec 30, 2026 is a Wednesday).
+    func testWorkoutWeekOffsetPatch679() throws {
+        let today = try makeTestDate(year: 2026, month: 12, day: 30)
+        XCTAssertEqual(workoutWeekOffset(
+            pickedDay: try makeTestDate(year: 2026, month: 12, day: 29),
+            today: today, weekStart: .monday), 0)
+        XCTAssertEqual(workoutWeekOffset(
+            pickedDay: try makeTestDate(year: 2026, month: 12, day: 24),
+            today: today, weekStart: .monday), -1)
+        XCTAssertEqual(workoutWeekOffset(
+            pickedDay: try makeTestDate(year: 2026, month: 12, day: 10),
+            today: today, weekStart: .monday), -3)
+        XCTAssertEqual(workoutWeekOffset(
+            pickedDay: try makeTestDate(year: 2027, month: 1, day: 6),
+            today: today, weekStart: .monday), 0)
+    }
+}

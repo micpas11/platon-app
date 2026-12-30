@@ -7721,6 +7721,13 @@ struct PlatonTextInput: View {
             .platonFont(PlatonType.body, weight: .semibold)
             .foregroundStyle(PlatonColor.text)
             .keyboardType(keyboardType)
+            // Patch 679: a non-text keyboard (height,
+            // measurements, barcode, email) never gets
+            // autocorrect/smart punctuation — iOS turning
+            // 6'1" into smart quotes must not change what
+            // the field means. Name fields (.default)
+            // keep the system behaviour.
+            .autocorrectionDisabled(keyboardType != .default)
             .submitLabel(submitLabel ?? (returnAdvances ? .next : .done))
     }
 
@@ -7799,6 +7806,9 @@ struct PlatonPInput: View {
             .foregroundStyle(PlatonColor.accent)
             .multilineTextAlignment(.center)
             .keyboardType(keyboardType)
+            // Patch 679: numeric field — no autocorrect
+            // or smart punctuation (see PlatonTextInput).
+            .autocorrectionDisabled(true)
             // Patch 557: pads have no return key; the
             // numbers-and-punctuation form does. Patch 571
             // (#17): it says Next inside a multi-field

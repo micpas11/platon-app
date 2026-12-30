@@ -3991,10 +3991,11 @@ private enum ProgressPhotoStore {
 /// neck, waist+hip <= neck). Patch 624 (user, Dec 29,
 /// 2026): no whole-percent rounding — the raw value is
 /// clamped to 2...40 and displays show one decimal
-/// (his 28.4/13.4/73 read 7%, actually 7.4%). Private
-/// helper in this file only — TDEE.swift
+/// (his 28.4/13.4/73 read 7%, actually 7.4%). Internal
+/// since Patch 679 so tests can pin that exact case —
+/// TDEE.swift
 /// formulas are verified-correct and off-limits.
-private func navyBodyFatPercent(waist: Double, neck: Double, height: Double, hip: Double?, isFemale: Bool) -> Double? {
+func navyBodyFatPercent(waist: Double, neck: Double, height: Double, hip: Double?, isFemale: Bool) -> Double? {
     guard waist > 0, neck > 0, height > 0 else { return nil }
     let value: Double
     if isFemale {
@@ -4208,6 +4209,9 @@ private struct ProgressEntryFormView: View {
 
     @Environment(\.modelContext) private var modelContext
     @Environment(\.dismiss) private var dismiss
+    /// Patch 679: pushed-page reserve (Patch 600/615),
+    /// read for the Save clearance below.
+    @Environment(\.platonPushedBottomReserve) private var pushedBottomReserve
 
     @State private var entryDate: Date
     /// Per-slot state, index 0 = Front, 1 = Side, 2 = Back.
@@ -4430,7 +4434,13 @@ private struct ProgressEntryFormView: View {
     /// entries convert at this boundary; imperial entries
     /// pass through unchanged.
     private func inchesValue(_ text: String) -> Double? {
-        guard let value = Double(text.trimmingCharacters(in: .whitespaces)) else { return nil }
+        // Patch 679: a comma decimal (28,4) reads as
+        // 28.4 — the estimate silently vanished on it.
+        var cleaned = text.trimmingCharacters(in: .whitespaces)
+        if !cleaned.contains(".") {
+            cleaned = cleaned.replacingOccurrences(of: ",", with: ".")
+        }
+        guard let value = Double(cleaned) else { return nil }
         return useMetricLength ? cmToInches(value) : value
     }
 
@@ -4570,6 +4580,19 @@ private struct ProgressEntryFormView: View {
                     .clipShape(Capsule())
             }
         }
+        // Patch 679: Save/Delete rest clear of the tab
+        // pill. This is a scroll-only pushed page: it
+        // never read the Patch 600 reserve, and
+        // platonPushedPage pads only margin+margin
+        // (24pt), so at full scroll Save sat behind the
+        // pill (top edge 108.5pt up, Patch 615 math).
+        // Pad to the 118pt total the fixed footers use,
+        // or the live reserve when it is larger (return
+        // pill up, 175.5) — floor holds if the reserve
+        // reads 0 (Patch 613). Always tab-pushed, so no
+        // sheet dead gap (Patch 657 stands).
+        .padding(.bottom, max(PlatonLayout.bottomClearance + PlatonLayout.margin,
+                              pushedBottomReserve) - PlatonLayout.margin * 2)
         .platonPushedPage()
         // Patch 105: the keyboard's overlap with this page and
         // whether the keyboard is up at all, reported by
@@ -4815,7 +4838,7 @@ private struct ProgressEntryFormView: View {
                     .platonFont(PlatonType.sub, weight: .medium)
                     .foregroundStyle(PlatonColor.muted)
             } else {
-                PlatonTextInput(placeholder: "6 ft 1 in", text: $heightText, keyboardType: .numbersAndPunctuation)
+                PlatonTextInput(placeholder: "—", text: $heightText, keyboardType: .numbersAndPunctuation)
             }
         }
     }

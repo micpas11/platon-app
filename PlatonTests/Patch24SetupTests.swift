@@ -324,6 +324,12 @@ final class Patch24SetupTests: XCTestCase {
         XCTAssertEqual(parseHeightFeetInches("6ft 1in")?.feet, "6")
         XCTAssertEqual(parseHeightFeetInches("6 feet 1 inch")?.inches, "1")
         XCTAssertEqual(parseHeightFeetInches("6\u{2019}1\u{201D}")?.inches, "1")
+        // Patch 679: opening smart quotes parse too —
+        // they were rejected while closing ones worked.
+        XCTAssertEqual(parseHeightFeetInches("6\u{2018}1\u{201C}")?.feet, "6")
+        XCTAssertEqual(parseHeightFeetInches("6\u{2018}1\u{201C}")?.inches, "1")
+        XCTAssertEqual(parseHeightFeetInches("6\u{2032}1\u{2033}")?.inches, "1")
+        XCTAssertEqual(parseHeightFeetInches("6`1")?.inches, "1")
         XCTAssertEqual(parseHeightFeetInches("73")?.feet, "6")
         XCTAssertEqual(parseHeightFeetInches("73")?.inches, "1")
         XCTAssertEqual(parseHeightFeetInches("6")?.feet, "6")

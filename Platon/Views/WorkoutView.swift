@@ -49,6 +49,19 @@ struct WeekDayPlan: Identifiable {
     var source: WeekDayPlanSource = .template
 }
 
+/// Patch 679: whole weeks from the current week to a
+/// picked day's week (0 = current, negative = past),
+/// capped at the current week — the Dashboard 654
+/// jump maths, shared by the Workout pager and its
+/// Dashboard hand-off. File scope so tests can pin it.
+func workoutWeekOffset(pickedDay: Date, today: Date, weekStart: WeekStart) -> Int {
+    let calendar = Calendar.current
+    let pickedWeek = calendar.startOfWeek(for: pickedDay, weekStart: weekStart)
+    let thisWeek = calendar.startOfWeek(for: today, weekStart: weekStart)
+    let days = calendar.dateComponents([.day], from: thisWeek, to: pickedWeek).day ?? 0
+    return min(0, days / 7)
+}
+
 /// Patch 481 (mockup 3A): the schedule row shows the workout
 /// name only — "Pull A", not "Pull A (Back, Shoulder &
 /// Biceps)". Display only; the stored name is untouched and
@@ -417,6 +430,16 @@ struct WorkoutView: View {
     /// below. One stored instance so the invalidation at
     /// each reorder entry point acts on the tip on screen.
     @State private var scheduleReorderTip = ScheduleReorderTip()
+    /// Patch 679: weeks stepped back from the current
+    /// week (0 = current, negative = past; forward caps
+    /// at the current week, Dashboard Patch 654 rule).
+    /// Before this the schedule only ever built the
+    /// current week, so a workout missed last week
+    /// could not be backdated from the GUI at all.
+    @State private var weekOffset = 0
+    /// Patch 679: tap the week range to pick any past
+    /// day from the shared calendar (Dashboard 654).
+    @State private var showWeekJumpCalendar = false
 
     private var profile: Profile? { profiles.first }
 
@@ -429,8 +452,120 @@ struct WorkoutView: View {
         programs.first { $0.isActive }
     }
 
+    /// Patch 679: the DISPLAYED week's start — the
+    /// current week stepped by `weekOffset`. Every
+    /// consumer (build, rebuild check) already keyed
+    /// off this, so stepping rebuilds that week's
+    /// plans from the same template + date records.
     private var weekStart: Date {
-        Calendar.current.startOfWeek(for: Date(), weekStart: profile?.weekStart ?? .monday)
+        let calendar = Calendar.current
+        let current = calendar.startOfWeek(for: Date(), weekStart: profile?.weekStart ?? .monday)
+        return calendar.date(byAdding: .day, value: weekOffset * 7, to: current) ?? current
+    }
+
+    /// Patch 679: pager title/range, Dashboard 654
+    /// wording ("This week" / "Last week" / "Week of …").
+    private var scheduleWeekTitle: String {
+        if weekOffset == 0 { return "This week" }
+        if weekOffset == -1 { return "Last week" }
+        return "Week of \(weekStart.formatted(.dateTime.month(.abbreviated).day()))"
+    }
+
+    private var scheduleWeekRangeLabel: String {
+        let calendar = Calendar.current
+        guard let last = calendar.date(byAdding: .day, value: 6, to: weekStart) else { return "" }
+        let firstLabel = weekStart.formatted(.dateTime.month(.abbreviated).day())
+        if calendar.isDate(weekStart, equalTo: last, toGranularity: .month) {
+            return "\(firstLabel) – \(last.formatted(.dateTime.day()))"
+        }
+        return "\(firstLabel) – \(last.formatted(.dateTime.month(.abbreviated).day()))"
+    }
+
+    /// Patch 679: step the displayed week; forward
+    /// never passes the current week. The day cards
+    /// collapse (every Workout day starts collapsed)
+    /// and the stepped week rebuilds from the store.
+    private func stepScheduleWeek(by delta: Int) {
+        guard weekOffset + delta <= 0 else { return }
+        PlatonHaptics.selection()
+        weekOffset += delta
+        expandedDay = nil
+        buildWeekIfNeeded()
+    }
+
+    /// Patch 679: jump straight to a picked past day —
+    /// its week builds and that day expands, so Add
+    /// workout / Preview / Add activity for the
+    /// backdate are one tap away. Future days never
+    /// land here (the calendar mutes them).
+    private func jumpScheduleToDay(_ day: Date) {
+        weekOffset = workoutWeekOffset(
+            pickedDay: day, today: Date(),
+            weekStart: profile?.weekStart ?? .monday)
+        buildWeekIfNeeded()
+        expandedDay = Calendar.current.startOfDay(for: day)
+        PlatonHaptics.selection()
+    }
+
+    /// Patch 679: the Dashboard 654 pager, same
+    /// chevrons + tappable range + calendar, plus
+    /// Back to this week while browsing the past.
+    private var scheduleWeekPager: some View {
+        HStack(spacing: PlatonLayout.gapRow) {
+            Text(scheduleWeekTitle)
+                .platonFont(PlatonType.sub, weight: .semibold)
+                .foregroundStyle(PlatonColor.text)
+            Spacer()
+            if weekOffset < 0 {
+                Button("Back to this week") {
+                    PlatonHaptics.selection()
+                    weekOffset = 0
+                    expandedDay = nil
+                    buildWeekIfNeeded()
+                }
+                .platonFont(PlatonType.sub, weight: .semibold)
+                .foregroundStyle(PlatonColor.accent)
+                .frame(minHeight: PlatonLayout.hitTarget)
+                .contentShape(Rectangle())
+                .buttonStyle(PlatonPressOpacityStyle())
+            }
+            Button { stepScheduleWeek(by: -1) } label: {
+                Image(systemName: "chevron.left")
+                    .platonFont(PlatonLayout.glyphChevron, weight: .semibold, maxScale: 1.3)
+                    .foregroundStyle(PlatonColor.accent)
+                    .frame(minWidth: PlatonLayout.hitTarget, minHeight: PlatonLayout.hitTarget)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(PlatonPressOpacityStyle())
+            .accessibilityLabel("Previous week")
+            Button { showWeekJumpCalendar = true } label: {
+                Text(scheduleWeekRangeLabel)
+                    .platonFont(PlatonType.sub, weight: .medium)
+                    .foregroundStyle(PlatonColor.accent)
+                    .frame(minHeight: PlatonLayout.hitTarget)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(PlatonPressOpacityStyle())
+            .accessibilityLabel("Pick a day, showing \(scheduleWeekRangeLabel)")
+            .popover(isPresented: $showWeekJumpCalendar, attachmentAnchor: .point(.bottom), arrowEdge: .top) {
+                DayJumpCalendarPopover(selectedDate: expandedDay ?? (weekOffset == 0 ? Date() : weekStart)) { day in
+                    showWeekJumpCalendar = false
+                    jumpScheduleToDay(day)
+                }
+                .presentationCompactAdaptation(.popover)
+                .presentationBackground(PlatonColor.sheetBg)
+            }
+            Button { stepScheduleWeek(by: 1) } label: {
+                Image(systemName: "chevron.right")
+                    .platonFont(PlatonLayout.glyphChevron, weight: .semibold, maxScale: 1.3)
+                    .foregroundStyle(weekOffset == 0 ? PlatonColor.muted : PlatonColor.accent)
+                    .frame(minWidth: PlatonLayout.hitTarget, minHeight: PlatonLayout.hitTarget)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(PlatonPressOpacityStyle())
+            .disabled(weekOffset == 0)
+            .accessibilityLabel("Next week")
+        }
     }
 
     /// Day targets for the Library "Add to workout" flow (Patch 99),
@@ -568,7 +703,7 @@ struct WorkoutView: View {
                     // to the pinned bar above it and stays
                     // there scrolled (mockup C) — see
                     // `scheduleHeaderMenu` below.
-                    PlatonTabHeader(title: "This Week's Schedule")
+                    PlatonTabHeader(title: weekOffset == 0 ? "This Week's Schedule" : "Workout Schedule")
 
                     // Patch 670: which program this week
                     // is reading from, named quietly
@@ -586,7 +721,18 @@ struct WorkoutView: View {
                             .lineLimit(2)
                     }
 
-                    if profile?.mesocycleEnabled == true, let profile {
+                    // Patch 679: week pager (Dashboard
+                    // 654 pattern) — backdating before
+                    // the current week starts here.
+                    scheduleWeekPager
+
+                    // Patch 679: the mesocycle card is
+                    // CURRENT-cycle status (today's
+                    // suggestion); on a past week it
+                    // would read as that week's phase,
+                    // so it stands down while browsing.
+                    if weekOffset == 0,
+                       profile?.mesocycleEnabled == true, let profile {
                         mesocycleBlock(profile: profile)
                     }
 
@@ -695,7 +841,7 @@ struct WorkoutView: View {
             // onChange below replaces the old sheet onDismiss
             // rebuild: popping the push clears the binding.
             .navigationDestination(isPresented: $showProgramWizard) {
-                ProgramSetupWizardView(isPushed: true) { _ in }
+                ProgramSetupWizardView(isPushed: true, footerClearsTabBar: true) { _ in }
             }
             .onChange(of: showProgramWizard) { _, isShowing in
                 // The wizard may have created/started a program:
@@ -1128,14 +1274,14 @@ struct WorkoutView: View {
             .onReceive(NotificationCenter.default.publisher(for: .platonOpenRestWorkout)) { _ in
                 handleRestActivityTap()
             }
-            // Patch 295: Dashboard past-day hand-off — expand
-            // the viewed day when it is in this week's plan.
-            // Earlier weeks have no schedule page here, so
-            // they land on the current week (flagged).
+            // Patch 295: Dashboard past-day hand-off —
+            // expand the viewed day. Patch 679: any past
+            // week now has a schedule page, so the
+            // hand-off jumps to that week instead of
+            // landing on the current one.
             .onReceive(NotificationCenter.default.publisher(for: .platonOpenWorkoutTab)) { note in
-                if let day = note.object as? Date,
-                   weekPlans.contains(where: { $0.date.isSameDay(as: day) }) {
-                    expandedDay = Calendar.current.startOfDay(for: day)
+                if let day = note.object as? Date {
+                    jumpScheduleToDay(day)
                 }
             }
             // Patch 93.3: hide the floating tab bar on any
@@ -3586,7 +3732,11 @@ struct WorkoutView: View {
     @ViewBuilder
     private func thisWeekOnlyChip(_ plan: WeekDayPlan) -> some View {
         if plan.source == .thisWeekOnly {
-            PlatonChip(text: "This week only", color: PlatonColor.muted, background: .clear)
+            // Patch 679: a date override in a past week
+            // is that week's, not this week's.
+            let planWeek = Calendar.current.startOfWeek(for: plan.date, weekStart: profile?.weekStart ?? .monday)
+            let currentWeek = Calendar.current.startOfWeek(for: Date(), weekStart: profile?.weekStart ?? .monday)
+            PlatonChip(text: planWeek == currentWeek ? "This week only" : "That week only", color: PlatonColor.muted, background: .clear)
                 .overlay(
                     Capsule()
                         .stroke(PlatonColor.line, lineWidth: 1)

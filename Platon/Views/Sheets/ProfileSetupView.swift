@@ -230,12 +230,26 @@ struct ProfileSetupView: View {
             guard let value = Double(trimmed) else { return trimmed }
             return String(format: "%.3f", value)
         }
+        // Patch 679: fingerprint the VISIBLE height text
+        // (parsed), not the hidden feet/inches drafts — a
+        // prefilled 6'1" whose drafts never synced read as
+        // blank here and at Save ("Enter your height").
+        // Smart-quote and 6'1 vs 6'1.0 spellings of the
+        // same height fingerprint identically.
+        let heightFingerprint: String = {
+            if useMetricLength { return number(heightCmText) }
+            guard let parsed = parseHeightFeetInches(heightText),
+                  let feet = Double(parsed.feet) else {
+                return heightText.trimmingCharacters(in: .whitespaces)
+            }
+            let inches = Double(parsed.inches) ?? 0
+            return String(format: "%.3f", feet * 12 + inches)
+        }()
         return [
             firstName.trimmingCharacters(in: .whitespaces),
             sex?.rawValue ?? "",
             number(ageText),
-            number(feetText),
-            number(inchesText),
+            heightFingerprint,
             number(heightCmText),
         ].joined(separator: "|")
     }
@@ -500,10 +514,14 @@ struct ProfileSetupView: View {
 
     private func convertHeightDraft(toMetric: Bool) {
         if toMetric {
-            let feet = Double(feetText.trimmingCharacters(in: .whitespaces)) ?? 0
-            let inches = Double(inchesText.trimmingCharacters(in: .whitespaces)) ?? 0
-            guard !feetText.trimmingCharacters(in: .whitespaces).isEmpty
-                    || !inchesText.trimmingCharacters(in: .whitespaces).isEmpty else { return }
+            // Patch 679: the visible field is the source
+            // (see draftFingerprint); drafts are fallback.
+            let parsed = parseHeightFeetInches(heightText)
+            let feetSource = parsed.flatMap { $0.feet.isEmpty ? nil : $0.feet } ?? feetText
+            let inchesSource = parsed.flatMap { $0.inches.isEmpty ? nil : $0.inches } ?? inchesText
+            let feet = Double(feetSource.trimmingCharacters(in: .whitespaces)) ?? 0
+            let inches = Double(inchesSource.trimmingCharacters(in: .whitespaces)) ?? 0
+            guard feet > 0 || inches > 0 else { return }
             heightCmText = String(format: "%.1f", (feet * 12 + inches) * 2.54)
         } else {
             guard let cm = Double(heightCmText.trimmingCharacters(in: .whitespaces)), cm > 0 else { return }
@@ -785,7 +803,7 @@ struct ProfileSetupView: View {
                                 // Numbers-and-punctuation keyboard
                                 // so ' and " are one tap away;
                                 // "6 1" and "6ft 1in" also parse.
-                                PlatonPInput(placeholder: "6'1\"", text: $heightText, width: 110, keyboardType: .numbersAndPunctuation, fontWeight: .semibold, accessibilityName: "Height, feet and inches")
+                                PlatonPInput(placeholder: "—", text: $heightText, width: 110, keyboardType: .numbersAndPunctuation, fontWeight: .semibold, accessibilityName: "Height, feet and inches, for example 6 feet 1 inch")
                             }
                         }
                         if let heightError {
@@ -972,11 +990,17 @@ struct ProfileSetupView: View {
             }
             return nil
         }
-        let feetTrimmed = feetText.trimmingCharacters(in: .whitespaces)
-        let inchesTrimmed = inchesText.trimmingCharacters(in: .whitespaces)
-        guard !feetTrimmed.isEmpty || !inchesTrimmed.isEmpty else { return "Enter your height." }
-        guard let feet = Double(feetTrimmed.isEmpty ? "0" : feetTrimmed),
-              let inches = Double(inchesTrimmed.isEmpty ? "0" : inchesTrimmed) else {
+        // Patch 679: validate the VISIBLE field. A height
+        // prefilled on screen (6'1") must save on the
+        // first Save even if the hidden feet/inches
+        // drafts never synced — they are a typing aid,
+        // not the record. Empty visible field = no
+        // height entered, whatever the drafts hold.
+        let heightTrimmed = heightText.trimmingCharacters(in: .whitespaces)
+        guard !heightTrimmed.isEmpty else { return "Enter your height." }
+        guard let parsed = parseHeightFeetInches(heightTrimmed),
+              let feet = Double(parsed.feet.isEmpty ? "0" : parsed.feet),
+              let inches = Double(parsed.inches.isEmpty ? "0" : parsed.inches) else {
             return "Enter your height like 6'1\"."
         }
         guard feet >= 0, inches >= 0 else {
@@ -1040,16 +1064,15 @@ struct ProfileSetupView: View {
                 let inches = cm / 2.54
                 if (24...96).contains(inches) { profile.heightInches = inches }
             }
-        } else {
-            let feetTrimmed = feetText.trimmingCharacters(in: .whitespaces)
-            let inchesTrimmed = inchesText.trimmingCharacters(in: .whitespaces)
-            if !feetTrimmed.isEmpty || !inchesTrimmed.isEmpty {
-                let feet = Double(feetTrimmed) ?? 0
-                let inches = Double(inchesTrimmed) ?? 0
-                let total = feet * 12 + inches
-                if feet >= 0, inches >= 0, inches < 12, (24...96).contains(total) {
-                    profile.heightInches = total
-                }
+        } else if let parsed = parseHeightFeetInches(
+                    heightText.trimmingCharacters(in: .whitespaces)) {
+            // Patch 679: save what the field shows (see
+            // heightValidationError), drafts or no drafts.
+            let feet = Double(parsed.feet) ?? 0
+            let inches = Double(parsed.inches) ?? 0
+            let total = feet * 12 + inches
+            if feet >= 0, inches >= 0, inches < 12, (24...96).contains(total) {
+                profile.heightInches = total
             }
         }
         // Weight is typed ONLY at first-run setup: edit mode has no
@@ -1113,11 +1136,21 @@ func formatHeightFeetInches(totalInches: Double) -> String {
 /// unparseable returns nil. Inches are NOT range-checked here:
 /// 5'13" parses so validation can explain the under-12 rule.
 func parseHeightFeetInches(_ text: String) -> (feet: String, inches: String)? {
+    // Patch 679: EVERY smart-quote spelling iOS can
+    // produce or a paste can carry — opening quotes
+    // (6\u{2018}1\u{201C}) were rejected while closing
+    // ones (6\u{2019}1\u{201D}) parsed, so a typed
+    // height could read as garbage depending on where
+    // autocorrect decided the quote opened.
     var cleaned = text.lowercased()
-        .replacingOccurrences(of: "\u{2019}", with: "'")
-        .replacingOccurrences(of: "\u{2032}", with: "'")
-        .replacingOccurrences(of: "\u{201D}", with: "\"")
-        .replacingOccurrences(of: "\u{2033}", with: "\"")
+    for quote in ["\u{2018}", "\u{2019}", "\u{201A}", "\u{201B}",
+                  "\u{2032}", "\u{00B4}", "`"] {
+        cleaned = cleaned.replacingOccurrences(of: quote, with: "'")
+    }
+    for quote in ["\u{201C}", "\u{201D}", "\u{201E}", "\u{201F}",
+                  "\u{2033}"] {
+        cleaned = cleaned.replacingOccurrences(of: quote, with: "\"")
+    }
     for word in ["feet", "foot", "ft"] {
         cleaned = cleaned.replacingOccurrences(of: word, with: "'")
     }
