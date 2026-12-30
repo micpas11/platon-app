@@ -4046,6 +4046,7 @@ private struct SavedMealRow: View {
                     .frame(minHeight: PlatonLayout.hitTarget)
                     .contentShape(Rectangle())
                 Button("Delete", role: .destructive) { onDelete() }
+                    .tint(PlatonColor.danger) // Patch 663: icon/ink red, not global volt
                     .platonFont(PlatonType.sub, weight: .semibold)
                     .frame(minHeight: PlatonLayout.hitTarget)
                     .contentShape(Rectangle())

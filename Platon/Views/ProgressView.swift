@@ -3314,6 +3314,7 @@ private struct StepCountEditSheet: View {
                         }
                         dismiss()
                     }
+                    .tint(PlatonColor.danger) // Patch 663: icon/ink red, not global volt
                     .frame(maxWidth: .infinity, minHeight: 44)
                 }
                 Button("Cancel") { dismiss() }
@@ -7059,6 +7060,7 @@ private struct MeasurementEditSheet: View {
                         dismiss()
                     }
                 }
+                .tint(PlatonColor.danger) // Patch 663: icon/ink red, not global volt
                 .platonFont(PlatonType.body, weight: .semibold)
                 .frame(maxWidth: .infinity, minHeight: 44)
             }

@@ -2043,6 +2043,7 @@ private struct DexaDetailContent: View {
                         deleteTarget = result
                         showDeleteConfirm = true
                     }
+                    .tint(PlatonColor.danger) // Patch 663: icon/ink red, not global volt
                     .platonFont(PlatonType.body, weight: .semibold)
                     .foregroundStyle(PlatonColor.danger)
                     .frame(maxWidth: .infinity, minHeight: 44)

@@ -1406,6 +1406,7 @@ private struct DraftSupersetMenuButton: View {
                 Label("Delete", systemImage: "trash")
                 Text(deleteDescription)
             }
+            .tint(PlatonColor.danger) // Patch 663: icon/ink red, not global volt
         } label: {
             PlatonKebabGlyph()
         }
@@ -1708,6 +1709,7 @@ struct ProgramsView: View {
         } label: {
             Label("Delete", systemImage: "trash")
         }
+        .tint(PlatonColor.danger) // Patch 663: icon/ink red, not global volt
     }
 
     private func programKebabButton(_ program: TrainingProgram) -> some View {
@@ -1999,6 +2001,7 @@ struct ProgramWeekEditorView: View {
                     Label("Delete workout", systemImage: "trash")
                     Text("Remove this workout and make it a rest day.")
                 }
+                .tint(PlatonColor.danger) // Patch 663: icon/ink red, not global volt
             }
     }
 
@@ -3379,6 +3382,7 @@ struct ProgramDayEditorView: View {
                 Label("Delete", systemImage: "trash")
                 Text("Remove this exercise from the workout.")
             }
+            .tint(PlatonColor.danger) // Patch 663: icon/ink red, not global volt
         } label: {
             PlatonKebabGlyph()
         }
@@ -5874,6 +5878,7 @@ struct AccessoryWorkoutsView: View {
                     routineToDelete = routine
                     showDeleteConfirm = true
                 }
+                .tint(PlatonColor.danger) // Patch 663: icon/ink red, not global volt
                 .platonDanger()
             }
             .padding(.top, PlatonLayout.space12)

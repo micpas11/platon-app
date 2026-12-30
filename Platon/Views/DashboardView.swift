@@ -2470,6 +2470,7 @@ private struct DailyWeighInSheet: View {
                 Button("Remove weigh-in", role: .destructive) {
                     deleteWeighIn()
                 }
+                .tint(PlatonColor.danger) // Patch 663: icon/ink red, not global volt
                 .platonFont(PlatonType.sub, weight: .semibold)
                 .frame(maxWidth: .infinity, minHeight: 44)
             }

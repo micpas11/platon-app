@@ -3794,6 +3794,7 @@ struct WorkoutView: View {
                     Label("Delete workout", systemImage: "trash")
                     Text("Remove this workout and make it a rest day.")
                 }
+                .tint(PlatonColor.danger) // Patch 663: icon/ink red, not global volt
             }
         } label: {
             PlatonKebabGlyph()
@@ -4263,7 +4264,7 @@ struct WorkoutView: View {
         switch phaseNow {
         case .build(let week):
             return MesoCardState(
-                title: "Mesocycle · Week \(week) of \(hardWeeks)", pillText: "BUILD", pillKind: .open,
+                title: "Mesocycle · Week \(week) of \(hardWeeks)", pillText: "BUILD", pillKind: .build,
                 subline: nil, // Patch 445: cycle/phase line removed; ramp + volume guidance stays.
                 dots: dots(hardDone: weekIndex, hardNow: weekIndex, deloadDone: 0, deloadNow: nil),
                 guidance: (mesocycleRampPct(profile: profile, phase: phaseNow).map {
@@ -4316,8 +4317,12 @@ struct WorkoutView: View {
 
     /// `.pill` kind for the mesocycle card-head pill (L618–624):
     /// open = surface-2/faint, good = volt 15%/volt,
-    /// warn = amber 14%/amber.
-    private enum MesoPillKind { case open, good, warn }
+    /// warn = amber 14%/amber. Patch 663: BUILD gets its
+    /// own `build` kind (accent-soft `linkSoft` fill, accent
+    /// ink) — an active build week is neither the grey
+    /// not-running read OFF/UPCOMING keep on `open`, nor
+    /// the volt done/good read DELOAD keeps on `good`.
+    private enum MesoPillKind { case open, build, good, warn }
 
     private struct MesoDot {
         var done: Bool
@@ -4339,6 +4344,7 @@ struct WorkoutView: View {
         var pillBackground: Color {
             switch pillKind {
             case .open: return PlatonColor.surfaceSecondary
+            case .build: return PlatonColor.linkSoft
             case .good: return PlatonColor.voltSoft
             case .warn: return PlatonColor.amberSoft
             }
@@ -4347,6 +4353,7 @@ struct WorkoutView: View {
         var pillForeground: Color {
             switch pillKind {
             case .open: return PlatonColor.muted
+            case .build: return PlatonColor.accent
             case .good: return PlatonColor.volt
             case .warn: return PlatonColor.amber
             }
@@ -11221,6 +11228,7 @@ struct LiveWorkoutView: View {
                 removeExerciseIndex = index
                 showRemoveExerciseAlert = true
             }
+            .tint(PlatonColor.danger) // Patch 663: icon/ink red, not global volt
         } label: {
             // Patch 178: bare kebab glyph, no circle chrome
             // (reference); the 44pt frame keeps the tap
@@ -11300,6 +11308,7 @@ struct LiveWorkoutView: View {
                         .foregroundStyle(PlatonColor.danger)
                         .frame(maxWidth: .infinity, minHeight: 44)
                 }
+                .tint(PlatonColor.danger) // Patch 663: icon/ink red, not global volt
                 .buttonStyle(PlatonPressOpacityStyle())
             }
             // Patch 275: per-set note, editable here.
@@ -13309,6 +13318,7 @@ private struct NotesHistoryView: View {
                         pendingDeleteIndex = index
                         showDeleteAlert = true
                     }
+                    .tint(PlatonColor.danger) // Patch 663: icon/ink red, not global volt
                     .platonFont(PlatonType.sub, weight: .semibold)
                     .foregroundStyle(PlatonColor.danger)
                     .padding(.vertical, PlatonLayout.gap)
@@ -16975,6 +16985,7 @@ struct ExerciseDetailView: View {
                         Button("Delete custom exercise", role: .destructive) {
                             showDeleteCustomConfirm = true
                         }
+                        .tint(PlatonColor.danger) // Patch 663: icon/ink red, not global volt
                         .platonDanger()
                     }
                     // Patch 99: add from the Library — only the

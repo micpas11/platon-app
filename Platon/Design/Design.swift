@@ -8151,7 +8151,20 @@ extension View {
         onCancel: @escaping () -> Void = {},
         clear: @escaping () -> Void
     ) -> some View {
-        alert(title, isPresented: isPresented) {
+        // Patch 663: scoped accent tint on the dialog host,
+        // so Cancel/Keep editing (and a non-destructive
+        // confirm) read accent blue, Apple's alert read,
+        // instead of the global volt tint (MainTabView,
+        // untouched — it still owns switches/cursors/the
+        // rest of the app). Destructive confirms keep red
+        // via `role: .destructive`, which outranks tint.
+        // Swept every confirm call site: the non-destructive
+        // ones (Activate, Add and merge, Swap days, Finish
+        // anyway, Save/Update macros/Use recommendation) are
+        // plain actions, none is a done/success state that
+        // wants volt.
+        tint(PlatonColor.accent)
+        .alert(title, isPresented: isPresented) {
             Button(confirmLabel, role: destructive ? .destructive : nil) {
                 onConfirm()
                 clear()
