@@ -13921,18 +13921,133 @@ func exerciseMuscleLabel(_ entry: ExerciseEntry) -> String {
     return muscleDisplayName(entry.group)
 }
 
+/// Patch 665: the fixed anatomical order Target Muscles
+/// ties break by — head to toe, so the same day always
+/// lists its muscles the same way. Before this, ties broke
+/// by first-seen order, so reordering the day's exercises
+/// reshuffled equal muscles (and could move the
+/// largest-remainder point between them). Canonical names
+/// only (the `canonicalMuscleNames(for:)` outputs, incl.
+/// every name in `ExerciseLibrary.canonicalMuscles` plus
+/// the legacy/generic buckets canonicalization can still
+/// pass through); the non-muscle markers sit last, in the
+/// order a recovery day would read them. A name not listed
+/// here (a future/custom bucket) sorts after every listed
+/// muscle, alphabetically — still fixed, never first-seen.
+/// File scope so tests pin the ordering.
+let targetMuscleAnatomicalOrder: [String] = [
+    "neck flexors", "neck extensors",
+    "traps",
+    "shoulders", "anterior deltoid", "lateral deltoid",
+    "posterior deltoid", "rotator cuff", "infraspinatus",
+    "supraspinatus",
+    "pec major", "serratus",
+    "lats", "upper back", "back", "rhomboids",
+    "spinal erectors",
+    "arms", "biceps", "brachialis", "triceps", "anconeus",
+    "brachioradialis", "forearms", "forearm flexors",
+    "forearm extensors", "grip",
+    "rectus abdominis", "obliques", "transverse abdominis",
+    "core", "hip flexors",
+    "glutes", "gluteus medius", "gluteus minimus",
+    "legs", "quadriceps", "hamstrings", "adductors",
+    "pectineus", "gracilis",
+    "calves", "gastrocnemius", "soleus", "peroneals",
+    "circulation", "coordination", "flexibility",
+    "— (recovery/mobility, not a strength exercise)",
+]
+
+/// Patch 665: strict "comes first" for two canonical
+/// muscle names — anatomical rank, then alphabetical for
+/// unlisted names (and as the total-order backstop, so the
+/// comparator can never report two distinct names equal).
+func targetMuscleComesFirst(_ a: String, _ b: String) -> Bool {
+    let rankA = targetMuscleAnatomicalOrder.firstIndex(of: a)
+        ?? targetMuscleAnatomicalOrder.count
+    let rankB = targetMuscleAnatomicalOrder.firstIndex(of: b)
+        ?? targetMuscleAnatomicalOrder.count
+    if rankA != rankB { return rankA < rankB }
+    return a < b
+}
+
+/// Patch 665: how many Target Muscles cards show before
+/// the "+N more" chip. Presentation only — the shares
+/// themselves are all computed and returned.
+let dayTargetMuscleCollapsedCount = 4
+
+/// Patch 665: rank accumulated day weights into shares.
+/// Percent-descending; tied percents (and tied
+/// largest-remainder points, because the listing fed to
+/// `largestRemainderPercents` is anatomical) break by
+/// `targetMuscleComesFirst`, never by the order exercises
+/// happen to sit in the day. ALL muscles are returned —
+/// the old `prefix(4)` hid the rest with no hint they
+/// existed; `DayTargetMusclesRow` now truncates for
+/// display and offers the "+N more" expansion. The total
+/// sums in anatomical order too, so dictionary iteration
+/// order cannot nudge a boundary percent. Maths otherwise
+/// unchanged: same weights in, largest-remainder percents
+/// summing to 100 out. File scope so tests pin ordering
+/// without the exercise library.
+func rankedDayTargetMuscleShares(
+    weights: [String: Double],
+    firstExercise: [String: String]
+) -> [(name: String, percent: Int, exerciseId: String)] {
+    let listed = weights.keys.sorted(by: targetMuscleComesFirst)
+    let total = listed.reduce(0) { $0 + weights[$1, default: 0] }
+    guard total > 0 else { return [] }
+    let percents = largestRemainderPercents(
+        exactPercents: listed.map { weights[$0, default: 0] / total * 100 })
+    return zip(listed, percents)
+        .sorted { a, b in
+            if a.1 != b.1 { return a.1 > b.1 }
+            return targetMuscleComesFirst(a.0, b.0)
+        }
+        .map { (name: $0.0, percent: $0.1,
+                exerciseId: firstExercise[$0.0] ?? "") }
+}
+
+/// Patch 665: the cards a Target Muscles row shows —
+/// top 4 collapsed, every muscle expanded. Pure, so tests
+/// pin the truncation both surfaces share.
+func visibleDayTargetMuscles(
+    _ targets: [(name: String, percent: Int, exerciseId: String)],
+    expanded: Bool
+) -> [(name: String, percent: Int, exerciseId: String)] {
+    expanded ? targets
+        : Array(targets.prefix(dayTargetMuscleCollapsedCount))
+}
+
+/// Patch 665: muscles hidden behind the "+N more" chip
+/// (0 expanded, or when the day fits in the top 4 — then
+/// no chip renders at all).
+func hiddenDayTargetMuscleCount(
+    _ targets: [(name: String, percent: Int, exerciseId: String)],
+    expanded: Bool
+) -> Int {
+    expanded ? 0
+        : max(0, targets.count - dayTargetMuscleCollapsedCount)
+}
+
 /// Day-level target-muscle shares (N-09, delegated counting
 /// rule): each exercise contributes 1.0 per primary muscle
 /// and 0.5 per secondary; share = muscle weight ÷ total day
-/// weight × 100. Largest-remainder rounding (sums to 100%
-/// before slicing), percent-descending with first-seen
-/// tiebreak, top 4. Each entry carries the first exercise
-/// (in day order) that trains the muscle, whose thumbnail
-/// substitutes for the reference muscle art. PROPORTIONAL
-/// EQUIVALENCE (verified): 1.0/0.5 here equals the 2/1
-/// weights in `TargetMusclesView.shares` — both reduce to
-/// the same fractions. Patch 143 (F77): raw muscle strings
-/// are normalized through `canonicalMuscleNames(for:)` before
+/// weight × 100. Largest-remainder rounding (sums to 100%).
+/// Patch 665: every muscle is returned, percent-descending
+/// with the fixed anatomical tiebreak above (was top 4,
+/// first-seen ties — the rest were silently dropped and
+/// equal muscles reshuffled with exercise order); the row
+/// truncates to the top 4 behind a "+N more" chip. Sets do
+/// NOT weight the shares — an exercise counts once however
+/// many sets it has; whether they should is a flagged
+/// decision, deliberately not changed here. Each entry
+/// carries the first exercise (in day order) that trains
+/// the muscle, whose thumbnail substitutes for the
+/// reference muscle art. PROPORTIONAL EQUIVALENCE
+/// (verified): 1.0/0.5 here equals the 2/1 weights in
+/// `TargetMusclesView.shares` — both reduce to the same
+/// fractions. Patch 143 (F77): raw muscle strings are
+/// normalized through `canonicalMuscleNames(for:)` before
 /// accumulating, so spelling variants combine into one chip
 /// with combined weight; a slash composite splits its weight
 /// evenly across its muscles. A muscle listed as both primary
@@ -13940,9 +14055,7 @@ func exerciseMuscleLabel(_ entry: ExerciseEntry) -> String {
 /// (literal application of the rule).
 func dayTargetMuscleShares(exerciseIds: [String]) -> [(name: String, percent: Int, exerciseId: String)] {
     var weights: [String: Double] = [:]
-    var firstSeen: [String: Int] = [:]
     var firstExercise: [String: String] = [:]
-    var order = 0
     for id in exerciseIds {
         // Patch 512: entry(forId:) — a removed/merged
         // exercise in the day still counts toward the
@@ -13958,9 +14071,7 @@ func dayTargetMuscleShares(exerciseIds: [String]) -> [(name: String, percent: In
                 guard !names.isEmpty else { continue }
                 let each = weight / Double(names.count)
                 for name in names {
-                    if firstSeen[name] == nil {
-                        firstSeen[name] = order
-                        order += 1
+                    if firstExercise[name] == nil {
                         firstExercise[name] = id
                     }
                     weights[name, default: 0] += each
@@ -13968,77 +14079,213 @@ func dayTargetMuscleShares(exerciseIds: [String]) -> [(name: String, percent: In
             }
         }
     }
-    let total = weights.values.reduce(0, +)
-    guard total > 0 else { return [] }
-    // First-seen order is the listing order, so tied
-    // remainders in largestRemainderPercents favour the
-    // earliest-seen muscle, and the sort below keeps
-    // first-seen order on tied percents.
-    let listed = weights.keys.sorted { firstSeen[$0, default: 0] < firstSeen[$1, default: 0] }
-    let percents = largestRemainderPercents(exactPercents: listed.map { weights[$0, default: 0] / total * 100 })
-    let ranked = zip(listed, percents)
-        .sorted { a, b in
-            if a.1 != b.1 { return a.1 > b.1 }
-            return firstSeen[a.0, default: 0] < firstSeen[b.0, default: 0]
-        }
-        .prefix(4)
-    return ranked.map { (name: $0.0, percent: $0.1, exerciseId: firstExercise[$0.0] ?? "") }
+    return rankedDayTargetMuscleShares(
+        weights: weights, firstExercise: firstExercise)
 }
 
 /// `.tm-row` (N-09): the "Target muscles" heading (`.wo-sec`)
-/// + a horizontal snap-scroll row of 120px `.tm-chip` cards
-/// (Patch 132, F64: reference-measured size; was 250px).
-/// Heading margin 26/0/14; row gap 10, padding 4/2/12, snap-x
-/// proximity (`.viewAligned` is the native approximation).
-/// Rendered ONLY on the workout preview (`WorkoutPreviewView`,
-/// Patch 68) — never on schedule cards, never during the live
-/// workout (user decision, Nov 30, 2026).
+/// + `.tm-chip` cards (Patch 132, F64: reference-measured
+/// size; was 250px). Rendered on the workout preview
+/// (`WorkoutPreviewView`, Patch 68) as a horizontal
+/// snap-scroll rail, and in the Edit day / +New builder
+/// windows (Patch 504) fitted on screen — never on schedule
+/// cards, never during the live workout (user decision,
+/// Nov 30, 2026).
+///
+/// Patch 665 (mockup panel 665): both forms show the top 4
+/// muscles, then a "+N more" chip under the row expands to
+/// every muscle ("Show less" folds back). The chip sits
+/// under the row, always visible — at the end of the
+/// preview rail it would hide past the fourth card, which
+/// was the original complaint (no hint more existed). An
+/// info circle beside the heading explains the percentages
+/// in plain English. Ordering/truncation logic lives in
+/// `rankedDayTargetMuscleShares` /
+/// `visibleDayTargetMuscles` above, shared by both forms.
 struct DayTargetMusclesRow: View {
     var targets: [(name: String, percent: Int, exerciseId: String)]
     /// Patch 504 (Edit day mockup A, Michael's pick): the
-    /// editing windows render every target card on screen at
+    /// editing windows render target cards on screen at
     /// equal width — full name wrapping under the tile, no
     /// sideways scroll cutting the last card off. The workout
     /// preview keeps the scrolling row it already had.
+    /// Patch 665: expanded, the extra muscles wrap into
+    /// further rows of 4 at the same card width.
     var fitsOnScreen: Bool = false
+
+    @State private var expanded = false
+    @State private var showInfo = false
+
+    private var visibleTargets: [(name: String, percent: Int, exerciseId: String)] {
+        visibleDayTargetMuscles(targets, expanded: expanded)
+    }
+
+    private var hiddenCount: Int {
+        hiddenDayTargetMuscleCount(targets, expanded: expanded)
+    }
+
+    /// The chip only exists when there is something behind
+    /// it (or to fold back): a day of 4 or fewer muscles
+    /// renders exactly as before, no chip, no dead row.
+    private var showsMoreChip: Bool {
+        targets.count > dayTargetMuscleCollapsedCount
+    }
+
+    /// Patch 665: visible cards in rows of 4 for the
+    /// fits-on-screen form (one row collapsed, wrapping
+    /// rows expanded).
+    private var visibleRows: [[(name: String, percent: Int, exerciseId: String)]] {
+        stride(from: 0, to: visibleTargets.count,
+               by: dayTargetMuscleCollapsedCount).map { start in
+            Array(visibleTargets[
+                start..<min(start + dayTargetMuscleCollapsedCount,
+                            visibleTargets.count)])
+        }
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
+            headingRow
+            if fitsOnScreen {
+                fitsOnScreenCards
+            } else {
+                previewRail
+            }
+            if showsMoreChip {
+                moreChip
+            }
+        }
+        // Patch 665: same native info pattern as the
+        // Waist-Hip card (Patch 605) / Progress tiles
+        // (Patch 568) — alert, Done, no custom chrome.
+        .overlay {
+            Color.clear.platonDialogHost()
+                .platonNativeInfo(
+                    isPresented: $showInfo,
+                    title: "Target muscles",
+                    message: "Each percentage is that muscle's share of this day's muscle work, and they add up to 100%.\n\nEvery exercise counts 1 point for each primary muscle — the muscle it mainly works — and 0.5 points for each secondary muscle it helps with. A muscle's percentage is its points divided by all the points for the day.\n\nThe number of sets doesn't change it: each exercise counts once, whether it has 2 sets or 5.",
+                    buttonLabel: "Done",
+                    clear: { showInfo = false })
+        }
+    }
+
+    /// Heading + info circle. The circle keeps the Patch
+    /// 605 geometry — small muted glyph, invisible 44pt hit
+    /// target — and the row's fixed height means the target
+    /// overflows into the heading's existing top padding and
+    /// the gap above the cards instead of adding dead height
+    /// to the page.
+    private var headingRow: some View {
+        HStack(alignment: .center, spacing: PlatonLayout.space6) {
             if fitsOnScreen {
                 Text("TARGET MUSCLES")
                     .platonEyebrow()
-                    .padding(.top, PlatonLayout.space13)
-                HStack(alignment: .top, spacing: PlatonLayout.space8) {
-                    ForEach(targets, id: \.name) { target in
-                        DayTargetMuscleChip(name: target.name, percent: target.percent, compact: true)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                    }
-                }
-                .padding(.top, PlatonLayout.space8)
             } else {
                 Text("Target muscles")
                     .platonFont(PlatonType.title3, weight: .bold)
                     .tracking(PlatonType.trackingSection)
-                    .padding(.top, PlatonLayout.space13)
-                // Patch 571 (#23): the one horizontal rail
-                // — edge fade, peek, and the view-aligned
-                // snap this row already had is now the
-                // shared rule. Patch 132.1's equal 8/8
-                // vertical padding rides as the rail's
-                // verticalPadding; the old -2 horizontal
-                // fudge is the rail's margin bleed now, so
-                // the first card rests on the margin.
-                PlatonHorizontalRail(
-                    spacing: PlatonLayout.space10,
-                    verticalPadding: 8
-                ) {
-                    ForEach(targets, id: \.name) { target in
-                        DayTargetMuscleChip(name: target.name, percent: target.percent)
+            }
+            Button {
+                showInfo = true
+            } label: {
+                Image(systemName: "info.circle")
+                    .platonFont(PlatonType.caption, weight: .semibold)
+                    .foregroundStyle(PlatonColor.muted)
+                    // Leading-aligned in its 44pt target so
+                    // the glyph sits beside the heading text,
+                    // not centred 17pt away from it; the
+                    // invisible target extends right into
+                    // the heading row's empty space.
+                    .frame(width: PlatonLayout.hitTarget,
+                           height: PlatonLayout.hitTarget,
+                           alignment: .leading)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(PlatonPressOpacityStyle())
+            .accessibilityLabel("About target muscle percentages")
+            Spacer(minLength: 0)
+        }
+        .frame(height: fitsOnScreen ? 18 : 22)
+        .padding(.top, PlatonLayout.space13)
+    }
+
+    /// Patch 504 form, Patch 665 truncation: a day that
+    /// fits in the top 4 keeps the single equal-width row
+    /// exactly as before (cards stretch to fill); a bigger
+    /// day lays out in rows of 4 so expanded cards keep the
+    /// collapsed row's width instead of squeezing, with
+    /// clear placeholders holding the last row's columns.
+    private var fitsOnScreenCards: some View {
+        Group {
+            if showsMoreChip {
+                VStack(alignment: .leading, spacing: PlatonLayout.space8) {
+                    ForEach(Array(visibleRows.enumerated()), id: \.offset) { _, row in
+                        HStack(alignment: .top, spacing: PlatonLayout.space8) {
+                            ForEach(row, id: \.name) { target in
+                                DayTargetMuscleChip(name: target.name, percent: target.percent, compact: true)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                            }
+                            if row.count < dayTargetMuscleCollapsedCount {
+                                ForEach(0..<(dayTargetMuscleCollapsedCount - row.count), id: \.self) { _ in
+                                    Color.clear
+                                        .frame(maxWidth: .infinity)
+                                        .accessibilityHidden(true)
+                                }
+                            }
+                        }
                     }
                 }
-                .padding(.top, PlatonLayout.space11)
+            } else {
+                HStack(alignment: .top, spacing: PlatonLayout.space8) {
+                    ForEach(visibleTargets, id: \.name) { target in
+                        DayTargetMuscleChip(name: target.name, percent: target.percent, compact: true)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                }
             }
         }
+        .padding(.top, PlatonLayout.space8)
+    }
+
+    /// Preview form: the Patch 571 horizontal rail (edge
+    /// fade, peek, view-aligned snap; Patch 132.1's equal
+    /// 8/8 vertical padding rides as the rail's
+    /// verticalPadding, so the first card rests on the
+    /// margin), now fed the visible top 4 / expanded all.
+    private var previewRail: some View {
+        PlatonHorizontalRail(
+            spacing: PlatonLayout.space10,
+            verticalPadding: 8
+        ) {
+            ForEach(visibleTargets, id: \.name) { target in
+                DayTargetMuscleChip(name: target.name, percent: target.percent)
+            }
+        }
+        .padding(.top, PlatonLayout.space11)
+    }
+
+    /// Patch 665: "+N more" / "Show less" — the shared
+    /// chip in a 44pt hit row under the cards, left-aligned
+    /// with the heading. Disclosure motion is the shared
+    /// critically-damped token (Patch 593), Reduce-Motion
+    /// aware at the source.
+    private var moreChip: some View {
+        Button {
+            withAnimation(PlatonMotion.disclosure) {
+                expanded.toggle()
+            }
+        } label: {
+            PlatonChip(
+                text: expanded ? "Show less" : "+\(hiddenCount) more",
+                systemImage: expanded ? "chevron.up" : "chevron.down")
+                .frame(minHeight: PlatonLayout.hitTarget)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(PlatonPressOpacityStyle())
+        .accessibilityLabel(expanded
+            ? "Show fewer target muscles"
+            : "Show \(hiddenCount) more target muscles")
+        .padding(.top, PlatonLayout.space4)
     }
 }
 

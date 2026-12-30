@@ -395,4 +395,95 @@ final class WorkoutCorrectnessTests: XCTestCase {
         XCTAssertTrue(finishNeedsEmptyConfirmation(exercises: [], confirmedEmptyFinish: false))
         XCTAssertFalse(finishNeedsEmptyConfirmation(exercises: [unticked], confirmedEmptyFinish: true))
     }
+    // MARK: Target Muscles ordering + truncation (Patch 665)
+
+    // Weights (total 10): glutes 2, quadriceps 2, and six
+    // muscles at 1 — exact 20/20/10x6, no remainder points.
+    // Percent-descending, ties in fixed anatomical order
+    // (glutes before quadriceps; then pec major, lats,
+    // biceps, core, hamstrings, calves head-to-toe), and
+    // ALL eight returned — the old prefix(4) silently hid
+    // the rest.
+    func testRankedDayTargetMuscleSharesOrderAndAllReturned() {
+        let ranked = rankedDayTargetMuscleShares(
+            weights: ["calves": 1, "core": 1, "quadriceps": 2,
+                      "biceps": 1, "hamstrings": 1, "lats": 1,
+                      "glutes": 2, "pec major": 1],
+            firstExercise: ["glutes": "hip-thrust"])
+        XCTAssertEqual(ranked.map(\.name),
+                       ["glutes", "quadriceps", "pec major", "lats",
+                        "biceps", "core", "hamstrings", "calves"])
+        XCTAssertEqual(ranked.map(\.percent),
+                       [20, 20, 10, 10, 10, 10, 10, 10])
+        XCTAssertEqual(ranked.map(\.percent).reduce(0, +), 100)
+        XCTAssertEqual(ranked.first?.exerciseId, "hip-thrust")
+    }
+
+    // Three equal weights: exact 33.333... each, one
+    // largest-remainder point. It goes to the anatomically
+    // first muscle (pec major), not the first-seen /
+    // first-inserted one (calves here) — so reordering a
+    // day's exercises cannot move the point or reshuffle
+    // the row.
+    func testRankedDayTargetMuscleSharesTiedRemainderIsAnatomical() {
+        let ranked = rankedDayTargetMuscleShares(
+            weights: ["calves": 1, "biceps": 1, "pec major": 1],
+            firstExercise: [:])
+        XCTAssertEqual(ranked.map(\.name),
+                       ["pec major", "biceps", "calves"])
+        XCTAssertEqual(ranked.map(\.percent), [34, 33, 33])
+    }
+
+    // A muscle with no anatomical slot (future/custom
+    // bucket) sorts after every listed muscle, and unlisted
+    // names order alphabetically between themselves —
+    // fixed either way, never first-seen.
+    func testRankedDayTargetMuscleSharesUnknownNamesLastAlphabetical() {
+        let ranked = rankedDayTargetMuscleShares(
+            weights: ["zebra muscle": 1, "aardvark muscle": 1,
+                      "biceps": 2],
+            firstExercise: [:])
+        XCTAssertEqual(ranked.map(\.name),
+                       ["biceps", "aardvark muscle", "zebra muscle"])
+        XCTAssertEqual(ranked.map(\.percent), [50, 25, 25])
+    }
+
+    func testRankedDayTargetMuscleSharesEmptyAndZero() {
+        XCTAssertTrue(rankedDayTargetMuscleShares(
+            weights: [:], firstExercise: [:]).isEmpty)
+        XCTAssertTrue(rankedDayTargetMuscleShares(
+            weights: ["biceps": 0], firstExercise: [:]).isEmpty)
+    }
+
+    // Every canonical muscle has an anatomical slot, and
+    // the order list has no duplicates — a new canonical
+    // muscle must be given a slot here, not fall through
+    // to the alphabetical tail by accident.
+    func testTargetMuscleAnatomicalOrderCoversCanonicalMuscles() {
+        for muscle in ExerciseLibrary.canonicalMuscles {
+            XCTAssertTrue(targetMuscleAnatomicalOrder.contains(muscle),
+                          "\(muscle) has no anatomical-order slot")
+        }
+        XCTAssertEqual(Set(targetMuscleAnatomicalOrder).count,
+                       targetMuscleAnatomicalOrder.count)
+    }
+
+    // Truncation both surfaces share: top 4 collapsed with
+    // the rest counted for the "+N more" chip, everything
+    // expanded, and no hidden count at exactly 4 (no chip).
+    func testVisibleDayTargetMusclesTruncation() {
+        let targets: [(name: String, percent: Int, exerciseId: String)] =
+            (1...7).map { (name: "m\($0)", percent: 20 - $0, exerciseId: "") }
+        XCTAssertEqual(visibleDayTargetMuscles(targets, expanded: false)
+            .map(\.name), ["m1", "m2", "m3", "m4"])
+        XCTAssertEqual(hiddenDayTargetMuscleCount(targets, expanded: false), 3)
+        XCTAssertEqual(visibleDayTargetMuscles(targets, expanded: true)
+            .map(\.name), ["m1", "m2", "m3", "m4", "m5", "m6", "m7"])
+        XCTAssertEqual(hiddenDayTargetMuscleCount(targets, expanded: true), 0)
+
+        let four = Array(targets.prefix(4))
+        XCTAssertEqual(visibleDayTargetMuscles(four, expanded: false).count, 4)
+        XCTAssertEqual(hiddenDayTargetMuscleCount(four, expanded: false), 0)
+        XCTAssertEqual(hiddenDayTargetMuscleCount([], expanded: false), 0)
+    }
 }
