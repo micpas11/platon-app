@@ -915,7 +915,7 @@ extension Profile {
     /// schedule (fallback percentages) and is only
     /// overwritten through the quarantine path below.
     var mesocyclePercentageSchedule: [MesocyclePercentageSegment] {
-        mesocyclePercentageSchedule(from: mesocyclePercentageScheduleRaw) ?? []
+        Platon.mesocyclePercentageSchedule(from: mesocyclePercentageScheduleRaw) ?? []
     }
 
     func mesocyclePercentages(on date: Date) -> MesocyclePercentages {
@@ -930,7 +930,7 @@ extension Profile {
     /// while paused).
     var mesocycleEditingPercentages: MesocyclePercentages {
         let reference = mesocyclePausedAt ?? Date()
-        if let pending = mesocyclePendingPercentageSegment(
+        if let pending = Platon.mesocyclePendingPercentageSegment(
             schedule: mesocyclePercentageSchedule, after: reference) {
             return pending.percentages
         }
@@ -938,7 +938,7 @@ extension Profile {
     }
 
     var mesocyclePendingPercentageSegment: MesocyclePercentageSegment? {
-        mesocyclePendingPercentageSegment(
+        Platon.mesocyclePendingPercentageSegment(
             schedule: mesocyclePercentageSchedule,
             after: mesocyclePausedAt ?? Date())
     }
@@ -955,7 +955,7 @@ extension Profile {
     ) {
         if let raw = mesocyclePercentageScheduleRaw,
            !raw.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-           mesocyclePercentageSchedule(from: raw) == nil {
+           Platon.mesocyclePercentageSchedule(from: raw) == nil {
             guard BlobQuarantine.preserve(
                 Data(raw.utf8), field: "Profile.mesocyclePercentageSchedule")
             else { return }
