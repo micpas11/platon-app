@@ -587,12 +587,51 @@ public struct MesocycleDemonstratedSession: Equatable {
     public var bestReps: Int
     public var repsPct: Double?
     public var inSameWeek: Bool
+    /// Patch 676: load of the top working set those reps
+    /// were done at (0 when unknown / bodyweight), so a
+    /// beat at a lighter load cannot re-anchor the usual
+    /// as if it happened at the baseline load.
+    public var weight: Double
 
-    public init(bestReps: Int, repsPct: Double?, inSameWeek: Bool) {
+    public init(bestReps: Int, repsPct: Double?, inSameWeek: Bool, weight: Double = 0) {
         self.bestReps = bestReps
         self.repsPct = repsPct
         self.inSameWeek = inSameWeek
+        self.weight = weight
     }
+}
+
+/// Patch 676 (default picks flagged): reps done at one
+/// load, expressed at another load through the same
+/// Epley estimate the PR engine uses — 100 x 10 implies
+/// about 9 at 105 and about 11 at 95. A weight change
+/// therefore adjusts the usual instead of being ignored
+/// (audit Dec 29: weight up/down changed nothing, so a
+/// heavier ghost carried the lighter load's rep target).
+/// Unknown or bodyweight loads (0) never adjust.
+public func mesocycleLoadAdjustedReps(
+    reps: Int, fromWeight: Double, toWeight: Double
+) -> Int {
+    guard reps > 0, fromWeight > 0, toWeight > 0,
+          fromWeight.isFinite, toWeight.isFinite,
+          fromWeight != toWeight else { return reps }
+    let estimatedMax = fromWeight * (1 + Double(reps) / 30)
+    let adjusted = 30 * (estimatedMax / toWeight - 1)
+    return max(1, Int(adjusted.rounded()))
+}
+
+/// Patch 676 (default pick flagged): a scaled target
+/// never asks beyond the top of the prescribed range
+/// plus 3 (peak's +1 overload over a usual already
+/// clamped to range top + 2). Asking for more than
+/// that is a load problem, not a rep target — the
+/// overload arrow owns stepping the weight up. No
+/// lower clamp: ramp week 1 sits below the range on
+/// purpose.
+public func mesocycleRangeClampedTarget(
+    _ target: Int, repRange: ClosedRange<Int>
+) -> Int {
+    max(1, min(target, repRange.upperBound + 3))
 }
 
 /// Patch 649: the ramp adjustment over every
@@ -622,7 +661,9 @@ public func mesocycleRampTargetAdjusted(
     rawTarget: Int,
     baselineBestReps: Int?,
     demonstrated: [MesocycleDemonstratedSession],
-    currentRepsPct: Double
+    currentRepsPct: Double,
+    baselineWeight: Double? = nil,
+    repRange: ClosedRange<Int>? = nil
 ) -> Int {
     let overload = currentRepsPct >= 0.999 ? 1 : 0
     var candidate = rawTarget
@@ -630,6 +671,13 @@ public func mesocycleRampTargetAdjusted(
         guard !session.inSameWeek, session.bestReps > 0,
               let pct = session.repsPct, pct > 0, pct <= 1
         else { return nil }
+        // Patch 676: demonstrated reps are expressed at
+        // the baseline load first — beating the target
+        // after dropping the weight is not the same
+        // usual, and beating it heavier counts for more.
+        let repsAtBaselineLoad = mesocycleLoadAdjustedReps(
+            reps: session.bestReps, fromWeight: session.weight,
+            toWeight: baselineWeight ?? 0)
         if let baselineBestReps, baselineBestReps > 0 {
             // Patch 617: re-anchor up only on a beaten
             // target — demonstrated reps above what that
@@ -639,9 +687,9 @@ public func mesocycleRampTargetAdjusted(
             let weekTarget = max(1,
                 Int((Double(baselineBestReps) * pct).rounded())
                 + (pct >= 0.999 ? 1 : 0))
-            guard session.bestReps > weekTarget else { return nil }
+            guard repsAtBaselineLoad > weekTarget else { return nil }
         }
-        let impliedUsual = Double(session.bestReps) / pct
+        let impliedUsual = Double(repsAtBaselineLoad) / pct
         return Int((impliedUsual * currentRepsPct).rounded()) + overload
     }
     if let bestEarlier = earlierAdjusted.max() {
@@ -659,6 +707,11 @@ public func mesocycleRampTargetAdjusted(
         .filter({ $0.inSameWeek && $0.bestReps > 0 })
         .map(\.bestReps).max() {
         candidate = min(candidate, sameWeekBest)
+    }
+    // Patch 676: one outlier beat cannot lock the target
+    // far past the prescribed range for the whole cycle.
+    if let repRange {
+        candidate = mesocycleRangeClampedTarget(candidate, repRange: repRange)
     }
     return max(1, candidate)
 }
@@ -758,108 +811,245 @@ public struct MesocycleScaledBaselineCandidate: Equatable {
     public var bestReps: Int
     public var phase: CyclePhase
     public var scalePct: Double
+    /// Patch 676: load of the top working set (0 when
+    /// unknown / bodyweight), so the usual can be
+    /// expressed at the load actually being lifted.
+    public var weight: Double
 
-    public init(date: Date, bestReps: Int, phase: CyclePhase, scalePct: Double = 1) {
+    public init(date: Date, bestReps: Int, phase: CyclePhase, scalePct: Double = 1, weight: Double = 0) {
         self.date = date
         self.bestReps = bestReps
         self.phase = phase
         self.scalePct = scalePct
+        self.weight = weight
     }
 }
 
-/// Patch 383: the phase a past session counts as for
-/// scaled-target baseline purposes. On/after the stored
-/// start date this is the ordinary repeating-cycle `phase`. Before it, the
-/// cycle pattern extends backwards from the start date —
-/// the deload week(s) immediately before a cycle start are
-/// still the deload, and the hard weeks before them are
-/// build/peak. This matters when the start date was reset
-/// to the first day of a new cycle (Michael, Dec 20, 2026:
-/// start Dec 20, deload the week before): plain `phase`
-/// reads that deload week as .off, so a baseline search
-/// trusting it would take the already-reduced deload reps
-/// as "usual" and scale them down a second time. Fatigue
-/// extension weeks only exist inside the anchored first
-/// cycle, so the backwards pattern uses the plain deload
-/// length.
+/// Patch 676: one completed set as the baseline rule
+/// reads it. Only the TOP working set of a session can
+/// set the usual: drop sets and lighter back-off sets
+/// are excluded, because 60 x 15 after 100 x 8 used to
+/// set usual 15 and ghost it at 100 (audit Dec 29).
+public struct MesocycleSetPerformance: Equatable {
+    public var weight: Double
+    public var reps: Int
+    public var type: SetType
+    public var isComplete: Bool
+
+    public init(weight: Double, reps: Int, type: SetType, isComplete: Bool) {
+        self.weight = weight
+        self.reps = reps
+        self.type = type
+        self.isComplete = isComplete
+    }
+}
+
+/// The top working set: heaviest completed working set,
+/// most reps breaking a load tie. Bodyweight sessions
+/// (every load 0) read as most reps at 0. Drop, warmup,
+/// and deload-type sets never qualify.
+public func mesocycleTopSet(
+    _ sets: [MesocycleSetPerformance]
+) -> MesocycleSetPerformance? {
+    sets.filter { $0.isComplete && $0.type == .working && $0.reps > 0 }
+        .max {
+            if $0.weight != $1.weight { return $0.weight < $1.weight }
+            return $0.reps < $1.reps
+        }
+}
+
+/// Patch 676 (default pick flagged, superseding Patch
+/// 383's backwards pattern): the phase a past session
+/// counts as for scaled-target baseline purposes.
+/// Sessions BEFORE the stored cycle start are
+/// pre-mesocycle history: they were ordinary training,
+/// not fictitious earlier cycles, so they read .off and
+/// their top-set reps stand as the usual directly —
+/// never un-scaled. Before, a normal 12 done the week
+/// before the mesocycle started classified as a deload
+/// week of an imaginary cycle, un-scaled to usual 20,
+/// and week 1 asked 14 (audit Dec 29). Sessions on or
+/// after the start classify through the ordinary
+/// repeating-cycle `phase`, so a real prior cycle's
+/// ramp/deload sessions still un-scale. Flagged
+/// consequence: resetting the start date (Patch 675)
+/// makes everything before the new start pre-mesocycle,
+/// including a real deload just before it — that
+/// deload's reduced reps then read as the usual.
 public func mesocycleBaselinePhase(
     startDate: Date, date: Date, hardWeeks: Int,
     deloadWeeks: Int = 1, extraDeloadWeeks: Int = 0
 ) -> CyclePhase {
-    guard hardWeeks >= 1 else { return .off }
-    let offset = mesocycleDaysBetween(startDate, date)
-    if offset >= 0 {
-        return phase(
-            startDate: startDate, today: date, hardWeeks: hardWeeks,
-            deloadWeeks: deloadWeeks, extraDeloadWeeks: extraDeloadWeeks)
-    }
-    // Floor division: 1–7 days before the start is week -1
-    // (the last deload week), 8–14 days before is week -2.
-    let weekOffset = -((-offset + 6) / 7)
-    let cycleWeeks = hardWeeks + max(1, deloadWeeks)
-    let position = ((weekOffset % cycleWeeks) + cycleWeeks) % cycleWeeks
-    if position < hardWeeks - 1 {
-        return .build(week: position + 1)
-    }
-    if position == hardWeeks - 1 {
-        return .peak
-    }
-    return .deload
+    guard hardWeeks >= 1,
+          mesocycleDaysBetween(startDate, date) >= 0 else { return .off }
+    return phase(
+        startDate: startDate, today: date, hardWeeks: hardWeeks,
+        deloadWeeks: deloadWeeks, extraDeloadWeeks: extraDeloadWeeks)
 }
 
-/// Patch 383, generalised in Patch 386: the scaled-target
-/// baseline best reps — the most recent qualifying session
-/// strictly before `cutoff`. The caller sets the cutoff
-/// that makes the target run by week rather than by last
-/// session: ramp weeks anchor before the current cycle
-/// started (every ramp week scales the same usual
-/// performance, and Monday cannot move Thursday), while a
-/// deload anchors before the current deload week started
-/// (normally peak week, so Monday's reduced deload reps
-/// are not scaled again on Thursday).
+/// Patch 676: the chosen scaled baseline — usual reps,
+/// the load they were demonstrated at, and the session
+/// they came from, so the weight ghost scales the same
+/// session the reps came from.
+public struct MesocycleScaledBaseline: Equatable {
+    public var reps: Int
+    public var weight: Double
+    public var date: Date
+    public var phase: CyclePhase
+
+    public init(reps: Int, weight: Double, date: Date, phase: CyclePhase) {
+        self.reps = reps
+        self.weight = weight
+        self.date = date
+        self.phase = phase
+    }
+}
+
+/// Patch 676 (default pick flagged): how far back a
+/// baseline session may sit and still count — 12 weeks
+/// before the cutoff (about two cycles). An ancient
+/// peak no longer outranks a recent deload, and a
+/// returning lifter's year-old usual no longer sets
+/// this cycle's targets; with nothing inside the
+/// window the caller falls back to the range midpoint
+/// and demonstrated performance.
+public let mesocycleBaselineRecencyDays = 84
+
+/// Patch 383/386/502, reworked in Patch 676: the
+/// scaled-target baseline — the usual performance ramp
+/// and deload percentages scale. The caller sets the
+/// cutoff that makes the target run by week rather
+/// than by last session: ramp weeks anchor before the
+/// current cycle started, a deload before the current
+/// deload week started.
 ///
-/// Patch 502: a candidate performed under a scaled week
-/// is un-scaled to the usual performance it implies
-/// (bestReps / scalePct) instead of being read raw or
-/// thrown away. Michael, Dec 24, 2026: Pull-Up deload
-/// best 5 last week, ramp week 1 at 70% read 6 — the
-/// right number (5 at the 60% deload implies usual 8,
-/// and 70% of 8 is 6; Cable Lateral Raise deload 7
-/// implies usual 12, 70% is 8), but the old rule only
-/// reached it through a pre-deload peak session or the
-/// rep-range midpoint guess (Pull-Up range 6...12,
-/// midpoint 9, 70% is also 6 by coincidence). A missing
-/// peak session fell back to that invented midpoint, and
-/// a build-week session from the previous cycle was read
-/// raw and scaled a second time. Now demonstrated
-/// performance anchors the target in both cases:
-/// non-deload sessions first (most recent wins, un-scaled
-/// by their ramp %), and only when none qualifies does
-/// the most recent deload session stand in, un-scaled by
-/// the deload reps %. Nil when no session qualifies at
-/// all, so the caller falls back to the midpoint only
-/// with no demonstrated performance to anchor to.
-public func mesocycleScaledBaselineBestReps(
-    candidates: [MesocycleScaledBaselineCandidate], before cutoff: Date
-) -> Int? {
+/// Rules, in order:
+/// - Only sessions inside the recency window before
+///   the cutoff qualify (above).
+/// - A scaled session un-scales to the usual it
+///   implies (bestReps / scalePct, Patch 502);
+///   pre-mesocycle sessions (.off, Patch 676) stand as
+///   the usual directly, scalePct 1.
+/// - Non-deload sessions first, most recent wins; only
+///   when none qualifies does the most recent deload
+///   session stand in, un-scaled (Patch 502).
+/// - Peak miss (Patch 676, flagged): a single peak
+///   session below the previous peak / pre-mesocycle
+///   usual does not ratchet the next cycle down — one
+///   bad peak day kept the old usual. Two peak misses
+///   in a row, or build weeks between the peaks that
+///   already implied the lower usual, accept it.
+/// - Outlier guard (Patch 676, flagged): a most-recent
+///   session implying a usual more than 40% away from
+///   the median of the next few sessions is one odd
+///   day, not the usual; the median stands instead.
+/// - Range clamp (Patch 676, flagged): with a rep
+///   range, the usual clamps to range top + 2.
+public func mesocycleScaledBaseline(
+    candidates: [MesocycleScaledBaselineCandidate], before cutoff: Date,
+    repRange: ClosedRange<Int>? = nil
+) -> MesocycleScaledBaseline? {
     let start = mesocycleCalendar.startOfDay(for: cutoff)
+    guard let windowStart = mesocycleCalendar.date(
+        byAdding: .day, value: -mesocycleBaselineRecencyDays, to: start)
+    else { return nil }
     let eligible = candidates.filter {
-        $0.bestReps > 0
-            && mesocycleCalendar.startOfDay(for: $0.date) < start
+        let day = mesocycleCalendar.startOfDay(for: $0.date)
+        return $0.bestReps > 0 && day < start && day >= windowStart
     }
     func impliedUsual(_ candidate: MesocycleScaledBaselineCandidate) -> Int {
         let pct = min(1, max(0.1, candidate.scalePct))
         return max(candidate.bestReps, Int((Double(candidate.bestReps) / pct).rounded()))
     }
-    func mostRecent(_ pool: [MesocycleScaledBaselineCandidate]) -> Int? {
+    func sortedPool(_ pool: [MesocycleScaledBaselineCandidate])
+        -> [MesocycleScaledBaselineCandidate] {
         pool.sorted {
             if $0.date != $1.date { return $0.date > $1.date }
             return impliedUsual($0) > impliedUsual($1)
         }
-        .first.map(impliedUsual)
     }
-    return mostRecent(eligible.filter { $0.phase != .deload })
-        ?? mostRecent(eligible.filter { $0.phase == .deload })
+    let nonDeload = sortedPool(eligible.filter { $0.phase != .deload })
+    let pool = nonDeload.isEmpty
+        ? sortedPool(eligible.filter { $0.phase == .deload })
+        : nonDeload
+    guard var chosen = pool.first else { return nil }
+    var chosenReps = impliedUsual(chosen)
+
+    // Peak miss: one peak below the previous anchor
+    // (earlier peak or pre-mesocycle usual) keeps the
+    // anchor, unless the build weeks between them
+    // already corroborated the lower usual.
+    if chosen.phase == .peak,
+       let anchor = pool.dropFirst().first(where: {
+           $0.phase == .peak || $0.phase == .off
+       }),
+       impliedUsual(anchor) > chosenReps {
+        let corroboratingBuilds = pool.filter {
+            if case .build = $0.phase {
+                return $0.date < chosen.date && $0.date > anchor.date
+                    && impliedUsual($0) <= chosenReps + 1
+            }
+            return false
+        }.count
+        if corroboratingBuilds < 2 {
+            chosen = anchor
+            chosenReps = impliedUsual(anchor)
+        }
+    }
+
+    // Outlier guard against the next few sessions in
+    // the pool (skipped when the peak rule already
+    // moved the choice to an older anchor).
+    if chosen.date == pool.first?.date {
+        let others = Array(pool.dropFirst().prefix(3))
+        if others.count >= 2 {
+            let sorted = others.map(impliedUsual).sorted()
+            let median = sorted.count % 2 == 1
+                ? Double(sorted[sorted.count / 2])
+                : Double(sorted[sorted.count / 2 - 1] + sorted[sorted.count / 2]) / 2
+            if median > 0,
+               Double(chosenReps) > median * 1.4
+                || Double(chosenReps) < median * 0.6 {
+                chosen = others[0]
+                chosenReps = max(1, Int(median.rounded()))
+            }
+        }
+    }
+
+    if let repRange {
+        chosenReps = min(chosenReps, repRange.upperBound + 2)
+    }
+    return MesocycleScaledBaseline(
+        reps: max(1, chosenReps), weight: chosen.weight,
+        date: chosen.date, phase: chosen.phase)
+}
+
+public func mesocycleScaledBaselineBestReps(
+    candidates: [MesocycleScaledBaselineCandidate], before cutoff: Date,
+    repRange: ClosedRange<Int>? = nil
+) -> Int? {
+    mesocycleScaledBaseline(
+        candidates: candidates, before: cutoff, repRange: repRange)?.reps
+}
+
+/// Patch 676 (default pick flagged): the deload weight
+/// ghost — usual load scaled by the deload weight %,
+/// rounded DOWN to the equipment load step (machine /
+/// barbell 5 lb, dumbbell / other 2.5 lb), never below
+/// one step. Before, the ghost read unrounded loads
+/// like 76.3 that no stack or rack offers (audit
+/// Dec 29). At 100% the usual load stands exactly.
+public func mesocycleDeloadGhostWeight(
+    usualWeight: Double, weightPct: Double, kind: EquipmentKind
+) -> Double? {
+    guard usualWeight > 0, usualWeight.isFinite else { return nil }
+    let pct = min(1, max(0.1, weightPct))
+    guard pct < 1 else { return usualWeight }
+    let step: Double = switch kind {
+    case .machine, .barbell: 5
+    case .dumbbell, .bodyweight, .other: 2.5
+    }
+    return max(step, (usualWeight * pct / step).rounded(.down) * step)
 }
 
 /// Ramp chip options on the detail page (Patch 268).

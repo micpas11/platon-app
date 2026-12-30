@@ -6519,6 +6519,13 @@ final class LiveHistoryCache {
         /// deload percentage scales (nil outside scaled
         /// weeks or when no session qualifies).
         var scaledBaselineBestReps: Int? = nil
+        /// Patch 676: load the baseline usual was
+        /// demonstrated at, and the load the target is
+        /// expressed at (top working load of the most
+        /// recent non-deload session), so a weight
+        /// change adjusts the rep target.
+        var scaledBaselineWeight: Double? = nil
+        var scaledBaselineReferenceWeight: Double? = nil
         /// Patch 500: date of the session `previous` came
         /// from, so a scaled target can tell whether the
         /// demonstrated performance sits in the same
@@ -7758,18 +7765,20 @@ struct LiveWorkoutView: View {
         let prescribedRange = prescribedRepRange(exerciseIndex: index)
         let targetReps: Int? = {
             if let scaled = scaledRepTarget(
-                entry: entry,
-                scaledBaselineBestReps: history.scaledBaselineBestReps,
-                demonstratedSessions: history.demonstratedSessions,
+                entry: entry, history: history,
                 prescribedRange: prescribedRange) {
                 return scaled.target
             }
             guard let range = prescribedRange
                 ?? entry.flatMap({ defaultRepRange(for: $0) })
             else { return nil }
-            let previousBest = history.previous
-                .filter { $0.isComplete && ($0.type == .working || $0.type == .drop) && $0.reps > 0 }
-                .map(\.reps).max()
+            // Patch 676: top working set only — a drop
+            // set's reps never set the target.
+            let previousBest = mesocycleTopSet(history.previous.map {
+                MesocycleSetPerformance(
+                    weight: $0.weight, reps: $0.reps,
+                    type: $0.type, isComplete: $0.isComplete)
+            })?.reps
             return singleRepTarget(
                 baselineBestReps: previousBest, repRange: range, repsPct: 1)
         }()
@@ -10249,8 +10258,7 @@ struct LiveWorkoutView: View {
             else { return nil }
             return scaledRepTarget(
                 entry: LiveExerciseLookup.entry(forId: exercises[exerciseIndex].exerciseId),
-                scaledBaselineBestReps: history.scaledBaselineBestReps,
-                demonstratedSessions: history.demonstratedSessions,
+                history: history,
                 prescribedRange: prescribedRange)?.target
         }()
         // Patch 512: deload weight ghost scales the USUAL
@@ -10259,30 +10267,55 @@ struct LiveWorkoutView: View {
         // on Thursday (100 -> 80 -> 64). Tap-Previous still
         // copies the Previous numbers exactly (Patch 501);
         // only this display ghost / effort-tick fill moves.
+        // Patch 676: the scaled ghost rounds DOWN to the
+        // equipment load step (95 at 80% ghosts 75, not
+        // 76), and a ramp week after a deload ghosts the
+        // usual load again instead of carrying Monday's
+        // deload load into week 1.
         let ghostWeight: Double? = {
             guard let previousSet, previousSet.weight > 0 else { return nil }
-            guard currentMesoPhase() == .deload else { return previousSet.weight }
-            let pct = profile?.mesocycleDeloadWeightPct ?? 1
-            if let baselineSets = history.scaledBaselineSets {
+            let previousWasDeload: Bool = {
+                guard let previousDate = history.previousDate,
+                      let profile, let start = profile.mesocycleStartDate
+                else { return false }
+                return phase(startDate: start, today: previousDate,
+                      hardWeeks: profile.mesocycleHardWeeks,
+                      deloadWeeks: profile.mesocycleDeloadWeeks,
+                      extraDeloadWeeks: profile.mesocycleDeloadExtensionWeeks ?? 0) == .deload
+            }()
+            let baselineSetWeight: Double? = {
+                guard let baselineSets = history.scaledBaselineSets else { return nil }
                 let sameTypeBaseline = baselineSets.filter { $0.type == set.type }
-                if sameTypePosition < sameTypeBaseline.count,
-                   sameTypeBaseline[sameTypePosition].weight > 0 {
-                    return sameTypeBaseline[sameTypePosition].weight * pct
+                guard sameTypePosition < sameTypeBaseline.count,
+                      sameTypeBaseline[sameTypePosition].weight > 0
+                else { return nil }
+                return sameTypeBaseline[sameTypePosition].weight
+            }()
+            if currentMesoPhase() == .deload {
+                let pct = profile?.mesocycleDeloadWeightPct ?? 1
+                let kind = LiveExerciseLookup.entry(
+                    forId: exercises[exerciseIndex].exerciseId)
+                    .map { equipmentKind(forEquipment: $0.equipment) } ?? .other
+                if let baselineSetWeight {
+                    return mesocycleDeloadGhostWeight(
+                        usualWeight: baselineSetWeight, weightPct: pct, kind: kind)
                 }
+                // No baseline session to scale: if Previous
+                // was itself performed in a deload week it
+                // already carries the deload load — show it
+                // as-is rather than compounding the
+                // percentage a second time.
+                if previousWasDeload { return previousSet.weight }
+                return mesocycleDeloadGhostWeight(
+                    usualWeight: previousSet.weight, weightPct: pct, kind: kind)
             }
-            // No baseline session to scale: if Previous was
-            // itself performed in a deload week it already
-            // carries the deload load — show it as-is rather
-            // than compounding the percentage a second time.
-            if let previousDate = history.previousDate,
-               let profile, let start = profile.mesocycleStartDate,
-               phase(startDate: start, today: previousDate,
-                     hardWeeks: profile.mesocycleHardWeeks,
-                     deloadWeeks: profile.mesocycleDeloadWeeks,
-                     extraDeloadWeeks: profile.mesocycleDeloadExtensionWeeks ?? 0) == .deload {
-                return previousSet.weight
+            // Ramp week, Previous was the deload: ghost
+            // the usual load the baseline came from.
+            if previousWasDeload, let baselineSetWeight,
+               profile.map({ mesocycleRampPct(profile: $0, phase: currentMesoPhase()) != nil }) ?? false {
+                return baselineSetWeight
             }
-            return previousSet.weight * pct
+            return previousSet.weight
         }()
 
         // Overload suggestion: this set's previous-session reps
@@ -10391,8 +10424,7 @@ struct LiveWorkoutView: View {
         let isDone = isExerciseDone(exercise)
         let targetSubline = repRangeSubline(
             for: exercise, entry: entry, previous: previous,
-            scaledBaselineBestReps: history.scaledBaselineBestReps,
-            demonstratedSessions: history.demonstratedSessions,
+            history: history,
             prescribedRange: prescribedRepRange(exerciseIndex: index))
         // Patch 379: an expanded superset member keeps its
         // ramp/deload/target line after completion. Before,
@@ -10647,17 +10679,20 @@ struct LiveWorkoutView: View {
 
     /// Patch 386: the weekly scaled target (ramp or
     /// deload), or nil in an ordinary week. Both scale
-    /// `scaledBaselineBestReps`, never last time: ramp
-    /// anchors before the cycle started and deload anchors
+    /// the baseline usual, never last time: ramp anchors
+    /// before the cycle started and deload anchors
     /// before the current deload week started (see
     /// `historyEntry`), so training the same exercise
     /// twice in one week — Monday and Thursday — reads
     /// the same target both days. Monday's performance
     /// cannot raise, lower, or re-scale Thursday's. With
     /// no qualifying baseline the range midpoint scales.
+    /// Patch 676: the usual is expressed at the load
+    /// actually being lifted (a weight change adjusts
+    /// the reps), clamped to range top + 2, and the
+    /// final target clamps to range top + 3.
     private func scaledRepTarget(
-        entry: ExerciseEntry?, scaledBaselineBestReps: Int?,
-        demonstratedSessions: [MesocycleDemonstratedSession],
+        entry: ExerciseEntry?, history: LiveHistoryCache.Entry,
         prescribedRange: ClosedRange<Int>? = nil
     ) -> (label: String, target: Int)? {
         // Patch 512: prescribed range wins over the library
@@ -10669,29 +10704,40 @@ struct LiveWorkoutView: View {
         // `phase` shadows the global phase(startDate:today:)
         // function called below (compile error Dec 24, 2026).
         let mesoPhase = currentMesoPhase()
+        let baseline: Int? = history.scaledBaselineBestReps.map { reps in
+            let adjusted = mesocycleLoadAdjustedReps(
+                reps: reps,
+                fromWeight: history.scaledBaselineWeight ?? 0,
+                toWeight: history.scaledBaselineReferenceWeight ?? 0)
+            return min(adjusted, range.upperBound + 2)
+        }
         // Patch 500/649: demonstrated performance this
         // cycle caps/re-anchors the scaled target (see
         // `mesocycleRampTargetAdjusted`) — every session,
         // best earlier week wins, not only the latest.
         if mesoPhase == .deload {
             let raw = singleRepTarget(
-                baselineBestReps: scaledBaselineBestReps, repRange: range,
+                baselineBestReps: baseline, repRange: range,
                 repsPct: profile.mesocycleDeloadRepsPct)
-            return ("Deload", mesocycleDeloadTargetAdjusted(
-                rawTarget: raw, demonstrated: demonstratedSessions))
+            return ("Deload", mesocycleRangeClampedTarget(
+                mesocycleDeloadTargetAdjusted(
+                    rawTarget: raw, demonstrated: history.demonstratedSessions),
+                repRange: range))
         }
         if let rampPct = mesocycleRampPct(profile: profile, phase: mesoPhase) {
             // Patch 420: ramp-end/peak target = baseline + 1
             // rep overload term, so following targets
             // progresses cycle to cycle.
             let raw = singleRepTarget(
-                baselineBestReps: scaledBaselineBestReps, repRange: range, repsPct: rampPct,
+                baselineBestReps: baseline, repRange: range, repsPct: rampPct,
                 overloadReps: rampPct >= 0.999 ? 1 : 0)
             return ("Ramp", mesocycleRampTargetAdjusted(
                 rawTarget: raw,
-                baselineBestReps: scaledBaselineBestReps,
-                demonstrated: demonstratedSessions,
-                currentRepsPct: rampPct))
+                baselineBestReps: baseline,
+                demonstrated: history.demonstratedSessions,
+                currentRepsPct: rampPct,
+                baselineWeight: history.scaledBaselineReferenceWeight,
+                repRange: range))
         }
         return nil
     }
@@ -10699,15 +10745,15 @@ struct LiveWorkoutView: View {
     /// The target subline under the exercise name (Patch
     /// 268 — a SINGLE rep number, never a range; user Dec
     /// 16, 2026). Ramp/deload read the weekly scaled
-    /// target above; ordinary weeks repeat the best
-    /// completed working set last time (midpoint without
-    /// history). Nil for exercises with no rep range
-    /// (timed holds, cardio, functional, recovery).
-    private func repRangeSubline(for exercise: LoggedExercise, entry: ExerciseEntry?, previous: [LoggedSet], scaledBaselineBestReps: Int?, demonstratedSessions: [MesocycleDemonstratedSession], prescribedRange: ClosedRange<Int>? = nil) -> String? {
+    /// target above; ordinary weeks repeat the top
+    /// completed working set last time (Patch 676: never
+    /// a drop set; midpoint without history). Nil for
+    /// exercises with no rep range (timed holds, cardio,
+    /// functional, recovery).
+    private func repRangeSubline(for exercise: LoggedExercise, entry: ExerciseEntry?, previous: [LoggedSet], history: LiveHistoryCache.Entry, prescribedRange: ClosedRange<Int>? = nil) -> String? {
         guard let range = prescribedRange ?? entry.flatMap({ defaultRepRange(for: $0) }) else { return nil }
         if let scaled = scaledRepTarget(
-            entry: entry, scaledBaselineBestReps: scaledBaselineBestReps,
-            demonstratedSessions: demonstratedSessions,
+            entry: entry, history: history,
             prescribedRange: prescribedRange) {
             // Patch 268.2 (user Dec 16, 2026): no trailing
             // weight/% clause — it truncated to "· 100..."
@@ -10715,9 +10761,11 @@ struct LiveWorkoutView: View {
             // the week's percentages.
             return "\(scaled.label) target: \(scaled.target) rep\(scaled.target == 1 ? "" : "s")"
         }
-        let previousBest = previous
-            .filter { $0.isComplete && ($0.type == .working || $0.type == .drop) && $0.reps > 0 }
-            .map(\.reps).max()
+        let previousBest = mesocycleTopSet(previous.map {
+            MesocycleSetPerformance(
+                weight: $0.weight, reps: $0.reps,
+                type: $0.type, isComplete: $0.isComplete)
+        })?.reps
         let target = singleRepTarget(
             baselineBestReps: previousBest, repRange: range, repsPct: 1)
         return "Target: \(target) rep\(target == 1 ? "" : "s")"
@@ -12031,68 +12079,81 @@ struct LiveWorkoutView: View {
                     demonstratedFrom, currentWeekStart)
         }()
         var baselineCandidates: [MesocycleScaledBaselineCandidate] = []
+        var baselineCandidateSets: [(candidate: MesocycleScaledBaselineCandidate, sets: [LoggedSet])] = []
         var demonstratedSessions: [MesocycleDemonstratedSession] = []
-        var scaledBaselineBestReps: Int?
-        var scaledBaselineSets: [LoggedSet]?
-        // Patch 502: the baseline settles only on a
-        // non-deload candidate. A deload candidate alone
-        // already yields an un-scaled fallback value, but
-        // an older peak/build session outranks it, so the
-        // walk must not stop at the deload.
-        var scaledBaselineSettled = false
+        var scaledBaselineReferenceWeight: Double?
+        // Patch 676: the baseline rule now reads every
+        // candidate inside its recency window (peak-miss
+        // and outlier guards need the sessions behind
+        // the most recent one), so the walk continues
+        // until sessions fall behind the window instead
+        // of settling on the first non-deload candidate.
+        var baselineWindowPassed = scaledBaselineContext == nil
         for session in sessions where session.id != existingSession?.id {
-            if previous != nil, note != nil,
-               scaledBaselineContext == nil || scaledBaselineSettled { break }
+            if previous != nil, note != nil, baselineWindowPassed { break }
             guard Calendar.current.startOfDay(for: session.date) <= currentDay else { continue }
+            if let context = scaledBaselineContext,
+               let windowStart = Calendar.current.date(
+                   byAdding: .day, value: -mesocycleBaselineRecencyDays,
+                   to: Calendar.current.startOfDay(for: context.cutoff)),
+               Calendar.current.startOfDay(for: session.date) < windowStart {
+                baselineWindowPassed = true
+            }
             guard let match = session.exercises.first(where: { ExerciseLibrary.canonicalExerciseId($0.exerciseId) == canonicalId }) else { continue }
             let completed = match.sets.filter(\.isComplete)
+            // Patch 676: top working set only — drop and
+            // back-off sets never set the usual, the
+            // demonstrated reps, or the reference load.
+            let topSet = mesocycleTopSet(completed.map {
+                MesocycleSetPerformance(
+                    weight: $0.weight, reps: $0.reps,
+                    type: $0.type, isComplete: $0.isComplete)
+            })
             // Patch 649: every demonstrated session inside
-            // the current cycle, best completed
-            // working/drop reps — the same bar the
-            // ordinary target reads. Sessions are
-            // date-descending and the baseline settles
-            // only on a pre-cutoff session, so the walk
-            // passes every current-cycle session before it
-            // can break; a prior cycle's session never
-            // re-anchors this cycle.
-            if let context = scaledBaselineContext,
-               Calendar.current.startOfDay(for: session.date)
-                >= Calendar.current.startOfDay(for: context.demonstratedFrom),
-               let bestReps = completed
-                .filter({ ($0.type == .working || $0.type == .drop) && $0.reps > 0 })
-                .map(\.reps).max() {
+            // the current cycle. Sessions are
+            // date-descending and the baseline window sits
+            // before the cutoff, so the walk passes every
+            // current-cycle session before it can break; a
+            // prior cycle's session never re-anchors this
+            // cycle.
+            if let context = scaledBaselineContext, let topSet {
                 let sessionPhase = phase(
                     startDate: context.start, today: session.date,
                     hardWeeks: context.hardWeeks,
                     deloadWeeks: context.deloadWeeks,
                     extraDeloadWeeks: context.extraDeloadWeeks)
-                demonstratedSessions.append(MesocycleDemonstratedSession(
-                    bestReps: bestReps,
-                    repsPct: profile.flatMap {
-                        mesocycleRampPct(profile: $0, phase: sessionPhase)
-                    },
-                    inSameWeek: Calendar.current.startOfDay(for: session.date)
-                        >= Calendar.current.startOfDay(for: context.currentWeekStart)))
+                // Patch 676: reference load = top load of
+                // the most recent non-deload session, so
+                // the target is expressed at the load
+                // actually being lifted, never at Monday's
+                // deload load on Thursday.
+                if scaledBaselineReferenceWeight == nil,
+                   sessionPhase != .deload, topSet.weight > 0 {
+                    scaledBaselineReferenceWeight = topSet.weight
+                }
+                if Calendar.current.startOfDay(for: session.date)
+                    >= Calendar.current.startOfDay(for: context.demonstratedFrom) {
+                    demonstratedSessions.append(MesocycleDemonstratedSession(
+                        bestReps: topSet.reps,
+                        repsPct: profile.flatMap {
+                            mesocycleRampPct(profile: $0, phase: sessionPhase)
+                        },
+                        inSameWeek: Calendar.current.startOfDay(for: session.date)
+                            >= Calendar.current.startOfDay(for: context.currentWeekStart),
+                        weight: topSet.weight))
+                }
             }
-            // Patch 383/386: scaled baseline candidate —
-            // completed working/drop sets from a session
-            // before the weekly cutoff. Sessions are
-            // date-descending, so the first non-deload
-            // candidate settles the baseline. Patch 502:
-            // each candidate carries the rep % it was
-            // performed under (ramp % for build/peak, the
-            // deload reps % for a deload, 1 when unscaled)
-            // so the pure rule can un-scale it to the
-            // usual performance it implies; a deload
-            // candidate is kept as the fallback when no
-            // non-deload session qualifies, instead of
-            // falling back to the rep-range midpoint.
-            if let context = scaledBaselineContext, !scaledBaselineSettled,
+            // Patch 383/386/502/676: scaled baseline
+            // candidate — the session's top working set,
+            // from before the weekly cutoff, carrying the
+            // rep % it was performed under (ramp % for
+            // build/peak, deload reps % for a deload, 1
+            // for pre-mesocycle history, which stands as
+            // the usual directly and is never un-scaled).
+            if let context = scaledBaselineContext, !baselineWindowPassed,
                Calendar.current.startOfDay(for: session.date)
                 < Calendar.current.startOfDay(for: context.cutoff),
-               let bestReps = completed
-                .filter({ ($0.type == .working || $0.type == .drop) && $0.reps > 0 })
-                .map(\.reps).max() {
+               let topSet {
                 let candidatePhase = mesocycleBaselinePhase(
                     startDate: context.start, date: session.date,
                     hardWeeks: context.hardWeeks,
@@ -12105,20 +12166,12 @@ struct LiveWorkoutView: View {
                     }
                     return mesocycleRampPct(profile: profile, phase: candidatePhase) ?? 1
                 }()
-                baselineCandidates.append(MesocycleScaledBaselineCandidate(
-                    date: session.date, bestReps: bestReps,
-                    phase: candidatePhase, scalePct: candidateScalePct))
-                if candidatePhase != .deload {
-                    scaledBaselineSettled = true
-                    // Patch 512: first non-deload candidate
-                    // is the usual performance — its sets
-                    // anchor the deload weight ghost.
-                    if scaledBaselineSets == nil {
-                        scaledBaselineSets = completed
-                    }
-                }
-                scaledBaselineBestReps = mesocycleScaledBaselineBestReps(
-                    candidates: baselineCandidates, before: context.cutoff)
+                let candidate = MesocycleScaledBaselineCandidate(
+                    date: session.date, bestReps: topSet.reps,
+                    phase: candidatePhase, scalePct: candidateScalePct,
+                    weight: topSet.weight)
+                baselineCandidates.append(candidate)
+                baselineCandidateSets.append((candidate, completed))
             }
             // A session with no completed sets for this
             // exercise must not hide an older session's
@@ -12132,11 +12185,31 @@ struct LiveWorkoutView: View {
                 note = (session.date, matchNote)
             }
         }
+        // Patch 676: one baseline choice for reps, load,
+        // and ghost sets — the ghost scales the same
+        // session the usual came from, even when the
+        // peak-miss or outlier guard moved the choice
+        // to an older session.
+        let scaledBaseline = scaledBaselineContext.flatMap {
+            mesocycleScaledBaseline(
+                candidates: baselineCandidates, before: $0.cutoff)
+        }
+        // A deload-only baseline's sets already carry the
+        // reduced load; they never anchor the ghost.
+        let scaledBaselineSets = scaledBaseline.flatMap { baseline -> [LoggedSet]? in
+            guard baseline.phase != .deload else { return nil }
+            return baselineCandidateSets.first {
+                $0.candidate.date == baseline.date
+                    && $0.candidate.weight == baseline.weight
+            }?.sets
+        }
         let entry = LiveHistoryCache.Entry(
             previous: previous ?? [],
             note: note,
             feedback: previousFeedback,
-            scaledBaselineBestReps: scaledBaselineBestReps,
+            scaledBaselineBestReps: scaledBaseline?.reps,
+            scaledBaselineWeight: scaledBaseline?.weight,
+            scaledBaselineReferenceWeight: scaledBaselineReferenceWeight,
             previousDate: previousDate,
             demonstratedSessions: demonstratedSessions,
             scaledBaselineSets: scaledBaselineSets)

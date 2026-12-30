@@ -1005,29 +1005,21 @@ final class MesocycleTests: XCTestCase {
     // case: pushdown best 10 before the deload, 7 during it,
     // ramp week 1 at 70% must read 7 (continue the deload
     // level), and at 60% must read 6 — never 70%/60% of 7.
-    // The start date was reset to Dec 20, 2026 (first day of
-    // the new cycle), so the deload week before it only
-    // classifies as deload through the backwards pattern.
+    // Patch 676 supersedes the backwards pattern: sessions
+    // before the stored start are pre-mesocycle history
+    // (.off, usual directly), while an anchored start still
+    // classifies its real prior cycle. The candidate list
+    // below still pins the un-scaling rule itself.
     func testMesocycleRampBaseline() throws {
         let resetStart = try makeTestDate(year: 2026, month: 12, day: 20)
-        XCTAssertEqual(
-            mesocycleBaselinePhase(
-                startDate: resetStart,
-                date: try makeTestDate(year: 2026, month: 12, day: 13),
-                hardWeeks: 5),
-            .deload)
-        XCTAssertEqual(
-            mesocycleBaselinePhase(
-                startDate: resetStart,
-                date: try makeTestDate(year: 2026, month: 12, day: 19),
-                hardWeeks: 5),
-            .deload)
-        XCTAssertEqual(
-            mesocycleBaselinePhase(
-                startDate: resetStart,
-                date: try makeTestDate(year: 2026, month: 12, day: 6),
-                hardWeeks: 5),
-            .peak)
+        for day in [6, 13, 19] {
+            XCTAssertEqual(
+                mesocycleBaselinePhase(
+                    startDate: resetStart,
+                    date: try makeTestDate(year: 2026, month: 12, day: day),
+                    hardWeeks: 5),
+                .off)
+        }
         // Anchored start (Nov 7): the same weeks classify
         // through the ordinary repeating-cycle phase.
         let anchoredStart = try makeTestDate(year: 2026, month: 11, day: 7)
@@ -1142,6 +1134,177 @@ final class MesocycleTests: XCTestCase {
         // No demonstrated performance at all: still nil,
         // midpoint fallback unchanged.
         XCTAssertNil(mesocycleScaledBaselineBestReps(candidates: [], before: cycleStart))
+    }
+
+    // Patch 676: audit Dec 29 baseline scenarios —
+    // pre-mesocycle history, top set only, load-aware
+    // usual, rounded ghost, recency, outlier, range
+    // clamp, and a single peak miss.
+    func testMesocycleBaselinePatch676() throws {
+        let cycleStart = try makeTestDate(year: 2026, month: 12, day: 20)
+        func day(_ month: Int, _ day: Int) throws -> Date {
+            try makeTestDate(year: 2026, month: month, day: day)
+        }
+
+        // Pre-mesocycle: a normal 12 the week before the
+        // mesocycle starts is the usual directly — week 1
+        // at 70% asks 8, never the fictitious-deload
+        // usual 20 asking 14.
+        let prePhase = mesocycleBaselinePhase(
+            startDate: cycleStart, date: try day(12, 13), hardWeeks: 5)
+        XCTAssertEqual(prePhase, .off)
+        let preBaseline = mesocycleScaledBaselineBestReps(
+            candidates: [MesocycleScaledBaselineCandidate(
+                date: try day(12, 13), bestReps: 12, phase: prePhase)],
+            before: cycleStart)
+        XCTAssertEqual(preBaseline, 12)
+        XCTAssertEqual(
+            singleRepTarget(
+                baselineBestReps: preBaseline, repRange: 8...12, repsPct: 0.70), 8)
+
+        // Top set only: drop 60 x 15 and back-off 80 x 12
+        // never outrank the 100 x 8 top working set.
+        let top = mesocycleTopSet([
+            MesocycleSetPerformance(weight: 120, reps: 5, type: .warmup, isComplete: true),
+            MesocycleSetPerformance(weight: 100, reps: 8, type: .working, isComplete: true),
+            MesocycleSetPerformance(weight: 100, reps: 9, type: .working, isComplete: false),
+            MesocycleSetPerformance(weight: 80, reps: 12, type: .working, isComplete: true),
+            MesocycleSetPerformance(weight: 60, reps: 15, type: .drop, isComplete: true),
+        ])
+        XCTAssertEqual(top?.weight, 100)
+        XCTAssertEqual(top?.reps, 8)
+        XCTAssertEqual(mesocycleTopSet([
+            MesocycleSetPerformance(weight: 0, reps: 9, type: .working, isComplete: true),
+            MesocycleSetPerformance(weight: 0, reps: 12, type: .working, isComplete: true),
+        ])?.reps, 12)
+
+        // Weight change adjusts the usual (Epley): 90 x 12
+        // expressed at 100 is 8, so ramp week 1 asks 6 —
+        // not 70% of 12 ghosted at the heavier load.
+        XCTAssertEqual(
+            mesocycleLoadAdjustedReps(reps: 12, fromWeight: 90, toWeight: 100), 8)
+        XCTAssertEqual(
+            mesocycleLoadAdjustedReps(reps: 10, fromWeight: 100, toWeight: 100), 10)
+        XCTAssertEqual(
+            mesocycleLoadAdjustedReps(reps: 10, fromWeight: 0, toWeight: 100), 10)
+        XCTAssertEqual(
+            singleRepTarget(
+                baselineBestReps: mesocycleLoadAdjustedReps(
+                    reps: 12, fromWeight: 90, toWeight: 100),
+                repRange: 8...12, repsPct: 0.70), 6)
+
+        // Ghost rounds down to the load step.
+        XCTAssertEqual(
+            mesocycleDeloadGhostWeight(usualWeight: 95, weightPct: 0.80, kind: .machine), 75)
+        XCTAssertEqual(
+            mesocycleDeloadGhostWeight(usualWeight: 45, weightPct: 0.80, kind: .dumbbell), 35)
+        XCTAssertEqual(
+            mesocycleDeloadGhostWeight(usualWeight: 100, weightPct: 1.0, kind: .barbell), 100)
+        XCTAssertNil(
+            mesocycleDeloadGhostWeight(usualWeight: 0, weightPct: 0.80, kind: .machine))
+
+        // Recency: an ancient peak no longer outranks a
+        // recent deload; ancient-only history anchors
+        // nothing (midpoint fallback).
+        let recency = mesocycleScaledBaselineBestReps(
+            candidates: [
+                MesocycleScaledBaselineCandidate(
+                    date: try day(12, 13), bestReps: 7, phase: .deload, scalePct: 0.60),
+                MesocycleScaledBaselineCandidate(
+                    date: try day(8, 1), bestReps: 10, phase: .peak),
+            ],
+            before: cycleStart)
+        XCTAssertEqual(recency, 12)
+        XCTAssertNil(mesocycleScaledBaselineBestReps(
+            candidates: [MesocycleScaledBaselineCandidate(
+                date: try day(8, 1), bestReps: 10, phase: .peak)],
+            before: cycleStart))
+
+        // Outlier guard: one odd day either way does not
+        // become the usual.
+        for odd in [20, 5] {
+            XCTAssertEqual(mesocycleScaledBaselineBestReps(
+                candidates: [
+                    MesocycleScaledBaselineCandidate(
+                        date: try day(12, 13), bestReps: odd, phase: .off),
+                    MesocycleScaledBaselineCandidate(
+                        date: try day(12, 6), bestReps: 10, phase: .off),
+                    MesocycleScaledBaselineCandidate(
+                        date: try day(11, 29), bestReps: 10, phase: .off),
+                    MesocycleScaledBaselineCandidate(
+                        date: try day(11, 22), bestReps: 11, phase: .off),
+                ],
+                before: cycleStart), 10)
+        }
+
+        // Range clamp: usual to range top + 2, target to
+        // range top + 3.
+        XCTAssertEqual(mesocycleScaledBaselineBestReps(
+            candidates: [MesocycleScaledBaselineCandidate(
+                date: try day(12, 13), bestReps: 20, phase: .off)],
+            before: cycleStart, repRange: 8...12), 14)
+        XCTAssertEqual(mesocycleRangeClampedTarget(25, repRange: 8...12), 15)
+        XCTAssertEqual(mesocycleRangeClampedTarget(7, repRange: 8...12), 7)
+
+        // Single peak miss keeps the prior usual; two
+        // peak misses accept the lower one; build weeks
+        // corroborating the lower usual accept it too.
+        XCTAssertEqual(mesocycleScaledBaselineBestReps(
+            candidates: [
+                MesocycleScaledBaselineCandidate(
+                    date: try day(12, 6), bestReps: 8, phase: .peak),
+                MesocycleScaledBaselineCandidate(
+                    date: try day(10, 25), bestReps: 10, phase: .off),
+            ],
+            before: cycleStart), 10)
+        XCTAssertEqual(mesocycleScaledBaselineBestReps(
+            candidates: [
+                MesocycleScaledBaselineCandidate(
+                    date: try day(12, 6), bestReps: 8, phase: .peak),
+                MesocycleScaledBaselineCandidate(
+                    date: try day(10, 25), bestReps: 8, phase: .peak),
+            ],
+            before: cycleStart), 8)
+        XCTAssertEqual(mesocycleScaledBaselineBestReps(
+            candidates: [
+                MesocycleScaledBaselineCandidate(
+                    date: try day(12, 6), bestReps: 8, phase: .peak),
+                MesocycleScaledBaselineCandidate(
+                    date: try day(11, 29), bestReps: 7, phase: .build(week: 4), scalePct: 0.85),
+                MesocycleScaledBaselineCandidate(
+                    date: try day(11, 22), bestReps: 6, phase: .build(week: 3), scalePct: 0.70),
+                MesocycleScaledBaselineCandidate(
+                    date: try day(10, 25), bestReps: 10, phase: .off),
+            ],
+            before: cycleStart), 8)
+
+        // Audit core table, usual 10, ramp 70-100:
+        // 7 / 8 / 9 / 9, peak 11, deload 6.
+        let rampPcts = (1...5).map {
+            mesocycleRampRepsPct(week: $0, hardWeeks: 5, startPct: 0.70, endPct: 1.0)
+        }
+        XCTAssertEqual(rampPcts.map {
+            singleRepTarget(
+                baselineBestReps: 10, repRange: 8...12, repsPct: $0,
+                overloadReps: $0 >= 0.999 ? 1 : 0)
+        }, [7, 8, 9, 9, 11])
+        XCTAssertEqual(
+            singleRepTarget(baselineBestReps: 10, repRange: 8...12, repsPct: 0.60), 6)
+
+        // Beat outlier cannot lock past the range clamp,
+        // and a beat at a lighter load does not re-anchor.
+        XCTAssertEqual(mesocycleRampTargetAdjusted(
+            rawTarget: 8, baselineBestReps: 10,
+            demonstrated: [MesocycleDemonstratedSession(
+                bestReps: 20, repsPct: 0.70, inSameWeek: false, weight: 100)],
+            currentRepsPct: 0.775, baselineWeight: 100,
+            repRange: 8...12), 15)
+        XCTAssertEqual(mesocycleRampTargetAdjusted(
+            rawTarget: 8, baselineBestReps: 10,
+            demonstrated: [MesocycleDemonstratedSession(
+                bestReps: 12, repsPct: 0.70, inSameWeek: false, weight: 80)],
+            currentRepsPct: 0.775, baselineWeight: 100,
+            repRange: 8...12), 8)
     }
 
     // Patch 386: scaled targets run by WEEK, not by last

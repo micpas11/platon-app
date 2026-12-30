@@ -1927,9 +1927,8 @@ extension PhilosopherEngine {
         let range = programRepRange(ctx, exercise: exercise)
             ?? defaultRepRange(for: exercise)
         let previous = history.last { $0.date < (ctx.calendar.date(byAdding: .day, value: 1, to: ctx.today) ?? ctx.today) }
-        let previousBest = previous?.logged.sets
-            .filter { $0.isComplete && ($0.type == .working || $0.type == .drop) && $0.reps > 0 }
-            .map(\.reps).max()
+        // Patch 676: top working set only, as live.
+        let previousBest = previous.flatMap { topSet($0.logged)?.reps }
 
         guard let range else {
             lines.append("\(exercise.name) has no rep range, so it carries no rep target to explain.")
@@ -1939,13 +1938,38 @@ extension PhilosopherEngine {
         var baseline: Int?
         var computed: Int?
         var maths: String?
+        // Patch 676: reference load exactly as live —
+        // top load of the most recent non-deload session.
+        let referenceWeight: Double? = {
+            guard mesoOn, let start = profile.mesocycleStartDate else { return nil }
+            for entry in history.reversed()
+            where entry.date < (ctx.calendar.date(byAdding: .day, value: 1, to: ctx.today) ?? ctx.today) {
+                let entryPhase = phase(
+                    startDate: start, today: entry.date,
+                    hardWeeks: profile.mesocycleHardWeeks,
+                    deloadWeeks: profile.mesocycleDeloadWeeks,
+                    extraDeloadWeeks: profile.mesocycleDeloadExtensionWeeks ?? 0)
+                if entryPhase != .deload, let top = topSet(entry.logged), top.weight > 0 {
+                    return top.weight
+                }
+            }
+            return nil
+        }()
+        func adjustedBaseline(_ chosen: MesocycleScaledBaseline?) -> Int? {
+            chosen.map {
+                min(mesocycleLoadAdjustedReps(
+                    reps: $0.reps, fromWeight: $0.weight,
+                    toWeight: referenceWeight ?? 0),
+                    range.upperBound + 2)
+            }
+        }
         if mesoOn, mesoPhase == .deload, let start = profile.mesocycleStartDate {
             let cutoff = mesocycleCurrentWeekStartDate(
                 startDate: start, today: ctx.now,
                 hardWeeks: profile.mesocycleHardWeeks,
                 deloadWeeks: profile.mesocycleDeloadWeeks,
                 extraDeloadWeeks: profile.mesocycleDeloadExtensionWeeks ?? 0) ?? ctx.today
-            baseline = scaledBaseline(ctx, profile: profile, history: history, before: cutoff)
+            baseline = adjustedBaseline(scaledBaseline(ctx, profile: profile, history: history, before: cutoff, repRange: range))
             let raw = singleRepTarget(
                 baselineBestReps: baseline, repRange: range,
                 repsPct: profile.mesocycleDeloadRepsPct)
@@ -1955,15 +1979,16 @@ extension PhilosopherEngine {
                 guard ctx.calendar.startOfDay(for: entry.date)
                         >= ctx.calendar.startOfDay(for: cutoff),
                       entry.date < (ctx.calendar.date(byAdding: .day, value: 1, to: ctx.today) ?? ctx.today),
-                      let best = entry.logged.sets
-                        .filter({ $0.isComplete && ($0.type == .working || $0.type == .drop) && $0.reps > 0 })
-                        .map(\.reps).max()
+                      let top = topSet(entry.logged)
                 else { return nil }
                 return MesocycleDemonstratedSession(
-                    bestReps: best, repsPct: nil, inSameWeek: true)
+                    bestReps: top.reps, repsPct: nil, inSameWeek: true,
+                    weight: top.weight)
             }
-            computed = mesocycleDeloadTargetAdjusted(
-                rawTarget: raw, demonstrated: demonstrated)
+            computed = mesocycleRangeClampedTarget(
+                mesocycleDeloadTargetAdjusted(
+                    rawTarget: raw, demonstrated: demonstrated),
+                repRange: range)
             let usualPhrase = baseline.map { "your usual \($0) reps" }
                 ?? "the middle of the \(range.lowerBound)–\(range.upperBound) range, since no earlier performance anchors it"
             maths = "deload \(pctLabel(profile.mesocycleDeloadRepsPct)) of \(usualPhrase)"
@@ -1974,7 +1999,7 @@ extension PhilosopherEngine {
                 hardWeeks: profile.mesocycleHardWeeks,
                 deloadWeeks: profile.mesocycleDeloadWeeks,
                 extraDeloadWeeks: profile.mesocycleDeloadExtensionWeeks ?? 0) ?? start
-            baseline = scaledBaseline(ctx, profile: profile, history: history, before: cutoff)
+            baseline = adjustedBaseline(scaledBaseline(ctx, profile: profile, history: history, before: cutoff, repRange: range))
             let raw = singleRepTarget(
                 baselineBestReps: baseline, repRange: range, repsPct: pct,
                 overloadReps: pct >= 0.999 ? 1 : 0)
@@ -1992,9 +2017,7 @@ extension PhilosopherEngine {
                 guard ctx.calendar.startOfDay(for: entry.date)
                         >= ctx.calendar.startOfDay(for: cutoff),
                       entry.date < (ctx.calendar.date(byAdding: .day, value: 1, to: ctx.today) ?? ctx.today),
-                      let best = entry.logged.sets
-                        .filter({ $0.isComplete && ($0.type == .working || $0.type == .drop) && $0.reps > 0 })
-                        .map(\.reps).max()
+                      let top = topSet(entry.logged)
                 else { return nil }
                 let entryPhase = phase(
                     startDate: start, today: entry.date,
@@ -2002,16 +2025,18 @@ extension PhilosopherEngine {
                     deloadWeeks: profile.mesocycleDeloadWeeks,
                     extraDeloadWeeks: profile.mesocycleDeloadExtensionWeeks ?? 0)
                 return MesocycleDemonstratedSession(
-                    bestReps: best,
+                    bestReps: top.reps,
                     repsPct: rampPct(profile: profile, mesoPhase: entryPhase),
                     inSameWeek: sameWeekStart.map {
                         ctx.calendar.startOfDay(for: entry.date)
                             >= ctx.calendar.startOfDay(for: $0)
-                    } ?? false)
+                    } ?? false,
+                    weight: top.weight)
             }
             computed = mesocycleRampTargetAdjusted(
                 rawTarget: raw, baselineBestReps: baseline,
-                demonstrated: demonstrated, currentRepsPct: pct)
+                demonstrated: demonstrated, currentRepsPct: pct,
+                baselineWeight: referenceWeight, repRange: range)
             let usualPhrase = baseline.map { "your usual \($0) reps" }
                 ?? (demonstrated.isEmpty
                     ? "the middle of the \(range.lowerBound)–\(range.upperBound) range, since no earlier performance anchors it yet"
@@ -2035,31 +2060,42 @@ extension PhilosopherEngine {
         if let computed, let maths {
             lines.append("For \(exercise.name), the target I calculate is \(computed) reps: \(maths).")
             if let baseline {
-                lines.append("That usual \(baseline) is your demonstrated performance before this cycle, un-scaled — a deload or ramp session never counts at its reduced reps, so the reduction never compounds.")
+                lines.append("That usual \(baseline) is the top working set of your demonstrated performance before this cycle, expressed at the load you are lifting now — pre-mesocycle training counts as the usual directly, a real ramp or deload session is un-scaled so the reduction never compounds, and drop or back-off sets never set it.")
             }
             if let askedReps, askedReps != computed {
                 lines.append("You asked about \(askedReps) reps, which does not match the \(computed) I calculate from your logged history. The live workout may be counting sets from the session in progress, which I cannot see from here — if it still reads \(askedReps) after you finish and save, ask again and I will re-check against the saved record.")
             }
         }
         if let previous, let previousBest {
-            lines.append("Previous \(exercise.name) was \(dateLabel(previous.date)), best working set \(previousBest) reps.")
+            lines.append("Previous \(exercise.name) was \(dateLabel(previous.date)), top working set \(previousBest) reps.")
         }
         return lines.joined(separator: " ")
     }
 
-    /// Patch 515: baseline candidates exactly as the live
-    /// workout builds them — completed working/drop best
-    /// reps per session, each carrying the percentage it was
-    /// performed under so the shared rule can un-scale it.
+    /// Patch 676: top working set of a logged exercise,
+    /// exactly as the live workout reads it.
+    static func topSet(_ logged: LoggedExercise) -> MesocycleSetPerformance? {
+        mesocycleTopSet(logged.sets.map {
+            MesocycleSetPerformance(
+                weight: $0.weight, reps: $0.reps,
+                type: $0.type, isComplete: $0.isComplete)
+        })
+    }
+
+    /// Patch 515, reworked in Patch 676: baseline
+    /// candidates exactly as the live workout builds
+    /// them — top working set per session, each carrying
+    /// the percentage it was performed under so the
+    /// shared rule can un-scale it (pre-mesocycle
+    /// sessions carry 1 and stand as the usual directly).
     static func scaledBaseline(
         _ ctx: Context, profile: Profile,
-        history: [(date: Date, logged: LoggedExercise)], before cutoff: Date
-    ) -> Int? {
+        history: [(date: Date, logged: LoggedExercise)], before cutoff: Date,
+        repRange: ClosedRange<Int>
+    ) -> MesocycleScaledBaseline? {
         guard let start = profile.mesocycleStartDate else { return nil }
         let candidates = history.compactMap { entry -> MesocycleScaledBaselineCandidate? in
-            guard let bestReps = entry.logged.sets
-                .filter({ $0.isComplete && ($0.type == .working || $0.type == .drop) && $0.reps > 0 })
-                .map(\.reps).max() else { return nil }
+            guard let top = topSet(entry.logged) else { return nil }
             let candidatePhase = mesocycleBaselinePhase(
                 startDate: start, date: entry.date,
                 hardWeeks: profile.mesocycleHardWeeks,
@@ -2069,10 +2105,12 @@ extension PhilosopherEngine {
                 ? profile.mesocycleDeloadRepsPct
                 : (rampPct(profile: profile, mesoPhase: candidatePhase) ?? 1)
             return MesocycleScaledBaselineCandidate(
-                date: entry.date, bestReps: bestReps,
-                phase: candidatePhase, scalePct: scalePct)
+                date: entry.date, bestReps: top.reps,
+                phase: candidatePhase, scalePct: scalePct,
+                weight: top.weight)
         }
-        return mesocycleScaledBaselineBestReps(candidates: candidates, before: cutoff)
+        return mesocycleScaledBaseline(
+            candidates: candidates, before: cutoff, repRange: repRange)
     }
 
     /// Patch 515: the rep range his program actually sets
