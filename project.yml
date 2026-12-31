@@ -153,6 +153,13 @@ targets:
         # re-added the extension; this key is what lets the
         # app request the rest activity.
         NSSupportsLiveActivities: true
+        # Patch 713: fatsecret restaurant-search proxy
+        # endpoint. EMPTY = feature off (shipped default).
+        # The fatsecret client secret never ships in the
+        # app; the proxy holds it and mints OAuth tokens
+        # from its registered IP. Set this to the proxy's
+        # HTTPS endpoint to enable. REGEN REQUIRED.
+        PlatonFatSecretProxyURL: ""
         # Patch 331: iPhone only (standing rule) — declared
         # ONLY as TARGETED_DEVICE_FAMILY below. Patch 454
         # removed the UIDeviceFamily info property that also

@@ -307,6 +307,19 @@ struct FoodSearchView: View {
     /// silently identical to "no live matches".
     @State private var liveSearchPending = false
     @State private var liveSearchFailed = false
+    /// Patch 713: live fatsecret restaurant/branded results
+    /// for the current query, blended into the SAME ranked
+    /// list by relevance (Michael, Dec 31, 2026: one list,
+    /// no source distinction; "Burger King Whopper" puts
+    /// the Whopper first). Empty while unconfigured (no
+    /// proxy URL — the shipped default), offline, or on
+    /// failure. Same query/generation guards as the Open
+    /// Food Facts live rows.
+    @State private var fatSecretResults: [FoodItem] = []
+    @State private var fatSecretQuery = ""
+    @State private var fatSecretSearchTask: Task<Void, Never>?
+    @State private var fatSecretSearchPending = false
+    @State private var fatSecretSearchFailed = false
     /// Patch 295: built-in database health, checked when the
     /// search page appears and when a search runs. A failed
     /// database must not read as "No results".
@@ -380,7 +393,41 @@ struct FoodSearchView: View {
     private var visibleLiveResults: [FoodItem] {
         guard !liveResults.isEmpty,
               liveQuery == trimmedQuery, !trimmedQuery.isEmpty else { return [] }
-        return OpenFoodFactsService.dedupeLiveItems(liveResults, excludingLocal: results)
+        // Patch 713: also dedupe against the fatsecret rows
+        // blended above, so one food never shows twice from
+        // two live sources.
+        return OpenFoodFactsService.dedupeLiveItems(
+            liveResults, excludingLocal: results + visibleFatSecretResults)
+    }
+
+    /// Patch 713: the fatsecret rows that may render right
+    /// now — current query only, deduped against the local
+    /// list at render time (same race guard as
+    /// `visibleLiveResults`).
+    private var visibleFatSecretResults: [FoodItem] {
+        guard !fatSecretResults.isEmpty,
+              fatSecretQuery == trimmedQuery, !trimmedQuery.isEmpty else { return [] }
+        return OpenFoodFactsService.dedupeLiveItems(fatSecretResults, excludingLocal: results)
+    }
+
+    /// Patch 713: local + fatsecret in one relevance order.
+    /// The merge is the existing custom-foods merge
+    /// (`mergeRankedResults`): strong before fuzzy,
+    /// favorites first within strong, exact-name pin among
+    /// non-favorites, then log-count boost / often-logged —
+    /// current ranking logic untouched, fatsecret rows
+    /// simply compete in it. With no fatsecret rows the
+    /// local order returns exactly as before.
+    private var blendedTypedResults: [FoodItem] {
+        let restaurant = visibleFatSecretResults
+        guard !restaurant.isEmpty else { return results }
+        let bundle = historyBundle
+        return mergeRankedResults(
+            bundled: results, customs: restaurant,
+            favorites: bundle.expandedFavoriteKeys,
+            boost: bundle.logCountBoost,
+            oftenLogged: bundle.oftenLoggedKeys,
+            query: trimmedQuery)
     }
 
     private var favoriteKeys: [String] {
@@ -510,12 +557,13 @@ struct FoodSearchView: View {
     private var visibleTypedResults: [FoodItem] {
         switch listFilter {
         case .smart:
-            return results
+            // Patch 713: fatsecret rows blended by relevance.
+            return blendedTypedResults
         case .all:
-            return (results + visibleLiveResults).sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+            return (blendedTypedResults + visibleLiveResults).sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
         case .favorites, .custom:
             let keys = historyBundle.expandedFavoriteKeys
-            return results.filter { listFilter.passes($0, favorites: keys) }
+            return blendedTypedResults.filter { listFilter.passes($0, favorites: keys) }
         }
     }
 
@@ -668,12 +716,12 @@ struct FoodSearchView: View {
                     // Patch 572: food search spins while it
                     // works, like drink search always did —
                     // the pending state was static text.
-                    if isSearchPending || liveSearchPending {
+                    if isSearchPending || liveSearchPending || fatSecretSearchPending {
                         SwiftUI.ProgressView()
                             .controlSize(.small)
                             .accessibilityHidden(true)
                     }
-                    Text(isSearchPending || liveSearchPending ? "Searching…" : "From your food database")
+                    Text(isSearchPending || liveSearchPending || fatSecretSearchPending ? "Searching…" : "From your food database")
                         .platonFont(PlatonType.sub, weight: .medium)
                         .foregroundStyle(PlatonColor.muted)
                 }
@@ -1633,13 +1681,13 @@ struct FoodSearchView: View {
                             // avatar form. The custom-food entry
                             // point below is the existing action
                             // — no destination invented.
-                            if isSearchPending || liveSearchPending {
+                            if isSearchPending || liveSearchPending || fatSecretSearchPending {
                                 PlatonEmptyState(icon: "philosopher", title: "Searching…", message: "Looking for \"\(trimmedQuery)\".")
                             } else if !databaseAvailable {
                                 // Patch 295: database failure is
                                 // not "no such food".
                                 PlatonEmptyState(icon: "philosopher", title: "Database unavailable", message: "The built-in food database couldn't load, so built-in foods can't be searched right now. Custom foods and live results still work.")
-                            } else if liveSearchFailed {
+                            } else if liveSearchFailed || fatSecretSearchFailed {
                                 // Patch 535: Clear search pill —
                                 // clears the query only; the
                                 // existing `onChange(of: query)`
@@ -1681,7 +1729,7 @@ struct FoodSearchView: View {
                             // wrong — Patch 535: the empty
                             // state's "Show all results" pill
                             // takes its place.
-                            if !isSearchPending, !liveSearchPending, !typedResultsAreFilterHidden {
+                            if !isSearchPending, !liveSearchPending, !fatSecretSearchPending, !typedResultsAreFilterHidden {
                                 searchEmptyGuidance
                             }
                             // No bundled or custom match: a search
@@ -1713,7 +1761,7 @@ struct FoodSearchView: View {
                             // Patch 128.1: prefill restored —
                             // the row passes the searched name,
                             // as the removed pill did.
-                            if !isSearchPending, !liveSearchPending { createCustomRow(centered: true, prefillName: trimmedQuery) }
+                            if !isSearchPending, !liveSearchPending, !fatSecretSearchPending { createCustomRow(centered: true, prefillName: trimmedQuery) }
                             // Patch 99: pin the empty state to the
                             // top — same mid-screen float as the
                             // hint branch above.
@@ -2395,7 +2443,7 @@ struct FoodSearchView: View {
                 // Patch 295: live state is said out loud —
                 // still loading, or failed with local rows
                 // shown — never silently local-only.
-                if liveSearchPending {
+                if liveSearchPending || fatSecretSearchPending {
                     HStack(spacing: PlatonLayout.gapRow) {
                         SwiftUI.ProgressView()
                             .controlSize(.small)
@@ -2404,7 +2452,7 @@ struct FoodSearchView: View {
                             .foregroundStyle(PlatonColor.muted)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
-                } else if liveSearchFailed {
+                } else if liveSearchFailed || fatSecretSearchFailed {
                     Text("Live results couldn't load — showing foods on this device only.")
                         .platonFont(PlatonType.sub, weight: .medium)
                         .foregroundStyle(PlatonColor.muted)
@@ -2432,6 +2480,28 @@ struct FoodSearchView: View {
                 // pick mode the bottom slot previously
                 // prefilled the query; it now opens empty,
                 // like the row always did.
+                // Patch 713: fatsecret attribution — the
+                // smallest compliant form (official badge,
+                // linked), once at the foot of the list and
+                // only while fatsecret rows are on screen.
+                // Legally required; no other source
+                // distinction is shown.
+                if visibleTypedResults.contains(where: { $0.source == "fatsecret" }),
+                   let badgeURL = FatSecretService.attributionBadgeURL,
+                   let linkURL = FatSecretService.attributionLinkURL {
+                    Link(destination: linkURL) {
+                        AsyncImage(url: badgeURL) { image in
+                            image.resizable().scaledToFit()
+                        } placeholder: {
+                            Text("Nutrition information provided by fatsecret Platform API")
+                                .platonFont(PlatonType.caption, weight: .medium)
+                                .foregroundStyle(PlatonColor.muted)
+                        }
+                        .frame(height: 24)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    .accessibilityLabel("Nutrition information provided by fatsecret Platform API")
+                }
                 createCustomRow(centered: true)
             }
             // Patch 595: Done-pill clearance is the root
@@ -2639,6 +2709,10 @@ struct FoodSearchView: View {
         // Patch 295: live state resets with the keystroke.
         liveSearchPending = trimmedQuery.count >= 2
         liveSearchFailed = false
+        // Patch 713: fatsecret state resets with the
+        // keystroke too; pending only when configured.
+        fatSecretSearchPending = FatSecretService.isConfigured && trimmedQuery.count >= 2
+        fatSecretSearchFailed = false
         searchTask?.cancel()
         // Patch 363: cancel the in-flight bundled search too.
         searchCancelFlag?.cancel()
@@ -2647,6 +2721,7 @@ struct FoodSearchView: View {
         // but the request itself should not run to completion
         // for a query the user has already typed past.
         liveSearchTask?.cancel()
+        fatSecretSearchTask?.cancel()
         searchTask = Task {
             try? await Task.sleep(nanoseconds: 200_000_000)
             guard !Task.isCancelled else { return }
@@ -2678,6 +2753,12 @@ struct FoodSearchView: View {
             liveQuery = ""
             liveSearchPending = false
             liveSearchFailed = false
+            // Patch 713: fatsecret rows clear with the query.
+            fatSecretSearchTask?.cancel()
+            fatSecretResults = []
+            fatSecretQuery = ""
+            fatSecretSearchPending = false
+            fatSecretSearchFailed = false
             return
         }
         // Patch 120.2 (F56): do NOT clear the previous query's
@@ -2724,6 +2805,30 @@ struct FoodSearchView: View {
         liveSearchTask?.cancel()
         liveSearchPending = searched.count >= 2
         liveSearchFailed = false
+        // Patch 713: fatsecret fetch alongside, same
+        // generation guard. Unconfigured = no task, no
+        // request, search exactly as before.
+        fatSecretSearchTask?.cancel()
+        fatSecretSearchPending = FatSecretService.isConfigured && searched.count >= 2
+        fatSecretSearchFailed = false
+        if FatSecretService.isConfigured {
+            fatSecretSearchTask = Task {
+                let outcome = await FatSecretService.search(query: searched)
+                guard !Task.isCancelled,
+                      generation == searchGeneration,
+                      searched == trimmedQuery else { return }
+                fatSecretSearchPending = false
+                switch outcome {
+                case .success(let items):
+                    fatSecretResults = items
+                    fatSecretQuery = searched
+                case .failure:
+                    fatSecretResults = []
+                    fatSecretQuery = searched
+                    fatSecretSearchFailed = true
+                }
+            }
+        }
         liveSearchTask = Task {
             // Patch 295: failure is distinguishable from an
             // empty success and is shown, not swallowed.
@@ -4967,7 +5072,16 @@ func mergeRankedResults(
     }
     func rank(_ item: FoodItem, origin: Int) -> Rank {
         let key = item.foodKey
-        let exact = !foldedQuery.isEmpty && foldedSearchText(item.name) == foldedQuery ? 0 : 1
+        // Patch 713: the exact pin also matches brand+name
+        // and name+brand, so "Burger King Whopper" pins the
+        // Whopper (name "Whopper", brand "Burger King")
+        // exactly as an exact-name local row pins. Same
+        // rule, wider key — ranking order unchanged.
+        let foldedName = foldedSearchText(item.name)
+        let foldedBrand = foldedSearchText(item.brand ?? "")
+        let exact = !foldedQuery.isEmpty && (foldedName == foldedQuery
+            || (!foldedBrand.isEmpty && (foldedBrand + " " + foldedName == foldedQuery
+                || foldedName + " " + foldedBrand == foldedQuery))) ? 0 : 1
         // Patch 217: strong matches (every query token in
         // name+brand) rank above fuzzy partials, even
         // favorited ones.
