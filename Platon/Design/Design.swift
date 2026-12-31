@@ -5288,16 +5288,17 @@ extension View {
 
     /// The ONE shared pushed-page chrome (Patch 31, UH-1/UH-9):
     /// a `ScrollView` whose content carries the page margin.
-    /// Patch 206 (F170): the bottom padding is `margin`, NOT
-    /// `bottomClearance`. Patch 570 (#10): the tab bar now
-    /// persists on pushed pages, and MainTabView reserves
-    /// the bar's footprint under the whole tab frame while
-    /// pushed, so this page's bottom already sits one `gap`
-    /// above the bar — adding `bottomClearance` here would
-    /// double-count it and strand a screenful of empty
-    /// field below the last card.
-    /// (`bottomClearance` remains only where a surface truly
-    /// scrolls under the visible bar at a tab root.) The glass field
+    /// Patch 711 (Michael, Dec 31, 2026): the bottom padding
+    /// is `bottomClearance`, so the last row scrolls clear
+    /// above the floating tab pill. Margin-only bottom
+    /// padding (Patch 206, restored by the Patch 693 visual
+    /// revert of Patch 681) left the Muscle Coverage
+    /// FRONT/BACK flip button trapped behind the pill with
+    /// nowhere left to scroll — the Patch 570/600 reserve
+    /// only reaches fixed footers that read it, never this
+    /// scroll content. Clearance only: no fill/spread, the
+    /// page at rest is unchanged, it just scrolls further.
+    /// The glass field
     /// background is painted by `platonSheetTopChrome`
     /// (Patch 73, SH-02), NOT here: painting it in both places
     /// would seam at the ScrollView's frame edge, so this helper
@@ -5315,7 +5316,12 @@ extension View {
         ScrollView {
             self
                 .padding(PlatonLayout.margin)
-                .padding(.bottom, PlatonLayout.margin)
+                // Patch 711: full tab-pill clearance
+                // (margin + bottomClearance = 118pt) so
+                // the last row — e.g. the Muscle
+                // Coverage FRONT/BACK flip — scrolls
+                // clear above the floating tab pill.
+                .padding(.bottom, PlatonLayout.bottomClearance)
         }
         .platonNoScrollEdgeGhost()
         // Patch 557: drag-to-dismiss the keyboard on every
