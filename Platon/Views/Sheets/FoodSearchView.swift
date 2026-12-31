@@ -1320,7 +1320,18 @@ struct FoodSearchView: View {
     private func destinationView(for destination: FoodSearchDestination) -> some View {
         switch destination {
         case .quickLog:
-            QuickLogPage(meal: meal, date: date, onLogged: { onLogged?(meal) })
+            // Patch 705: Log returns to the Nutrition day
+            // view, like a single Add Food save (Patch 99).
+            // The page's own dismiss() only popped one
+            // typed level, back to this search page, so the
+            // exit is owned here at the sheet root:
+            // expand the meal, then leave the whole sheet
+            // (exitSearch is dismiss() as a sheet, and the
+            // one-level pop if ever pushed).
+            QuickLogPage(meal: meal, date: date, onLogged: {
+                onLogged?(meal)
+                exitSearch()
+            })
         case .customFood(let initialName, let openAddFoodAfterSave, let prefill):
             CustomFoodPage(
                 meal: meal, date: date, initialName: initialName,
@@ -3664,11 +3675,17 @@ private struct FoodFormProw: View {
 private struct QuickLogPage: View {
     var meal: Meal
     var date: Date
-    /// Patch 323: reported after a successful log, before
-    /// dismiss, so the meal section expands on return.
-    var onLogged: (() -> Void)? = nil
+    /// Patch 323: reported after a successful log so the
+    /// meal section expands on return. Patch 705: the
+    /// parent also owns the exit (whole sheet, back to
+    /// the Nutrition day view) — this page never calls
+    /// dismiss() itself, which only popped one typed
+    /// level back to search. Required, so a caller can
+    /// never strand the page after a log.
+    var onLogged: () -> Void
 
-    @Environment(\.dismiss) private var dismiss
+    // Patch 705: no dismiss environment — the parent owns
+    // the exit; the chrome back circle uses its own.
     @Environment(\.modelContext) private var modelContext
     @State private var name = ""
     @State private var caloriesText = ""
@@ -3864,22 +3881,36 @@ private struct QuickLogPage: View {
         // stays open with its values, so it can be
         // retried.
         guard modelContext.platonSaveChecked() else { return }
-        onLogged?()
-        dismiss()
+        // Patch 705: no dismiss() here — the parent exits
+        // the whole sheet to the Nutrition day view (see
+        // the .quickLog destination). A failed save above
+        // still keeps the form open for retry.
+        onLogged()
     }
 
     /// Patch 220: advisory consistency note. When calories
-    /// and at least one macro are entered and the macros'
-    /// implied calories (4/4/9) disagree with the entered
-    /// calories by more than max(30, 15%), say so — a typo
-    /// check, never a block, and never an auto-fill (user,
-    /// Dec 13, 2026: "dont add the auto fill").
+    /// and ALL THREE macros are entered (Patch 705: a
+    /// partial macro set implies only part of the
+    /// calories, so comparing it warned falsely — e.g.
+    /// 500 Cal with only 30g protein entered read as
+    /// "about 120 Cal") and the macros' implied calories
+    /// (4/4/9) disagree with the entered calories by more
+    /// than max(30, 15%), say so — a typo check, never a
+    /// block, and never an auto-fill (user, Dec 13, 2026:
+    /// "dont add the auto fill"). An entered 0 counts as
+    /// entered; a blank macro silences the note.
     private var quickLogConsistencyNote: String? {
         // Patch 511: finite guard + cappedInt — this note
         // renders while typing, before the 1,000,000-Cal
         // validation can block anything, and a huge typed
         // calorie value trapped in Int(...) here.
-        guard let calories = Double(caloriesText.trimmingCharacters(in: .whitespacesAndNewlines)),
+        // Patch 705: every macro field must hold entered
+        // text (blank = not listed, never a real 0 for
+        // this comparison).
+        guard [proteinText, carbsText, fatText].allSatisfy({
+                  !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+              }),
+              let calories = Double(caloriesText.trimmingCharacters(in: .whitespacesAndNewlines)),
               calories > 0, calories.isFinite,
               let protein = nonNegativeMacroValue(proteinText),
               let carbs = nonNegativeMacroValue(carbsText),
