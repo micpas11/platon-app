@@ -2738,8 +2738,16 @@ struct ProgramDayEditorView: View {
     var onSaved: () -> Void
 
     @Environment(\.modelContext) private var modelContext
+    /// Patch 712: the date-keyed name records, so a rename
+    /// here can sync the originating date's record (see
+    /// `persist()`).
+    @Query private var dayNames: [DayPlanName]
 
     @State private var workoutName: String = ""
+    /// Patch 712: the template name as loaded, so `persist()`
+    /// can tell a rename made in this visit from a structural
+    /// edit that merely re-saves the loaded name.
+    @State private var loadedWorkoutName: String = ""
     @State private var isRest: Bool = true
     @State private var exercises: [ProgramExercise] = []
     @State private var showPicker = false
@@ -2923,6 +2931,8 @@ struct ProgramDayEditorView: View {
                 loaded = true
                 if let day = program.day(forWeekday: weekday) {
                     workoutName = day.workoutName
+                    loadedWorkoutName = day.workoutName
+                        .trimmingCharacters(in: .whitespaces)
                     isRest = day.isRest
                     exercises = day.exercises
                 }
@@ -3475,7 +3485,43 @@ struct ProgramDayEditorView: View {
             days.append(day)
         }
         program.days = days
-        return modelContext.platonSaveChecked()
+        // Patch 712: Schedule / Preview resolve a date's name
+        // from its `DayPlanName` record when one exists (Add
+        // workout copy, this-week-only reorder override),
+        // ahead of the template name this editor writes. A
+        // rename here therefore never showed on that date:
+        // Edit day read "…& Biceps #2" (template saved) while
+        // Schedule / Preview kept "Back, Shoulder & Biceps"
+        // (the record), Michael's Dec 31 video. Sync the
+        // originating date's record in the same save when
+        // this visit renamed the day — or when the record is
+        // a stuck pre-rename copy of the loaded name (one is
+        // a prefix of the other, e.g. the record still lacks
+        // the " #2" an earlier rename saved to the template),
+        // so reopening Edit day and backing out heals it.
+        // A record naming a genuinely different workout (a
+        // swapped-in assignment) is left alone unless the
+        // user renames in this visit. Template-only editing
+        // (no originating date) never touches records.
+        if !isRest, !trimmedName.isEmpty,
+           let originatingDate {
+            let dayStart = Calendar.current.startOfDay(for: originatingDate)
+            let renamedThisVisit = trimmedName != loadedWorkoutName
+            for record in dayNames
+            where Calendar.current.startOfDay(for: record.date) == dayStart
+                && record.name != trimmedName
+                && (renamedThisVisit
+                    || (!record.name.isEmpty
+                        && (trimmedName.hasPrefix(record.name)
+                            || record.name.hasPrefix(trimmedName)))) {
+                record.name = trimmedName
+            }
+        }
+        let saved = modelContext.platonSaveChecked()
+        if saved, !trimmedName.isEmpty {
+            loadedWorkoutName = trimmedName
+        }
+        return saved
     }
 }
 

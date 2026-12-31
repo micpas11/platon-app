@@ -230,6 +230,17 @@ struct WorkoutView: View {
     /// another agent (see the Patch 100 report).
     @Query private var dayNames: [DayPlanName]
 
+    /// Patch 712: value signature of the date-keyed name
+    /// records, for the week-rebuild `onChange` in
+    /// `scheduleChainStage4`. Computed here, outside the
+    /// staged modifier chain, so the chain type-checks a
+    /// plain `[String]` (Patch 549).
+    private var dayNamesSignature: [String] {
+        dayNames.map {
+            "\($0.date.timeIntervalSince1970)|\($0.name)|\($0.replacesTemplate ?? false)|\($0.isRestOverride ?? false)"
+        }
+    }
+
     @State private var weekPlans: [WeekDayPlan] = []
     @State private var builtWeekStart: Date?
     @State private var expandedDay: Date?
@@ -1203,6 +1214,20 @@ struct WorkoutView: View {
                 // back to the program, so this cannot loop;
                 // every mutation persists before the days
                 // value changes, so the rebuild restores it.
+                builtWeekStart = nil
+                buildWeekIfNeeded()
+            }
+            .onChange(of: dayNamesSignature) { _, _ in
+                // Patch 712: a date-keyed name record changed
+                // (Edit day rename syncing the originating
+                // date's record, Add workout pick, reorder
+                // override) — rebuild the week from the
+                // refreshed records, the same backstop as
+                // `activeProgram?.days` above. The editor's
+                // `onSaved` rebuild can run before this
+                // @Query refresh lands, which left Schedule /
+                // Preview showing the pre-rename name.
+                // Rebuilding never writes, so no loop.
                 builtWeekStart = nil
                 buildWeekIfNeeded()
             }
@@ -14791,16 +14816,19 @@ func dayTargetMuscleShares(exerciseIds: [String]) -> [(name: String, percent: In
 /// cards, never during the live workout (user decision,
 /// Nov 30, 2026).
 ///
-/// Patch 665 (mockup panel 665): both forms show the top 4
-/// muscles, then a "+N more" chip under the row expands to
-/// every muscle ("Show less" folds back). The chip sits
-/// under the row, always visible — at the end of the
-/// preview rail it would hide past the fourth card, which
-/// was the original complaint (no hint more existed). An
-/// info circle beside the heading explains the percentages
-/// in plain English. Ordering/truncation logic lives in
-/// `rankedDayTargetMuscleShares` /
-/// `visibleDayTargetMuscles` above, shared by both forms.
+/// Patch 695 reverted Patch 665's top-4 / "+N more" /
+/// info-circle form: every muscle shows, no chip. Patch 712:
+/// that revert kept `rankedDayTargetMuscleShares` returning
+/// EVERY muscle while the fits-on-screen form laid them all
+/// in ONE HStack — each compact card has a minimum width
+/// (tile + percent + padding), so a 9-muscle day forced the
+/// whole Edit day column ~2x the screen width and SwiftUI
+/// centred the overflow, cropping the name field and every
+/// exercise card on both sides (Michael's Dec 31 video).
+/// The fits-on-screen form now wraps every card into rows
+/// of 4 at the same equal width (Patch 665's row geometry,
+/// without its truncation/chip/info), so the column can
+/// never exceed the screen. The preview rail is unchanged.
 struct DayTargetMusclesRow: View {
     var targets: [(name: String, percent: Int, exerciseId: String)]
     /// Patch 504 (Edit day mockup A, Michael's pick): the
@@ -14810,16 +14838,38 @@ struct DayTargetMusclesRow: View {
     /// preview keeps the scrolling row it already had.
     var fitsOnScreen: Bool = false
 
+    /// Patch 712: every target, in rows of 4 (see above).
+    private var targetRows: [[(name: String, percent: Int, exerciseId: String)]] {
+        stride(from: 0, to: targets.count, by: 4).map { start in
+            Array(targets[start..<min(start + 4, targets.count)])
+        }
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             if fitsOnScreen {
                 Text("TARGET MUSCLES")
                     .platonEyebrow()
                     .padding(.top, PlatonLayout.space13)
-                HStack(alignment: .top, spacing: PlatonLayout.space8) {
-                    ForEach(targets, id: \.name) { target in
-                        DayTargetMuscleChip(name: target.name, percent: target.percent, compact: true)
-                            .frame(maxWidth: .infinity, alignment: .leading)
+                VStack(alignment: .leading, spacing: PlatonLayout.space8) {
+                    ForEach(Array(targetRows.enumerated()), id: \.offset) { _, row in
+                        HStack(alignment: .top, spacing: PlatonLayout.space8) {
+                            ForEach(row, id: \.name) { target in
+                                DayTargetMuscleChip(name: target.name, percent: target.percent, compact: true)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                            }
+                            // Patch 712: clear placeholders hold
+                            // the last row's columns, so its
+                            // cards keep the first row's width
+                            // instead of stretching.
+                            if row.count < 4 {
+                                ForEach(0..<(4 - row.count), id: \.self) { _ in
+                                    Color.clear
+                                        .frame(maxWidth: .infinity)
+                                        .accessibilityHidden(true)
+                                }
+                            }
+                        }
                     }
                 }
                 .padding(.top, PlatonLayout.space8)
