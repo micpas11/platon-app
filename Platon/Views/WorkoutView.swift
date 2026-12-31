@@ -4447,7 +4447,8 @@ struct WorkoutView: View {
     /// are still no bonus/early-cycle adjustments. Prestart
     /// dates use the abbreviated date.
     /// Patch 420 weekly volume audit line: muscles outside
-    /// 10-20 fractional sets/week in the active program.
+    /// 10-20 primary-muscle sets/week in the active program
+    /// (Patch 710: primary only, no secondary half-credit).
     private func volumeAuditLine() -> String? {
         guard let program = activeProgram else { return nil }
         let rows: [(primaryMuscles: [String], secondaryMuscles: [String], sets: Int)] =

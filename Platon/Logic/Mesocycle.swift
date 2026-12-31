@@ -788,11 +788,15 @@ public func mesocycleDeloadTargetAdjusted(
             inSameWeek: true)])
 }
 
-/// Patch 420: weekly volume audit — direct sets count 1,
-/// indirect (secondary muscle) sets count 1/2 (Pelland
-/// 2025 fractional counting). Returns muscles outside the
-/// evidence-consistent 10-20 sets/week band, sorted.
-/// Advisory only; the program is never auto-changed.
+/// Patch 420: weekly volume audit. Patch 710 (Michael,
+/// Dec 31, 2026): primary muscle only, matching Muscle
+/// Coverage — a set counts 1 for its primary muscle(s)
+/// and nothing for secondary muscles (was secondary ½).
+/// Returns muscles outside the evidence-consistent
+/// 10-20 sets/week band, sorted. Advisory only; the
+/// program is never auto-changed. `secondaryMuscles`
+/// stays in the row shape for callers; it no longer
+/// contributes.
 public func weeklyVolumeAudit(
     exercises: [(primaryMuscles: [String], secondaryMuscles: [String], sets: Int)]
 ) -> [(muscle: String, setsPerWeek: Double)] {
@@ -800,10 +804,6 @@ public func weeklyVolumeAudit(
     for exercise in exercises where exercise.sets > 0 {
         for muscle in exercise.primaryMuscles {
             totals[muscle, default: 0] += Double(exercise.sets)
-        }
-        for muscle in exercise.secondaryMuscles
-        where !exercise.primaryMuscles.contains(muscle) {
-            totals[muscle, default: 0] += 0.5 * Double(exercise.sets)
         }
     }
     return totals

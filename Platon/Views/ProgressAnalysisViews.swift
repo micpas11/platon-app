@@ -4364,12 +4364,15 @@ struct MuscleFigureBlockView: View {
     var weekStartDay: WeekStart
     @Binding var weekOffset: Int
     @Binding var showBackFigure: Bool
-    /// Patch 206 (F198): weighted coverage — primary muscle
-    /// counts 1.0 per set, secondary 0.5 (the decided W-27
-    /// weights), mapped through the canonical muscle names into
-    /// the coverage buckets. The 10-set weekly target per muscle
-    /// is labelled in the UI. Library is cached (W4-26: it was
-    /// reloaded on every body evaluation).
+    /// Patch 206 (F198): coverage mapped through the
+    /// canonical muscle names into the coverage buckets.
+    /// Patch 710 (Michael, Dec 31, 2026): primary muscle
+    /// only — each set counts 1 for its primary muscle
+    /// bucket(s) and nothing for secondary muscles (was
+    /// primary 1, secondary ½, which read Shoulders 19.5
+    /// from press half-credits). The 10-set weekly target
+    /// per muscle is labelled in the UI. Library is cached
+    /// (W4-26: it was reloaded on every body evaluation).
     // Patch 377: shared ExerciseLibrary.entry(forId:) — the
     // old static dictionary never saw customs created after
     // first access and trapped on duplicate ids.
@@ -4406,37 +4409,29 @@ struct MuscleFigureBlockView: View {
                     $0.isComplete && ($0.type == .working || $0.type == .drop)
                 }.count)
                 guard sets > 0 else { continue }
-                // Patch 466: one set counts once per muscle
-                // group. Several canonical names land in the
-                // same bucket — a shoulder press lists
-                // anterior + lateral deltoid as primaries and
-                // both are "Shoulders", so the old loop paid
-                // the full set count twice (a lateral raise
-                // paid ½ + ½ from its two secondary delt
-                // heads). That is how Shoulders read 19.5
-                // sets on a Tuesday. Shares are gathered per
-                // bucket first, then capped at the best
-                // weight the exercise gives that bucket:
-                // primary 1, else secondary ½ — exactly what
-                // the "Weighted sets" label promises. A slash
-                // composite across two buckets still splits.
-                var bucketShares: [String: Double] = [:]
-                var bucketBestWeight: [String: Double] = [:]
-                for (names, weight) in [(entry.primaryMuscles, 1.0), (entry.secondaryMuscles, 0.5)] {
-                    for raw in names {
-                        let canonical = canonicalMuscleNames(for: raw)
-                        guard !canonical.isEmpty else { continue }
-                        let each = weight / Double(canonical.count)
-                        for name in canonical {
-                            if let bucket = coverageBucket(forCanonical: name) {
-                                bucketShares[bucket, default: 0] += each
-                                bucketBestWeight[bucket] = max(bucketBestWeight[bucket] ?? 0, weight)
-                            }
+                // Patch 710 (Michael, Dec 31, 2026): primary
+                // muscle only. 3 sets of incline press read
+                // Chest 3, Shoulders 0, Triceps 0 — secondary
+                // muscles get no half-credit, so no .5 counts.
+                // Patch 466's once-per-bucket rule stays:
+                // several canonical names land in the same
+                // bucket (a shoulder press lists anterior +
+                // lateral deltoid as primaries, both
+                // "Shoulders"), so buckets are gathered in a
+                // set first and each primary bucket is paid
+                // the full set count exactly once. An exercise
+                // with primaries in two buckets (chin-up:
+                // lats + biceps) pays both, as before.
+                var primaryBuckets: Set<String> = []
+                for raw in entry.primaryMuscles {
+                    for name in canonicalMuscleNames(for: raw) {
+                        if let bucket = coverageBucket(forCanonical: name) {
+                            primaryBuckets.insert(bucket)
                         }
                     }
                 }
-                for (bucket, share) in bucketShares {
-                    counts[bucket, default: 0] += sets * min(share, bucketBestWeight[bucket] ?? share)
+                for bucket in primaryBuckets {
+                    counts[bucket, default: 0] += sets
                 }
             }
         }
@@ -4515,7 +4510,7 @@ struct MuscleFigureBlockView: View {
             guard count > 0 else { return nil }
             let fraction = min(1, count / 10)
             // Past-target sets keep deepening the green:
-            // 19.5 sets reads visibly deeper than exactly 10.
+            // 19 sets reads visibly deeper than exactly 10.
             let over = min(0.30, max(0, count - 10) / 10 * 0.30)
             return CoverageHeatSpot(
                 id: index,
@@ -4574,7 +4569,7 @@ struct MuscleFigureBlockView: View {
                 // in the section header summary line.
             }
             .padding(.top, PlatonLayout.gap)
-            Text("Weighted sets — primary muscle counts 1, secondary counts ½.")
+            Text("Sets — primary muscle only.")
                 .platonFont(PlatonType.footnote, weight: .medium)
                 .foregroundStyle(PlatonColor.muted)
                 .padding(.top, PlatonLayout.gapRow)
@@ -4695,17 +4690,15 @@ struct MuscleFigureBlockView: View {
 }
 
 /// Patch 306: one muscle-coverage summary row — name, clean
-/// value, bar. Over target (e.g. Back at 32.5 weighted
-/// sets) the bar simply sits full in volt with a check and
-/// the value reads "32.5 sets"; under target it reads
-/// "6.5 / 10". No "32.5 of 10" text. Counts are the
-/// existing weighted shares (primary 1.0, secondary 0.5
-/// per set — the .5s Michael asked about Dec 22, 2026).
+/// value, bar. Over target the bar simply sits full in volt
+/// with a check and the value reads e.g. "19 sets"; under
+/// target it reads "6 / 10". No "19 of 10" text. Patch 710
+/// (Michael, Dec 31, 2026): counts are primary-muscle sets
+/// only, so they are whole numbers — no .5 secondary shares.
 /// Patch 460 (Michael, Dec 22, 2026): the bar is ten
 /// segments, one per set in the target, reference-style,
 /// so the empty segments are the sets left for that
-/// muscle at a glance. A part segment fills part-way, so
-/// 6.5 reads six full segments and one half.
+/// muscle at a glance.
 /// Patch 464: the coverage green ramp, shared by the
 /// segmented bar and the figure glow so a muscle reads
 /// the same shade in both places. `depth` 0 is pale mint
@@ -4772,8 +4765,7 @@ private struct MuscleCoverageRowView: View {
             // Patch 460: ten segments, one per target set.
             // Each segment fills by clamp(count - index), so
             // over-target counts sit all-full and can never
-            // overflow, and a .5 secondary share half-fills
-            // its segment. Empty segments = sets left.
+            // overflow. Empty segments = sets left.
             HStack(spacing: PlatonLayout.space3) {
                 ForEach(0..<10, id: \.self) { index in
                     let fill = min(1, max(0, count - Double(index)))
@@ -4801,7 +4793,7 @@ private struct MuscleCoverageRowView: View {
         }
         .padding(.vertical, PlatonLayout.space7)
         .accessibilityElement(children: .combine)
-        .accessibilityLabel("\(name), \(count.cleanNumber) weighted sets\(targetMet ? ", target met" : " of 10, \((10 - count).cleanNumber) sets left")")
+        .accessibilityLabel("\(name), \(count.cleanNumber) sets\(targetMet ? ", target met" : " of 10, \((10 - count).cleanNumber) sets left")")
     }
 }
 

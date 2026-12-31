@@ -4429,11 +4429,14 @@ final class Patch420ScienceTests: XCTestCase {
         XCTAssertEqual(point.protein, 216)
     }
     func testVolumeAudit() {
+        // Patch 710: primary muscle only — Triceps here is
+        // secondary-only, so it earns no sets and cannot
+        // read over the band (was 12 half-credit sets).
         let outside = weeklyVolumeAudit(exercises: [
             (primaryMuscles: ["Chest"], secondaryMuscles: ["Triceps"], sets: 24),
             (primaryMuscles: ["Back"], secondaryMuscles: [], sets: 12),
         ])
-        XCTAssertEqual(outside.map(\.muscle), ["Chest", "Triceps"])
+        XCTAssertEqual(outside.map(\.muscle), ["Chest"])
     }
     func testPercentageIncrement() {
         XCTAssertEqual(overloadIncrement(kind: .machine, weight: 20), 5)
