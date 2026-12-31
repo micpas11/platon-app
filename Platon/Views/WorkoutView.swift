@@ -6901,6 +6901,15 @@ struct LiveWorkoutView: View {
     @State private var effortGhostWeight: Double?
     @State private var effortGhostReps: Int?
     @State private var showRestPicker = false
+    /// Patch 703: picker target + drafts. Drafts only
+    /// become saved prefs on Save; Start now runs the
+    /// draft once without saving.
+    @State private var restPickerExerciseIndex: Int?
+    @State private var restPickerGroupIndices: [Int]?
+    @State private var restPickerSegment = 0 // 0 between, 1 after
+    @State private var restDraftSingle = 90
+    @State private var restDraftBetween = 10
+    @State private var restDraftAfter = 90
     /// Timed-hold stopwatch + edit-time sheet (Patch 185).
     /// `holdTimerRun` is the single running count-up run, if
     /// any; the set itself is never mutated until Stop, so
@@ -7704,18 +7713,11 @@ struct LiveWorkoutView: View {
                     restoreRestCountdownIfNeeded()
                 }
             }
-            .onChange(of: restSeconds) { oldValue, newValue in
-                // Patch 206 (W1-15): changing the wheel while a
-                // rest is running moves the countdown by the
-                // delta (it used to affect only the next rest).
-                if restRemaining != nil {
-                    adjustRest(by: newValue - oldValue)
-                }
-                // Patch 275: remember the picked rest duration.
-                if let profile, profile.restSecondsPreference != newValue {
-                    profile.restSecondsPreference = newValue
-                    modelContext.platonSaveChecked()
-                }
+            // Patch 703: restSeconds is now only the
+            // legacy snapshot seed / untouched default.
+            // Picker drafts never write the global pref;
+            // Save writes the exercise/pairing map.
+            .onChange(of: restSeconds) { _, _ in
                 schedulePersistInProgressState()
             }
             // PUSHED (Patch 28): the live workout's own
@@ -8850,8 +8852,66 @@ struct LiveWorkoutView: View {
     /// (`restBarOverlay`) is the ONLY running-rest display.
     /// Patch 206 (W1-15): the dead finished state is gone;
     /// the button reads running or normal only.
-    private var restFootLabel: String {
-        "Rest: \(mmssShort(restSeconds))"
+    // Patch 703: per-exercise / per-pairing rest.
+    private func canonicalRestId(_ index: Int) -> String {
+        ExerciseLibrary.canonicalExerciseId(exercises[index].exerciseId)
+    }
+    private func savedRestSeconds(forExercise index: Int) -> Int {
+        if let saved = profile?.exerciseRestSeconds[canonicalRestId(index)] {
+            return saved
+        }
+        return profile?.restSecondsPreference ?? restSeconds
+    }
+    private func supersetPairKey(_ indices: [Int]) -> String {
+        indices.map { canonicalRestId($0) }.sorted().joined(separator: "+")
+    }
+    private func savedSupersetRest(_ indices: [Int]) -> (between: Int, after: Int) {
+        if let saved = profile?.supersetRestSeconds[supersetPairKey(indices)],
+           saved.count == 2 {
+            return (saved[0], saved[1])
+        }
+        // Mockup defaults: between 0:10, after = last
+        // member's own rest.
+        return (10, indices.last.map { savedRestSeconds(forExercise: $0) } ?? 90)
+    }
+    private func groupIndices(containing index: Int) -> [Int] {
+        exerciseGroups.first { $0.contains(index) } ?? [index]
+    }
+    /// Auto-rest duration for a just-completed set:
+    /// single = its own; superset non-last member =
+    /// between; last member = after-superset.
+    private func autoRestSeconds(forExercise index: Int) -> Int {
+        let group = groupIndices(containing: index)
+        guard group.count > 1 else { return savedRestSeconds(forExercise: index) }
+        let pair = savedSupersetRest(group)
+        return index == group.last ? pair.after : pair.between
+    }
+    private func restFootLabel(for index: Int) -> String {
+        "Rest: \(mmssShort(savedRestSeconds(forExercise: index)))"
+    }
+    private func restFootLabel(forGroup indices: [Int]) -> String {
+        let pair = savedSupersetRest(indices)
+        return "Rest \(mmssShort(pair.between)) · \(mmssShort(pair.after))"
+    }
+    private func openRestPicker(forExercise index: Int) {
+        closeLiveOverlays()
+        restPickerExerciseIndex = index
+        restPickerGroupIndices = nil
+        restDraftSingle = snappedRestStep(savedRestSeconds(forExercise: index))
+        showRestPicker = true
+    }
+    private func openRestPicker(forGroup indices: [Int]) {
+        closeLiveOverlays()
+        restPickerExerciseIndex = nil
+        restPickerGroupIndices = indices
+        restPickerSegment = 0
+        let pair = savedSupersetRest(indices)
+        restDraftBetween = snappedRestStep(pair.between)
+        restDraftAfter = snappedRestStep(pair.after)
+        showRestPicker = true
+    }
+    private func snappedRestStep(_ seconds: Int) -> Int {
+        restSteps.min { abs($0 - seconds) < abs($1 - seconds) } ?? 90
     }
 
     private func mesocycleGuidance(profile: Profile) -> some View {
@@ -8951,13 +9011,27 @@ struct LiveWorkoutView: View {
     /// The countdown counts down to a persisted deadline (UH-6),
     /// so it survives pushes and backgrounding; the task only
     /// re-derives the remainder from that deadline.
-    private func startRestCountdown(exerciseIndex: Int? = nil) {
-        // Patch 175: a starting rest ends typing — the keypad
-        // never survives into the rest timer.
+    private func startRestCountdown(exerciseIndex: Int? = nil, secondsOverride: Int? = nil) {
         focusedSetField = nil
         guard existingSession == nil else { return }
-        restDeadline = Date().addingTimeInterval(Double(restSeconds))
-        restRemaining = restSeconds
+        let duration = secondsOverride
+            ?? exerciseIndex.map { autoRestSeconds(forExercise: $0) }
+            ?? restSeconds
+        // Patch 703: 0:00 = no rest. Auto between-
+        // exercise rests pass silently; an explicit
+        // Start now at 0:00 shows the done banner.
+        guard duration > 0 else {
+            if secondsOverride != nil {
+                restExerciseName = exerciseIndex.flatMap {
+                    exercises.indices.contains($0) ? exercises[$0].exerciseName : nil
+                }
+                restBannerVisible = true
+                PlatonHaptics.success()
+            }
+            return
+        }
+        restDeadline = Date().addingTimeInterval(Double(duration))
+        restRemaining = duration
         // A new rest hides any previous done banner. The
         // exercise name is the one that started THIS rest (the
         // effort-rated set's exercise, or nil for a
@@ -9260,7 +9334,7 @@ struct LiveWorkoutView: View {
 
     /// `REST_STEPS` from the reference: 30…300 step 15 —
     /// identical to the values the old inline wheel used.
-    private var restSteps: [Int] { Array(stride(from: 30, through: 300, by: 15)) }
+    private var restSteps: [Int] { [0, 5, 10, 15, 20, 25, 30] + Array(stride(from: 45, through: 300, by: 15)) }
 
     /// Patch 100 (N13): zero-padded `mm:ss` — "01:29",
     /// never "1:28". Used by the bottom rest card and the
@@ -9287,6 +9361,8 @@ struct LiveWorkoutView: View {
         effortExerciseIndex = nil
         effortSetIndex = nil
         showRestPicker = false
+        restPickerExerciseIndex = nil
+        restPickerGroupIndices = nil
     }
 
     /// Adjusts the running countdown (the `.restbar`
@@ -9344,19 +9420,41 @@ struct LiveWorkoutView: View {
     /// one style), so rows render 16/600 faint + tabular and
     /// the selection band carries the state — device check.
     private var restPickerOverlay: some View {
-        // Patch 568: detent sheet (a true picker), modal —
-        // the rest bar no longer paints/taps above it.
-        Color.clear.platonDialogHost()
+        // Patch 703 (approved mockup v2): single sheet
+        // saved per exercise everywhere; superset sheet
+        // segmented Between exercises | After superset,
+        // both timers belong to the pairing only.
+        // Start now runs the draft once, Save remembers
+        // (both segments) without starting.
+        let isSuperset = restPickerGroupIndices != nil
+        let singleName = restPickerExerciseIndex.flatMap {
+            exercises.indices.contains($0) ? exercises[$0].exerciseName : nil
+        } ?? "Exercise"
+        return Color.clear.platonDialogHost()
             .platonPickerSheet(
                 isPresented: Binding(
                     get: { showRestPicker && existingSession == nil },
                     set: { if !$0 { closeLiveOverlays() } }),
-                title: "Rest timer",
-                subtitle: "Scroll to pick your rest",
+                title: isSuperset ? "Superset rest" : "Rest — \(singleName)",
+                subtitle: isSuperset
+                    ? (restPickerSegment == 0
+                        ? "Rest after A, before B — inside the same round."
+                        : "Rest after A and B are both done, before the next round.")
+                    : "Saved for \(singleName) in every workout.",
                 onClose: { closeLiveOverlays() }) {
                 VStack(spacing: 0) {
+                    if isSuperset {
+                        Picker("Superset rest", selection: $restPickerSegment) {
+                            Text("Between exercises").tag(0)
+                            Text("After superset").tag(1)
+                        }
+                        .pickerStyle(.segmented)
+                        .padding(.bottom, PlatonLayout.space11)
+                    }
                     ZStack {
-                        Picker("Rest duration", selection: $restSeconds) {
+                        Picker("Rest duration", selection: isSuperset
+                            ? (restPickerSegment == 0 ? $restDraftBetween : $restDraftAfter)
+                            : $restDraftSingle) {
                             ForEach(restSteps, id: \.self) { seconds in
                                 Text(mmssPadded(seconds)).tag(seconds)
                             }
@@ -9388,18 +9486,43 @@ struct LiveWorkoutView: View {
                     .frame(maxWidth: .infinity)
                     .background(PlatonColor.surfaceSecondary)
                     .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusMD, style: .continuous))
-                    Button("Start rest") {
-                        closeLiveOverlays()
-                        startRestCountdown()
+                    HStack(spacing: PlatonLayout.gap) {
+                        Button("Start now") {
+                            let draft = isSuperset
+                                ? (restPickerSegment == 0 ? restDraftBetween : restDraftAfter)
+                                : restDraftSingle
+                            let target = restPickerExerciseIndex
+                                ?? restPickerGroupIndices?.first
+                            closeLiveOverlays()
+                            startRestCountdown(exerciseIndex: target, secondsOverride: draft)
+                        }
+                        .platonPopStart()
+                        Button("Save") {
+                            if let profile {
+                                if let indices = restPickerGroupIndices {
+                                    profile.saveSupersetRestSeconds(
+                                        between: restDraftBetween,
+                                        after: restDraftAfter,
+                                        forPairKey: supersetPairKey(indices))
+                                } else if let index = restPickerExerciseIndex,
+                                          exercises.indices.contains(index) {
+                                    profile.saveExerciseRestSeconds(
+                                        restDraftSingle,
+                                        forExerciseId: exercises[index].exerciseId)
+                                }
+                                modelContext.platonSaveChecked()
+                            }
+                            closeLiveOverlays()
+                        }
+                        .platonSecondary()
                     }
-                    .platonPopStart()
                     .padding(.top, PlatonLayout.space11)
                     if restRemaining != nil {
                         Button("Stop timer") {
                             closeLiveOverlays()
                             stopRestCountdown()
                         }
-                        .platonDanger() // 663.2 order kept: Button-only style before .tint
+                        .platonDanger()
                         .padding(.top, PlatonLayout.space11)
                     }
                 }
@@ -9925,13 +10048,12 @@ struct LiveWorkoutView: View {
         HStack(spacing: PlatonLayout.gap) {
             if existingSession == nil {
                 Button {
-                    closeLiveOverlays()
-                    showRestPicker = true
+                    openRestPicker(forExercise: index)
                 } label: {
                     HStack(spacing: PlatonLayout.gapRow) {
                         Image(systemName: "timer")
                             .platonFont(PlatonType.title3)
-                        Text(restFootLabel)
+                        Text(restFootLabel(for: index))
                     }
                 }
                 .buttonStyle(PlatonButtonStyle(isPrimary: restFootState(for: index) == .running))
@@ -10028,13 +10150,12 @@ struct LiveWorkoutView: View {
         HStack(spacing: PlatonLayout.gap) {
             if existingSession == nil {
                 Button {
-                    closeLiveOverlays()
-                    showRestPicker = true
+                    openRestPicker(forGroup: indices)
                 } label: {
                     HStack(spacing: PlatonLayout.gapRow) {
                         Image(systemName: "timer")
                             .platonFont(PlatonType.title3)
-                        Text(restFootLabel)
+                        Text(restFootLabel(forGroup: indices))
                     }
                 }
                 .buttonStyle(PlatonButtonStyle(isPrimary: restFootState(forGroup: indices) == .running))

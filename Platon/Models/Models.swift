@@ -792,6 +792,14 @@ final class Profile {
     var injuryAreasRaw: String = ""
     var ageRecordedAt: Date? = nil
     var restSecondsPreference: Int = 90
+    /// Patch 703: per-exercise rest (JSON canonical
+    /// exerciseId -> seconds) and per-superset-pairing
+    /// rest (JSON sorted ids joined "+" -> [between,
+    /// after]). Optional for lightweight migration;
+    /// nil = no saved overrides, global above is the
+    /// untouched-exercise default.
+    var exerciseRestSecondsRaw: String? = nil
+    var supersetRestSecondsRaw: String? = nil
     /// Phase transition (Patch 462), all optional/defaulted so
     /// existing stores migrate. `goalChangedAt` stamps when the
     /// current goal was accepted, so the NEXT change knows how
@@ -852,7 +860,9 @@ final class Profile {
          goalChangedAt: Date? = nil, transitionOriginGoalRaw: String? = nil,
          transitionStartedAt: Date? = nil,
          transitionDestinationCentre: Double? = nil,
-         mesocycleRampStartPctUserSet: Bool? = nil) {
+         mesocycleRampStartPctUserSet: Bool? = nil,
+         exerciseRestSecondsRaw: String? = nil,
+         supersetRestSecondsRaw: String? = nil) {
         self.firstName = firstName
         self.sex = sex
         self.ageYears = ageYears
@@ -906,6 +916,8 @@ final class Profile {
         self.transitionStartedAt = transitionStartedAt
         self.transitionDestinationCentre = transitionDestinationCentre
         self.mesocycleRampStartPctUserSet = mesocycleRampStartPctUserSet
+        self.exerciseRestSecondsRaw = exerciseRestSecondsRaw
+        self.supersetRestSecondsRaw = supersetRestSecondsRaw
     }
 }
 
@@ -917,6 +929,57 @@ final class Profile {
 /// moves this week's target or reinterprets a past
 /// session. The stored fields remain the fallback.
 extension Profile {
+    /// Patch 703 rest-preference maps. Corrupt raw
+    /// decodes nil (distinct from empty) and is
+    /// quarantined before any overwrite.
+    var exerciseRestSeconds: [String: Int] {
+        Self.decodeRestMap(exerciseRestSecondsRaw) ?? [:]
+    }
+    var supersetRestSeconds: [String: [Int]] {
+        Self.decodeSupersetRestMap(supersetRestSecondsRaw) ?? [:]
+    }
+    static func decodeRestMap(_ raw: String?) -> [String: Int]? {
+        guard let raw, !raw.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return [:] }
+        guard let map = try? JSONDecoder().decode([String: Int].self, from: Data(raw.utf8)),
+              map.values.allSatisfy({ (0...3600).contains($0) }) else { return nil }
+        return map
+    }
+    static func decodeSupersetRestMap(_ raw: String?) -> [String: [Int]]? {
+        guard let raw, !raw.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return [:] }
+        guard let map = try? JSONDecoder().decode([String: [Int]].self, from: Data(raw.utf8)),
+              map.values.allSatisfy({ $0.count == 2 && $0.allSatisfy { (0...3600).contains($0) } }) else { return nil }
+        return map
+    }
+    private static func encodeRestMap<T: Encodable>(_ map: [String: T]) -> String? {
+        guard !map.isEmpty else { return nil }
+        let encoder = JSONEncoder(); encoder.outputFormatting = [.sortedKeys]
+        return (try? encoder.encode(map)).map { String(decoding: $0, as: UTF8.self) }
+    }
+    @discardableResult
+    func saveExerciseRestSeconds(_ seconds: Int, forExerciseId id: String) -> Bool {
+        if let raw = exerciseRestSecondsRaw,
+           !raw.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+           Self.decodeRestMap(raw) == nil {
+            guard BlobQuarantine.preserve(Data(raw.utf8), field: "Profile.exerciseRestSeconds") else { return false }
+        }
+        var map = exerciseRestSeconds
+        map[ExerciseLibrary.canonicalExerciseId(id)] = min(3600, max(0, seconds))
+        exerciseRestSecondsRaw = Self.encodeRestMap(map)
+        return true
+    }
+    @discardableResult
+    func saveSupersetRestSeconds(between: Int, after: Int, forPairKey key: String) -> Bool {
+        if let raw = supersetRestSecondsRaw,
+           !raw.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+           Self.decodeSupersetRestMap(raw) == nil {
+            guard BlobQuarantine.preserve(Data(raw.utf8), field: "Profile.supersetRestSeconds") else { return false }
+        }
+        var map = supersetRestSeconds
+        map[key] = [min(3600, max(0, between)), min(3600, max(0, after))]
+        supersetRestSecondsRaw = Self.encodeRestMap(map)
+        return true
+    }
+
     var mesocycleFallbackPercentages: MesocyclePercentages {
         MesocyclePercentages(
             rampEnabled: mesocycleRampEnabled,

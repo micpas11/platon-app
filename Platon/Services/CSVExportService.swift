@@ -451,7 +451,7 @@ enum CSVExportService {
         // so older exports (without them) still parse — import
         // reads by header name and an absent column leaves the
         // stored value untouched.
-        var rows = ["first_name,sex,age_years,height_inches,weight_lbs,goal,pace_lbs_per_week,activity_level,units_weight,units_length,units_distance,week_start,check_in_weekday,hydration_goal_oz,custom_calorie_center,custom_protein_top,custom_carbs_top,custom_fat_top,mesocycle_enabled,mesocycle_hard_weeks,mesocycle_deload_reps_pct,mesocycle_deload_sets_pct,mesocycle_deload_weight_pct,dexa_enabled,dexa_date,cycle_tracking_enabled,cycle_discreet_mode,health_sync_enabled,created_at,mesocycle_start_date,mesocycle_deload_extension_weeks,mesocycle_deload_weeks,daily_step_goal,mesocycle_ramp_enabled,mesocycle_ramp_start_reps_pct,mesocycle_ramp_end_reps_pct,peloton_enabled,peloton_account_email,peloton_last_sync_at,equipment_profile_tags,injury_areas,age_recorded_at,rest_seconds_preference,goal_changed_at,transition_origin_goal,transition_started_at,transition_destination_centre,custom_targets_source,custom_macro_engine_version,custom_targets_refresh_dismissed_key,mesocycle_paused_at,mesocycle_percentage_schedule,mesocycle_ramp_start_pct_user_set"]
+        var rows = ["first_name,sex,age_years,height_inches,weight_lbs,goal,pace_lbs_per_week,activity_level,units_weight,units_length,units_distance,week_start,check_in_weekday,hydration_goal_oz,custom_calorie_center,custom_protein_top,custom_carbs_top,custom_fat_top,mesocycle_enabled,mesocycle_hard_weeks,mesocycle_deload_reps_pct,mesocycle_deload_sets_pct,mesocycle_deload_weight_pct,dexa_enabled,dexa_date,cycle_tracking_enabled,cycle_discreet_mode,health_sync_enabled,created_at,mesocycle_start_date,mesocycle_deload_extension_weeks,mesocycle_deload_weeks,daily_step_goal,mesocycle_ramp_enabled,mesocycle_ramp_start_reps_pct,mesocycle_ramp_end_reps_pct,peloton_enabled,peloton_account_email,peloton_last_sync_at,equipment_profile_tags,injury_areas,age_recorded_at,rest_seconds_preference,goal_changed_at,transition_origin_goal,transition_started_at,transition_destination_centre,custom_targets_source,custom_macro_engine_version,custom_targets_refresh_dismissed_key,mesocycle_paused_at,mesocycle_percentage_schedule,mesocycle_ramp_start_pct_user_set,exercise_rest_seconds,superset_rest_seconds"]
         for profile in profiles.sorted(by: { $0.createdAt < $1.createdAt }) {
             rows.append([
                 profile.firstName,
@@ -528,6 +528,9 @@ enum CSVExportService {
                 // marker; empty = never picked / pre-702.
                 profile.mesocycleRampStartPctUserSet
                     .map { $0 ? "true" : "false" } ?? "",
+                // Patch 703: append-only rest maps.
+                profile.exerciseRestSecondsRaw ?? "",
+                profile.supersetRestSecondsRaw ?? "",
             ].map(escape).joined(separator: ","))
         }
         return rows.joined(separator: "\n")
@@ -3525,6 +3528,20 @@ enum CSVImportService {
             // Absent in older exports -> inferred in apply
             // from the imported ramp values (below).
             let mesocycleRampStartPctUserSet = try validatedBool(row, "mesocycle_ramp_start_pct_user_set")
+            // Patch 703: append-only rest maps; keys
+            // canonicalized, values range-checked by
+            // the Profile decoders. Orphan/custom ids
+            // are kept (customs import after profile).
+            let exerciseRestSecondsRaw = nonEmptyString(row, "exercise_rest_seconds")
+            let supersetRestSecondsRaw = nonEmptyString(row, "superset_rest_seconds")
+            if let exerciseRestSecondsRaw,
+               Profile.decodeRestMap(exerciseRestSecondsRaw) == nil {
+                throw CSVImportError.malformed("Unparseable value in the \"exercise_rest_seconds\" column.")
+            }
+            if let supersetRestSecondsRaw,
+               Profile.decodeSupersetRestMap(supersetRestSecondsRaw) == nil {
+                throw CSVImportError.malformed("Unparseable value in the \"superset_rest_seconds\" column.")
+            }
             if let mesocyclePercentageScheduleRaw,
                mesocyclePercentageSchedule(from: mesocyclePercentageScheduleRaw) == nil {
                 throw CSVImportError.malformed("Unparseable value in the \"mesocycle_percentage_schedule\" column.")
@@ -3641,6 +3658,15 @@ enum CSVImportService {
                 if let customTargetsRefreshDismissedKey { profile.customTargetsRefreshDismissedKey = customTargetsRefreshDismissedKey }
                 if let mesocyclePausedAt { profile.mesocyclePausedAt = mesocyclePausedAt }
                 if let mesocyclePercentageScheduleRaw { profile.mesocyclePercentageScheduleRaw = mesocyclePercentageScheduleRaw }
+                if let exerciseRestSecondsRaw,
+                   let map = Profile.decodeRestMap(exerciseRestSecondsRaw) {
+                    let canonical = Dictionary(map.map {
+                        (ExerciseLibrary.canonicalExerciseId($0.key), $0.value)
+                    }, uniquingKeysWith: { _, last in last })
+                    profile.exerciseRestSecondsRaw = canonical.isEmpty ? nil
+                        : (try? JSONEncoder().encode(canonical)).map { String(decoding: $0, as: UTF8.self) }
+                }
+                if let supersetRestSecondsRaw { profile.supersetRestSecondsRaw = supersetRestSecondsRaw }
                 // Patch 702: restore the explicit-pick
                 // marker. An older export without the
                 // column still carries the ramp values
@@ -3716,6 +3742,8 @@ enum CSVImportService {
                 clearIfPresentEmpty("mesocycle_paused_at") { profile.mesocyclePausedAt = nil }
                 clearIfPresentEmpty("mesocycle_percentage_schedule") { profile.mesocyclePercentageScheduleRaw = nil }
                 clearIfPresentEmpty("mesocycle_ramp_start_pct_user_set") { profile.mesocycleRampStartPctUserSet = nil }
+                clearIfPresentEmpty("exercise_rest_seconds") { profile.exerciseRestSecondsRaw = nil }
+                clearIfPresentEmpty("superset_rest_seconds") { profile.supersetRestSecondsRaw = nil }
                 // Patch 644: no split, no stamps — an older
                 // export that clears the split (present-empty
                 // custom columns, no provenance columns) must
