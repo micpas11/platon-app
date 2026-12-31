@@ -10728,9 +10728,15 @@ struct LiveWorkoutView: View {
                 // Button — a Button across the middle of
                 // the pill competed with the hold-drag
                 // recogniser, so only the left side lifted
-                // (Michael, Dec 30). Tap still toggles via
-                // the header tap below (Patch 618); with no
-                // header tap it opens the form guide.
+                // (Michael, Dec 30). Patch 709: the name
+                // carries NO tap gesture of its own — its
+                // old tap returned early whenever a header
+                // toggle existed, but as the child gesture
+                // it still swallowed the tap, so the
+                // middle of the header never toggled. The
+                // header tap below (Patch 618) now answers
+                // across the whole header, name included.
+                // Form guide stays on the kebab menu.
                 Text(exercise.exerciseName)
                         // Patch 206 (F229): title3 bold, text ink.
                         // No "per side" qualifier — no data
@@ -10749,12 +10755,6 @@ struct LiveWorkoutView: View {
                         .truncationMode(.tail)
                         .fixedSize(horizontal: false, vertical: true)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                        .contentShape(Rectangle())
-                        .onTapGesture {
-                            guard !liveReorderDragging, onHeaderTap == nil else { return }
-                            if let entry { detailEntry = entry } else { showMissingFormGuide = true }
-                        }
-                        .accessibilityAddTraits(.isButton)
                 // Patch 178: the rep range is a gray subline
                 // under the name (reference); a fully-completed
                 // exercise shows the DONE pill in the subline's
