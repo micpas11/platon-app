@@ -80,6 +80,11 @@ struct ExportView: View {
     @State private var showImportSummary = false
     @State private var importErrorText = ""
     @State private var showImportError = false
+    /// Patch 704: latched once an import result has shown
+    /// in the root host, so tapping OK (which clears the
+    /// result and dismisses the cover together) cannot
+    /// flash the spinner/Cancel back during dismissal.
+    @State private var importResultPresented = false
     /// Patch 304.8: no review/choose window (user, Dec 19,
     /// 2026: "just remove that whole window. its pointless,
     /// just do it from the previous window"). Picking files
@@ -94,6 +99,15 @@ struct ExportView: View {
     /// off the main thread; the button is disabled and a progress
     /// indicator shows instead of a frozen tap.
     @State private var isExporting = false
+    /// Patch 704: display only. `isExporting` stays true
+    /// until the share sheet completes (it is the
+    /// re-entrancy guard), but once the files are handed
+    /// to the share sheet the busy spinner / "Preparing
+    /// export…" / Cancel must stop showing behind it —
+    /// the Dec 30 Simulator run saw them stranded there,
+    /// looking stuck. Set when the share request is
+    /// posted, cleared when its outcome lands.
+    @State private var exportSharePresented = false
 
     /// Sections that have been downloaded this session, by
     /// filename: their `.td` rewrites to the "Downloaded · …"
@@ -162,6 +176,13 @@ struct ExportView: View {
             PlatonColor.bg.ignoresSafeArea()
             VStack(alignment: .leading, spacing: PlatonLayout.gap) {
             PlatonSectionHeader(title: "Import from CSV")
+            // Patch 704: once the result dialog is up, the
+            // "Opening Files… / Importing…" spinner and
+            // Cancel hide — they were visible behind
+            // "Import complete", looking stuck. The slot
+            // keeps its height so nothing jumps behind
+            // the sheet.
+            if !showImportSummary && !showImportError && !importResultPresented {
             HStack(spacing: PlatonLayout.gapRow) {
                 // Patch 691.8: qualified — bare ProgressView() is
                 // Platón's Progress TAB (name shadow), which
@@ -185,6 +206,9 @@ struct ExportView: View {
                     .foregroundStyle(PlatonColor.accent)
                     .frame(maxWidth: .infinity, minHeight: 44)
             }
+            } else {
+                Color.clear.frame(height: 44 + PlatonLayout.gap + 44)
+            }
             Spacer()
             }
             .padding(PlatonLayout.margin)
@@ -192,6 +216,12 @@ struct ExportView: View {
         }
         .presentationBackground(PlatonColor.bg)
         .overlay { importDialogs }
+        .onChange(of: showImportSummary) { _, shown in
+            if shown { importResultPresented = true }
+        }
+        .onChange(of: showImportError) { _, shown in
+            if shown { importResultPresented = true }
+        }
         .onAppear { hostOnAppear() }
         .onDisappear { pageOnDisappear() }
     }
@@ -266,7 +296,7 @@ struct ExportView: View {
                     PlatonBusyLabel(
                         title: "Export All",
                         busyTitle: "Preparing export…",
-                        isBusy: isExporting && activeExportIsAll == true)
+                        isBusy: isExporting && !exportSharePresented && activeExportIsAll == true)
                 }
                 .platonPrimary()
                 .disabled(isImporting)
@@ -277,13 +307,21 @@ struct ExportView: View {
                 // in NavigationPath comparison. Spinner exists
                 // only while busy; slot height never changes.
                 ZStack {
-                    if isExporting || isImporting {
+                    // Patch 704: busy shows only while work is
+                    // actually preparing — not behind the
+                    // share sheet, and not behind an import
+                    // result. The guards (`isExporting` /
+                    // `isImporting`) are untouched; this is
+                    // display only, and the slot below keeps
+                    // its fixed height either way.
+                    if (isExporting && !exportSharePresented)
+                        || (isImporting && !showImportSummary && !showImportError) {
                         HStack(spacing: PlatonLayout.gapRow) {
                             SwiftUI.ProgressView()
                             Text(isExporting ? "Preparing export…" : "Importing…")
                                 .platonFont(PlatonType.sub, weight: .medium)
                                 .foregroundStyle(PlatonColor.muted)
-                            if isExporting {
+                            if isExporting && !exportSharePresented {
                                 Button("Cancel") { cancelExport() }
                                     .platonFont(PlatonType.sub, weight: .bold)
                                     .foregroundStyle(PlatonColor.accent)
@@ -360,7 +398,7 @@ struct ExportView: View {
                     shareSections(exportSections.filter { selectedFilenames.contains($0.filename) })
                 } label: {
                     HStack(spacing: PlatonLayout.gap) {
-                        if isExporting && activeExportIsAll == false {
+                        if isExporting && !exportSharePresented && activeExportIsAll == false {
                             SwiftUI.ProgressView().controlSize(.small)
                         }
                         Text("Share selected (\(selectedFilenames.count))") // Visual revert (Patch 697): pre-691 label; busy slot kept, see fix log
@@ -826,6 +864,7 @@ struct ExportView: View {
         // presentation path (see `presentShareSheet`).
         guard !isExporting, !isImporting, !sections.isEmpty else { return }
         isExporting = true
+        exportSharePresented = false
         activeExportIsAll = false
         lastExportIsAll = false
         lastSelectedFilenames = sections.map(\.filename)
@@ -902,6 +941,7 @@ struct ExportView: View {
         // until the activity controller's completion fires.
         guard !isExporting, !isImporting else { return }
         isExporting = true
+        exportSharePresented = false
         activeExportIsAll = true
         lastExportIsAll = true
         exportGeneration += 1
@@ -950,6 +990,7 @@ struct ExportView: View {
         currentExportRequest?.cancel()
         currentExportRequest = nil
         isExporting = false
+        exportSharePresented = false
         activeExportIsAll = nil
     }
 
@@ -995,6 +1036,7 @@ struct ExportView: View {
         let request = ExportShareRequest(urls: urls) { [self] outcome in
             Task { @MainActor in
                 self.isExporting = false
+                self.exportSharePresented = false
                 self.activeExportIsAll = nil
                 self.currentExportRequest = nil
                 switch outcome {
@@ -1014,6 +1056,11 @@ struct ExportView: View {
             }
         }
         currentExportRequest = request
+        // Patch 704: from here the share sheet owns the
+        // screen — hide the busy spinner/Cancel behind it.
+        // `isExporting` stays true as the guard until the
+        // outcome callback above.
+        exportSharePresented = true
         NotificationCenter.default.post(name: .platonOpenExportShare, object: request)
     }
 
