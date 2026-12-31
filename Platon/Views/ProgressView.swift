@@ -6747,6 +6747,12 @@ private struct MeasurementEditSheet: View {
     /// re-seed below, so picking a date can never
     /// reset a tape he has already slid.
     @State private var seededFromLastReading = false
+    /// Patch 707: the person actually moved/typed this
+    /// site's value during this step. Distinguishes a
+    /// deliberate reading that happens to equal the
+    /// starting midpoint (saves) from a never-measured
+    /// site nobody touched (must not save the midpoint).
+    @State private var hasTouchedValue = false
     /// Patch 571 (#24): tapping the big number types the
     /// reading instead of sliding for it. While editing,
     /// the tape and nudges stand down so two inputs never
@@ -6820,6 +6826,9 @@ private struct MeasurementEditSheet: View {
         typedValueFocused = false
         if let typed = Double(typedValueText.trimmingCharacters(
             in: .whitespaces)) {
+            // Patch 707: typing a value is touching it, even
+            // when the typed number equals the midpoint.
+            hasTouchedValue = true
             let snapped = (typed * 100).rounded() / 100
             value = min(max(snapped, displayRange.lowerBound),
                         displayRange.upperBound)
@@ -6834,6 +6843,14 @@ private struct MeasurementEditSheet: View {
     @discardableResult
     private func saveCurrent() -> Bool {
         commitTypedValue()
+        // Patch 707: an untouched never-measured site
+        // cannot save its starting midpoint as a reading,
+        // whatever path got here (Confirm is also disabled
+        // in that state; this guard covers a typed value
+        // that failed to parse and reverted to the
+        // midpoint). Returning false keeps the sheet open
+        // on this site; nothing is written.
+        if isUntouchedNeverMeasured { return false }
         // Patch 571 (#24): a rubber-band overshoot is a
         // feel, never a saved reading past the range.
         value = min(max(value, displayRange.lowerBound),
@@ -6891,6 +6908,9 @@ private struct MeasurementEditSheet: View {
     /// hundredths and clamped to the site range,
     /// same value semantics as the tape itself.
     private func nudge(by step: Double) {
+        // Patch 707: nudging is touching, even if a later
+        // nudge lands back on the midpoint.
+        hasTouchedValue = true
         let snapped = ((value + step) * 100).rounded() / 100
         value = min(max(snapped, displayRange.lowerBound),
                     displayRange.upperBound)
@@ -6930,10 +6950,20 @@ private struct MeasurementEditSheet: View {
     /// not measure. Untouched means the tape still sits
     /// exactly on the starting midpoint; sliding or
     /// nudging away from it is a real measurement and
-    /// saves. Confirm stays an explicit save of whatever
-    /// the tape shows, midpoint included.
+    /// saves.
+    /// Patch 707 (Dec 30 simulation: Neck 16.00, Waist
+    /// 49.00 prefilled — a careless Confirm saved
+    /// nonsense): Confirm no longer saves the untouched
+    /// midpoint either. It is disabled in this state
+    /// (the shared button style's existing disabled
+    /// dimming — no new look), and saveCurrent refuses
+    /// as a backstop. Next still walks on without saving
+    /// (Patch 513, acts as Skip), and a deliberate
+    /// slide/nudge/type that lands exactly on the
+    /// midpoint is touched, so it saves normally.
     private var isUntouchedNeverMeasured: Bool {
         readings[site] == nil
+            && !hasTouchedValue
             && value == Self.startValue(site: site, readings: readings,
                                         useMetricLength: useMetricLength)
     }
@@ -6964,6 +6994,8 @@ private struct MeasurementEditSheet: View {
         index += 1
         isTypingValue = false
         typedValueFocused = false
+        // Patch 707: each site starts untouched again.
+        hasTouchedValue = false
         value = Self.startValue(site: site, readings: readings,
                                 useMetricLength: useMetricLength)
     }
@@ -7065,7 +7097,13 @@ private struct MeasurementEditSheet: View {
                     .disabled(isTypingValue)
             }
             MeasurementTapeRuler(
-                value: $value,
+                // Patch 707: sliding the tape is touching it,
+                // even if it settles back on the midpoint.
+                // Programmatic reseeds write `value` directly
+                // and never pass through this binding.
+                value: Binding(
+                    get: { value },
+                    set: { hasTouchedValue = true; value = $0 }),
                 range: displayRange,
                 useMetricLength: useMetricLength,
                 site: site)
@@ -7083,6 +7121,14 @@ private struct MeasurementEditSheet: View {
                         if saveCurrent() { dismiss() }
                     }
                     .platonSecondary()
+                    // Patch 707: disabled (shared style's
+                    // existing dimming) while a
+                    // never-measured site sits untouched on
+                    // its midpoint. Typing re-enables it;
+                    // saveCurrent re-checks after committing
+                    // the typed value.
+                    .disabled(isUntouchedNeverMeasured
+                              && !isTypingValue)
                     Button("Next: \(nextSite ?? "")") { advance(saving: true) }
                         .platonPrimary()
                 } else {
@@ -7090,6 +7136,9 @@ private struct MeasurementEditSheet: View {
                         if saveCurrent() { dismiss() }
                     }
                     .platonPrimary()
+                    // Patch 707: see the Confirm above.
+                    .disabled(isUntouchedNeverMeasured
+                              && !isTypingValue)
                 }
             }
             if currentInches != nil {
@@ -7136,6 +7185,8 @@ private struct MeasurementEditSheet: View {
         .onAppear {
             guard !seededFromLastReading else { return }
             seededFromLastReading = true
+            // Patch 707: a fresh open starts untouched.
+            hasTouchedValue = false
             value = Self.startValue(site: site, readings: readings,
                                     useMetricLength: useMetricLength)
         }
