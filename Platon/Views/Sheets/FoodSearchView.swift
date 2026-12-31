@@ -737,6 +737,19 @@ struct FoodSearchView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
+    /// Patch 706: a Quick Log saved with a blank name logs
+    /// as "Quick log" with no foodKey (Patch 120). It names
+    /// no food, so it never earns a Recents row — re-logging
+    /// it would just re-log an unnamed calorie blob. A named
+    /// Quick Log (any other name, still no foodKey) is a
+    /// real recent and stays. The day's entry itself is
+    /// untouched; only the Recents display skips it.
+    private func isBlankNameQuickLog(_ entry: FoodEntry) -> Bool {
+        (entry.foodKey ?? "").isEmpty
+            && entry.foodName.trimmingCharacters(
+                in: .whitespacesAndNewlines).lowercased() == "quick log"
+    }
+
     private var oftenLoggedNames: [String] {
         // Most recent distinct food names, for the Recents list
         // resolution only. Ranking promotion is by foodKey
@@ -744,9 +757,11 @@ struct FoodSearchView: View {
         // Patch 511 (speed): Set membership + stop at 20 —
         // the old Array.contains scan walked the whole
         // history to keep 20 names. Same names, same order.
+        // Patch 706: blank-name Quick Log entries are skipped
+        // so they cannot spend one of the 20 name slots.
         var seen = Set<String>()
         var names: [String] = []
-        for entry in recentEntries {
+        for entry in recentEntries where !isBlankNameQuickLog(entry) {
             if seen.insert(entry.foodName).inserted {
                 names.append(entry.foodName)
                 if names.count >= 20 { break }
@@ -893,7 +908,9 @@ struct FoodSearchView: View {
         // every key in the whole history. Same rows shown.
         var candidateIdentities = Set<String>()
         var candidateKeys: [String] = []
-        for entry in recentEntries {
+        // Patch 706: blank-name Quick Log entries take no
+        // candidate slot (see isBlankNameQuickLog).
+        for entry in recentEntries where !isBlankNameQuickLog(entry) {
             let identity = entry.foodKey.flatMap { $0.isEmpty ? nil : canonicalFoodKey($0) }
                 ?? "name:\(entry.foodName.lowercased())"
             guard candidateIdentities.insert(identity).inserted else { continue }
@@ -912,13 +929,23 @@ struct FoodSearchView: View {
         }
         var seen = Set<String>()
         var seenIdentities = Set<String>()
+        // Patch 706: display identity — folded name + brand.
+        // The same food can sit in history under two
+        // foodKeys (Dec 30 simulation: "Test Snack" logged
+        // under two keys), and each key resolved to its own
+        // row, so Recents showed it twice. Identity dedupe
+        // above cannot catch that; the rows a person sees
+        // are identical, so the second one is dropped here.
+        // Same name with a different brand is a different
+        // food and still shows as its own row.
+        var seenDisplay = Set<String>()
         var items: [FoodItem] = []
         // Patch 349: the last logged portion per resolved row,
         // so the Recents row reads what was actually logged
         // (6 g / 34 Cal) instead of the listed serving
         // (1 portion / 170 Cal) the detail page never prefills.
         var portions: [String: RecentLoggedPortion] = [:]
-        for entry in recentEntries {
+        for entry in recentEntries where !isBlankNameQuickLog(entry) {
             // 20 distinct foods in recency order, distinct by
             // foodKey when the entry carries one (two variants
             // of one name are two recents), else by name.
@@ -957,7 +984,15 @@ struct FoodSearchView: View {
                     brandMatches($0, entry) ? $0 : nil
                 } ?? historyFoodItem(entry, foodKey: "Logged food:\(entry.foodName)")
             }
-            if let resolved, seen.insert(resolved.id).inserted {
+            // Patch 706: most recent row wins; a later entry
+            // resolving to the same displayed name + brand is
+            // a duplicate row, whatever key it carried.
+            let displayIdentity = resolved.map {
+                "\($0.name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased())|\(($0.brand ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased())"
+            }
+            if let resolved, let displayIdentity,
+               seen.insert(resolved.id).inserted,
+               seenDisplay.insert(displayIdentity).inserted {
                 items.append(resolved)
                 portions[resolved.id] = RecentLoggedPortion(
                     calories: entry.calories, protein: entry.protein,
