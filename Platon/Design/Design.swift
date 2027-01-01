@@ -3612,6 +3612,44 @@ enum PlatonChipKind {
     case solid
 }
 
+/// Patch 726/724.1: the ONE info circle for technical
+/// wording (Michael, Jan 1, 2027: explainer behind the
+/// little "i" beside Recommendation). Small muted glyph
+/// in a 44pt hit target; explanation is a native alert.
+/// Rebuilt on the true 711 base — the 724 zip's Design
+/// came from the stale pre-revert local tree and carried
+/// Patch 681 fill helpers plus other reverted hunks;
+/// 724.1 strips all of that, keeping only the TDEE
+/// hunks and this component 726/727 call.
+struct PlatonInfoButton: View {
+    var title: String
+    var message: String
+    var accessibilityLabel: String
+    var glyphAlignment: Alignment = .leading
+    @State private var showInfo = false
+
+    var body: some View {
+        Button {
+            showInfo = true
+        } label: {
+            Image(systemName: "info.circle")
+                .platonFont(PlatonType.caption, weight: .semibold)
+                .foregroundStyle(PlatonColor.muted)
+                .frame(width: PlatonLayout.hitTarget,
+                       height: PlatonLayout.hitTarget,
+                       alignment: glyphAlignment)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(PlatonPressOpacityStyle())
+        .accessibilityLabel(accessibilityLabel)
+        .alert(title, isPresented: $showInfo) {
+            Button("Done", role: .cancel) {}
+        } message: {
+            Text(message)
+        }
+    }
+}
+
 struct PlatonChip: View {
     let text: String
     var color: Color = PlatonColor.accent
@@ -8422,7 +8460,7 @@ enum PlatonTargets {
         }
         measuredInputsLock.unlock()
 
-        guard let cutoff = calendar.date(byAdding: .day, value: -27, to: todayStart)
+        guard let cutoff = calendar.date(byAdding: .day, value: -28, to: todayStart)
         else { return nil }
         do {
             let stepEntries = try context.fetch(FetchDescriptor<StepEntry>(
@@ -8474,8 +8512,8 @@ enum PlatonTargets {
         }
     }
 
-    /// Patch 482: logged TDEE from the store — trailing
-    /// 28 days of food logs minus 500 x the 21-day trend
+    /// Patch 482/724: logged TDEE from the store — trailing
+    /// 28 COMPLETE days of food logs minus 500 x the 28-day trend
     /// rate. Nil until 10+ complete-enough food days
     /// spanning 13+ days and 10+ weigh-in days exist; the
     /// formula estimate below is only the starting point
@@ -8504,8 +8542,8 @@ enum PlatonTargets {
             return memo.logged
         }
         measuredInputsLock.unlock()
-        guard let cutoff = calendar.date(byAdding: .day, value: -27, to: todayStart),
-              let weighCutoff = calendar.date(byAdding: .day, value: -20, to: todayStart)
+        guard let cutoff = calendar.date(byAdding: .day, value: -28, to: todayStart),
+              let weighCutoff = calendar.date(byAdding: .day, value: -34, to: todayStart)
         else { return nil }
         do {
             let entries = try context.fetch(FetchDescriptor<FoodEntry>(
@@ -8515,18 +8553,24 @@ enum PlatonTargets {
             for entry in entries where entry.calories.isFinite {
                 totals[calendar.startOfDay(for: entry.date), default: 0] += entry.calories
             }
+            // Patch 724: today is a partial intake day and
+            // a spike-prone weigh-in; both sides end
+            // yesterday so intake and rate cover the same
+            // 28 complete days (daysAgo re-based 1...28 -> 0...27).
             let dailyIntake: [(daysAgo: Int, kcal: Double)] = totals.compactMap { day, kcal in
-                guard day <= todayStart,
-                      let daysAgo = calendar.dateComponents([.day], from: day, to: todayStart).day
+                guard day < todayStart,
+                      let daysAgo = calendar.dateComponents([.day], from: day, to: todayStart).day,
+                      (1...28).contains(daysAgo)
                 else { return nil }
-                return (daysAgo: daysAgo, kcal: kcal)
+                return (daysAgo: daysAgo - 1, kcal: kcal)
             }
             let weighIns = try context.fetch(FetchDescriptor<WeighIn>(
                 predicate: #Predicate { $0.date >= weighCutoff }
             ))
+            let yesterday = calendar.date(byAdding: .day, value: -1, to: todayStart) ?? todayStart
             let rate = checkInRegressionRate(
                 weighIns: weighIns.map { (date: $0.date, weightLbs: $0.weightLbs) },
-                endingOn: Date()
+                endingOn: yesterday
             )
             let logged = Platon.loggedTDEE(dailyIntake: dailyIntake, ratePerWeek: rate)
             measuredInputsLock.lock()

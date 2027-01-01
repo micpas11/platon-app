@@ -2139,6 +2139,29 @@ final class CheckInTests: XCTestCase {
         XCTAssertNil(legacy.customTargetsRefreshDismissedKey)
     }
 
+    // Patch 724: a one-day +5 lb spike (holiday water)
+    // must not price as fat gain; flat trend stays ~0.
+    func testRegressionRateIgnoresOneDaySpike() throws {
+        let end = Date(timeIntervalSince1970: 1_767_225_600)
+        var weighIns: [(date: Date, weightLbs: Double)] = (0..<28).map { i in
+            (date: end.addingTimeInterval(Double(i - 27) * 86_400),
+             weightLbs: 146.0)
+        }
+        weighIns[27].weightLbs = 151.0
+        let rate = try XCTUnwrap(
+            checkInRegressionRate(weighIns: weighIns, endingOn: end))
+        XCTAssertEqual(rate, 0, accuracy: 0.05)
+        // Intake mean is unweighted over the window:
+        // 14 days at 1600 + 14 at 2100 averages 1850
+        // regardless of which half is recent.
+        let intake = (0..<28).map {
+            (daysAgo: $0, kcal: $0 < 14 ? 2100.0 : 1600.0)
+        }
+        XCTAssertEqual(
+            loggedTDEE(dailyIntake: intake, ratePerWeek: 0)?.averageIntake ?? 0,
+            1850, accuracy: 0.001)
+    }
+
     // Patch 374 calibration, Patch 420 weights: 28 complete
     // days at 2500 Cal, stable trend, centre/prior 2840
     // maintain. Observed TDEE 2500; Patch 420's

@@ -253,7 +253,7 @@ public func checkInKeepBand(weighInDaysPerWindow: Int) -> Double {
 /// the median verdict. One value per day (mean).
 public func checkInRegressionRate(
     weighIns: [(date: Date, weightLbs: Double)],
-    endingOn: Date, windowDays: Int = 21
+    endingOn: Date, windowDays: Int = 28
 ) -> Double? {
     let calendar = Calendar(identifier: .gregorian)
     let end = calendar.startOfDay(for: endingOn)
@@ -262,13 +262,31 @@ public func checkInRegressionRate(
     var byDay: [Date: [Double]] = [:]
     for weighIn in weighIns where weighIn.weightLbs.isFinite {
         let day = calendar.startOfDay(for: weighIn.date)
-        guard day >= start, day <= end else { continue }
+        // 6 lookback days feed the first rolling medians.
+        guard day >= (calendar.date(byAdding: .day, value: -6, to: start) ?? start),
+              day <= end else { continue }
         byDay[day, default: []].append(weighIn.weightLbs)
     }
-    let points: [(day: Double, lbs: Double)] = byDay.map { day, readings in
+    // Patch 724: slope of the 7-day rolling-median trend,
+    // not raw mornings. Water/glycogen/gut shifts move a
+    // raw weigh-in pounds with near-zero stored energy;
+    // pricing them at 500 Cal per lb/week (Jan 1: Platón
+    // 1,551 vs BWS 1,947 on the same weight) invents a
+    // burn change. A linear trend keeps its slope through
+    // the median lag; a one-day spike does not.
+    let daily: [(day: Double, lbs: Double)] = byDay.map { day, readings in
         (day: Double(calendar.dateComponents([.day], from: start, to: day).day ?? 0),
          lbs: readings.reduce(0, +) / Double(readings.count))
     }.sorted { $0.day < $1.day }
+    let points: [(day: Double, lbs: Double)] = daily.filter { $0.day >= 0 }.compactMap { point in
+        let window = daily.filter { $0.day <= point.day && $0.day > point.day - 7 }
+            .map(\.lbs).sorted()
+        guard window.count >= 3 else { return nil }
+        let median = window.count % 2 == 1
+            ? window[window.count / 2]
+            : (window[window.count / 2 - 1] + window[window.count / 2]) / 2
+        return (day: point.day, lbs: median)
+    }
     guard points.count >= 10,
           let first = points.first, let last = points.last,
           last.day - first.day >= 14 else { return nil }
@@ -854,17 +872,14 @@ public func loggedTDEE(
     // span is the enforceable half).
     let span = (eligible.map(\.daysAgo).max() ?? 0) - (eligible.map(\.daysAgo).min() ?? 0)
     guard span >= 13 else { return nil }
-    // Recency weight falls linearly 1.0 -> 0.25 across 28 days,
-    // the same shape as measured activity.
-    var weightedSum = 0.0
-    var weightTotal = 0.0
-    for day in eligible {
-        let weight = 1.0 - 0.75 * (Double(day.daysAgo) / 27)
-        weightedSum += weight * day.kcal
-        weightTotal += weight
-    }
-    guard weightTotal > 0 else { return nil }
-    let averageIntake = weightedSum / weightTotal
+    // Patch 724: plain mean over the same complete days
+    // the rate covers. Energy balance is an identity over
+    // one window (mean intake - stored-energy change);
+    // recency-weighting intake while the rate spans the
+    // whole window breaks that identity and lets the
+    // newest week price the oldest weight change.
+    let averageIntake = eligible.reduce(0) { $0 + $1.kcal }
+        / Double(eligible.count)
     let observed = averageIntake - 500 * ratePerWeek
     guard observed.isFinite, (800...8000).contains(observed) else { return nil }
     return LoggedTDEE(
