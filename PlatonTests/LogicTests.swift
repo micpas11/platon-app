@@ -2657,7 +2657,13 @@ final class MicrosTests: XCTestCase {
             (fiber: 20, sugar: 5, sodium: nil, calcium: 300, iron: nil, potassium: nil, vitaminC: nil, vitaminD: nil),
         ]
         let averages = microAverage(entries: entries, loggedDays: 2)
-        XCTAssertEqual(Set(averages.keys), Set(MicroKey.allCases))
+        // Patch 722: microAverage returns the original eight
+        // keys only; cholesterol/magnesium/zinc/vitaminB12
+        // joined MicroKey in Patch 99 and are served by
+        // microAverageAll / microDaySums, not here.
+        XCTAssertEqual(Set(averages.keys),
+                       [.fiber, .sugar, .sodium, .calcium,
+                        .iron, .potassium, .vitaminC, .vitaminD])
         XCTAssertEqual(microValue(averages, .fiber) ?? 0, 15, accuracy: 0.001)
         XCTAssertEqual(microValue(averages, .sugar) ?? 0, 2.5, accuracy: 0.001)
         XCTAssertEqual(microValue(averages, .sodium) ?? 0, 200, accuracy: 0.001)
@@ -2694,6 +2700,14 @@ final class MicrosTests: XCTestCase {
 
 final class QuickOptimizationsTests: XCTestCase {
 
+    // Patch 722: ExerciseBest is a five-element tuple
+    // (exerciseId, bestSet1RM, bestW, bestR,
+    // completionIndex); these fixtures long wrote only
+    // three elements, which is the 27-error compile break
+    // seen Dec 31. bestW mirrors bestSet1RM and bestR is 1:
+    // plateauedExercises reads only bestSet1RM (bestW/bestR
+    // feed qoAnalysis's "Best:" line, not pinned here).
+
     // Six completions (index = position). Bench: prior max 102
     // (100, 102), recent-4 max 102 (100, 101, 102, 99) -> plateaued
     // (102 <= 102). Squat improves every block -> neither list. Curl
@@ -2701,24 +2715,24 @@ final class QuickOptimizationsTests: XCTestCase {
     // recent completions 3 and 4 -> neither list.
     func testPlateauedExercises() {
         let completions: [[ExerciseBest]] = [
-            [(exerciseId: "bench", bestSet1RM: 100, completionIndex: 0),
-             (exerciseId: "squat", bestSet1RM: 100, completionIndex: 0),
-             (exerciseId: "row", bestSet1RM: 80, completionIndex: 0)],
-            [(exerciseId: "bench", bestSet1RM: 102, completionIndex: 1),
-             (exerciseId: "squat", bestSet1RM: 110, completionIndex: 1),
-             (exerciseId: "row", bestSet1RM: 82, completionIndex: 1)],
-            [(exerciseId: "bench", bestSet1RM: 100, completionIndex: 2),
-             (exerciseId: "squat", bestSet1RM: 115, completionIndex: 2),
-             (exerciseId: "row", bestSet1RM: 84, completionIndex: 2)],
-            [(exerciseId: "bench", bestSet1RM: 101, completionIndex: 3),
-             (exerciseId: "squat", bestSet1RM: 116, completionIndex: 3)],
-            [(exerciseId: "bench", bestSet1RM: 102, completionIndex: 4),
-             (exerciseId: "squat", bestSet1RM: 117, completionIndex: 4),
-             (exerciseId: "curl", bestSet1RM: 50, completionIndex: 4)],
-            [(exerciseId: "bench", bestSet1RM: 99, completionIndex: 5),
-             (exerciseId: "squat", bestSet1RM: 118, completionIndex: 5),
-             (exerciseId: "row", bestSet1RM: 83, completionIndex: 5),
-             (exerciseId: "curl", bestSet1RM: 52, completionIndex: 5)],
+            [(exerciseId: "bench", bestSet1RM: 100, bestW: 100, bestR: 1, completionIndex: 0),
+             (exerciseId: "squat", bestSet1RM: 100, bestW: 100, bestR: 1, completionIndex: 0),
+             (exerciseId: "row", bestSet1RM: 80, bestW: 80, bestR: 1, completionIndex: 0)],
+            [(exerciseId: "bench", bestSet1RM: 102, bestW: 102, bestR: 1, completionIndex: 1),
+             (exerciseId: "squat", bestSet1RM: 110, bestW: 110, bestR: 1, completionIndex: 1),
+             (exerciseId: "row", bestSet1RM: 82, bestW: 82, bestR: 1, completionIndex: 1)],
+            [(exerciseId: "bench", bestSet1RM: 100, bestW: 100, bestR: 1, completionIndex: 2),
+             (exerciseId: "squat", bestSet1RM: 115, bestW: 115, bestR: 1, completionIndex: 2),
+             (exerciseId: "row", bestSet1RM: 84, bestW: 84, bestR: 1, completionIndex: 2)],
+            [(exerciseId: "bench", bestSet1RM: 101, bestW: 101, bestR: 1, completionIndex: 3),
+             (exerciseId: "squat", bestSet1RM: 116, bestW: 116, bestR: 1, completionIndex: 3)],
+            [(exerciseId: "bench", bestSet1RM: 102, bestW: 102, bestR: 1, completionIndex: 4),
+             (exerciseId: "squat", bestSet1RM: 117, bestW: 117, bestR: 1, completionIndex: 4),
+             (exerciseId: "curl", bestSet1RM: 50, bestW: 50, bestR: 1, completionIndex: 4)],
+            [(exerciseId: "bench", bestSet1RM: 99, bestW: 99, bestR: 1, completionIndex: 5),
+             (exerciseId: "squat", bestSet1RM: 118, bestW: 118, bestR: 1, completionIndex: 5),
+             (exerciseId: "row", bestSet1RM: 83, bestW: 83, bestR: 1, completionIndex: 5),
+             (exerciseId: "curl", bestSet1RM: 52, bestW: 52, bestR: 1, completionIndex: 5)],
         ]
         let result = plateauedExercises(completions: completions)
         XCTAssertEqual(result, PlateauResult(plateaued: ["bench"], buildingData: ["curl"]))
@@ -2730,12 +2744,12 @@ final class QuickOptimizationsTests: XCTestCase {
     // the last (90) instead would wrongly report no plateau.
     func testPlateauedExercisesUsesMaxWithinACompletion() {
         let completions: [[ExerciseBest]] = [
-            [(exerciseId: "bench", bestSet1RM: 105, completionIndex: 0),
-             (exerciseId: "bench", bestSet1RM: 90, completionIndex: 0)],
-            [(exerciseId: "bench", bestSet1RM: 95, completionIndex: 1)],
-            [(exerciseId: "bench", bestSet1RM: 95, completionIndex: 2)],
-            [(exerciseId: "bench", bestSet1RM: 95, completionIndex: 3)],
-            [(exerciseId: "bench", bestSet1RM: 95, completionIndex: 4)],
+            [(exerciseId: "bench", bestSet1RM: 105, bestW: 105, bestR: 1, completionIndex: 0),
+             (exerciseId: "bench", bestSet1RM: 90, bestW: 90, bestR: 1, completionIndex: 0)],
+            [(exerciseId: "bench", bestSet1RM: 95, bestW: 95, bestR: 1, completionIndex: 1)],
+            [(exerciseId: "bench", bestSet1RM: 95, bestW: 95, bestR: 1, completionIndex: 2)],
+            [(exerciseId: "bench", bestSet1RM: 95, bestW: 95, bestR: 1, completionIndex: 3)],
+            [(exerciseId: "bench", bestSet1RM: 95, bestW: 95, bestR: 1, completionIndex: 4)],
         ]
         let result = plateauedExercises(completions: completions)
         XCTAssertEqual(result, PlateauResult(plateaued: ["bench"], buildingData: []))
@@ -2744,9 +2758,9 @@ final class QuickOptimizationsTests: XCTestCase {
     func testPlateauedExercisesEmptyAndTooFewCompletions() {
         XCTAssertEqual(plateauedExercises(completions: []), PlateauResult(plateaued: [], buildingData: []))
         let few: [[ExerciseBest]] = [
-            [(exerciseId: "bench", bestSet1RM: 100, completionIndex: 0)],
-            [(exerciseId: "bench", bestSet1RM: 100, completionIndex: 1)],
-            [(exerciseId: "bench", bestSet1RM: 100, completionIndex: 2)],
+            [(exerciseId: "bench", bestSet1RM: 100, bestW: 100, bestR: 1, completionIndex: 0)],
+            [(exerciseId: "bench", bestSet1RM: 100, bestW: 100, bestR: 1, completionIndex: 1)],
+            [(exerciseId: "bench", bestSet1RM: 100, bestW: 100, bestR: 1, completionIndex: 2)],
         ]
         XCTAssertEqual(plateauedExercises(completions: few), PlateauResult(plateaued: [], buildingData: ["bench"]))
     }
@@ -3056,6 +3070,31 @@ final class RepRangeTests: XCTestCase {
         XCTAssertEqual(
             mesocycleDeloadEndDate(startDate: aligned, hardWeeks: 5, today: dec27)
                 .map(mesocycleCheckInDayKey(for:)), "2027-01-31")
+    }
+    /// Patch 723: history mesocycle week label. Anchor
+    /// Mon Dec 21, 2026, 5 hard + 1 deload, ramp on:
+    /// Dec 24 = Ramp Week 1; the preceding cycle's
+    /// deload (Dec 14-20) labels Dec 16/18 only when
+    /// previous-cycle derivation is allowed; older than
+    /// one cycle back and future dates stay unlabelled.
+    func testMesocycleWeekLabelPatch723() throws {
+        let anchor = try makeTestDate(year: 2026, month: 12, day: 21)
+        let today = try makeTestDate(year: 2027, month: 1, day: 1)
+        func label(_ y: Int, _ m: Int, _ d: Int, previous: Bool = false, ramp: Bool = true) throws -> String? {
+            mesocycleWeekLabel(
+                on: try makeTestDate(year: y, month: m, day: d),
+                startDate: anchor, hardWeeks: 5, rampEnabled: ramp,
+                weekStart: .monday, allowPreviousCycle: previous, today: today)
+        }
+        XCTAssertEqual(try label(2026, 12, 24), "Ramp Week 1")
+        XCTAssertEqual(try label(2026, 12, 28), "Ramp Week 2")
+        XCTAssertEqual(try label(2026, 12, 24, ramp: false), "Week 1")
+        XCTAssertNil(try label(2026, 12, 18))
+        XCTAssertEqual(try label(2026, 12, 18, previous: true), "Deload")
+        XCTAssertEqual(try label(2026, 12, 16, previous: true), "Deload")
+        XCTAssertEqual(try label(2026, 12, 7, previous: true), "Peak Week")
+        XCTAssertNil(try label(2026, 11, 8, previous: true))
+        XCTAssertNil(try label(2027, 1, 2, previous: true))
     }
     /// Patch 675 (P0): bring deload forward works on
     /// every weekday. The old anchor (hard weeks before

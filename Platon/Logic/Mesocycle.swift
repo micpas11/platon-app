@@ -365,6 +365,51 @@ public func phase(startDate: Date, today: Date, hardWeeks: Int, deloadWeeks: Int
     return .deload
 }
 
+/// Patch 723 (Michael, Jan 1, 2027): plain history label
+/// for the mesocycle week a workout fell in — "Ramp
+/// Week 1", "Peak Week", "Deload" (mockup B, plain
+/// muted text). New sessions stamp this at Finish so an
+/// anchor shift never reinterprets them; unstamped
+/// history derives it here. Derivation is bounded:
+/// never a future date, and before the anchor only the
+/// one cycle immediately preceding it (Michael's
+/// Dec 16/18, 2026 deload sits in that cycle; older
+/// history predates the cycle and stays unlabelled
+/// rather than inventing weeks). Ramp wording only
+/// while the ramp is on; otherwise "Week N".
+public func mesocycleWeekLabel(
+    on date: Date, startDate: Date?, hardWeeks: Int,
+    deloadWeeks: Int = 1, extraDeloadWeeks: Int = 0,
+    rampEnabled: Bool, weekStart: WeekStart,
+    allowPreviousCycle: Bool = false, today: Date = Date()
+) -> String? {
+    guard let startDate, hardWeeks >= 1,
+          mesocycleDaysBetween(date, today) >= 0 else { return nil }
+    let aligned = mesocycleAlignedStartDate(startDate, weekStart: weekStart)
+    let offset = mesocycleDaysBetween(aligned, date)
+    func label(weekIndex: Int) -> String {
+        if weekIndex < hardWeeks - 1 {
+            return rampEnabled ? "Ramp Week \(weekIndex + 1)" : "Week \(weekIndex + 1)"
+        }
+        return weekIndex == hardWeeks - 1 ? "Peak Week" : "Deload"
+    }
+    if offset >= 0 {
+        switch phase(startDate: aligned, today: date, hardWeeks: hardWeeks,
+                     deloadWeeks: deloadWeeks,
+                     extraDeloadWeeks: extraDeloadWeeks) {
+        case .build(let week): return label(weekIndex: week - 1)
+        case .peak: return "Peak Week"
+        case .deload: return "Deload"
+        case .off: return nil
+        }
+    }
+    guard allowPreviousCycle else { return nil }
+    let cycleWeeks = hardWeeks + max(1, deloadWeeks)
+    let weeksBefore = (-offset + 6) / 7
+    guard weeksBefore <= cycleWeeks else { return nil }
+    return label(weekIndex: cycleWeeks - weeksBefore)
+}
+
 /// Last day of hard training in the cycle containing
 /// `today` (Patch 357: after a reset this is the NEW cycle's
 /// hard end, not the anchored first cycle's). Before the
@@ -725,16 +770,13 @@ public func mesocycleRampTargetAdjusted(
     }
     // Patch 714: same-week repeat = best demonstrated
     // this week, expressed at the reference load.
-    // Patch 714.1: explicit closures — the trailing-
-    // closure chain ending in `}.max()` did not parse.
     let sameWeekBest = demonstrated
-        .filter({ $0.inSameWeek && $0.bestReps > 0 })
-        .map({
+        .filter { $0.inSameWeek && $0.bestReps > 0 }
+        .map {
             mesocycleLoadAdjustedReps(
                 reps: $0.bestReps, fromWeight: $0.weight,
                 toWeight: baselineWeight ?? 0)
-        })
-        .max()
+        }.max()
     if let sameWeekBest {
         candidate = sameWeekBest
     }
@@ -803,8 +845,7 @@ public func mesocycleDeloadTargetAdjusted(
             mesocycleLoadAdjustedReps(
                 reps: $0.bestReps, fromWeight: $0.weight,
                 toWeight: baselineWeight ?? 0)
-        })
-        .max() {
+        }).max() {
         candidate = sameWeekBest
     }
     if let repRange, let deloadRepsPct,

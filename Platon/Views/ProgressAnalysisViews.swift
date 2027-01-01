@@ -428,6 +428,9 @@ struct ExerciseHistoryEntry {
     let workoutName: String
     let sessionId: PersistentIdentifier
     let logged: LoggedExercise
+    /// Patch 723: the session's stamped mesocycle week
+    /// label, when it has one.
+    var mesocycleWeekLabel: String? = nil
 }
 
 /// Every entry for one lift on or before `throughDay`,
@@ -458,7 +461,8 @@ func exerciseHistoryEntries(
         }
         entries.append(ExerciseHistoryEntry(
             date: session.date, workoutName: session.workoutName,
-            sessionId: session.persistentModelID, logged: merged))
+            sessionId: session.persistentModelID, logged: merged,
+            mesocycleWeekLabel: session.mesocycleWeekLabel))
     }
     return entries.sorted { a, b in
         if a.date.dayStart != b.date.dayStart {

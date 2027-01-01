@@ -997,6 +997,24 @@ extension Profile {
         Platon.mesocyclePercentageSchedule(from: mesocyclePercentageScheduleRaw) ?? []
     }
 
+    /// Patch 723: this profile's mesocycle week label for
+    /// a workout date; nil while the mesocycle is off.
+    /// Paused: the phase froze at the pause day, so a
+    /// later date labels as the pause day's week.
+    func mesocycleWeekLabel(
+        on date: Date, allowPreviousCycle: Bool = false
+    ) -> String? {
+        guard mesocycleEnabled else { return nil }
+        let effective = mesocyclePausedAt.map { min(date, $0) } ?? date
+        return Platon.mesocycleWeekLabel(
+            on: effective, startDate: mesocycleStartDate,
+            hardWeeks: mesocycleHardWeeks,
+            deloadWeeks: mesocycleDeloadWeeks,
+            extraDeloadWeeks: max(0, mesocycleDeloadExtensionWeeks ?? 0),
+            rampEnabled: mesocycleRampEnabled, weekStart: weekStart,
+            allowPreviousCycle: allowPreviousCycle)
+    }
+
     func mesocyclePercentages(on date: Date) -> MesocyclePercentages {
         mesocycleEffectivePercentages(
             schedule: mesocyclePercentageSchedule,
@@ -1428,6 +1446,14 @@ final class WorkoutSession {
     /// treats nil as unknown and falls back to the old
     /// day + name rule only where that is unambiguous.
     var sessionUUID: UUID? = nil
+    /// Patch 723: mesocycle week label stamped at Finish
+    /// ("Ramp Week 1" / "Peak Week" / "Deload"), so
+    /// history keeps the week the workout was actually
+    /// trained in even if the anchor later moves.
+    /// Optional/nil-default for migration; nil = unstamped
+    /// (pre-723 or no mesocycle), history then derives a
+    /// bounded label or shows none.
+    var mesocycleWeekLabel: String? = nil
 
     /// Patch 522: assign this session its stable identity
     /// if it does not have one yet (a pre-522 record), and
@@ -1465,7 +1491,7 @@ final class WorkoutSession {
     init(date: Date = Date(), workoutName: String, isOutsideWorkout: Bool = false,
          durationMinutes: Int? = nil, exercises: [LoggedExercise] = [],
          removedExerciseIds: [String] = [], isAccessoryWorkout: Bool? = nil,
-         sessionUUID: UUID? = nil) {
+         sessionUUID: UUID? = nil, mesocycleWeekLabel: String? = nil) {
         self.date = date
         self.workoutName = workoutName
         self.isOutsideWorkout = isOutsideWorkout
@@ -1478,6 +1504,7 @@ final class WorkoutSession {
         // untouched by this — they keep reading nil until
         // `ensureSessionUUID` assigns one.
         self.sessionUUID = sessionUUID ?? UUID()
+        self.mesocycleWeekLabel = mesocycleWeekLabel
         self.durationMinutes = durationMinutes
         self.exercisesData = JSONStore.encode(exercises)
         // Patch 206 (F213): CSV import restores Patch 204

@@ -217,7 +217,12 @@ enum CSVExportService {
         // occurrence as the fallback, so older exports
         // (no column, or an empty cell) import exactly as
         // before.
-        var rows = ["date,workout_name,duration_minutes,exercise,set_index,set_type,weight_lbs,reps,effort,is_complete,set_note,exercise_note,is_superset_with_next,is_outside_workout,removed_exercise_ids,exercise_id,exercise_feedback,is_accessory_workout,session_occurrence,session_id"]
+        // Patch 723: `mesocycle_week_label` append-only —
+        // the stamped cycle week ("Ramp Week 1" / "Peak
+        // Week" / "Deload"), repeated on every row, empty
+        // when unstamped. Older exports lack the column;
+        // import then keeps any stored label untouched.
+        var rows = ["date,workout_name,duration_minutes,exercise,set_index,set_type,weight_lbs,reps,effort,is_complete,set_note,exercise_note,is_superset_with_next,is_outside_workout,removed_exercise_ids,exercise_id,exercise_feedback,is_accessory_workout,session_occurrence,session_id,mesocycle_week_label"]
         // Same day definition the importer groups by
         // (gregorian calendar, local time zone).
         let exportCalendar = Calendar(identifier: .gregorian)
@@ -233,7 +238,7 @@ enum CSVExportService {
                              session.isOutsideWorkout ? "true" : "false", removedIds, "", "",
                              session.isAccessoryWorkout == true ? "true" : "false",
                              String(occurrence),
-                             session.sessionUUID?.uuidString ?? ""]
+                             session.sessionUUID?.uuidString ?? "", session.mesocycleWeekLabel ?? ""]
                     .map(escape).joined(separator: ","))
             }
             for exercise in session.exercises {
@@ -250,7 +255,7 @@ enum CSVExportService {
                                  exercise.exerciseId, exercise.feedback?.rawValue ?? "",
                                  session.isAccessoryWorkout == true ? "true" : "false",
                                  String(occurrence),
-                                 session.sessionUUID?.uuidString ?? ""]
+                                 session.sessionUUID?.uuidString ?? "", session.mesocycleWeekLabel ?? ""]
                         .map(escape).joined(separator: ","))
                 }
                 for (index, set) in exercise.sets.enumerated() {
@@ -275,6 +280,7 @@ enum CSVExportService {
                         session.isAccessoryWorkout == true ? "true" : "false",
                         String(occurrence),
                         session.sessionUUID?.uuidString ?? "",
+                        session.mesocycleWeekLabel ?? "",
                     ].map(escape).joined(separator: ","))
                 }
             }
@@ -2444,6 +2450,12 @@ enum CSVImportService {
         // matches by occurrence exactly as before.
         var sessionUUID: UUID? = nil
         var hasSessionUUIDValue: Bool = false
+        // Patch 723: stamped mesocycle week label, first
+        // row wins; nil = column absent (older export),
+        // keep stored value. Empty cell with the column
+        // present clears, like the other session columns.
+        var mesocycleWeekLabel: String? = nil
+        var hasMesocycleWeekLabelValue: Bool = false
     }
 
     static func importWorkouts(_ rows: [[String: String]], existing: [WorkoutSession]) -> ImportOutcome<WorkoutSession> {
@@ -2476,6 +2488,7 @@ enum CSVImportService {
         let hasExerciseIdColumn = rows.contains { $0["exercise_id"] != nil }
         let hasFeedbackColumn = rows.contains { $0["exercise_feedback"] != nil }
         let hasAccessoryColumn = rows.contains { $0["is_accessory_workout"] != nil }
+        let hasMesocycleWeekLabelColumn = rows.contains { $0["mesocycle_week_label"] != nil }
         var outcome = ImportOutcome<WorkoutSession>()
         var sessions: [PendingSession] = []
         var sessionIndexes: [SessionKey: Int] = [:]
@@ -2553,6 +2566,11 @@ enum CSVImportService {
                 if let raw = nonEmptyString(row, "session_id") {
                     sessions[sessionIndex].sessionUUID = UUID(uuidString: raw)
                 }
+            }
+            if hasMesocycleWeekLabelColumn, !sessions[sessionIndex].hasMesocycleWeekLabelValue {
+                sessions[sessionIndex].hasMesocycleWeekLabelValue = true
+                sessions[sessionIndex].mesocycleWeekLabel =
+                    nonEmptyString(row, "mesocycle_week_label")
             }
             guard let exerciseName = nonEmptyString(row, "exercise") else {
                 // Placeholder row for a session with no exercises.
@@ -2826,6 +2844,9 @@ enum CSVImportService {
                     if session.sessionUUID == nil, let identityToAssign {
                         session.sessionUUID = identityToAssign
                     }
+                    if pending.hasMesocycleWeekLabelValue {
+                        session.mesocycleWeekLabel = pending.mesocycleWeekLabel
+                    }
                 }))
                 outcome.counts.updated += 1
             } else {
@@ -2844,7 +2865,8 @@ enum CSVImportService {
                                              durationMinutes: pending.durationMinutes, exercises: exercises,
                                              removedExerciseIds: removedIds ?? [],
                                              isAccessoryWorkout: pending.isAccessoryWorkout == true ? true : nil,
-                                             sessionUUID: insertUUID)
+                                             sessionUUID: insertUUID,
+                                             mesocycleWeekLabel: pending.mesocycleWeekLabel)
                 if let assigned = session.sessionUUID {
                     storedSessionUUIDs.insert(assigned)
                 }

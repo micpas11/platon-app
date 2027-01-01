@@ -11986,7 +11986,7 @@ struct LiveWorkoutView: View {
     /// Patch 688: one builder for kebab + press-and-hold.
     @ViewBuilder
     private func liveMenuItems(index: Int) -> some View {
-            Button("Form guide") {
+            Button("Form Guide / History") {
                 closeLiveOverlays()
                 guard exercises.indices.contains(index) else { return }
                 if let entry = LiveExerciseLookup.entry(forId: exercises[index].exerciseId) {
@@ -13001,7 +13001,11 @@ struct LiveWorkoutView: View {
             let session = WorkoutSession(
                 date: date, workoutName: workoutName,
                 durationMinutes: duration, exercises: exercises,
-                isAccessoryWorkout: isAccessory ? true : nil
+                isAccessoryWorkout: isAccessory ? true : nil,
+                // Patch 723: stamp the mesocycle week now,
+                // while it is known — history must not be
+                // reinterpreted by a later anchor shift.
+                mesocycleWeekLabel: profile?.mesocycleWeekLabel(on: date)
             )
             modelContext.insert(session)
             justFinishedSession = session
@@ -16726,7 +16730,7 @@ struct ExerciseBrowserView: View {
             exercisePreviewTip.invalidate(reason: .actionPerformed)
             selectedEntry = entry
         } label: {
-            Label("Form guide", systemImage: "book")
+                Label("Form Guide / History", systemImage: "book")
         }
         // Patch 690: custom exercises carry Edit/Delete
         // in the same anchored press-and-hold menu (the
@@ -17687,7 +17691,7 @@ struct ExerciseDetailView: View {
     /// re-derived the best set (full history scan) for EVERY
     /// set row of every history card.
     private struct HistorySnapshot {
-        var items: [(date: Date, workoutName: String, logged: LoggedExercise, sessionId: PersistentIdentifier)] = []
+        var items: [(date: Date, workoutName: String, logged: LoggedExercise, sessionId: PersistentIdentifier, mesocycleWeekLabel: String?)] = []
         var countingEmpty = true
         var bestWeight: (weight: Double, reps: Int, date: Date)?
         var bestVolume: (volume: Double, weight: Double, reps: Int, date: Date)?
@@ -17716,7 +17720,13 @@ struct ExerciseDetailView: View {
             throughDay: exerciseHistoryCutoffDay(contextDay: Date())
         ).reversed().map {
             (date: $0.date, workoutName: $0.workoutName,
-             logged: $0.logged, sessionId: $0.sessionId)
+             logged: $0.logged, sessionId: $0.sessionId,
+             // Patch 723: stamped label wins; unstamped
+             // history derives within the bounded window
+             // (current cycle + the one before it).
+             mesocycleWeekLabel: $0.mesocycleWeekLabel
+                ?? profiles.first?.mesocycleWeekLabel(
+                    on: $0.date, allowPreviousCycle: true))
         }
         // Counting sets for records: completed working/drop
         // sets only. Warmup and light/deload sets stay in
@@ -18182,16 +18192,26 @@ struct ExerciseDetailView: View {
     /// peak marker in native data (flagged). A session with
     /// no completed sets keeps the honest empty line.
     private func histCard(
-        item: (date: Date, workoutName: String, logged: LoggedExercise, sessionId: PersistentIdentifier),
+        item: (date: Date, workoutName: String, logged: LoggedExercise, sessionId: PersistentIdentifier, mesocycleWeekLabel: String?),
         trophySetId: UUID?,
         bestHold: (seconds: Double, date: Date)?
     ) -> some View {
         let rows = histRows(for: item.logged, date: item.date, trophySetId: trophySetId, bestHold: bestHold)
         let completed = item.logged.sets.filter(\.isComplete)
         return VStack(alignment: .leading, spacing: 0) {
-            Text(item.date, style: .date)
-                .platonFont(PlatonType.sub, weight: .medium)
-                .foregroundStyle(PlatonColor.muted)
+            // Patch 723 (mockup B): plain muted mesocycle
+            // week label, top right of the card.
+            HStack(alignment: .firstTextBaseline) {
+                Text(item.date, style: .date)
+                    .platonFont(PlatonType.sub, weight: .medium)
+                    .foregroundStyle(PlatonColor.muted)
+                Spacer()
+                if let mesocycleWeekLabel = item.mesocycleWeekLabel {
+                    Text(mesocycleWeekLabel)
+                        .platonFont(PlatonType.sub, weight: .medium)
+                        .foregroundStyle(PlatonColor.muted)
+                }
+            }
             Text(item.workoutName)
                 .platonFont(PlatonType.body, weight: .semibold)
                 .padding(.top, PlatonLayout.space2)
