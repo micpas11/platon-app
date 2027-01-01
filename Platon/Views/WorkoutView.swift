@@ -816,7 +816,7 @@ struct WorkoutView: View {
             // onChange below replaces the old sheet onDismiss
             // rebuild: popping the push clears the binding.
             .navigationDestination(isPresented: $showProgramWizard) {
-                ProgramSetupWizardView(isPushed: true) { _ in }
+                ProgramSetupWizardView(isPushed: true, footerClearsTabBar: true) { _ in } // Patch 728: tab push clears the pill
             }
             .onChange(of: showProgramWizard) { _, isShowing in
                 // The wizard may have created/started a program:
@@ -1395,6 +1395,8 @@ struct WorkoutView: View {
     /// activity from its row menu; Undo pill after.
     private var activityDeleteDialog: some View {
         Color.clear.platonDialogHost()
+            // Patch 728: scoped accent tint — Cancel blue.
+            .tint(PlatonColor.accent)
             .alert("Delete activity?", isPresented: Binding(
                 get: { activityPendingDelete != nil },
                 set: { if !$0 { activityPendingDelete = nil } }
@@ -1463,6 +1465,9 @@ struct WorkoutView: View {
 
     private var scheduleOverwriteDialog: some View {
         Color.clear.platonDialogHost()
+            // Patch 728: scoped accent tint — Cancel/Done
+            // reads Apple's blue, not the global volt.
+            .tint(PlatonColor.accent)
             .alert("Unfinished workout saved", isPresented: $showOverwriteWarning) {
                 Button("Resume saved workout") {
                     if let snapshot = inProgressSnapshot {
@@ -4067,6 +4072,7 @@ struct WorkoutView: View {
                         } label: {
                             Label("Delete", systemImage: "trash")
                         }
+                        .tint(PlatonColor.danger) // Patch 728: icon/ink red, not global volt
                     }
                 }
             }
@@ -4152,6 +4158,7 @@ struct WorkoutView: View {
                     Label("Delete workout", systemImage: "trash")
                     Text("Remove this workout and make it a rest day.")
                 }
+                .tint(PlatonColor.danger) // Patch 728: icon/ink red, not global volt
             }
     }
 
@@ -4683,7 +4690,7 @@ struct WorkoutView: View {
         switch phaseNow {
         case .build(let week):
             return MesoCardState(
-                title: "Mesocycle · Week \(week) of \(hardWeeks)", pillText: "BUILD", pillKind: .open,
+                title: "Mesocycle · Week \(week) of \(hardWeeks)", pillText: "BUILD", pillKind: .build,
                 subline: nil, // Patch 445: cycle/phase line removed; ramp + volume guidance stays.
                 dots: dots(hardDone: weekIndex, hardNow: weekIndex, deloadDone: 0, deloadNow: nil),
                 guidance: (mesocycleRampPct(profile: profile, phase: phaseNow).map {
@@ -4736,8 +4743,12 @@ struct WorkoutView: View {
 
     /// `.pill` kind for the mesocycle card-head pill (L618–624):
     /// open = surface-2/faint, good = volt 15%/volt,
-    /// warn = amber 14%/amber.
-    private enum MesoPillKind { case open, good, warn }
+    /// warn = amber 14%/amber. Patch 728: BUILD gets its
+    /// own `build` kind (accent-soft `linkSoft` fill, accent
+    /// ink) — an active build week is neither the grey
+    /// not-running read OFF/UPCOMING keep on `open`, nor
+    /// the volt done/good read DELOAD keeps on `good`.
+    private enum MesoPillKind { case open, build, good, warn }
 
     private struct MesoDot {
         var done: Bool
@@ -4759,6 +4770,7 @@ struct WorkoutView: View {
         var pillBackground: Color {
             switch pillKind {
             case .open: return PlatonColor.surfaceSecondary
+            case .build: return PlatonColor.linkSoft
             case .good: return PlatonColor.voltSoft
             case .warn: return PlatonColor.amberSoft
             }
@@ -4767,6 +4779,7 @@ struct WorkoutView: View {
         var pillForeground: Color {
             switch pillKind {
             case .open: return PlatonColor.muted
+            case .build: return PlatonColor.accent
             case .good: return PlatonColor.volt
             case .warn: return PlatonColor.amber
             }
@@ -8137,6 +8150,8 @@ struct LiveWorkoutView: View {
     private var liveConfirmDialogs: some View {
         Group {
             Color.clear.platonDialogHost()
+                // Patch 728: scoped accent tint (see above).
+                .tint(PlatonColor.accent)
                 .alert("Save these changes for future sessions too?", isPresented: $showSaveScopeDialog) {
                     // Patch 438: BWS flow — edited structure
                     // asks its scope on leave/finish, never
@@ -12032,6 +12047,7 @@ struct LiveWorkoutView: View {
                 removeExerciseIndex = index
                 showRemoveExerciseAlert = true
             }
+            .tint(PlatonColor.danger) // Patch 728: icon/ink red, not global volt
     }
 
     /// Set-type picker (Patch 206, F167; Patch 568: a
@@ -12122,6 +12138,7 @@ struct LiveWorkoutView: View {
                         .foregroundStyle(PlatonColor.danger)
                         .frame(maxWidth: .infinity, minHeight: 44)
                 }
+                .tint(PlatonColor.danger) // Patch 728: icon/ink red, not global volt
                 .buttonStyle(PlatonPressOpacityStyle())
             }
             // Patch 275: per-set note, editable here.
@@ -13743,7 +13760,11 @@ private struct AddExerciseSheet: View {
     // the row tap is a gesture, not a nested Button.
     var body: some View {
         VStack(alignment: .leading, spacing: PlatonLayout.gap) {
-            PlatonSearchField(placeholder: "Search exercises", text: $query, autoFocus: true) // Patch 567 (#4): add-exercise search
+            // Patch 728 (visual decision 4, ex-683): live
+            // Add exercise opens keyboard-DOWN like Add
+            // Food and Add beverage — list first, tap
+            // search to type.
+            PlatonSearchField(placeholder: "Search exercises", text: $query)
             // `#lib-mode-note` (W-24, JS L38797): `.sheet-note`,
             // margin-top 26 — composed as the 12pt stack spacing
             // + the note's 14pt top padding.
@@ -16076,7 +16097,11 @@ struct ExerciseBrowserView: View {
             if drillBucket != nil {
                 backRow
             }
-            PlatonSearchField(placeholder: searchPlaceholder, text: searchBinding, autoFocus: mode != .browse) // Patch 567 (#4): pick/swap search opens keyboard-up; library browse does not
+            // Patch 728: pick/swap open keyboard-DOWN too
+            // — the list/segments first, tap search to
+            // type. Browse already did; no exercise
+            // search raises the keyboard on open now.
+            PlatonSearchField(placeholder: searchPlaceholder, text: searchBinding)
                 .padding(.horizontal, horizontalPadding)
             if drillBucket == nil {
                 // Patch 206 (F168): the shared segment control.
@@ -17951,6 +17976,7 @@ struct ExerciseDetailView: View {
                             showDeleteCustomConfirm = true
                         }
                         .platonDanger() // Patch 663.1: Button-only style before .tint (some View)
+                        .tint(PlatonColor.danger) // Patch 728: icon/ink red, not global volt
                     }
                     // Patch 99: add from the Library — only the
                     // standalone Library supplies destinations.

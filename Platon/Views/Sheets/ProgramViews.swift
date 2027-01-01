@@ -2,6 +2,66 @@ import SwiftUI
 import SwiftData
 import UIKit // Patch 269: drag-lift haptic
 
+// MARK: - Patch 728 edit-day exit + feedback helpers
+// (visual decision 6 of 17, ex-Patch 656, approved Jan 1)
+
+/// Patch 728: pencil hint overlaid on a name field's
+/// trailing edge, so the field reads as editable at rest
+/// (the bare field read as a label). Local to this file —
+/// the shared `PlatonTextInput` is untouched, so no other
+/// surface changes. Hit-testing is off: tapping the pencil
+/// focuses the field underneath, exactly like tapping the
+/// field itself. The surface-coloured backing lets a very
+/// long name slide under the pencil instead of colliding
+/// with it.
+private extension View {
+    func platonNameEditHint() -> some View {
+        overlay(alignment: .trailing) {
+            Image(systemName: "pencil")
+                .platonFont(PlatonType.sub, weight: .semibold, maxScale: 1.3)
+                .foregroundStyle(PlatonColor.faint)
+                .padding(.leading, PlatonLayout.space6)
+                .padding(.trailing, PlatonLayout.pillPadH)
+                .padding(.vertical, PlatonLayout.space6)
+                .background(PlatonColor.surface)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+        }
+    }
+}
+
+/// Patch 728: the "Saved automatically ✓" caption under a
+/// name field (Edit day + View program). Both editors
+/// already auto-save every change; this only says so, so
+/// leaving never feels like losing the edit. It sits under
+/// the name field, never at the bottom — the Edit-day
+/// footer pills own the bottom edge.
+private struct SavedAutomaticallyCaption: View {
+    var body: some View {
+        Text("Saved automatically ✓")
+            .platonFont(PlatonType.caption, weight: .semibold)
+            .foregroundStyle(PlatonColor.volt)
+            .accessibilityLabel("Saved automatically")
+    }
+}
+
+/// Patch 728: the trailing Done action for the Edit-day /
+/// View-program chrome (Done, not Save: the edits are
+/// already saved, Done only leaves). Same styling as the
+/// existing sheet-root Done actions (body semibold,
+/// accent, 44pt hit target).
+private struct EditorDoneButton: View {
+    var action: () -> Void
+
+    var body: some View {
+        Button("Done", action: action)
+            .platonFont(PlatonType.body, weight: .semibold)
+            .foregroundStyle(PlatonColor.accent)
+            .frame(minHeight: PlatonLayout.hitTarget)
+            .contentShape(Rectangle())
+    }
+}
+
 // MARK: - Program setup wizard
 //
 // First-run program setup, following the reference flow (v.126,
@@ -58,6 +118,13 @@ struct ProgramSetupWizardView: View {
     /// renders no NavigationStack of its own and the system back
     /// arrow is the way back. False when sheet-presented.
     var isPushed: Bool = false
+    /// Patch 728 (visual decision 1, ex-679): true only
+    /// when pushed on a TAB stack under the floating tab
+    /// pill (Workout tab). The Programs/Accessory sheet
+    /// hosts also push this wizard, but their sheet covers
+    /// the pill — they keep the default false so no blank
+    /// strip opens under the footer.
+    var footerClearsTabBar: Bool = false
 
     @Environment(\.dismiss) private var dismiss
     @Environment(\.modelContext) private var modelContext
@@ -70,9 +137,10 @@ struct ProgramSetupWizardView: View {
     /// resolve the closure to the wrong parameter (CI: "incorrect
     /// argument labels"). The @Query/@Environment/@State wrappers
     /// keep the initial values from their declarations.
-    init(isFirstRun: Bool = false, isPushed: Bool = false, onFinished: @escaping (TrainingProgram) -> Void) {
+    init(isFirstRun: Bool = false, isPushed: Bool = false, footerClearsTabBar: Bool = false, onFinished: @escaping (TrainingProgram) -> Void) {
         self.isFirstRun = isFirstRun
         self.isPushed = isPushed
+        self.footerClearsTabBar = footerClearsTabBar
         self.onFinished = onFinished
     }
 
@@ -318,7 +386,15 @@ struct ProgramSetupWizardView: View {
             ScrollView {
                 stepContent
                     .padding(.horizontal, PlatonLayout.margin)
-                    .padding(.bottom, PlatonLayout.margin)
+                    // Patch 728: the summary step has no
+                    // pinned footer — its Start/Save
+                    // buttons are the scroll's last rows,
+                    // so on a tab push they need the same
+                    // 118pt total clearance (margin here
+                    // + bottomClearance = 118).
+                    .padding(.bottom, step == .summary && footerClearsTabBar
+                             ? PlatonLayout.margin + PlatonLayout.bottomClearance
+                             : PlatonLayout.margin)
             }
 
             // `.pgm-foot` (v.126 L2969–2972): gap 10, Back ghost
@@ -359,6 +435,15 @@ struct ProgramSetupWizardView: View {
                 .padding(.horizontal, PlatonLayout.margin)
                 .padding(.top, PlatonLayout.space12)
                 .padding(.bottom, PlatonLayout.space12)
+                // Patch 728: pinned Back/Continue footer
+                // clears the tab pill on a tab push —
+                // space12 (12) + floor bottomClearance
+                // (106) = the 118pt total; sheet hosts
+                // pass no floor and stay flush. Before
+                // the background so sheetBg paints the
+                // reserved strip.
+                .platonPushedFooterClearance(
+                    floor: footerClearsTabBar ? PlatonLayout.bottomClearance : 0)
                 .background(PlatonColor.sheetBg)
             }
         }
@@ -1352,6 +1437,7 @@ private struct DraftSupersetMenuButton: View {
                 Label("Delete", systemImage: "trash")
                 Text(deleteDescription)
             }
+            .tint(PlatonColor.danger) // Patch 728: icon/ink red, not global volt
     }
 }
 
@@ -1636,6 +1722,7 @@ struct ProgramsView: View {
         } label: {
             Label("Delete", systemImage: "trash")
         }
+        .tint(PlatonColor.danger) // Patch 728: icon/ink red, not global volt
     }
 
     private func programKebabButton(_ program: TrainingProgram) -> some View {
@@ -1818,6 +1905,9 @@ struct ProgramWeekEditorView: View {
     var program: TrainingProgram
 
     @Environment(\.modelContext) private var modelContext
+    /// Patch 728: the chrome Done action pops back to the
+    /// programs list (persisting the name first).
+    @Environment(\.dismiss) private var dismiss
     @State private var name: String = ""
     @State private var nameLoaded = false
     @State private var editingWeekday: Int?
@@ -1988,6 +2078,7 @@ struct ProgramWeekEditorView: View {
                     Label("Delete workout", systemImage: "trash")
                     Text("Remove this workout and make it a rest day.")
                 }
+                .tint(PlatonColor.danger) // Patch 728: icon/ink red, not global volt
             }
     }
 
@@ -2130,7 +2221,12 @@ struct ProgramWeekEditorView: View {
                     // show a program name). `PlatonTextInput` has no
                     // fixed width, so it flexes to the full width
                     // here, matching the wizard's field.
-                    PlatonTextInput(placeholder: "Workout name", text: $name)
+                    // Patch 728: placeholder says "Program
+                    // name" (it said "Workout name" under a
+                    // "Program name" label) and a pencil hint
+                    // marks the field as editable.
+                    PlatonTextInput(placeholder: "Program name", text: $name)
+                        .platonNameEditHint()
                         .frame(maxWidth: .infinity)
                         .padding(.top, PlatonLayout.space5)
                         .onAppear {
@@ -2139,14 +2235,15 @@ struct ProgramWeekEditorView: View {
                             name = program.name
                         }
                         .onSubmit { persistName() }
-                    // Patch 100.10.3: no wording under the name
-                    // field — the meta line ("N training days ·
-                    // Created …") and the non-active note are both
-                    // removed, so the day cards follow the field
-                    // directly (their own top padding sets the
-                    // gap). Editing a non-active program no longer
-                    // carries an on-screen warning; the week
-                    // editor still only edits the template.
+                    // Patch 728: the one line under the name
+                    // field — edits here (name + day cards)
+                    // save as they are made, and the caption
+                    // says so. (Patch 100.10.3 removed the
+                    // meta/non-active wording; that stays
+                    // removed — this caption is the only
+                    // addition.)
+                    SavedAutomaticallyCaption()
+                        .padding(.top, PlatonLayout.space5)
                     // Patch 100.10: day CARDS (reference Weekly
                     // Schedule): the weekday label sits outside
                     // the card at the left; inside are an icon
@@ -2168,8 +2265,10 @@ struct ProgramWeekEditorView: View {
                 .padding(.bottom, PlatonLayout.bottomClearance)
             }
             .onDisappear { persistName() }
-            // Pushed page (UM-22): the chrome back circle is the
-            // exit; no Done toolbar item. The Programs list
+            // Pushed page (UM-22): the chrome back circle is
+            // one exit; Patch 728 adds the trailing Done as
+            // the other (persist + pop) so leaving reads as
+            // finished, not abandoned. The Programs list
             // behind it keeps the sheet's Done.
             // Patch 24: the day editor PUSHES (no nested
             // sheet). It renders without its own stack when
@@ -2236,7 +2335,16 @@ struct ProgramWeekEditorView: View {
             // Patch 73 (SH-02): shared `.sheet-top` chrome.
             // `paintsField: true` preserves the field background
             // this page previously painted itself.
-            .platonSheetTopChrome(title: "View program", paintsField: true)
+            // Patch 728: trailing Done — persist the name,
+            // then pop to the programs list. (Day edits
+            // already saved as they were made; `onDisappear`
+            // re-persists the name as the safety net.)
+            .platonSheetTopChrome(title: "View program", paintsField: true) {
+                EditorDoneButton {
+                    persistName()
+                    dismiss()
+                }
+            }
         }
     }
 }
@@ -2390,6 +2498,18 @@ struct TemplateWorkoutPickerView: View {
                         .background(PlatonColor.surface2)
                         .clipShape(Capsule())
                         .overlay(Capsule().stroke(PlatonColor.line, lineWidth: 1))
+                }
+                // Patch 728: `onAppear` alone raced the pop —
+                // it can run before the editor's `onDisappear`
+                // sets `dayEditorReturned`, stranding the user
+                // back on this picker after backing out of
+                // Edit day. Watching the flag itself closes
+                // the picker whenever the editor finishes,
+                // whichever callback lands first; the
+                // `onAppear` check below stays as the
+                // belt-and-braces path.
+                .onChange(of: dayEditorReturned) { _, returned in
+                    if returned { dismiss() }
                 }
                 .onAppear {
                     // The day editor saved and popped back here:
@@ -2737,7 +2857,52 @@ struct ProgramDayEditorView: View {
     var footerClearsTabBar: Bool = false
     var onSaved: () -> Void
 
+    /// Patch 728: seed the draft state from the stored day
+    /// in `init` instead of `onAppear`. The old defaults
+    /// (`isRest = true`, empty name/exercises) rendered the
+    /// rest-day layout for the first frame of every
+    /// training day, then flipped — a visible flash on
+    /// open. Seeding here means the first frame is already
+    /// the real day. `loaded` starts true: the draft IS
+    /// the stored day, so `persist()` may write from the
+    /// first interaction (and the `onDisappear` safety net
+    /// writes back the same values it read). Patch 712's
+    /// `loadedWorkoutName` seeds trimmed, exactly as its
+    /// old `onAppear` load did, so the rename heal is
+    /// unchanged. The parameter list mirrors the old
+    /// memberwise init exactly (defaults included,
+    /// `onSaved` last), so every call site compiles
+    /// unchanged.
+    init(
+        program: TrainingProgram,
+        weekday: Int,
+        isPushed: Bool = false,
+        originatingDate: Date? = nil,
+        onStartWorkout: (() -> Void)? = nil,
+        footerClearsTabBar: Bool = false,
+        onSaved: @escaping () -> Void
+    ) {
+        self.program = program
+        self.weekday = weekday
+        self.isPushed = isPushed
+        self.originatingDate = originatingDate
+        self.onStartWorkout = onStartWorkout
+        self.footerClearsTabBar = footerClearsTabBar
+        self.onSaved = onSaved
+        let day = program.day(forWeekday: weekday)
+        _workoutName = State(initialValue: day?.workoutName ?? "")
+        _loadedWorkoutName = State(
+            initialValue: (day?.workoutName ?? "")
+                .trimmingCharacters(in: .whitespaces))
+        _isRest = State(initialValue: day?.isRest ?? true)
+        _exercises = State(initialValue: day?.exercises ?? [])
+        _loaded = State(initialValue: true)
+    }
+
     @Environment(\.modelContext) private var modelContext
+    /// Patch 728: the chrome Done action leaves the editor
+    /// (pop when pushed, dismiss when sheet-presented).
+    @Environment(\.dismiss) private var dismiss
     /// Patch 712: the date-keyed name records, so a rename
     /// here can sync the originating date's record (see
     /// `persist()`).
@@ -2796,13 +2961,28 @@ struct ProgramDayEditorView: View {
             // opaque sheet background.
             PlatonSheet {
                 dayEditorContent
-                    .platonSheetTopChrome(title: "Edit day", paintsField: true)
+                    // Patch 728: trailing Done — persist,
+                    // then leave. Edits already saved as
+                    // they were made; Done is the clear
+                    // "I'm finished" exit the back
+                    // chevron alone never read as.
+                    .platonSheetTopChrome(title: "Edit day", paintsField: true) {
+                        EditorDoneButton {
+                            persist()
+                            dismiss()
+                        }
+                    }
             }
         } else {
             PlatonSheet {
                 PlatonInstantNavigationStack {
                     dayEditorContent
-                        .platonSheetTopChrome(title: "Edit day", paintsField: false)
+                        .platonSheetTopChrome(title: "Edit day", paintsField: false) {
+                            EditorDoneButton {
+                                persist()
+                                dismiss()
+                            }
+                        }
                 }
             }
         }
@@ -2815,41 +2995,44 @@ struct ProgramDayEditorView: View {
         VStack(spacing: 0) {
             ScrollView {
                 VStack(alignment: .leading, spacing: PlatonLayout.gap) {
-                    // Patch 100.10.3: the `.ed-rest` pill shows only
-                    // on a rest day, where it is the way back to
-                    // training. On a training day it only restated
-                    // the obvious ("Training"). Training → rest
-                    // stays available from the week editor (day
-                    // kebab → Delete Workout).
-                    HStack {
-                        // Patch 504 (mockup A): the weekday is a
-                        // small eyebrow over the name field, not
-                        // a second title.
-                        Text(Calendar.current.weekdaySymbols[weekday - 1].uppercased())
-                            .platonEyebrow()
-                        Spacer()
-                        if isRest {
-                            // Patch 206 (F228): shared chip in
-                            // a 44pt tap frame (was EdRestPill).
-                            Button { toggleRest() } label: {
-                                PlatonChip(
-                                    text: "Rest day",
-                                    color: PlatonColor.linkLight,
-                                    background: PlatonColor.linkSoft
-                                )
-                                .frame(minHeight: 44)
-                                .contentShape(Rectangle())
-                            }
-                            .buttonStyle(PlatonPressOpacityStyle())
-                        }
-                    }
-                    if !isRest {
+                    // Patch 504 (mockup A): the weekday is a
+                    // small eyebrow over the name field, not
+                    // a second title.
+                    Text(Calendar.current.weekdaySymbols[weekday - 1].uppercased())
+                        .platonEyebrow()
+                    if isRest {
+                        // Patch 728: a rest day used to be a
+                        // near-blank page — eyebrow + one small
+                        // "Rest day" pill (Patch 100.10.3) that
+                        // never read as tappable. Now a proper
+                        // empty state names the day and offers
+                        // the one clear way back to training,
+                        // through the same `toggleRest()` the
+                        // pill called — persist semantics are
+                        // unchanged (a hidden workout under
+                        // `isRest` still restores exactly,
+                        // Patch 264). Training → rest stays
+                        // available from the week editor (day
+                        // kebab → Delete Workout).
+                        PlatonEmptyState(
+                            icon: "moon.zzz.fill",
+                            title: "\(Calendar.current.weekdaySymbols[weekday - 1]) is a rest day",
+                            message: "Rest is part of the program. Make it a training day whenever you're ready.",
+                            actionTitle: "Make this a training day",
+                            action: { toggleRest() }
+                        )
+                        .padding(.top, PlatonLayout.gap)
+                    } else {
                         // Patch 99.9: the name field uses the
                         // app's standard input (surface fill,
                         // radius 14) — the system `.roundedBorder`
                         // field painted a stark black box here.
+                        // Patch 728: pencil hint + the saved
+                        // caption directly under the field.
                         PlatonTextInput(placeholder: "Workout name (e.g. Push)", text: $workoutName)
+                            .platonNameEditHint()
                             .onSubmit { persist() }
+                        SavedAutomaticallyCaption()
                         // Patch 100.10: "Target muscles" card —
                         // the +New builder's block (same
                         // `DayTargetMusclesRow` + placeholder
@@ -2926,17 +3109,10 @@ struct ProgramDayEditorView: View {
                 .padding(.bottom, PlatonLayout.margin)
             }
             .scrollDisabled(reorderDragging)
-            .onAppear {
-                guard !loaded else { return }
-                loaded = true
-                if let day = program.day(forWeekday: weekday) {
-                    workoutName = day.workoutName
-                    loadedWorkoutName = day.workoutName
-                        .trimmingCharacters(in: .whitespaces)
-                    isRest = day.isRest
-                    exercises = day.exercises
-                }
-            }
+            // Patch 728: no `onAppear` load — the draft is
+            // seeded from the stored day in `init`, so the
+            // first frame is the real day (no rest-layout
+            // flash on training days).
             // Patch 295: Delete exercise confirmation.
             // Patch 568: native destructive confirm.
             .overlay {
@@ -3315,6 +3491,7 @@ struct ProgramDayEditorView: View {
                 Label("Delete", systemImage: "trash")
                 Text("Remove this exercise from the workout.")
             }
+            .tint(PlatonColor.danger) // Patch 728: icon/ink red, not global volt
     }
 
     // MARK: - Patch 553 exercise hold-and-drag

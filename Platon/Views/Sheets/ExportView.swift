@@ -546,30 +546,25 @@ struct ExportView: View {
                     isPresented: $showImportSummary,
                     title: "Import complete",
                     onClose: { showImportSummary = false; closeImportHostIfNeeded() }) {
-                    VStack(alignment: .leading, spacing: 0) {
-                        Text(importSummaryText)
-                            .platonFont(PlatonType.body)
-                            .lineSpacing(PlatonType.body * 0.55)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                        Button("OK") { showImportSummary = false; closeImportHostIfNeeded() }
-                            .platonPopStart()
-                            .padding(.top, PlatonLayout.space11)
-                    }
+                    // Patch 728: no content OK — the
+                    // scaffold ✕ (and swipe) runs the same
+                    // close, host cleanup included.
+                    Text(importSummaryText)
+                        .platonFont(PlatonType.body)
+                        .lineSpacing(PlatonType.body * 0.55)
+                        .frame(maxWidth: .infinity, alignment: .leading)
                 }
             Color.clear.platonDialogHost()
                 .platonPickerSheet(
                     isPresented: $showImportError,
                     title: "Import failed",
                     onClose: { showImportError = false; closeImportHostIfNeeded() }) {
-                    VStack(alignment: .leading, spacing: 0) {
-                        Text(importErrorText)
-                            .platonFont(PlatonType.body)
-                            .lineSpacing(PlatonType.body * 0.55)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                        Button("OK") { showImportError = false; closeImportHostIfNeeded() }
-                            .platonPopStart()
-                            .padding(.top, PlatonLayout.space11)
-                    }
+                    // Patch 728: no content OK — see the
+                    // import-complete sheet above.
+                    Text(importErrorText)
+                        .platonFont(PlatonType.body)
+                        .lineSpacing(PlatonType.body * 0.55)
+                        .frame(maxWidth: .infinity, alignment: .leading)
                 }
         }
     }

@@ -673,12 +673,19 @@ struct MainTabView: View {
         }
         // Patch 270: discarding from the return bar confirms
         // first (reference discard-sheet flow: Continue /
-        // Discard), naming what is lost.
-        .alert("Discard this workout?", isPresented: $showDiscardWorkoutConfirm) {
-            Button("Continue workout", role: .cancel) {}
-            Button("Discard", role: .destructive) { inProgressWorkoutJSON = "" }
-        } message: {
-            Text("Any progress you've made will be permanently erased.")
+        // Discard), naming what is lost. Patch 728: on an
+        // overlay dialog host with the scoped accent tint
+        // — tinting this whole chain would re-tint the
+        // app under it.
+        .overlay {
+            Color.clear.platonDialogHost()
+                .tint(PlatonColor.accent)
+                .alert("Discard this workout?", isPresented: $showDiscardWorkoutConfirm) {
+                    Button("Continue workout", role: .cancel) {}
+                    Button("Discard", role: .destructive) { inProgressWorkoutJSON = "" }
+                } message: {
+                    Text("Any progress you've made will be permanently erased.")
+                }
         }
     }
 

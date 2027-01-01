@@ -3642,6 +3642,9 @@ struct PlatonInfoButton: View {
         }
         .buttonStyle(PlatonPressOpacityStyle())
         .accessibilityLabel(accessibilityLabel)
+        // Patch 728: scoped accent tint — Done blue
+        // (the glyph's muted ink is explicit, unchanged).
+        .tint(PlatonColor.accent)
         .alert(title, isPresented: $showInfo) {
             Button("Done", role: .cancel) {}
         } message: {
@@ -8072,7 +8075,16 @@ extension View {
         onCancel: @escaping () -> Void = {},
         clear: @escaping () -> Void
     ) -> some View {
-        alert(title, isPresented: isPresented) {
+        // Patch 728 (visual decisions 2-3, ex-663/678):
+        // scoped accent tint on the dialog host, so
+        // Cancel/Keep editing (and a non-destructive
+        // confirm) read accent blue, Apple's alert read,
+        // instead of the global volt tint (MainTabView,
+        // untouched — it still owns switches/cursors/the
+        // rest of the app). Destructive confirms keep red
+        // via `role: .destructive`, which outranks tint.
+        tint(PlatonColor.accent)
+        .alert(title, isPresented: isPresented) {
             Button(confirmLabel, role: destructive ? .destructive : nil) {
                 onConfirm()
                 clear()
@@ -8098,7 +8110,12 @@ extension View {
         onDismiss: @escaping () -> Void = {},
         clear: @escaping () -> Void
     ) -> some View {
-        alert(title, isPresented: isPresented) {
+        // Patch 728: scoped accent tint, the confirm rule
+        // above — Done/OK reads Apple's blue, not the
+        // global volt. Hosts are dialog hosts, so the
+        // tint reaches the alert only.
+        tint(PlatonColor.accent)
+        .alert(title, isPresented: isPresented) {
             Button(buttonLabel) {
                 onDismiss()
                 clear()

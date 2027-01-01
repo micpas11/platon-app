@@ -59,9 +59,9 @@ struct WrapUpExerciseRow: Equatable {
 /// set with its position-paired previous value, plus the
 /// comparison chips and a small PR badge only on rows that
 /// hit a PR. Patch 186.2: the trend chart is gone (the user
-/// asked for it removed), and a sticky Done button pins the
-/// bottom — the same `dismiss()` as the chrome back
-/// affordance. Share is the chrome trailing action and
+/// asked for it removed). Patch 728: the sticky Done
+/// footer is removed too — it duplicated the chrome back
+/// chevron's dismiss. Share is the chrome trailing action and
 /// shares a plain-text summary built only from this view's
 /// in-memory data.
 ///
@@ -139,12 +139,6 @@ struct WrapUpView: View {
     /// it says so in a banner now.
     @State private var shareError: String?
 
-    /// Patch 186.2: the sticky Done footer dismisses exactly
-    /// like the chrome back chevron — `dismiss()`; the chrome
-    /// back is `onBack ?? { dismiss() }` and no `onBack` is
-    /// passed here, so both pop this pushed page the same way.
-    @Environment(\.dismiss) private var dismiss
-
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
@@ -153,7 +147,7 @@ struct WrapUpView: View {
                 // haptic, as before, at celebration size),
                 // "Workout complete.", then the name + date.
                 // No per-row done marks; exit is the chrome
-                // back affordance or the sticky Done footer.
+                // back affordance (Patch 728: no Done footer).
                 PlatonCompletionCheck(isComplete: true, animateOnAppear: true, diameter: 64, checkSize: 28, lineWidth: 4)
                     .padding(.top, PlatonLayout.gap)
                 Text("Workout complete.")
@@ -355,9 +349,8 @@ struct WrapUpView: View {
         // (Patch 73, SH-02) — the field background is painted by
         // the chrome wrapper. The chrome title stays the workout
         // name. Patch 186: the trailing slot carries Share
-        // (plain-text summary, real data only). Patch 186.2:
-        // Done is a sticky footer below (same `dismiss()` as
-        // the chrome back affordance); no Continue button.
+        // (plain-text summary, real data only). No Done
+        // footer (Patch 728) and no Continue button.
         .platonSheetTopChrome(title: workoutName) {
             Button {
                 presentShare()
@@ -369,22 +362,10 @@ struct WrapUpView: View {
             }
             .accessibilityLabel("Share workout summary")
         }
-        // Patch 186.2: sticky Done footer — the pre-186
-        // `.logbtn` construction verbatim (`.platonPrimary()`,
-        // 18pt top / 2pt bottom padding, sheet-bg background),
-        // pinned with `safeAreaInset` so it stays visible over
-        // the scroll content. Same `dismiss()` as back; it
-        // re-saves, re-records, and re-logs nothing.
-        .safeAreaInset(edge: .bottom) {
-            Button("Done") {
-                dismiss()
-            }
-            .platonPrimary()
-            .padding(.horizontal, PlatonLayout.margin)
-            .padding(.top, PlatonLayout.space15)
-            .padding(.bottom, PlatonLayout.space2)
-            .background(PlatonColor.sheetBg)
-        }
+        // Patch 728: the sticky Done footer is gone — it
+        // ran the identical dismiss() as the chrome back
+        // chevron. Back is the one way out; it re-saves,
+        // re-records, and re-logs nothing, as Done didn't.
     }
 
     /// Patch 246: Too easy / Just right / Too hard chips

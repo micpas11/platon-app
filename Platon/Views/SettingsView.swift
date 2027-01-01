@@ -1683,22 +1683,30 @@ private struct DexaDetailContent: View {
                     .padding(.top, PlatonLayout.gap)
             }
         }
-        .confirmationDialog(
-            "Delete this DEXA result?",
-            isPresented: $showDeleteConfirm,
-            titleVisibility: .visible
-        ) {
-            Button("Delete", role: .destructive) {
-                if let target = deleteTarget {
-                    modelContext.delete(target)
-                    modelContext.platonSaveChecked()
-                    expandedResultID = nil
+        // Patch 728: on an overlay dialog host with the
+        // scoped accent tint — Cancel reads Apple's
+        // blue; tinting the page would re-tint
+        // everything under it.
+        .overlay {
+            Color.clear.platonDialogHost()
+                .tint(PlatonColor.accent)
+                .confirmationDialog(
+                    "Delete this DEXA result?",
+                    isPresented: $showDeleteConfirm,
+                    titleVisibility: .visible
+                ) {
+                    Button("Delete", role: .destructive) {
+                        if let target = deleteTarget {
+                            modelContext.delete(target)
+                            modelContext.platonSaveChecked()
+                            expandedResultID = nil
+                        }
+                        deleteTarget = nil
+                    }
+                    Button("Cancel", role: .cancel) { deleteTarget = nil }
+                } message: {
+                    Text("This cannot be undone. Log the scan again to restore it.")
                 }
-                deleteTarget = nil
-            }
-            Button("Cancel", role: .cancel) { deleteTarget = nil }
-        } message: {
-            Text("This cannot be undone. Log the scan again to restore it.")
         }
     }
 
@@ -4960,14 +4968,20 @@ private struct WorkoutCalendarDetailView: View {
                 setNoteText("No active program yet. Pick or build a program on the Workout tab, then come back to put it on your calendar.")
             }
         }
-        .confirmationDialog(
-            "Add \(events.count) workout\(events.count == 1 ? "" : "s") to iOS Calendar?",
-            isPresented: $confirmAdd, titleVisibility: .visible
-        ) {
-            Button("Add \(events.count) workout\(events.count == 1 ? "" : "s")") { addToCalendar() }
-            Button("Cancel", role: .cancel) {}
-        } message: {
-            Text("Platón will ask for write-only calendar permission. It cannot read your calendar, and adding again later creates duplicates.")
+        // Patch 728: overlay dialog host + scoped accent
+        // tint, as above.
+        .overlay {
+            Color.clear.platonDialogHost()
+                .tint(PlatonColor.accent)
+                .confirmationDialog(
+                    "Add \(events.count) workout\(events.count == 1 ? "" : "s") to iOS Calendar?",
+                    isPresented: $confirmAdd, titleVisibility: .visible
+                ) {
+                    Button("Add \(events.count) workout\(events.count == 1 ? "" : "s")") { addToCalendar() }
+                    Button("Cancel", role: .cancel) {}
+                } message: {
+                    Text("Platón will ask for write-only calendar permission. It cannot read your calendar, and adding again later creates duplicates.")
+                }
         }
     }
 

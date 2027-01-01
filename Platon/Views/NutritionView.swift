@@ -5262,7 +5262,6 @@ private struct DisplaySettingsPage: View {
     /// reference sheet's fifth row, backed by the persisted
     /// setting that gates the Often-logged section in search.
     @Binding var showSmartSuggestions: Bool
-    @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         // D18: divider-separated rows with live chip previews,
@@ -5323,11 +5322,10 @@ private struct DisplaySettingsPage: View {
             .padding(.vertical, PlatonLayout.space11)
             // V-15: the trailing explainer ("These control the
             // chips...") is REMOVED — no counterpart in the
-            // reference sheet. The Done button follows the last
-            // row directly (`.logwrap` padding-top 18, L939).
-            Button("Done") { dismiss() }
-                .platonPrimary()
-                .padding(.top, PlatonLayout.space15)
+            // reference sheet. Patch 728: the content Done
+            // is removed too — it ran the identical
+            // dismiss() as the pushed page's back chevron.
+            // Switches save on change; back is the way out.
         }
         .platonPushedPage()
     }

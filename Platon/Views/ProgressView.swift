@@ -1695,12 +1695,10 @@ struct ProgressView: View {
                     isPresented: $showTDEEPopover,
                     title: "Estimated TDEE",
                     onClose: closeTileDialogs) {
-                    VStack(alignment: .leading, spacing: 0) {
-                        tdeeDialogContent
-                        Button("Done", action: closeTileDialogs)
-                            .platonPopStart()
-                            .padding(.top, PlatonLayout.space11)
-                    }
+                    // Patch 728: no content Done — the
+                    // scaffold ✕ (and swipe) already
+                    // closes; one blue exit per sheet.
+                    tdeeDialogContent
                 }
         }
     }
@@ -3330,6 +3328,7 @@ private struct StepCountEditSheet: View {
                         }
                         dismiss()
                     }
+                    .tint(PlatonColor.danger) // Patch 728: icon/ink red, not global volt
                     .frame(maxWidth: .infinity, minHeight: 44)
                 }
                 Button("Cancel") { dismiss() }
@@ -4635,16 +4634,24 @@ private struct ProgressEntryFormView: View {
         // picks the source; each source keeps its own
         // presentation, and the picked image lands in the slot
         // through the same slotImages/slotNewData path.
-        .confirmationDialog(
-            "Add a photo",
-            isPresented: $showPhotoSourceDialog,
-            titleVisibility: .visible
-        ) {
-            if UIImagePickerController.isSourceTypeAvailable(.camera) {
-                Button("Take photo") { showCamera = true }
-            }
-            Button("Choose from library") { showPicker = true }
-            Button("Cancel", role: .cancel) { }
+        // Patch 728: on an overlay dialog host with the
+        // scoped accent tint — Cancel reads Apple's
+        // blue; tinting the page would re-tint
+        // everything under it.
+        .overlay {
+            Color.clear.platonDialogHost()
+                .tint(PlatonColor.accent)
+                .confirmationDialog(
+                    "Add a photo",
+                    isPresented: $showPhotoSourceDialog,
+                    titleVisibility: .visible
+                ) {
+                    if UIImagePickerController.isSourceTypeAvailable(.camera) {
+                        Button("Take photo") { showCamera = true }
+                    }
+                    Button("Choose from library") { showPicker = true }
+                    Button("Cancel", role: .cancel) { }
+                }
         }
         // Patch 473: full-screen Platón camera (was a
         // sheet holding the stock picker).
@@ -7151,6 +7158,7 @@ private struct MeasurementEditSheet: View {
                         dismiss()
                     }
                 }
+                .tint(PlatonColor.danger) // Patch 728: icon/ink red, not global volt
                 .platonFont(PlatonType.body, weight: .semibold)
                 .frame(maxWidth: .infinity, minHeight: 44)
             }
