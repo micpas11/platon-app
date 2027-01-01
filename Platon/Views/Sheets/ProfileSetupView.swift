@@ -718,7 +718,7 @@ struct ProfileSetupView: View {
                         // locally here with the wide values.
                         // Patch 206 (F227): names take the shared
                         // text input, not a local copy.
-                        PlatonTextInput(placeholder: "First name", text: $firstName, fitsContent: true)
+                        PlatonTextInput(placeholder: "First name", text: $firstName, plain: true)
                     }
 
                     Divider()
@@ -741,30 +741,23 @@ struct ProfileSetupView: View {
                         .foregroundStyle(PlatonColor.muted)
                     // Patch 206 (F239): shared option rows
                     // (stacked; check shows the selection).
-                    VStack(spacing: PlatonLayout.gapRow) {
-                        PlatonOptionRow(
-                            label: "Female",
-                            isSelected: sex == .female,
-                            action: { sex = .female; showSexRequired = false },
-                            labelWeight: .semibold
-                        )
-                        PlatonOptionRow(
-                            label: "Male",
-                            isSelected: sex == .male,
-                            action: { sex = .male; showSexRequired = false },
-                            labelWeight: .semibold
-                        )
-                    }
+                    // Patch 725 (mockup D, Michael Jan 1, 2027):
+                    // Sex is the shared segmented control, equal
+                    // halves. Optional selection: nothing is
+                    // pre-picked on fresh setup (required, no
+                    // skip); picking clears the required error.
+                    PlatonSegmentControl(
+                        options: [Sex.female, Sex.male] as [Sex?],
+                        selection: Binding(
+                            get: { sex },
+                            set: { sex = $0; if $0 != nil { showSexRequired = false } }),
+                        fillsWidth: true
+                    ) { $0 == .female ? "Female" : "Male" }
                     if showSexRequired {
                         PlatonInlineError(message: "Sex is required for the calculations.")
                     }
-                }
-                // Patch 371: locked until the pencil is tapped.
-                .allowsHitTesting(!profileFieldsLocked)
-            }
+                    Divider()
 
-            PlatonCard {
-                VStack(alignment: .leading, spacing: PlatonLayout.gap) {
                     // Label LEFT, field RIGHT rows. Units ride in
                     // pills beside the fields; no field relies on a
                     // placeholder that disappears while typing.
@@ -776,7 +769,7 @@ struct ProfileSetupView: View {
                             // Patch 59 (F-03/F-04): `.pinput`, 84pt.
                             // Patch 325.1 (user, Dec 19, 2026):
                             // no "years" pill — Age says it.
-                            PlatonPInput(text: $ageText, keyboardType: .numberPad, fontWeight: .semibold, accessibilityName: "Age")
+                            PlatonPInput(text: $ageText, width: 110, keyboardType: .numberPad, fontWeight: .semibold, accessibilityName: "Age", plain: true)
                         }
                         if let ageError {
                             PlatonInlineError(message: ageError)
@@ -793,8 +786,8 @@ struct ProfileSetupView: View {
                             if useMetricLength {
                                 // Patch 59 (F-03/F-04/F-05):
                                 // `.pinput`, 84pt, + `.punit` pill.
-                                PlatonPInput(text: $heightCmText, keyboardType: .decimalPad, fontWeight: .semibold, accessibilityName: "Height in centimetres")
-                                PlatonUnitPill(text: "cm", fontWeight: .semibold)
+                                PlatonPInput(text: $heightCmText, width: 84, keyboardType: .decimalPad, fontWeight: .semibold, accessibilityName: "Height in centimetres", plain: true)
+                                Text("cm").platonFont(PlatonType.body, weight: .semibold).foregroundStyle(PlatonColor.accent)
                             } else {
                                 // Patch 342: ONE elegant field,
                                 // 6'1" — no ft/in boxes or pills.
@@ -812,7 +805,7 @@ struct ProfileSetupView: View {
                                 // The example lives in the
                                 // accessibility name and the
                                 // validation message instead.
-                                PlatonPInput(placeholder: "—", text: $heightText, width: 110, keyboardType: .numbersAndPunctuation, fontWeight: .semibold, accessibilityName: "Height, feet and inches, for example 6 feet 1 inch")
+                                PlatonPInput(placeholder: "—", text: $heightText, width: 110, keyboardType: .numbersAndPunctuation, fontWeight: .semibold, accessibilityName: "Height, feet and inches, for example 6 feet 1 inch", plain: true)
                             }
                         }
                         if let heightError {
@@ -834,8 +827,8 @@ struct ProfileSetupView: View {
                                 Spacer()
                                 // Patch 59 (F-03/F-04): `.pinput`,
                                 // 84pt, + `.punit` pill.
-                                PlatonPInput(text: $weightText, keyboardType: .decimalPad, fontWeight: .semibold, accessibilityName: "Current weight")
-                                PlatonUnitPill(text: profile.unitsWeight.label, fontWeight: .semibold)
+                                PlatonPInput(text: $weightText, width: 84, keyboardType: .decimalPad, fontWeight: .semibold, accessibilityName: "Current weight", plain: true)
+                                Text(profile.unitsWeight.label).platonFont(PlatonType.body, weight: .semibold).foregroundStyle(PlatonColor.accent)
                             }
                             if let weightError {
                                 PlatonInlineError(message: weightError)
@@ -858,7 +851,7 @@ struct ProfileSetupView: View {
                                     .platonFont(PlatonType.body, weight: .semibold)
                                     .foregroundStyle(PlatonColor.muted)
                             }
-                            PlatonUnitPill(text: profile.unitsWeight.label, fontWeight: .semibold)
+                            Text(profile.unitsWeight.label).platonFont(PlatonType.body, weight: .semibold).foregroundStyle(PlatonColor.accent)
                         }
                     }
                 }

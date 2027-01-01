@@ -7437,6 +7437,10 @@ struct PlatonTextInput: View {
     /// ("Saved meal name"); pass this where the placeholder
     /// is an example instead of a name.
     var accessibilityName: String? = nil
+    /// Patch 725 (mockup D, Michael Jan 1, 2027): Apple-list
+    /// plain row — no box, value right-aligned. Default
+    /// false; every existing call site unchanged.
+    var plain: Bool = false
 
     /// Patch 571 (#17): Next inside a multi-field form,
     /// Done everywhere else, explicit label always wins.
@@ -7470,7 +7474,11 @@ struct PlatonTextInput: View {
     }
 
     var body: some View {
-        if fitsContent {
+        if plain {
+            field
+                .multilineTextAlignment(.trailing)
+                .frame(minHeight: PlatonLayout.hitTarget)
+        } else if fitsContent {
             field
                 .multilineTextAlignment(.center)
                 .padding(.vertical, PlatonLayout.space11)
@@ -7522,6 +7530,10 @@ struct PlatonPInput: View {
     /// so callers name the field. Last + defaulted: every
     /// existing call site is unchanged until it passes one.
     var accessibilityName: String? = nil
+    /// Patch 725 (mockup D): Apple-list plain row — no box
+    /// or border, value right-aligned, unit as plain text
+    /// by the caller. Default false; existing sites unchanged.
+    var plain: Bool = false
 
     @Environment(\.platonReturnAdvances) private var returnAdvances
 
@@ -7531,7 +7543,7 @@ struct PlatonPInput: View {
             .platonFont(PlatonType.body, weight: fontWeight)
             .monospacedDigit()
             .foregroundStyle(PlatonColor.accent)
-            .multilineTextAlignment(.center)
+            .multilineTextAlignment(plain ? .trailing : .center)
             .keyboardType(keyboardType)
             // Patch 679: numeric field — no autocorrect
             // or smart punctuation (see PlatonTextInput).
@@ -7548,11 +7560,11 @@ struct PlatonPInput: View {
             // a row (previously ~39 vs ~41).
             .frame(width: width)
             .frame(minHeight: 44)
-            .background(PlatonColor.surfaceSecondary)
+            .background(plain ? Color.clear : PlatonColor.surfaceSecondary)
             .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusXS, style: .continuous))
             .overlay(
                 RoundedRectangle(cornerRadius: PlatonLayout.radiusXS, style: .continuous)
-                    .stroke(PlatonColor.line, lineWidth: 1)
+                    .stroke(plain ? Color.clear : PlatonColor.line, lineWidth: 1)
             )
     }
 }
