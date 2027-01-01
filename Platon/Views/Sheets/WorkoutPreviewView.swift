@@ -108,6 +108,20 @@ struct WorkoutPreviewView: View {
     /// Patch 295: row tap whose exercise no longer resolves
     /// (deleted custom) — say so instead of a silent no-op.
     @State private var showMissingEntry = false
+    /// Patch 659: reveal + ring the just-added exercise
+    /// once the `+` picker sheet has dismissed (see
+    /// `PlatonNewRowReveal` in Design.swift). The parent
+    /// creates the new row, so this view cannot know its
+    /// instance id at pick time: it snapshots the row ids
+    /// on screen and the picked library id, then diffs in
+    /// `onDismiss` — the row that was not there before,
+    /// with that exercise, is the new one. Instance-exact
+    /// even if the same exercise somehow already listed.
+    @StateObject private var newRowReveal = PlatonNewRowReveal()
+    @State private var revealScrollProxy: ScrollViewProxy?
+    @State private var pendingRevealExerciseId: String?
+    @State private var pendingRevealName: String?
+    @State private var pendingRevealRowIDs: Set<UUID> = []
 
     /// Patch 206 (F147): typed destination bindings,
     /// hoisted out of `body` so the Release compiler
@@ -640,6 +654,9 @@ struct WorkoutPreviewView: View {
     // MARK: - Body
 
     var body: some View {
+        // Patch 659: the reader only lends its proxy to
+        // the reveal (captured below); layout unchanged.
+        ScrollViewReader { proxy in
         VStack(spacing: 0) {
             // Patch 402 (ghost scroll): the header is pinned
             // ABOVE the ScrollView, like every pushed page's
@@ -678,6 +695,8 @@ struct WorkoutPreviewView: View {
             }
             footerView
         }
+        .onAppear { revealScrollProxy = proxy }
+        }
         .background(PlatonField())
         .scrollDisabled(reorderDragging)
         .toolbar(.hidden, for: .navigationBar)
@@ -696,7 +715,33 @@ struct WorkoutPreviewView: View {
         // show "Added". Patch 100 (M5): no `excludeCardio` —
         // the default (false) applies, so Cardio appears in
         // this fresh pick list.
-        .sheet(isPresented: $showDayPicker) {
+        // Patch 659: reveal in `onDismiss`, after the
+        // sheet's slide — never during it. No Add button
+        // sits in this scroll content (the `+` is in the
+        // header, the footer is pinned below), so the
+        // scroll target is the new row itself; a nil
+        // anchor moves the page the minimum amount and
+        // lands the row fully above the pinned footer.
+        .sheet(isPresented: $showDayPicker, onDismiss: {
+            defer {
+                pendingRevealExerciseId = nil
+                pendingRevealName = nil
+                pendingRevealRowIDs = []
+            }
+            guard let exerciseId = pendingRevealExerciseId,
+                  let newRow = rows.first(where: {
+                      $0.exerciseId == exerciseId
+                          && !pendingRevealRowIDs.contains($0.id)
+                  })
+            else { return }
+            newRowReveal.stage(
+                rowID: newRow.id,
+                name: pendingRevealName ?? newRow.name)
+            newRowReveal.revealStaged(
+                proxy: revealScrollProxy,
+                target: .row(newRow.id),
+                isDragging: reorderDragging)
+        }) {
             PlatonSheet {
                 // Patch 570 (#15): sheet-owned stack so
                 // create-custom pushes inside it.
@@ -704,11 +749,29 @@ struct WorkoutPreviewView: View {
                     ExerciseBrowserView(
                         mode: .pick,
                         onSelect: { entry in
+                            // Patch 659: snapshot BEFORE the
+                            // parent appends, so `onDismiss`
+                            // can diff out the new row.
+                            pendingRevealRowIDs = Set(rows.map(\.id))
+                            pendingRevealExerciseId = entry.id
+                            pendingRevealName = entry.name
                             onAddDayExercise?(entry)
                             showDayPicker = false
                         },
                         addedIds: Set(plan.exercises.map(\.exerciseId))
-                            .union(session?.exercises.map(\.exerciseId) ?? [])
+                            .union(session?.exercises.map(\.exerciseId) ?? []),
+                        // Patch 657: same sheet-root defects
+                        // as the day-editor picker — no
+                        // visible close, and the browser's
+                        // default 106pt tab-pill bottom
+                        // clearance inside a sheet. X in
+                        // the header; margin at the bottom.
+                        // (Detent stays 0.8 here — large-
+                        // only was scoped to the three
+                        // editing/picker sheets; see the
+                        // companion scope note.)
+                        bottomPadding: PlatonLayout.margin,
+                        onClose: { showDayPicker = false }
                     )
                     .toolbar(.hidden, for: .navigationBar)
                     .navigationBarBackButtonHidden(true)
@@ -1220,7 +1283,12 @@ struct WorkoutPreviewView: View {
         }
         // Patch 699: hold is rearrange only;
         // options live on the kebab (Michael, Dec 30).
+        // Patch 659 (729): reveal anchor (row instance
+        // id) + brief ring; on a superset group card the
+        // ring hugs this member's segment.
         return content
+            .id(PlatonRevealAnchor.row(row.id))
+            .platonRevealHighlight(newRowReveal.highlightedRowID == row.id)
     }
 
     /// Patch 563 (Apple-feel #8): the row menu as a native

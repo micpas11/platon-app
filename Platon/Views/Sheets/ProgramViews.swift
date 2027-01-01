@@ -47,9 +47,12 @@ private struct SavedAutomaticallyCaption: View {
 
 /// Patch 728: the trailing Done action for the Edit-day /
 /// View-program chrome (Done, not Save: the edits are
-/// already saved, Done only leaves). Same styling as the
-/// existing sheet-root Done actions (body semibold,
-/// accent, 44pt hit target).
+/// already saved, Done only leaves). Same styling as
+/// the sheet-root Done actions Patch 662 (729) removed
+/// (body semibold, accent, 44pt hit target) — a sheet
+/// root's X already dismisses, so a trailing Done beside
+/// it was pure duplication. Pushed editors keep theirs:
+/// chevron goes back a page, Done leaves the editor.
 private struct EditorDoneButton: View {
     var action: () -> Void
 
@@ -1458,7 +1461,6 @@ private struct DraftSupersetBadge: View {
 /// rest; the Workout tab always reads the active program.
 struct ProgramsView: View {
     @Environment(\.modelContext) private var modelContext
-    @Environment(\.dismiss) private var dismiss
     @Query(sort: \TrainingProgram.createdAt, order: .reverse) private var programs: [TrainingProgram]
 
     @State private var showWizard = false
@@ -1543,18 +1545,17 @@ struct ProgramsView: View {
                 }
 
                 // Patch 73 (SH-02): the shared `.sheet-top` chrome
-                // (36pt back circle + centered title), with the
-                // committing Done in the trailing slot (Mesocycle
-                // pattern). `paintsField: false`: this view is
+                // (36pt exit circle + centered title). Patch 662:
+                // no trailing Done — it ran the identical
+                // `dismiss()` as the X (Patch 570 sheet root),
+                // so it was pure duplication (Patch 106.6
+                // precedent); the title stays centred in the
+                // full row (ZStack chrome, empty trailing slot).
+                // `paintsField: false`: this view is
                 // sheet-presented, so the sheet's `sheetBg`
                 // governs. Title "Your programs" is the
                 // reference sheet title (v.126 L4875).
-                .platonSheetTopChrome(title: "Your programs", paintsField: false, exit: .close("Close")) { // Patch 570 (#14): sheet root
-                    Button("Done") { dismiss() }
-                        .platonFont(PlatonType.body, weight: .semibold)
-                        .foregroundStyle(PlatonColor.accent)
-                        .frame(minHeight: PlatonLayout.hitTarget)
-                }
+                .platonSheetTopChrome(title: "Your programs", paintsField: false, exit: .close("Close")) // Patch 570 (#14): sheet root; Patch 662: no trailing Done — the X already dismisses
                 // Patch 568: native destructive confirm. A
                 // failed save still deletes nothing and says
                 // so (checked save); the alert itself
@@ -2262,7 +2263,13 @@ struct ProgramWeekEditorView: View {
                     .padding(.top, PlatonLayout.gap)
                 }
                 .padding(PlatonLayout.margin)
-                .padding(.bottom, PlatonLayout.bottomClearance)
+                // Patch 657: inside the programs sheet
+                // there is no tab pill to clear — the
+                // 106pt `bottomClearance` stranded dead
+                // space under the last day card. The
+                // sheet bottom takes the margin token
+                // (on top of the margin above, 24 total).
+                .padding(.bottom, PlatonLayout.margin)
             }
             .onDisappear { persistName() }
             // Pushed page (UM-22): the chrome back circle is
@@ -2286,9 +2293,16 @@ struct ProgramWeekEditorView: View {
                     TemplateWorkoutPickerView(program: program, weekday: weekday, title: pickerTitle) { picked in
                         copyWorkout(from: picked, toWeekday: weekday)
                     }
-                    // Patch 206 (F238): the one picker-sheet
-                    // detent rule (0.8, pinned).
-                    .presentationDetents([.fraction(0.8), .large]) // Patch 567 (#8): can grow to full height; opens at 0.8 as before
+                    // Patch 657: large only. The 0.8
+                    // detent left a clipped peek of the
+                    // week editor above the sheet, jumped
+                    // to full height when the search
+                    // keyboard rose, then shrank back —
+                    // an editing/picker sheet opens at
+                    // the one height it stays at, Apple
+                    // style. (Supersedes the Patch 206 /
+                    // 567 0.8 rule for this sheet.)
+                    .presentationDetents([.large])
                     .presentationDragIndicator(.visible)
                 }
             }
@@ -2349,6 +2363,92 @@ struct ProgramWeekEditorView: View {
     }
 }
 
+// MARK: - Picker workout row (Patch 667)
+
+/// Patch 667 (mockup panel 667, "Duplicates"): the one
+/// workout-row label both pickers share — the Add-workout
+/// menu and the template (Swap / Add) picker. Every row
+/// carries its source under the workout name, "Mon ·
+/// 6-Day" (plus "· Active" when that program is the
+/// active one), so two workouts with the same name — the
+/// video's identical duplicate rows — are told apart by
+/// weekday and program without deleting or merging
+/// anything: every saved program and day still lists,
+/// and tapping a row still picks that exact source day.
+/// The exercise count stays at the right; the weekday
+/// moved from beside the count into the source line, so
+/// nothing the row said before is lost. A long program
+/// name truncates at the tail — the weekday leads the
+/// line and is never the part cut.
+private enum PickerWorkoutSource {
+    /// "Mon · 6-Day" / "Mon · 6-Day · Active". An empty
+    /// program name is omitted rather than invented; a
+    /// stored weekday outside 1...7 omits the weekday
+    /// instead of indexing past the symbol table (the
+    /// old row indexed it directly).
+    static func label(day: ProgramDay, program: TrainingProgram) -> String {
+        var parts: [String] = []
+        let symbols = Calendar.current.shortWeekdaySymbols
+        if symbols.indices.contains(day.weekday - 1) {
+            parts.append(symbols[day.weekday - 1])
+        }
+        let programName = program.name.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !programName.isEmpty {
+            parts.append(programName)
+        }
+        if program.isActive {
+            parts.append("Active")
+        }
+        return parts.joined(separator: " · ")
+    }
+
+    /// Whether a program has any pickable (non-rest) day —
+    /// the auto-expand candidate test (Patch 667), read
+    /// off the stored days so a search query cannot
+    /// change which card opens by default.
+    static func hasPickableWorkout(_ program: TrainingProgram) -> Bool {
+        program.days.contains { !$0.isRest }
+    }
+}
+
+private struct PickerWorkoutRowLabel: View {
+    var day: ProgramDay
+    var program: TrainingProgram
+
+    var body: some View {
+        HStack(spacing: PlatonLayout.space10) {
+            VStack(alignment: .leading, spacing: PlatonLayout.space2) {
+                Text(day.workoutName)
+                    .platonFont(PlatonType.sub, weight: .semibold)
+                    .foregroundStyle(PlatonColor.text)
+                    .lineLimit(1)
+                Text(PickerWorkoutSource.label(day: day, program: program))
+                    .platonFont(PlatonType.sub, weight: .medium)
+                    .foregroundStyle(PlatonColor.muted)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+            }
+            Spacer()
+            Text("\(day.exercises.count) exercise\(day.exercises.count == 1 ? "" : "s")")
+                .platonFont(PlatonType.sub, weight: .medium)
+                .monospacedDigit()
+                .foregroundStyle(PlatonColor.muted)
+                .lineLimit(1)
+                .fixedSize(horizontal: true, vertical: false)
+            Image(systemName: "chevron.right")
+                .platonFont(PlatonLayout.glyphChevron, weight: .semibold, maxScale: 1.3)
+                .foregroundStyle(PlatonColor.faint)
+        }
+        .padding(.vertical, PlatonLayout.gapRow)
+        .frame(minHeight: PlatonLayout.hitTarget)
+        .contentShape(Rectangle())
+        // VoiceOver hears the source even though it is the
+        // quieter line: name, weekday, program, count.
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(day.workoutName), \(PickerWorkoutSource.label(day: day, program: program)), \(day.exercises.count) exercise\(day.exercises.count == 1 ? "" : "s")")
+    }
+}
+
 // MARK: - Template workout picker (Patch 100.10)
 
 /// The Swap / Add workout picker for the week editor's day
@@ -2382,11 +2482,20 @@ struct TemplateWorkoutPickerView: View {
 
     @State private var query = ""
     @State private var expandedProgramIds: Set<PersistentIdentifier> = []
+    /// Patch 667: cards the user collapsed by hand. The
+    /// default-open card (below) is derived, not seeded,
+    /// so collapsing it needs its own record — otherwise
+    /// the derivation would reopen it on the next render.
+    @State private var collapsedProgramIds: Set<PersistentIdentifier> = []
     @State private var showDayEditor = false
     @State private var dayEditorReturned = false
     /// Patch 295: pick staged while the replace
     /// confirmation is up (target day already trains).
     @State private var pendingPick: ProgramDay?
+    /// Patch 667: the staged pick's source line ("Mon ·
+    /// 6-Day"), so the replace confirmation names which
+    /// same-named workout is coming in, not just its name.
+    @State private var pendingPickSource = ""
 
     /// Patch 528: this program's own pickable workouts,
     /// Monday-first, search-filtered like the other
@@ -2402,6 +2511,54 @@ struct TemplateWorkoutPickerView: View {
     /// above under FROM THIS PROGRAM).
     private var otherPrograms: [TrainingProgram] {
         programs.filter { $0.persistentModelID != program.persistentModelID }
+    }
+
+    /// Patch 667: the OTHER PROGRAMS card that opens by
+    /// itself so the sheet does not sit mostly empty —
+    /// the active program when it is among the others,
+    /// else the first other program, either way only when
+    /// it actually has workouts to show. Nil while THIS
+    /// program has pickable workouts: its card is always
+    /// open and already fills the sheet, so opening a
+    /// second card would only push the rest down. Derived
+    /// from the stored days (not the search-filtered
+    /// lists), so typing cannot move the default.
+    private var defaultExpandedProgramId: PersistentIdentifier? {
+        let thisHasPickable = program.days.contains {
+            !$0.isRest && $0.weekday != weekday
+        }
+        guard !thisHasPickable else { return nil }
+        let candidates = otherPrograms.filter(PickerWorkoutSource.hasPickableWorkout)
+        return (candidates.first(where: { $0.isActive }) ?? candidates.first)?
+            .persistentModelID
+    }
+
+    /// Patch 667: searching still expands every shown
+    /// program; otherwise a card is open when the user
+    /// opened it or it is the default-open card and the
+    /// user has not collapsed it by hand.
+    private func isExpanded(_ source: TrainingProgram) -> Bool {
+        if !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            return true
+        }
+        if expandedProgramIds.contains(source.persistentModelID) { return true }
+        return source.persistentModelID == defaultExpandedProgramId
+            && !collapsedProgramIds.contains(source.persistentModelID)
+    }
+
+    /// Patch 667: one toggle for the derived default —
+    /// collapsing records the hand-collapse (and clears
+    /// any hand-open), opening does the reverse.
+    private func toggleExpansion(_ source: TrainingProgram) {
+        PlatonDisclosure.toggle {
+            if isExpanded(source) {
+                expandedProgramIds.remove(source.persistentModelID)
+                collapsedProgramIds.insert(source.persistentModelID)
+            } else {
+                collapsedProgramIds.remove(source.persistentModelID)
+                expandedProgramIds.insert(source.persistentModelID)
+            }
+        }
     }
 
     /// Other programs matching the search (program name or
@@ -2477,7 +2634,10 @@ struct TemplateWorkoutPickerView: View {
                             }
                         }
                         .padding(.horizontal, PlatonLayout.margin)
-                        .padding(.bottom, PlatonLayout.bottomClearance)
+                        // Patch 657 (729): sheet bottom — margin,
+                        // not the 106pt tab-pill clearance
+                        // (no tab pill inside a sheet).
+                        .padding(.bottom, PlatonLayout.margin)
                     }
                 }
                 .navigationDestination(isPresented: $showDayEditor) {
@@ -2489,7 +2649,11 @@ struct TemplateWorkoutPickerView: View {
                 // false`: sheet-presented, so the sheet's
                 // `sheetBg` governs. The "+ New" pill opens a
                 // blank day editor for the weekday.
-                .platonSheetTopChrome(title: title, paintsField: false) {
+                // Patch 657: this is a sheet root, so the
+                // exit is the X (Patch 570 sheet grammar),
+                // not the pushed-page back chevron it
+                // carried — same circle, same dismiss.
+                .platonSheetTopChrome(title: title, paintsField: false, exit: .close("Close")) {
                     Button("+ New") { showDayEditor = true }
                         .platonFont(PlatonType.body, weight: .semibold)
                         .foregroundStyle(PlatonColor.accent)
@@ -2537,7 +2701,7 @@ struct TemplateWorkoutPickerView: View {
                                     // `copyWorkout`), so the
                                     // confirm no longer claims
                                     // it cannot be undone.
-                                    return "\(currentLabel) (\(target.exercises.count) \(target.exercises.count == 1 ? "exercise" : "exercises")) will be replaced by \(picked.workoutName) every week. Workouts you already recorded are kept. You can undo this right after."
+                                    return "\(currentLabel) (\(target.exercises.count) \(target.exercises.count == 1 ? "exercise" : "exercises")) will be replaced by \(picked.workoutName) (\(pendingPickSource)) every week. Workouts you already recorded are kept. You can undo this right after."
                                 }
                             } ?? "",
                             confirmLabel: "Replace workout",
@@ -2547,7 +2711,7 @@ struct TemplateWorkoutPickerView: View {
                                     dismiss()
                                 }
                             },
-                            clear: { pendingPick = nil })
+                            clear: { pendingPick = nil; pendingPickSource = "" })
                 }
             }
         }
@@ -2564,16 +2728,21 @@ struct TemplateWorkoutPickerView: View {
         PlatonCard(density: .flat, flatFill: PlatonColor.surface, verticalPadding: PlatonLayout.gapRow) {
             VStack(alignment: .leading, spacing: 0) {
                 ForEach(thisProgramWorkouts) { day in
-                    workoutRow(day, isLast: day.id == thisProgramWorkouts.last?.id)
+                    workoutRow(day, source: program, isLast: day.id == thisProgramWorkouts.last?.id)
                 }
             }
         }
     }
 
     /// One pickable workout row, shared by FROM THIS
-    /// PROGRAM and the expanded OTHER PROGRAMS cards:
-    /// name, weekday + exercise count, chevron.
-    private func workoutRow(_ day: ProgramDay, isLast: Bool) -> some View {
+    /// PROGRAM and the expanded OTHER PROGRAMS cards.
+    /// Patch 667: the shared annotated label — name over
+    /// "Mon · Program", exercise count at the right — so
+    /// same-named workouts from different days/programs
+    /// read as different rows. `source` is the program
+    /// the day belongs to; picking still hands back that
+    /// exact day, untouched.
+    private func workoutRow(_ day: ProgramDay, source: TrainingProgram, isLast: Bool) -> some View {
         VStack(spacing: 0) {
             Button {
                 // Patch 295: replacing a training day
@@ -2581,25 +2750,12 @@ struct TemplateWorkoutPickerView: View {
                 // straight away.
                 if let target = program.day(forWeekday: weekday), !target.isRest {
                     pendingPick = day
+                    pendingPickSource = PickerWorkoutSource.label(day: day, program: source)
                 } else if onPick(day) {
                     dismiss()
                 }
             } label: {
-                HStack(spacing: PlatonLayout.space10) {
-                    Text(day.workoutName)
-                        .platonFont(PlatonType.sub, weight: .semibold)
-                        .foregroundStyle(PlatonColor.text)
-                    Spacer()
-                    Text("\(Calendar.current.shortWeekdaySymbols[day.weekday - 1]) · \(day.exercises.count) exercise\(day.exercises.count == 1 ? "" : "s")")
-                        .platonFont(PlatonType.sub, weight: .medium)
-                        .monospacedDigit()
-                        .foregroundStyle(PlatonColor.muted)
-                    Image(systemName: "chevron.right")
-                        .platonFont(PlatonLayout.glyphChevron, weight: .semibold, maxScale: 1.3)
-                        .foregroundStyle(PlatonColor.faint)
-                }
-                .frame(minHeight: 44)
-                .contentShape(Rectangle())
+                PickerWorkoutRowLabel(day: day, program: source)
             }
             .buttonStyle(PlatonPressOpacityStyle())
             if !isLast {
@@ -2617,24 +2773,18 @@ struct TemplateWorkoutPickerView: View {
     /// Mirrors the Add-workout menu's card.
     private func programCard(_ source: TrainingProgram) -> some View {
         let workouts = menuWorkouts(for: source)
-        let searching = !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-        let isExpanded = searching || expandedProgramIds.contains(source.persistentModelID)
+        // Patch 667: derived default-open card included.
+        let expanded = isExpanded(source)
         return PlatonCard(density: .flat, flatFill: PlatonColor.surface, verticalPadding: PlatonLayout.gapRow) {
         VStack(alignment: .leading, spacing: 0) {
             Button {
                 // Patch 569 (#12): shared disclosure — the
                 // card cut and the chevron swapped glyph.
-                PlatonDisclosure.toggle {
-                    if expandedProgramIds.contains(source.persistentModelID) {
-                        expandedProgramIds.remove(source.persistentModelID)
-                    } else {
-                        expandedProgramIds.insert(source.persistentModelID)
-                    }
-                }
+                toggleExpansion(source)
             } label: {
                 HStack(spacing: PlatonLayout.space10) {
                     Image(systemName: "chevron.right")
-                        .platonDisclosureChevron(expanded: isExpanded, pointsRightWhenCollapsed: true)
+                        .platonDisclosureChevron(expanded: expanded, pointsRightWhenCollapsed: true)
                         .platonFont(PlatonLayout.glyphChevron, weight: .semibold, maxScale: 1.3)
                         .foregroundStyle(PlatonColor.faint)
                         .frame(width: 20)
@@ -2651,9 +2801,9 @@ struct TemplateWorkoutPickerView: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(PlatonPressOpacityStyle())
-            if isExpanded {
+            if expanded {
                 ForEach(workouts) { day in
-                    workoutRow(day, isLast: day.id == workouts.last?.id)
+                    workoutRow(day, source: source, isLast: day.id == workouts.last?.id)
                 }
                 .padding(.top, PlatonLayout.space4)
             }
@@ -2934,6 +3084,14 @@ struct ProgramDayEditorView: View {
     /// saved note always shows its field; an empty note stays
     /// collapsed to "+ Note" instead of the giant empty box.
     @State private var expandedNoteIds: Set<UUID> = []
+    /// Patch 659: reveal + ring the just-added exercise
+    /// once the picker sheet has dismissed (see
+    /// `PlatonNewRowReveal`). The proxy is captured on
+    /// appear, the Hydration/Nutrition root pattern
+    /// (Patch 579), so the sheet's `onDismiss` — which
+    /// lives outside the reader — can scroll this page.
+    @StateObject private var newRowReveal = PlatonNewRowReveal()
+    @State private var revealScrollProxy: ScrollViewProxy?
 
     private var library: [ExerciseEntry] { ExerciseLibrary.loadAll() }
 
@@ -2992,6 +3150,9 @@ struct ProgramDayEditorView: View {
         // Patch 100: footer pills pinned below the ScrollView
         // (same pinned-footer shape as the wizard) so they stay
         // put while the exercise list scrolls above them.
+        // Patch 659: the reader only lends its proxy to the
+        // reveal (captured below); layout is unchanged.
+        ScrollViewReader { proxy in
         VStack(spacing: 0) {
             ScrollView {
                 VStack(alignment: .leading, spacing: PlatonLayout.gap) {
@@ -3103,6 +3264,10 @@ struct ProgramDayEditorView: View {
                         }
                             .platonSecondary()
                             .disabled(reorderDragging)
+                            // Patch 659: the reveal scrolls
+                            // here — the new row sits
+                            // directly above this button.
+                            .id(PlatonRevealAnchor.addButton)
                     }
                 }
                 .padding(PlatonLayout.margin)
@@ -3162,6 +3327,8 @@ struct ProgramDayEditorView: View {
                 .animation(PlatonMotion.spring, value: exercises.count)
             }
         }
+        .onAppear { revealScrollProxy = proxy }
+        }
         // Safety net for the name field (which persists on
         // submit, not per keystroke): leaving the page writes
         // the current draft, so backing out never loses the
@@ -3176,19 +3343,32 @@ struct ProgramDayEditorView: View {
         // sheet (the reference "Select exercise" sheet),
         // reversing the Patch 24 push for this surface only —
         // the day editor itself stays a pushed page.
-        .sheet(isPresented: $showPicker) {
+        // Patch 659: reveal in `onDismiss`, after the
+        // sheet's slide — never during it.
+        .sheet(isPresented: $showPicker, onDismiss: {
+            newRowReveal.revealStaged(
+                proxy: revealScrollProxy,
+                target: .addButton,
+                isDragging: reorderDragging)
+        }) {
             ProgramExercisePickerView(onAdd: { entry in
                 // Reference dedupe (L43296–43301): an exercise
                 // already on the day is not added twice.
                 guard !exercises.contains(where: { $0.exerciseId == entry.id }) else { return }
                 let range = defaultRepRange(for: entry) ?? 8...12
-                let updated = exercises + [ProgramExercise(exerciseId: entry.id, sets: 3, repRangeLower: range.lowerBound, repRangeUpper: range.upperBound)]
+                let newExercise = ProgramExercise(exerciseId: entry.id, sets: 3, repRangeLower: range.lowerBound, repRangeUpper: range.upperBound)
+                let updated = exercises + [newExercise]
                 let before = exercises
                 exercises = updated
                 // Patch 295: a failed save rolls the draft
                 // back too — no phantom exercise.
                 if !persist(exercisesOverride: updated) {
                     exercises = before
+                } else {
+                    // Patch 659: stage the new row's
+                    // instance id; the reveal runs when
+                    // the picker finishes dismissing.
+                    newRowReveal.stage(rowID: newExercise.id, name: entry.name)
                 }
             }, addedIds: Set(exercises.map(\.exerciseId)))
         }
@@ -3418,6 +3598,11 @@ struct ProgramDayEditorView: View {
             }
         }
         }
+        // Patch 659 (729): reveal anchor (instance id,
+        // never the library id) + brief ring. Overlay
+        // only — layout/hold-drag maths untouched.
+        .id(PlatonRevealAnchor.row(exercise.id))
+        .platonRevealHighlight(newRowReveal.highlightedRowID == exercise.id)
     }
 
     /// Patch 563 (Apple-feel #8): the exercise-row ⋯ menu
@@ -4151,12 +4336,21 @@ struct AddWorkoutMenuView: View {
 
     @State private var query = ""
     @State private var expandedProgramIds: Set<PersistentIdentifier> = []
+    /// Patch 667: cards the user collapsed by hand — the
+    /// default-open card is derived (below), so collapsing
+    /// it needs its own record or the derivation would
+    /// reopen it on the next render.
+    @State private var collapsedProgramIds: Set<PersistentIdentifier> = []
     @State private var showBuilder = false
     @State private var builderSaved = false
     /// Patch 295: pick staged while the merge/rename
     /// confirmation is up (the date already has a day-only
     /// workout or a template workout).
     @State private var pendingPick: ProgramDay?
+    /// Patch 667: the staged pick's source line ("Mon ·
+    /// 6-Day"), so the merge confirmation names which
+    /// same-named workout is being added.
+    @State private var pendingPickSource = ""
 
     /// Programs matching the search (program name or any
     /// workout name); all programs when the search is empty.
@@ -4166,6 +4360,51 @@ struct AddWorkoutMenuView: View {
         return programs.filter { program in
             program.name.lowercased().contains(trimmed)
                 || program.days.contains { !$0.isRest && $0.workoutName.lowercased().contains(trimmed) }
+        }
+    }
+
+    /// Patch 667: the program card that opens by itself
+    /// so the sheet does not sit mostly empty (the
+    /// video's bottom-half dead space) — the active
+    /// program, else the first saved program, either way
+    /// only when it actually has workouts to show; an
+    /// active program with no training days falls through
+    /// to the first program that has some. Derived from
+    /// the stored days (not the search-filtered list), so
+    /// typing cannot move the default, and read-only: no
+    /// program is activated, renamed, merged or deleted
+    /// to choose it.
+    private var defaultExpandedProgramId: PersistentIdentifier? {
+        let candidates = programs.filter(PickerWorkoutSource.hasPickableWorkout)
+        return (candidates.first(where: { $0.isActive }) ?? candidates.first)?
+            .persistentModelID
+    }
+
+    /// Patch 667: searching still expands every shown
+    /// program; otherwise a card is open when the user
+    /// opened it or it is the default-open card and the
+    /// user has not collapsed it by hand.
+    private func isExpanded(_ program: TrainingProgram) -> Bool {
+        if !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            return true
+        }
+        if expandedProgramIds.contains(program.persistentModelID) { return true }
+        return program.persistentModelID == defaultExpandedProgramId
+            && !collapsedProgramIds.contains(program.persistentModelID)
+    }
+
+    /// Patch 667: one toggle for the derived default —
+    /// collapsing records the hand-collapse (and clears
+    /// any hand-open), opening does the reverse.
+    private func toggleExpansion(_ program: TrainingProgram) {
+        PlatonDisclosure.toggle {
+            if isExpanded(program) {
+                expandedProgramIds.remove(program.persistentModelID)
+                collapsedProgramIds.insert(program.persistentModelID)
+            } else {
+                collapsedProgramIds.remove(program.persistentModelID)
+                expandedProgramIds.insert(program.persistentModelID)
+            }
         }
     }
 
@@ -4247,7 +4486,10 @@ struct AddWorkoutMenuView: View {
                             }
                         }
                         .padding(.horizontal, PlatonLayout.margin)
-                        .padding(.bottom, PlatonLayout.bottomClearance)
+                        // Patch 657 (729): sheet bottom — margin,
+                        // not the 106pt tab-pill clearance
+                        // (no tab pill inside a sheet).
+                        .padding(.bottom, PlatonLayout.margin)
                     }
                 }
                 .navigationDestination(isPresented: $showBuilder) {
@@ -4290,7 +4532,7 @@ struct AddWorkoutMenuView: View {
                             title: "Add to this day?",
                             message: pendingPick.flatMap { picked in
                                 existingDayDescription.map { existing in
-                                    "This day already has \(existing). Adding \(picked.workoutName) renames the day to \(picked.workoutName) and merges its exercises in — exercises already there are not duplicated, and nothing is removed. Your repeating program is unchanged."
+                                    "This day already has \(existing). Adding \(picked.workoutName) (\(pendingPickSource)) renames the day to \(picked.workoutName) and merges its exercises in — exercises already there are not duplicated, and nothing is removed. Your repeating program is unchanged."
                                 }
                             } ?? "",
                             confirmLabel: "Add and merge",
@@ -4300,7 +4542,7 @@ struct AddWorkoutMenuView: View {
                                     pickWorkout(picked)
                                 }
                             },
-                            clear: { pendingPick = nil })
+                            clear: { pendingPick = nil; pendingPickSource = "" })
                 }
             }
         }
@@ -4314,24 +4556,18 @@ struct AddWorkoutMenuView: View {
     /// program so matches are visible without tapping.
     private func programCard(_ program: TrainingProgram) -> some View {
         let workouts = menuWorkouts(for: program)
-        let searching = !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-        let isExpanded = searching || expandedProgramIds.contains(program.persistentModelID)
+        // Patch 667: derived default-open card included.
+        let expanded = isExpanded(program)
         return PlatonCard(density: .flat, flatFill: PlatonColor.surface, verticalPadding: PlatonLayout.gapRow) {
         VStack(alignment: .leading, spacing: 0) {
             Button {
                 // Patch 569 (#12): shared disclosure — the
                 // card cut and the chevron swapped glyph.
-                PlatonDisclosure.toggle {
-                    if expandedProgramIds.contains(program.persistentModelID) {
-                        expandedProgramIds.remove(program.persistentModelID)
-                    } else {
-                        expandedProgramIds.insert(program.persistentModelID)
-                    }
-                }
+                toggleExpansion(program)
             } label: {
                 HStack(spacing: PlatonLayout.space10) {
                     Image(systemName: "chevron.right")
-                        .platonDisclosureChevron(expanded: isExpanded, pointsRightWhenCollapsed: true)
+                        .platonDisclosureChevron(expanded: expanded, pointsRightWhenCollapsed: true)
                         .platonFont(PlatonLayout.glyphChevron, weight: .semibold, maxScale: 1.3)
                         .foregroundStyle(PlatonColor.faint)
                         .frame(width: 20)
@@ -4348,7 +4584,7 @@ struct AddWorkoutMenuView: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(PlatonPressOpacityStyle())
-            if isExpanded {
+            if expanded {
                 ForEach(workouts) { day in
                     Button {
                         // Patch 547: second-workout mode —
@@ -4361,25 +4597,15 @@ struct AddWorkoutMenuView: View {
                             // Patch 295: merging into / renaming
                             // an existing day confirms first.
                             pendingPick = day
+                            pendingPickSource = PickerWorkoutSource.label(day: day, program: program)
                         } else {
                             pickWorkout(day)
                         }
                     } label: {
-                        HStack(spacing: PlatonLayout.space10) {
-                            Text(day.workoutName)
-                                .platonFont(PlatonType.sub, weight: .semibold)
-                                .foregroundStyle(PlatonColor.text)
-                            Spacer()
-                            Text("\(Calendar.current.shortWeekdaySymbols[day.weekday - 1]) · \(day.exercises.count) exercise\(day.exercises.count == 1 ? "" : "s")")
-                                .platonFont(PlatonType.sub, weight: .medium)
-                                .monospacedDigit()
-                                .foregroundStyle(PlatonColor.muted)
-                            Image(systemName: "chevron.right")
-                                .platonFont(PlatonLayout.glyphChevron, weight: .semibold, maxScale: 1.3)
-                                .foregroundStyle(PlatonColor.faint)
-                        }
-                        .frame(minHeight: 44)
-                        .contentShape(Rectangle())
+                        // Patch 667: shared annotated label
+                        // (name over "Mon · Program") — the
+                        // same row the template picker shows.
+                        PickerWorkoutRowLabel(day: day, program: program)
                     }
                     .buttonStyle(PlatonPressOpacityStyle())
                     if day.id != workouts.last?.id {
@@ -4567,6 +4793,10 @@ struct AddWorkoutBuilderView: View {
     @State private var pendingSaveAction: String?
     /// Patch 553: hold-and-drag lifted (scroll freeze).
     @State private var reorderDragging = false
+    /// Patch 659 (729): reveal + ring the just-added
+    /// exercise (see `PlatonNewRowReveal` in Design).
+    @StateObject private var newRowReveal = PlatonNewRowReveal()
+    @State private var revealScrollProxy: ScrollViewProxy?
 
     private var library: [ExerciseEntry] { ExerciseLibrary.loadAll() }
 
@@ -4641,6 +4871,9 @@ struct AddWorkoutBuilderView: View {
     }
 
     private var builderContent: some View {
+        // Patch 659: the reader only lends its proxy to
+        // the reveal (captured below); layout unchanged.
+        ScrollViewReader { proxy in
         VStack(spacing: 0) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
@@ -4750,6 +4983,13 @@ struct AddWorkoutBuilderView: View {
                     }
                         .platonSecondary()
                         .padding(.top, PlatonLayout.space12)
+                        // Patch 659: the reveal scrolls
+                        // here — the new row sits directly
+                        // above this button. (Save workout
+                        // below it may sit one short scroll
+                        // further; the footer pills stay
+                        // pinned either way.)
+                        .id(PlatonRevealAnchor.addButton)
                     if exercises.isEmpty {
                         Text("Tap here to start building your workout by adding your first exercise")
                             .platonFont(PlatonType.sub, weight: .medium)
@@ -4783,7 +5023,16 @@ struct AddWorkoutBuilderView: View {
                 .animation(PlatonMotion.spring, value: exercises.count)
             }
         }
-        .sheet(isPresented: $showPicker) {
+        .onAppear { revealScrollProxy = proxy }
+        }
+        // Patch 659: reveal in `onDismiss`, after the
+        // sheet's slide — never during it.
+        .sheet(isPresented: $showPicker, onDismiss: {
+            newRowReveal.revealStaged(
+                proxy: revealScrollProxy,
+                target: .addButton,
+                isDragging: reorderDragging)
+        }) {
             ProgramExercisePickerView(onAdd: { entry in
                 // Reference dedupe: an exercise already in the
                 // builder is not added twice. Added exercises
@@ -4797,7 +5046,12 @@ struct AddWorkoutBuilderView: View {
                 guard !exercises.contains(where: { $0.exerciseId == entry.id }),
                       !templateExerciseIds.contains(entry.id) else { return }
                 let range = defaultRepRange(for: entry) ?? 8...12
-                exercises.append(ProgramExercise(exerciseId: entry.id, sets: 3, repRangeLower: range.lowerBound, repRangeUpper: range.upperBound))
+                let newExercise = ProgramExercise(exerciseId: entry.id, sets: 3, repRangeLower: range.lowerBound, repRangeUpper: range.upperBound)
+                exercises.append(newExercise)
+                // Patch 659: stage the new row's instance
+                // id; the reveal runs when the picker
+                // finishes dismissing.
+                newRowReveal.stage(rowID: newExercise.id, name: entry.name)
             }, addedIds: Set(exercises.map(\.exerciseId)).union(templateExerciseIds))
         }
         .platonInstantTransition(value: showPicker) // Patch 324
@@ -4976,6 +5230,10 @@ struct AddWorkoutBuilderView: View {
         ) {
             SupersetCreationTip().invalidate(reason: .actionPerformed)
         }
+        // Patch 659: reveal anchor (instance id) + brief
+        // ring, over the grouped outline when both show.
+        .id(PlatonRevealAnchor.row(exercise.id))
+        .platonRevealHighlight(newRowReveal.highlightedRowID == exercise.id)
     }
 
     /// Patch 553: VoiceOver step through the same unit
@@ -5114,11 +5372,14 @@ struct ProgramExercisePickerView: View {
     @Environment(\.dismiss) private var dismiss
 
     // Sheet content (Patch 99.11): the picker list in a
-    // partial sheet — the reference "Select exercise" sheet.
-    // The detents live here, on the sheet content, so the one
-    // presentation site (the day editor) needs none. The
-    // pushed-page chrome is gone with the push: the browser's
-    // header is the title now.
+    // sheet — the reference "Select exercise" sheet.
+    // The detents live here, on the sheet content, so the
+    // presentation sites need none. The pushed-page
+    // chrome is gone with the push: the browser's header
+    // is the title now, and Patch 657 puts the shared
+    // exit circle (X, "Close") in that header — the
+    // sheet root previously had no visible way out but
+    // the drag.
     var body: some View {
         PlatonSheet {
             // Patch 570 (#15): the sheet owns a stack, so
@@ -5128,7 +5389,7 @@ struct ProgramExercisePickerView: View {
                 ProgramExercisePickerList(onPick: { entry in
                     onAdd(entry)
                     dismiss()
-                }, addedIds: addedIds)
+                }, addedIds: addedIds, onClose: { dismiss() })
                 .toolbar(.hidden, for: .navigationBar)
                 .navigationBarBackButtonHidden(true)
             }
@@ -5136,10 +5397,20 @@ struct ProgramExercisePickerView: View {
             // keyboard rises/falls (see SwapExerciseSheet).
             .ignoresSafeArea(.keyboard, edges: .bottom)
         }
-        // Patch 100 (N15): the picker sheet opens at ~80% of the
-        // screen (the reference top edge), pinned there (Patch
-        // 174) — the same height as the Edit Sets & Reps card.
-        .presentationDetents([.fraction(0.8), .large]) // Patch 567 (#8): can grow to full height; opens at 0.8 as before
+        // Patch 657: large only (supersedes the Patch
+        // 100/174/567 0.8 rule for this sheet). At 0.8
+        // the parent peeked clipped above the sheet,
+        // the search keyboard jumped it to full height,
+        // and dismissing the keyboard shrank it back —
+        // three heights for one picker. It now opens
+        // full height and stays there; the list scrolls
+        // before the sheet moves
+        // (`presentationContentInteraction(.scrolls)`,
+        // iOS 16.4+ — deployment target is 17.0), so a
+        // scroll starting on a row never drags the
+        // sheet. The X in the header is the close.
+        .presentationDetents([.large])
+        .presentationContentInteraction(.scrolls)
         .presentationDragIndicator(.visible)
         // Patch 449: no background interaction — it kept
         // the search keyboard from rising and let the
@@ -5183,6 +5454,10 @@ struct ProgramExercisePickerList: View {
     /// Bottom padding inside the scroll content. The sheet
     /// needs 24; the inline list ends the page and needs none.
     var bottomPadding: CGFloat = 24
+    /// Patch 657: sheet-root close (the X in the browser
+    /// header). Nil inline (accessory editor), where the
+    /// page chrome is the exit and no X shows.
+    var onClose: (() -> Void)? = nil
 
     var body: some View {
         // Patch 100 (M5): no `excludeCardio` argument — the
@@ -5201,7 +5476,8 @@ struct ProgramExercisePickerList: View {
             // sits in a field-painted pushed page; the
             // picker sheet's list sits on sheetBg. The
             // header flag is exactly that distinction.
-            pushedPaintsField: !showHeader
+            pushedPaintsField: !showHeader,
+            onClose: onClose
         )
     }
 }
@@ -5249,7 +5525,6 @@ struct ProgramExercisePickerList: View {
 /// is marked consumed.
 struct ProgressReviewsView: View {
     @Environment(\.modelContext) private var modelContext
-    @Environment(\.dismiss) private var dismiss
     @Query(sort: \WorkoutSession.date) private var sessions: [WorkoutSession]
     @Query(sort: \TrainingProgram.createdAt) private var programs: [TrainingProgram]
 
@@ -5405,18 +5680,14 @@ struct ProgressReviewsView: View {
                 .padding(PlatonLayout.margin)
                 .padding(.bottom, PlatonLayout.bottomClearance)
             }
-            // Patch 73 (SH-02): the shared `.sheet-top` chrome,
-            // with the Done in the trailing slot (Mesocycle
-            // pattern). `paintsField: false`: this view is
+            // Patch 73 (SH-02): the shared `.sheet-top` chrome.
+            // Patch 662: no trailing Done — identical
+            // `dismiss()` to the X, pure duplication.
+            // `paintsField: false`: this view is
             // sheet-presented, so the sheet's `sheetBg` governs.
             // No NavigationStack remains: nothing pushes from
             // this page anymore (the QO-view push is removed).
-            .platonSheetTopChrome(title: "Progress reviews", paintsField: false, exit: .close("Close")) { // Patch 570 (#14): sheet root
-                Button("Done") { dismiss() }
-                    .platonFont(PlatonType.body, weight: .semibold)
-                    .foregroundStyle(PlatonColor.accent)
-                    .frame(minHeight: PlatonLayout.hitTarget)
-            }
+            .platonSheetTopChrome(title: "Progress reviews", paintsField: false, exit: .close("Close")) // Patch 570 (#14): sheet root; Patch 662: no trailing Done — the X already dismisses
         }
     }
 
@@ -5689,8 +5960,6 @@ struct ProgressReviewsView: View {
 /// "Why not change more often?" disclosure, and the research
 /// citations had no reference counterpart and are removed.
 struct PlanEvolvesView: View {
-    @Environment(\.dismiss) private var dismiss
-
     /// The five reference sections: heading + verbatim paragraph.
     private let sections: [(heading: String, body: String)] = [
         (
@@ -5735,18 +6004,14 @@ struct PlanEvolvesView: View {
                 .padding(PlatonLayout.margin)
                 .padding(.bottom, PlatonLayout.bottomClearance)
             }
-            // Patch 73 (SH-02): the shared `.sheet-top` chrome,
-            // with the Done in the trailing slot (Mesocycle
-            // pattern). `paintsField: false`: this view is
+            // Patch 73 (SH-02): the shared `.sheet-top` chrome.
+            // Patch 662: no trailing Done — identical
+            // `dismiss()` to the X, pure duplication.
+            // `paintsField: false`: this view is
             // sheet-presented, so the sheet's `sheetBg` governs.
             // No NavigationStack remains: nothing pushes from
             // this page.
-            .platonSheetTopChrome(title: "How your plan evolves", paintsField: false, exit: .close("Close")) { // Patch 570 (#14): sheet root
-                Button("Done") { dismiss() }
-                    .platonFont(PlatonType.body, weight: .semibold)
-                    .foregroundStyle(PlatonColor.accent)
-                    .frame(minHeight: PlatonLayout.hitTarget)
-            }
+            .platonSheetTopChrome(title: "How your plan evolves", paintsField: false, exit: .close("Close")) // Patch 570 (#14): sheet root; Patch 662: no trailing Done — the X already dismisses
         }
     }
 }
@@ -5906,16 +6171,12 @@ struct AccessoryWorkoutsView: View {
                 }
                 // W-18: the delete confirmation conversion is
                 // this patch's dialog (Patch 126, P10).
-                // Patch 73 (SH-02): the shared `.sheet-top` chrome,
-                // with the Done in the trailing slot (Mesocycle
-                // pattern). `paintsField: false`: this view is
+                // Patch 73 (SH-02): the shared `.sheet-top` chrome.
+                // Patch 662: no trailing Done — identical
+                // `dismiss()` to the X, pure duplication.
+                // `paintsField: false`: this view is
                 // sheet-presented, so the sheet's `sheetBg` governs.
-                .platonSheetTopChrome(title: "Accessory workouts", paintsField: false, exit: .close("Close")) { // Patch 570 (#14): sheet root
-                    Button("Done") { dismiss() }
-                        .platonFont(PlatonType.body, weight: .semibold)
-                        .foregroundStyle(PlatonColor.accent)
-                        .frame(minHeight: PlatonLayout.hitTarget)
-                }
+                .platonSheetTopChrome(title: "Accessory workouts", paintsField: false, exit: .close("Close")) // Patch 570 (#14): sheet root; Patch 662: no trailing Done — the X already dismisses
                 // Patch 568: native destructive confirm above
                 // the chrome. A failed save deletes nothing
                 // and says so; the alert dismisses.
@@ -6155,11 +6416,17 @@ struct AccessoryRoutineEditorView: View {
     @State private var loaded = false
     /// Patch 553: hold-and-drag lifted (scroll freeze).
     @State private var reorderDragging = false
+    /// Patch 659 (729): reveal + ring the just-added
+    /// exercise (see `PlatonNewRowReveal` in Design).
+    @StateObject private var newRowReveal = PlatonNewRowReveal()
+    @State private var revealScrollProxy: ScrollViewProxy?
 
     private var library: [ExerciseEntry] { ExerciseLibrary.loadAll() }
 
     var body: some View {
         PlatonSheet {
+            // Patch 659 (729): reader lends its proxy.
+            ScrollViewReader { proxy in
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
                     Text("Routine name")
@@ -6219,10 +6486,20 @@ struct AccessoryRoutineEditorView: View {
                     // focus back to the name field.
                     Button(showPicker ? "Close exercise list" : "Add exercise") {
                         PlatonKeyboard.resign()
+                        // Patch 659: reopening the list
+                        // inside the reveal's layout delay
+                        // cancels that reveal — the page
+                        // must not scroll under the list.
+                        if !showPicker {
+                            newRowReveal.discardStaged()
+                        }
                         showPicker.toggle()
                     }
                     .platonSecondary()
                     .padding(.top, PlatonLayout.space12)
+                    // Patch 659: the reveal scrolls here —
+                    // the new row sits directly above.
+                    .id(PlatonRevealAnchor.addButton)
                     if showPicker {
                         ProgramExercisePickerList(
                             onPick: { entry in
@@ -6234,11 +6511,22 @@ struct AccessoryRoutineEditorView: View {
                                     return
                                 }
                                 let range = defaultRepRange(for: entry) ?? 8...12
-                                items.append(AccessoryItemDraft(
+                                let newItem = AccessoryItemDraft(
                                     exerciseId: entry.id, sets: 3,
                                     repLower: range.lowerBound, repUpper: range.upperBound
-                                ))
+                                )
+                                items.append(newItem)
                                 showPicker = false
+                                // Patch 659: no sheet to
+                                // dismiss here — reveal once
+                                // the collapsed list has laid
+                                // out, so the scroll lands on
+                                // the Add button's final spot.
+                                newRowReveal.stage(rowID: newItem.id, name: entry.name)
+                                newRowReveal.revealStagedAfterLayout(
+                                    proxy: revealScrollProxy,
+                                    target: .addButton,
+                                    isDragging: reorderDragging)
                             },
                             addedIds: Set(items.map(\.exerciseId)),
                             searchHorizontalPadding: 0,
@@ -6310,6 +6598,8 @@ struct AccessoryRoutineEditorView: View {
             .onChange(of: name) { showError = false }
             .onChange(of: items) { showError = false }
             .scrollDisabled(reorderDragging)
+            .onAppear { revealScrollProxy = proxy }
+            }
         }
     }
 
@@ -6578,6 +6868,13 @@ struct AccessoryRoutineEditorView: View {
             draft.commitReps()
             item.wrappedValue = draft
         }
+        // Patch 659: reveal anchor (draft instance id) +
+        // brief ring. These rows are flat divider rows,
+        // not cards, so the ring takes the smaller radius.
+        .id(PlatonRevealAnchor.row(item.wrappedValue.id))
+        .platonRevealHighlight(
+            newRowReveal.highlightedRowID == item.wrappedValue.id,
+            cornerRadius: PlatonLayout.radiusM)
     }
 
     private func save() {

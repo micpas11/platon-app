@@ -718,6 +718,179 @@ enum PlatonKeyboard {
     }
 }
 
+/// Patch 659: reveal the exercise that was just added.
+/// Every add used to land silently below the fold: the
+/// picker dismissed and the page behind sat exactly where
+/// it was, so the new row (and the Add button under it)
+/// could be off-screen with nothing saying the add
+/// worked. Now the add stages the new row's INSTANCE id
+/// (the `ProgramExercise` / draft / recorded-row UUID —
+/// never the library `exerciseId`, so a duplicate exercise
+/// can never ring the wrong copy), and the reveal runs
+/// from the sheet's `onDismiss` — after the slide, never
+/// during it, so the page does not move under the
+/// departing sheet. The accessory editor's inline list
+/// has no sheet to dismiss, so it reveals after the
+/// collapse has laid out instead (see
+/// `revealStagedAfterLayout`).
+///
+/// The scroll target is the Add button where one sits in
+/// the scroll content (the new row is directly above it,
+/// so both come into view and the next add is one tap
+/// away), the row itself where there is none (Preview —
+/// its `+` is in the header and its footer is pinned).
+/// A nil anchor scrolls the MINIMUM amount: a row/Add
+/// button already fully visible does not move the page at
+/// all, and one below the fold lands fully clear of the
+/// pinned footer pills / tab pill, which sit outside the
+/// scroll viewport. The ring is a brief accent stroke
+/// over the row's own bounds — an overlay, so no layout
+/// moves, the hold-drag height maths never sees it, and
+/// at rest nothing looks different. Reduce Motion: the
+/// shared spring is already nil then, so the scroll and
+/// the ring cut instead of travelling — the page still
+/// lands on the new row, instantly.
+enum PlatonRevealAnchor: Hashable {
+    /// One exercise row, by instance id. A distinct type
+    /// from the hold-drag unit id (which reuses the first
+    /// member's UUID): a new row that joined a superset
+    /// group is still its own scroll target, not the
+    /// group's first row.
+    case row(UUID)
+    /// The surface's Add-exercise button.
+    case addButton
+}
+
+/// Patch 659: the staged reveal + brief highlight, shared
+/// by Edit day, the +New builder, the accessory editor
+/// and Preview so every add confirms the same way.
+/// Main-thread only: every entry point is a UI action or
+/// a sheet dismissal, and the timers hop back to the
+/// main actor before touching `highlightedRowID` (the
+/// `PlatonUndoCenter` shape).
+final class PlatonNewRowReveal: ObservableObject {
+    /// The row wearing the ring right now, if any.
+    @Published private(set) var highlightedRowID: UUID?
+    private var staged: (rowID: UUID, name: String)?
+    private var clearTask: Task<Void, Never>?
+    private var delayedTask: Task<Void, Never>?
+
+    /// The staged row's id, if any — a host whose add can
+    /// be undone before the reveal (live picker's toggle)
+    /// checks the row still exists before revealing.
+    var stagedRowID: UUID? { staged?.rowID }
+
+    /// Stage a row that has ALREADY been added (and, on
+    /// Edit day, already saved — a rolled-back add stages
+    /// nothing). The reveal itself waits for dismissal.
+    func stage(rowID: UUID, name: String) {
+        staged = (rowID, name)
+    }
+
+    /// Drop a staged reveal without showing it — the
+    /// accessory editor reopening its inline list inside
+    /// the layout delay must not scroll under the list.
+    func discardStaged() {
+        staged = nil
+        delayedTask?.cancel()
+        delayedTask = nil
+    }
+
+    /// Run the staged reveal now (sheet `onDismiss`).
+    /// Nothing staged — the picker was closed without
+    /// picking, or the add was deduped/rolled back — is
+    /// a no-op: no scroll, no ring, page untouched.
+    func revealStaged(
+        proxy: ScrollViewProxy?,
+        target: PlatonRevealAnchor,
+        isDragging: Bool
+    ) {
+        guard let staged else { return }
+        self.staged = nil
+        // VoiceOver hears the confirmation the ring gives
+        // sighted users (Patch 565 grammar).
+        PlatonFeedback.announce("\(staged.name) added.")
+        clearTask?.cancel()
+        let rowID = staged.rowID
+        withAnimation(PlatonMotion.spring) {
+            highlightedRowID = rowID
+        }
+        // Never fight a lifted hold-drag row or its scroll
+        // freeze. Unreachable in practice (the picker was
+        // up, or the inline list just collapsed — no finger
+        // can be mid-drag), but the guard keeps the reveal
+        // from ever moving the page under a drag.
+        if !isDragging, let proxy {
+            withAnimation(PlatonMotion.spring) {
+                proxy.scrollTo(target)
+            }
+        }
+        clearTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 1_600_000_000)
+            guard !Task.isCancelled else { return }
+            await MainActor.run { [weak self] in
+                // A newer add's ring is never cleared by an
+                // older add's timer.
+                guard let self, self.highlightedRowID == rowID else { return }
+                withAnimation(PlatonMotion.spring) {
+                    self.highlightedRowID = nil
+                }
+            }
+        }
+    }
+
+    /// The accessory editor's inline list collapses in
+    /// the same state change that appends the row, so the
+    /// Add button's final position does not exist until
+    /// that layout lands. Wait one short beat, then reveal
+    /// exactly like a sheet dismissal. If the list was
+    /// reopened (staged discarded) or a newer pick staged
+    /// a different row meanwhile, this run does nothing —
+    /// the newer pick's own delay reveals instead. A
+    /// hold-drag cannot lift inside the delay (the lift
+    /// itself needs a still 0.5s hold), so the
+    /// `isDragging` read at pick time cannot go stale.
+    func revealStagedAfterLayout(
+        proxy: ScrollViewProxy?,
+        target: PlatonRevealAnchor,
+        isDragging: Bool,
+        delayNanoseconds: UInt64 = 150_000_000
+    ) {
+        guard let stagedRowID = staged?.rowID else { return }
+        delayedTask?.cancel()
+        delayedTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: delayNanoseconds)
+            guard !Task.isCancelled else { return }
+            await MainActor.run { [weak self] in
+                guard let self, self.staged?.rowID == stagedRowID else { return }
+                self.revealStaged(
+                    proxy: proxy, target: target, isDragging: isDragging)
+            }
+        }
+    }
+}
+
+extension View {
+    /// Patch 659: the brief accent ring on a just-added
+    /// row. Overlay only — no layout, no hit area — and
+    /// fully transparent at rest, so the row looks
+    /// exactly as it did before the patch. The fade rides
+    /// the shared spring, which is nil under Reduce
+    /// Motion: the ring cuts in and out instead.
+    func platonRevealHighlight(
+        _ isHighlighted: Bool,
+        cornerRadius: CGFloat = PlatonLayout.radiusRow
+    ) -> some View {
+        overlay {
+            RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                .stroke(PlatonColor.accent, lineWidth: 2)
+                .opacity(isHighlighted ? 1 : 0)
+                .animation(PlatonMotion.spring, value: isHighlighted)
+                .allowsHitTesting(false)
+        }
+    }
+}
+
 enum PlatonReturnAdvance {
     /// Move focus from the current field to the next one
     /// below it (same row: the next one right), scoped to
@@ -5089,6 +5262,36 @@ enum PlatonTopBarExit: Equatable {
     }
 }
 
+/// Patch 657: the shared exit circle itself, extracted
+/// from `PlatonSheetTopBar` so a sheet root whose title
+/// is a large in-content header (the exercise picker /
+/// swap sheet) carries the exact same circle — same
+/// glyph, size, fill, border, and 44pt hit target — in
+/// its header row instead of a second hand-rolled copy.
+/// One circle, one set of values, wherever it sits.
+struct PlatonExitCircleButton: View {
+    let exit: PlatonTopBarExit
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: exit.glyph)
+                .platonFont(PlatonLayout.glyphIconButton, weight: .semibold, maxScale: 1.3)
+                .foregroundStyle(PlatonColor.muted)
+                .frame(width: PlatonLayout.iconButtonSize, height: PlatonLayout.iconButtonSize)
+                .background(PlatonColor.surfaceSecondary)
+                .clipShape(Circle())
+                .overlay(Circle().stroke(PlatonColor.glassLine, lineWidth: 1))
+                // Patch 206 (W3-11): 44pt hit target,
+                // visual circle stays iconButtonSize.
+                .frame(width: 44, height: 44)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(PlatonPressOpacityStyle())
+        .accessibilityLabel(exit.label)
+    }
+}
+
 struct PlatonSheetTopBar<Trailing: View>: View {
     let title: String
     let onBack: () -> Void
@@ -5138,21 +5341,10 @@ struct PlatonSheetTopBar<Trailing: View>: View {
                 .frame(maxWidth: .infinity)
             HStack(spacing: PlatonLayout.gap) {
                 if showsBack {
-                Button(action: onBack) {
-                    Image(systemName: exit.glyph)
-                        .platonFont(PlatonLayout.glyphIconButton, weight: .semibold, maxScale: 1.3)
-                        .foregroundStyle(PlatonColor.muted)
-                        .frame(width: PlatonLayout.iconButtonSize, height: PlatonLayout.iconButtonSize)
-                        .background(PlatonColor.surfaceSecondary)
-                        .clipShape(Circle())
-                        .overlay(Circle().stroke(PlatonColor.glassLine, lineWidth: 1))
-                        // Patch 206 (W3-11): 44pt hit target,
-                        // visual circle stays 36.
-                        .frame(width: 44, height: 44)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(PlatonPressOpacityStyle())
-                .accessibilityLabel(exit.label)
+                // Patch 657: the circle is the shared
+                // `PlatonExitCircleButton` (extracted above,
+                // values unchanged).
+                PlatonExitCircleButton(exit: exit, action: onBack)
                 } else {
                     Color.clear.frame(width: 44, height: 44)
                 }
