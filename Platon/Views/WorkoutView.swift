@@ -6985,10 +6985,17 @@ struct LiveWorkoutView: View {
     /// started (banner names this, not the finished one).
     @State private var restNextExerciseName: String?
     @FocusState private var focusedSetField: String?
+    /// Patch 715: when focus last moved, so the tap-outside
+    /// dismissal below can tell "tapped empty space" from
+    /// "tapped the next set field" (see `liveBase`).
+    @State private var focusedSetFieldChangedAt = Date.distantPast
 
     // Patch 602: no floating Done pill over the set
     // fields (Apple way) — swipe the keyboard down or
     // tap another control; values are kept as typed.
+    // Patch 715: that swipe/tap never actually worked
+    // here (see `liveBase`) — now it does, still with
+    // no Done pill and no keyboard toolbar.
 
     /// The active program, for applying confirmed Quick
     /// Optimization changes to the saved workout template.
@@ -7601,7 +7608,41 @@ struct LiveWorkoutView: View {
                 liveWorkoutContent
             }
             .scrollDisabled(liveReorderDragging)
+            // Patch 715: keyboard dismissal, stated on THIS
+            // scroll view. Patch 557 put interactive
+            // dismissal at the app root and Patch 557's
+            // sheet twin inside `PlatonSheet`, but the live
+            // workout is a `fullScreenCover` that never
+            // passes through `PlatonSheet`, so neither
+            // statement reached it: swipe-down did nothing
+            // and the numeric pad trapped the set fields
+            // (Michael, Dec 31, 2026). Now dragging the
+            // workout scrolls the keyboard away with the
+            // finger, Messages-style, and a tap outside
+            // the focused field resigns it. The tap is
+            // SIMULTANEOUS, so buttons, checkmarks, action
+            // pills, hold-drag reorder and scrolls starting
+            // on a row all keep working exactly as before;
+            // it only also resigns. The one tap it must
+            // not resign is the tap INTO another set
+            // field: that field takes focus on touch-down
+            // and this tap fires on touch-up, so a focus
+            // change in the last 0.3s means the tap landed
+            // in a field and the keyboard stays. No Done
+            // pill, no keyboard toolbar (Patch 602 stands).
+            .scrollDismissesKeyboard(.interactively)
+            .simultaneousGesture(
+                TapGesture().onEnded {
+                    guard focusedSetField != nil,
+                          Date().timeIntervalSince(focusedSetFieldChangedAt) > 0.3
+                    else { return }
+                    focusedSetField = nil
+                }
+            )
             .onChange(of: focusedSetField) { _, key in
+                // Patch 715: stamp every focus move (see
+                // the tap-outside guard above).
+                focusedSetFieldChangedAt = Date()
                 guard let key else { return }
                 // Row id is the set id; focus key is "<uuid>-w/r".
                 let rowID = String(key.dropLast(2))
