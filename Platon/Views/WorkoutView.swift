@@ -686,6 +686,12 @@ struct WorkoutView: View {
                     // there scrolled (mockup C) — see
                     // `scheduleHeaderMenu` below.
                     PlatonTabHeader(title: weekOffset == 0 ? "This Week's Schedule" : "Workout Schedule")
+                        // Patch 717 (Michael, Jan 1, 2027, mockup C):
+                        // tighten only the title -> week-pager gap by
+                        // 2pt (stack gap 9.5pt -> 7.5pt) so the card
+                        // window sits better. Every other stack gap
+                        // on this tab keeps PlatonLayout.gap.
+                        .padding(.bottom, -2)
 
                     // Patch 679: week pager (Dashboard
                     // 654 pattern) — backdating before
