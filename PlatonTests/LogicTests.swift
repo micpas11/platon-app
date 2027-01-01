@@ -2162,6 +2162,25 @@ final class CheckInTests: XCTestCase {
             1850, accuracy: 0.001)
     }
 
+    // Patch 727: a stale stored split never wins — custom
+    // 1,900 Cal with stored 124P derives 147P/204C/55F at
+    // 146.6 lbs maintain (Michael's Jan 1, 2027 numbers).
+    func testCustomMacrosDerivedNotStored() {
+        let profile = Profile()
+        profile.goal = .maintain
+        profile.customCalorieCenter = 1900
+        profile.customProteinTop = 124
+        profile.customCarbsTop = 227
+        profile.customFatTop = 55
+        let macros = PlatonTargets.macroTargets(profile: profile, weightLbs: 146.6)
+        XCTAssertEqual(macros?.protein, 147)
+        XCTAssertEqual(macros?.carbs, 204)
+        XCTAssertEqual(macros?.fat, 55)
+        // No trend weight: stored tops remain the fallback.
+        let fallback = PlatonTargets.macroTargets(profile: profile, weightLbs: nil)
+        XCTAssertEqual(fallback?.protein, 124)
+    }
+
     // Patch 374 calibration, Patch 420 weights: 28 complete
     // days at 2500 Cal, stable trend, centre/prior 2840
     // maintain. Observed TDEE 2500; Patch 420's

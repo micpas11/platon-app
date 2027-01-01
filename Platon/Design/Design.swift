@@ -8727,7 +8727,8 @@ enum PlatonTargets {
     /// (Patch 374: protein/fat at range midpoints, carbs the
     /// remainder — the three range tops summed ~360 Cal over
     /// the centre, so filling every bar overshot the target).
-    /// User-picked tops win when all four custom values are set.
+    /// Custom centre wins when all four custom values are
+    /// set; its macros derive live (Patch 727).
     static func macroTargets(
         profile: Profile,
         weightLbs: Double?,
@@ -8739,6 +8740,21 @@ enum PlatonTargets {
            let fat = profile.customFatTop, fat.isFinite, fat > 0,
            let custom = profile.customCalorieCenter, custom.isFinite,
            (800...8000).contains(custom) {
+            // Patch 727 (Michael, Jan 1, 2027): macros are
+            // ALWAYS derived from the custom centre + the
+            // current rule when a trend weight exists — a
+            // stored split priced by an older rule (124 g
+            // beside the correct 147 g at 1,900 Cal) can
+            // never be the live target again. Stored tops
+            // remain only as the no-weight fallback and
+            // the all-four-set validity gate.
+            if let weight = weightLbs, weight.isFinite, weight > 0 {
+                let point = recommendedMacroTargets(
+                    calorieCenter: cappedInt(custom), weightLbs: weight, goal: profile.goal)
+                return (protein: Double(point.protein),
+                        carbs: Double(point.carbs),
+                        fat: Double(point.fat))
+            }
             return (protein: protein, carbs: carbs, fat: fat)
         }
         guard let center = calorieCenter(profile: profile, weightLbs: weightLbs, cardioCaloriesByDay: cardioCaloriesByDay, stepsByDay: stepsByDay),

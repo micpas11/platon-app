@@ -4075,6 +4075,7 @@ struct NutritionTargetsDetailView: View {
     }
 
     @FocusState private var calorieFocused: Bool // Patch 567 (#3)
+    @State private var useCustomTarget = false // Patch 727: Recommended | Custom switch
     @State private var calorieText = ""
     @State private var proteinText = ""
     @State private var carbsText = ""
@@ -4095,18 +4096,11 @@ struct NutritionTargetsDetailView: View {
     // on release, via the tap path (Dec 9 device evidence).
     @State private var holdTask: Task<Void, Never>?
     @State private var holdDidSave = false
-    /// Patch 644: the saved-split refresh hold mirrors the
-    /// save hold (timer + progress bar + Saved pill) with its
-    /// own state, so the two holds can never complete each
-    /// other's action.
-    @State private var isHoldingMacroRefresh = false
-    @State private var macroRefreshHoldTask: Task<Void, Never>?
-    @State private var macroRefreshDidSave = false
     @State private var targetsAlert: TargetsSaveAlert?
 
     /// Patch 31 (SN-5c): the saved message has ONE source — the two
     /// `save()` success sites below both use it.
-    private static let savedMessageText = "Saved — your override is now used on the Nutrition tab."
+    private static let savedMessageText = "Saved — your custom target is now used on the Nutrition tab."
 
     /// Patch 118 (F52): the two save popups share one dialog site
     /// on the outer view — the tap path's Save/Cancel dialog, and
@@ -4115,9 +4109,6 @@ struct NutritionTargetsDetailView: View {
     /// confirmation.
     private enum TargetsSaveAlert {
         case confirmOverride
-        /// Patch 644: tap path for Update macros — a tap asks,
-        /// the hold is the confirmation, exactly like Save.
-        case confirmMacroRefresh
         /// Patch 206 (F201): clearing the override asks first.
         case confirmClear
         // Patch 565: no holdSaved case — a completed hold
@@ -4133,9 +4124,7 @@ struct NutritionTargetsDetailView: View {
         // Patch 634: from the check-in, saving concludes
         // the week — the dialog title says so.
         case .confirmOverride:
-            return completesCheckIn ? "Save & complete check-in?" : "Save this override?"
-        case .confirmMacroRefresh:
-            return "Update macros?"
+            return completesCheckIn ? "Save & complete check-in?" : "Save this target?"
         case .confirmClear:
             return completesCheckIn ? "Use the recommendation & complete check-in?" : "Use the recommendation instead?"
         case nil: return ""
@@ -4186,23 +4175,6 @@ struct NutritionTargetsDetailView: View {
         PlatonTargets.recommendationMacroTargets(profile: profile, weightLbs: calculationWeight)
     }
 
-    /// Patch 644: the one-time saved-split refresh offer —
-    /// stored split differs from the current protein rule at
-    /// the same centre, priced by an older/unknown rule, not
-    /// dismissed for this exact state. Nil = no card. The
-    /// decision is pure Logic (`customMacroRefreshOffer`);
-    /// nothing here writes until the explicit hold/tap-confirm.
-    private var macroRefreshOffer: CustomMacroRefreshOffer? {
-        customMacroRefreshOffer(
-            centre: profile.customCalorieCenter,
-            protein: profile.customProteinTop,
-            carbs: profile.customCarbsTop,
-            fat: profile.customFatTop,
-            engineVersion: profile.customMacroEngineVersion,
-            dismissedKey: profile.customTargetsRefreshDismissedKey,
-            weightLbs: calculationWeight,
-            goal: profile.goal)
-    }
 
     private func parsed(_ text: String) -> Double? {
         let trimmed = text.trimmingCharacters(in: .whitespaces)
@@ -4216,8 +4188,8 @@ struct NutritionTargetsDetailView: View {
     }
 
     private var hasInvalid: Bool {
-        isInvalid(calorieText) || isInvalid(proteinText) || isInvalid(carbsText) || isInvalid(fatText)
-            || calorieOutOfRange
+        // Patch 727: calories are the only typed field.
+        useCustomTarget && (isInvalid(calorieText) || calorieOutOfRange)
     }
 
     /// Patch 193 (F133): the clear signal is a blank CALORIE field
@@ -4260,11 +4232,29 @@ struct NutritionTargetsDetailView: View {
     }
 
     private var isDirty: Bool {
-        if sameCentreAsStored { return false }
-        return calorieText.trimmingCharacters(in: .whitespaces) != (profile.customCalorieCenter.map { $0.cleanNumber } ?? "")
-            || proteinText.trimmingCharacters(in: .whitespaces) != (profile.customProteinTop.map { $0.cleanNumber } ?? "")
-            || carbsText.trimmingCharacters(in: .whitespaces) != (profile.customCarbsTop.map { $0.cleanNumber } ?? "")
-            || fatText.trimmingCharacters(in: .whitespaces) != (profile.customFatTop.map { $0.cleanNumber } ?? "")
+        // Patch 727: dirty = source switch flipped, or the
+        // custom calories differ from the stored centre.
+        // Same centre is never an edit (634): macros are
+        // derived live, so a stale stored split needs no
+        // save to stop showing (Design.swift derives too).
+        if useCustomTarget != (hasOverride || hasPartialOverride) { return true }
+        guard useCustomTarget, !sameCentreAsStored else { return false }
+        return calorieText.trimmingCharacters(in: .whitespaces)
+            != (profile.customCalorieCenter.map { $0.cleanNumber } ?? "")
+    }
+
+    /// Patch 727: the ONE target the hero shows — custom
+    /// field when Custom is picked, recommendation when
+    /// Recommended is picked. Macros always derived from
+    /// calories + current rule (147 g at 1,900 Cal /
+    /// 146.6 lbs), never the stored split.
+    private var heroCenter: Double? {
+        useCustomTarget ? parsed(calorieText) : recommendationCenter
+    }
+    private var heroMacros: (protein: Int, carbs: Int, fat: Int)? {
+        if useCustomTarget { return splitComputedMacros }
+        guard let macros = recommendationMacros else { return nil }
+        return (cappedInt(macros.protein), cappedInt(macros.carbs), cappedInt(macros.fat))
     }
 
     /// Split-computed macros for the calorie value currently in the
@@ -4287,20 +4277,6 @@ struct NutritionTargetsDetailView: View {
         return GoalMacroSplit.split(for: profile.goal).macros(calories: cappedInt(calories))
     }
 
-    /// Patch 374: macros the locked rows display — stored
-    /// values while the calorie field is unchanged, split
-    /// preview once calories are edited.
-    private var displayedOverrideMacros: (protein: Int, carbs: Int, fat: Int)? {
-        if let stored = profile.customCalorieCenter,
-           let entered = parsed(calorieText),
-           abs(entered - stored) < 0.5,
-           let protein = profile.customProteinTop,
-           let carbs = profile.customCarbsTop,
-           let fat = profile.customFatTop {
-            return (cappedInt(protein), cappedInt(carbs), cappedInt(fat))
-        }
-        return splitComputedMacros
-    }
 
     /// Recomputes every macro field from the current calorie
     /// field, via the goal split (Patch 106, F18: macros are
@@ -4329,17 +4305,7 @@ struct NutritionTargetsDetailView: View {
             // message stale — clear it.
             savedMessage = nil
             savedMessageIsError = false
-            // Patch 634: back at the stored centre, the
-            // macro texts return to the STORED split —
-            // recomputing them at today's weight is what
-            // made a same-centre retype look like an edit.
-            if sameCentreAsStored {
-                proteinText = profile.customProteinTop.map { $0.cleanNumber } ?? proteinText
-                carbsText = profile.customCarbsTop.map { $0.cleanNumber } ?? carbsText
-                fatText = profile.customFatTop.map { $0.cleanNumber } ?? fatText
-            } else {
-                applySplitComputedMacros()
-            }
+            applySplitComputedMacros()
         })
     }
 
@@ -4375,36 +4341,31 @@ struct NutritionTargetsDetailView: View {
     }
 
     private var canSave: Bool {
-        if hasInvalid { return false }
-        // Patch 374: no edit, no save — a no-edit hold used to
-        // silently rewrite stored check-in macros to split
-        // macros under unchanged calories.
         if !isDirty { return false }
-        if calorieBlank { return hasOverride || hasPartialOverride }
-        guard parsed(calorieText) ?? recommendationCenter != nil else { return false }
-        // Saving can do nothing only when macros cannot be derived:
-        // with no weigh-in-derived weight and no entered calories,
-        // derived macros are unavailable.
+        // Patch 727: Recommended picked = clear the custom
+        // target on save; Custom picked needs valid calories.
+        if !useCustomTarget { return hasOverride || hasPartialOverride }
+        if hasInvalid || calorieBlank { return false }
         return derivedMacros != nil
     }
 
     private var saveHint: String? {
         // Patch 634: say why Save is disabled at the stored
         // centre instead of leaving it silently dim.
-        if sameCentreAsStored {
+        if useCustomTarget, sameCentreAsStored {
             return "That's your current target — nothing to save. Change the calories to set a different target."
         }
-        if calorieOutOfRange {
-            return "Enter calories between 800 and 8,000, or leave the field blank to use the recommendation."
+        if useCustomTarget, calorieOutOfRange {
+            return "Enter calories between 800 and 8,000."
         }
-        if hasInvalid { return "Check the values — enter numbers greater than zero, or leave a field blank. Decimals are accepted." }
-        if calorieBlank && !hasOverride && !hasPartialOverride {
-            return "You haven't set your own target. Enter values above to set one, or finish your profile to see our recommendation."
+        if hasInvalid { return "Check the calories — enter a number greater than zero. Decimals are accepted." }
+        if useCustomTarget && calorieBlank {
+            return "Enter your daily calories — protein, carbs and fat are worked out for you."
         }
-        if !calorieBlank && derivedMacros == nil && calculationWeight == nil {
+        if useCustomTarget && !calorieBlank && derivedMacros == nil && calculationWeight == nil {
             return "Enter your calories, or log your weight for a few days so we can work out your macros from your weight trend."
         }
-        if !calorieBlank && parsed(calorieText) == nil && recommendationCenter == nil {
+        if useCustomTarget && !calorieBlank && parsed(calorieText) == nil && recommendationCenter == nil {
             return "Log your weight for a few days and we'll have a recommendation you can change."
         }
         return nil
@@ -4432,98 +4393,91 @@ struct NutritionTargetsDetailView: View {
             // Patch 59 (N-02/N-03): `.set-sec` heading + one
             // `.prow` per override field (label left, `.pinput`
             // + `.punit` right). No card wrapper, no Dividers.
-            setSectionHeading("Override")
-            // Patch 644: the other half of the in-use label.
-            inUseLabel(
-                inUse: hasOverride,
-                text: hasOverride
-                    ? "In use — this saved split is what Nutrition and Ask use."
-                    : (hasPartialOverride
-                        ? "Not in use — this saved target is incomplete, so the recommendation is used."
-                        : "Not in use — set calories below to pin your own target."))
-            overrideField(
-                label: "Override target calorie intake",
-                text: calorieFieldBinding,
-                placeholder: recommendationCenter.map { "\(cappedInt($0))" } ?? "e.g. 1720",
-                unit: "calories"
-            )
-            // Patch 106 (F18): protein, carbs, and fat are locked
-            // to the goal split at the entered calories — display
-            // only, never typed.
-            // Patch 374: when the calorie field still holds the
-            // stored override, show the STORED macros (which may
-            // be check-in macros), not split macros the page
-            // would write on save. Editing calories previews
-            // the split that save would apply.
+            // Patch 727 (Michael, Jan 1, 2027, mockup B):
+            // ONE target, shown once, big. Recommended |
+            // Custom switch picks its source; macros are
+            // always derived (147 g, never stale 124 g);
+            // no "Override", no saved split, no Update
+            // macros step. The ±50 range stays (BWS does
+            // the same) but says plainly what it means.
+            setSectionHeading("Daily target")
+            PlatonCard(density: .flat, flatFill: PlatonColor.surfaceSecondary,
+                       verticalPadding: 14, horizontalPadding: 16) {
+                VStack(alignment: .leading, spacing: PlatonLayout.gapRow) {
+                    HStack(alignment: .firstTextBaseline) {
+                        Text(heroCenter.map { "\(cappedInt($0).formatted())" } ?? "—")
+                            .platonFont(PlatonType.hero, weight: .bold)
+                            .foregroundStyle(PlatonColor.text)
+                            .monospacedDigit()
+                        Text("Cal a day")
+                            .platonFont(PlatonType.body, weight: .semibold)
+                            .foregroundStyle(PlatonColor.muted)
+                        Spacer(minLength: 0)
+                        Text(useCustomTarget ? "Custom" : "Recommended")
+                            .platonFont(PlatonType.sub, weight: .semibold)
+                            .foregroundStyle(PlatonColor.volt)
+                    }
+                    if let center = heroCenter {
+                        Text("Aim for \((cappedInt(center) - 50).formatted())–\((cappedInt(center) + 50).formatted()) Cal — \(cappedInt(center).formatted()) is the middle, anywhere in the range counts.")
+                            .platonFont(PlatonType.sub, weight: .medium)
+                            .foregroundStyle(PlatonColor.muted)
+                    }
+                }
+            }
             overrideLockedField(
                 label: "Protein",
-                value: displayedOverrideMacros.map { "\($0.protein)" } ?? "—",
+                value: heroMacros.map { "\($0.protein)" } ?? "—",
                 unit: "g"
             )
             overrideLockedField(
                 label: "Carbs",
-                value: displayedOverrideMacros.map { "\($0.carbs)" } ?? "—",
+                value: heroMacros.map { "\($0.carbs)" } ?? "—",
                 unit: "g"
             )
             overrideLockedField(
                 label: "Fat",
-                value: displayedOverrideMacros.map { "\($0.fat)" } ?? "—",
+                value: heroMacros.map { "\($0.fat)" } ?? "—",
                 unit: "g"
             )
-            // Patch 644: explicit one-time split refresh. Only
-            // while the stored centre is in the field (editing
-            // calories is the Save path's business) and only
-            // for a stale, undismissed split. Centre preserved;
-            // retyping it stays a no-op (634) — this card is
-            // the labelled path 634/374 deliberately left out.
-            if let offer = macroRefreshOffer, sameCentreAsStored {
-                macroRefreshCard(offer)
-            }
-            // N-05/N-07 EXCLUDED (unavailable): hint-text styling
-            // is left exactly as it was — do not restyle.
-            Text("Only calories can be changed — protein, carbs and fat follow your goal split automatically. Leave calories blank to return to the recommendation.")
-                .platonFont(PlatonType.sub, weight: .medium)
+            setNoteText("Protein, carbs and fat are worked out from your calories and weight — you only set the calories.")
+            Text("Calories from")
+                .platonFont(PlatonType.sub, weight: .semibold)
                 .foregroundStyle(PlatonColor.muted)
-
+            mesoPctRow(labels: ["Recommended", "Custom"],
+                       selectedIndex: useCustomTarget ? 1 : 0) { index in
+                useCustomTarget = index == 1
+                savedMessage = nil
+                savedMessageIsError = false
+                if useCustomTarget, calorieBlank,
+                   let stored = profile.customCalorieCenter {
+                    calorieText = stored.cleanNumber
+                    applySplitComputedMacros()
+                }
+            }
+            if useCustomTarget {
+                overrideField(
+                    label: "Custom calories",
+                    text: calorieFieldBinding,
+                    placeholder: recommendationCenter.map { "\(cappedInt($0))" } ?? "e.g. 1720",
+                    unit: "Cal"
+                )
+            }
             if let hint = saveHint {
                 Text(hint)
                     .platonFont(PlatonType.sub, weight: .medium)
                     .foregroundStyle(PlatonColor.muted)
             }
-
-            saveChangesButton
-                // Patch 602: always in flow, keyboard up or
-                // down — no floating Done stack covers it
-                // any more (the old F51/F55 hide is gone).
-                // Swipe the keyboard down to reach it, the
-                // Apple way. The confirmation dialog lives
-                // on the outer view (see the body chain).
-                .disabled(!canSave)
-            Text(completesCheckIn
-                ? "Press and hold to save, or tap and then confirm. Saving completes this week's check-in."
-                : "Press and hold to save, or tap and then confirm, so an accidental tap cannot change your targets.")
-                .platonFont(PlatonType.sub, weight: .medium)
-                .foregroundStyle(PlatonColor.muted)
-
-            if hasOverride || hasPartialOverride {
-                // Patch 67 (V-83): `.pf-skip` (governing
-                // L2609–2615): full width, surface bg, TEXT
-                // color (not accent), 700/16, min-height 52,
-                // padding 14/20, radius 99. The shared
-                // secondary style renders accent text, so this
-                // one button uses the local style below; its
-                // geometry is identical to the shared button.
-                // Patch 206 (F201): confirmation first — this
-                // page is exempt from auto-save precisely so one
-                // tap cannot change targets.
-                Button(completesCheckIn ? "Use the recommendation & complete check-in" : "Use the recommendation instead") {
-                    targetsAlert = .confirmClear
-                }
-                .buttonStyle(PlatonButtonStyle(isPrimary: false, isGhost: true))
-                // Patch 602: stays visible while typing,
-                // like Save above — nothing floats over it.
+            // Save appears only when something changed;
+            // hold-to-save unchanged (tap asks first).
+            if isDirty {
+                saveChangesButton
+                    .disabled(!canSave)
+                Text(completesCheckIn
+                    ? "Press and hold to save, or tap and then confirm. Saving completes this week's check-in."
+                    : "Press and hold to save, or tap and then confirm, so an accidental tap cannot change your targets.")
+                    .platonFont(PlatonType.sub, weight: .medium)
+                    .foregroundStyle(PlatonColor.muted)
             }
-
             if let savedMessage {
                 if savedMessageIsError {
                     PlatonInlineError(message: savedMessage)
@@ -4533,37 +4487,8 @@ struct NutritionTargetsDetailView: View {
                         .foregroundStyle(PlatonColor.volt)
                 }
             }
-
-            // Patch 265 (P1-20): wording matches the actual data
-            // path — logged cardio AND logged steps now inform
-            // the measured-activity blend (7+ measured days in
-            // the last 28, per-day caps, workout steps never
-            // double-counted; below that the activity picker
-            // stands). Apple Health still syncs nothing in this
-            // build (dormant HealthKit, P1-18).
-            // Patch 59 (N-04): `.set-note` — faint 14/500,
-            // line-height 1.45.
-
-            // Patch 67 (V-73): JS `renderNutOverridePanel`
-            // (L42258–42273) — four `.prow` rows (Calories /
-            // Protein / Carbs / Fat, values muted 600; the
-            // macro values are the range TOPS, as
-            // `recommendationMacroTargets` returns) + the one
-            // `.set-note` verbatim. NO selection, checkmark,
-            // or tap: the recommendation is display-only here;
-            // clearing an override is the "Use the
-            // recommendation instead" button above. The two
-            // extra set-notes (picker-only, override-in-use)
-            // and the combined-summary selectable row are
-            // gone. With no recommendation, the JS empty-state
-            // set-note is shown instead.
-            // Patch 726: heading + ⓘ adjacent (Michael:
-            // "the little i should go next to
-            // Recommendation"). Same 44pt row / type /
-            // bottom tuck as PlatonSectionHeader; the
-            // shared info button opens the full explainer
-            // that used to sit on the page (720 split:
-            // long paragraph + its last sentence).
+            // Patch 726: ⓘ beside "Recommendation"
+            // (Michael's placement); explainer behind it.
             HStack(spacing: 2) {
                 Text("Recommendation")
                     .platonFont(PlatonType.body, weight: .bold)
@@ -4577,62 +4502,24 @@ struct NutritionTargetsDetailView: View {
             }
             .frame(minHeight: PlatonLayout.hitTarget)
             .padding(.bottom, PlatonLayout.sectionHeaderBottomTuck)
-            // Patch 644: say which target is actually in use.
-            // This section bypasses the override, so without
-            // the label the page disagreed with itself (146g
-            // here, saved 124g in use) with no explanation.
-            inUseLabel(
-                inUse: !hasOverride && recommendationCenter != nil,
-                text: hasOverride
-                    ? "Not in use — your saved override above is in use."
-                    : (recommendationCenter != nil
-                        ? "In use — no override is set."
-                        : "Not in use yet — no recommendation can be calculated."))
-            if let center = recommendationCenter, let macros = recommendationMacros {
+            if let center = recommendationCenter {
                 prowRow {
                     PlatonLabeledRow(label: "Calories") {
-                        Text("\(cappedInt(center)) Cal")
+                        Text("\(cappedInt(center).formatted()) Cal")
                             .platonFont(PlatonType.body, weight: .semibold)
                             .foregroundStyle(PlatonColor.muted)
                     }
                 }
-                prowRow {
-                    PlatonLabeledRow(label: "Protein") {
-                        Text("\(cappedInt(macros.protein)) g")
-                            .platonFont(PlatonType.body, weight: .semibold)
-                            .foregroundStyle(PlatonColor.muted)
-                    }
-                }
-                prowRow {
-                    PlatonLabeledRow(label: "Carbs") {
-                        Text("\(cappedInt(macros.carbs)) g")
-                            .platonFont(PlatonType.body, weight: .semibold)
-                            .foregroundStyle(PlatonColor.muted)
-                    }
-                }
-                prowRow {
-                    PlatonLabeledRow(label: "Fat") {
-                        Text("\(cappedInt(macros.fat)) g")
-                            .platonFont(PlatonType.body, weight: .semibold)
-                            .foregroundStyle(PlatonColor.muted)
-                    }
-                }
-                setNoteText("The calorie figure is the center of your target range (±50 Cal). Protein, carbs and fat are one set that adds up to that center; the Full Breakdown shows the flexible range around each.")
+            } else if profile.sex != nil, profile.ageYears != nil, profile.heightInches != nil {
+                setNoteText("Your recommendation is calculated from your 7-day weight trend. Log your weight for a few days and it'll appear here.")
             } else {
-                // No recommendation: profile inputs complete but too
-                // little weigh-in data yet, or the profile itself is
-                // incomplete — say which, so the note never sends
-                // the user to fix something that is already done.
-                if profile.sex != nil, profile.ageYears != nil, profile.heightInches != nil {
-                    setNoteText("Your recommendation is calculated from your 7-day weight trend. Log your weight for a few days and it'll appear here.")
-                } else {
-                    setNoteText("Complete your profile to see a recommendation.")
-                }
+                setNoteText("Complete your profile to see a recommendation.")
             }
         }
         .onAppear {
             guard !loaded else { return }
             loaded = true
+            useCustomTarget = hasOverride || hasPartialOverride
             if let value = profile.customCalorieCenter { calorieText = value.cleanNumber }
             if let value = profile.customProteinTop { proteinText = value.cleanNumber }
             if let value = profile.customCarbsTop { carbsText = value.cleanNumber }
@@ -4648,9 +4535,6 @@ struct NutritionTargetsDetailView: View {
             holdTask?.cancel()
             holdTask = nil
             isHolding = false
-            macroRefreshHoldTask?.cancel()
-            macroRefreshHoldTask = nil
-            isHoldingMacroRefresh = false
         }
         // Patch 105: the save confirmation lives here, on the
         // outer view, so it presents whether the tap came from
@@ -4671,29 +4555,20 @@ struct NutritionTargetsDetailView: View {
                 .platonNativeConfirm(
                     isPresented: platonAlertBinding($targetsAlert),
                     title: targetsAlertTitle,
-                    message: targetsAlert == .confirmMacroRefresh
-                        // Patch 644: centre preserved, split only;
-                        // never completes a check-in by itself.
-                        ? (macroRefreshOffer.map {
-                            "Your centre stays \($0.centre) Cal. Only the split changes, to \($0.freshProtein)g protein, \($0.freshCarbs)g carbs, \($0.freshFat)g fat."
-                          } ?? "Your centre stays the same. Only the split changes.")
-                            + (completesCheckIn ? " This does not complete this week's check-in." : "")
-                        : targetsAlert == .confirmClear
-                        ? "Your hand-set override will be cleared and the recommendation used again. Unsaved edits in the field will also be discarded." + (completesCheckIn ? " This completes this week's check-in." : "")
+                    message: targetsAlert == .confirmClear
+                        ? "Your custom target will be cleared and the recommendation used again." + (completesCheckIn ? " This completes this week's check-in." : "")
                         : "Your nutrition targets on the Nutrition tab will use these values." + (completesCheckIn ? " This completes this week's check-in." : ""),
-                    confirmLabel: targetsAlert == .confirmMacroRefresh ? "Update macros" : targetsAlert == .confirmClear ? "Use recommendation" : (completesCheckIn ? "Save & complete" : "Save"),
+                    confirmLabel: targetsAlert == .confirmClear ? "Use recommendation" : (completesCheckIn ? "Save & complete" : "Save"),
                     destructive: false,
                     onConfirm: {
                         switch targetsAlert {
                         case .confirmOverride: save()
-                        case .confirmMacroRefresh: updateMacros()
                         case .confirmClear: clearOverride()
                         case nil: break
                         }
                     },
                     clear: {
                         holdDidSave = false
-                        macroRefreshDidSave = false
                         targetsAlert = nil
                     })
         }
@@ -4704,162 +4579,6 @@ struct NutritionTargetsDetailView: View {
                 PlatonSavedPill { showSavedPill = false }
             }
         }
-    }
-
-    /// Patch 644: "In use / Not in use" label under a section
-    /// heading — volt when this section's numbers are the live
-    /// ones, muted when they are not. Locked type scale only.
-    private func inUseLabel(inUse: Bool, text: String) -> some View {
-        Text(text)
-            .platonFont(PlatonType.sub, weight: .semibold)
-            .foregroundStyle(inUse ? PlatonColor.volt : PlatonColor.muted)
-    }
-
-    /// Patch 644: the saved-split refresh card. Plain numbers,
-    /// centre preserved, hold to update (tap asks first, like
-    /// Save), "Keep saved split" dismisses this exact state
-    /// for good. Nothing writes on appear.
-    private func macroRefreshCard(_ offer: CustomMacroRefreshOffer) -> some View {
-        PlatonCard(density: .flat, flatFill: PlatonColor.surfaceSecondary,
-                   verticalPadding: 14, horizontalPadding: 16) {
-            VStack(alignment: .leading, spacing: PlatonLayout.gap) {
-                Text("Your saved split is \(offer.storedProtein)P / \(offer.storedCarbs)C / \(offer.storedFat)F. The current protein rule (1.0 g/lb) at the same centre gives \(offer.freshProtein)P / \(offer.freshCarbs)C / \(offer.freshFat)F.")
-                    .platonFont(PlatonType.body, weight: .medium)
-                    .foregroundStyle(PlatonColor.text)
-                Text("Your centre stays \(offer.centre) Cal — only the split changes.")
-                    .platonFont(PlatonType.sub, weight: .medium)
-                    .foregroundStyle(PlatonColor.muted)
-                updateMacrosButton
-                Button("Keep saved split") { dismissMacroRefresh(offer) }
-                    .buttonStyle(PlatonButtonStyle(isPrimary: false, isGhost: true))
-                    .accessibilityHint("Keeps your saved split and stops this offer for these exact values.")
-            }
-        }
-    }
-
-    /// Patch 644: "Update macros (hold)" — the Save hold's
-    /// exact mechanics (Patch 118 timer + pill progress bar),
-    /// separate state so neither hold completes the other.
-    private var updateMacrosButton: some View {
-        Button(action: {
-            if macroRefreshOffer != nil, !macroRefreshDidSave {
-                targetsAlert = .confirmMacroRefresh
-            }
-        }) {
-            Text(isHoldingMacroRefresh ? "Keep holding…" : "Update macros (hold)")
-                .frame(maxWidth: .infinity)
-        }
-        .platonPrimary()
-        .overlay {
-            GeometryReader { geo in
-                Rectangle()
-                    .fill(Color.white.opacity(0.35))
-                    .frame(width: isHoldingMacroRefresh ? geo.size.width : 0, height: 3)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
-                    .animation(.linear(duration: isHoldingMacroRefresh ? Self.holdToSaveDuration : 0.15), value: isHoldingMacroRefresh)
-            }
-            .clipShape(Capsule())
-            .allowsHitTesting(false)
-        }
-        .accessibilityLabel("Update macros")
-        .accessibilityHint("Press and hold for 0.8 seconds to update the split at the same centre, or tap once and confirm in the dialog that follows.")
-        .onLongPressGesture(minimumDuration: Self.holdToSaveDuration, pressing: { pressing in
-            if pressing {
-                beginMacroRefreshHold()
-            } else {
-                cancelMacroRefreshHold()
-            }
-        }) {
-            completeMacroRefreshHold()
-        }
-    }
-
-    private func beginMacroRefreshHold() {
-        macroRefreshDidSave = false
-        isHoldingMacroRefresh = true
-        macroRefreshHoldTask?.cancel()
-        macroRefreshHoldTask = Task {
-            try? await Task.sleep(nanoseconds: UInt64(Self.holdToSaveDuration * 1_000_000_000))
-            guard !Task.isCancelled else { return }
-            await MainActor.run { completeMacroRefreshHold() }
-        }
-    }
-
-    private func cancelMacroRefreshHold() {
-        isHoldingMacroRefresh = false
-        macroRefreshHoldTask?.cancel()
-        macroRefreshHoldTask = nil
-        // macroRefreshDidSave deliberately not reset here,
-        // same as cancelHold: the tap action fires after
-        // release and must not raise the dialog post-hold.
-    }
-
-    private func completeMacroRefreshHold() {
-        guard macroRefreshOffer != nil, !macroRefreshDidSave else { return }
-        macroRefreshDidSave = true
-        _ = updateMacros()
-    }
-
-    /// Patch 644: write the current-rule split at the stored
-    /// centre — centre untouched, provenance stamped, dismissal
-    /// cleared (the state it silenced no longer exists).
-    /// Rollback on save failure, like save(). Does NOT call
-    /// onSaved: from the check-in editor this is not the
-    /// centre decision and must not complete the week.
-    @discardableResult
-    private func updateMacros() -> Bool {
-        guard let offer = macroRefreshOffer else { return false }
-        calorieFocused = false
-        let prior = (profile.customProteinTop, profile.customCarbsTop,
-                     profile.customFatTop, profile.customTargetsSourceRaw,
-                     profile.customMacroEngineVersion,
-                     profile.customTargetsRefreshDismissedKey)
-        profile.customProteinTop = Double(offer.freshProtein)
-        profile.customCarbsTop = Double(offer.freshCarbs)
-        profile.customFatTop = Double(offer.freshFat)
-        profile.customTargetsSourceRaw = CustomTargetsSource.settings.rawValue
-        profile.customMacroEngineVersion = customMacroEngineVersionCurrent
-        profile.customTargetsRefreshDismissedKey = nil
-        guard modelContext.platonSave() else {
-            profile.customProteinTop = prior.0
-            profile.customCarbsTop = prior.1
-            profile.customFatTop = prior.2
-            profile.customTargetsSourceRaw = prior.3
-            profile.customMacroEngineVersion = prior.4
-            profile.customTargetsRefreshDismissedKey = prior.5
-            savedMessage = "Couldn't update — your split was not changed. Try again."
-            savedMessageIsError = true
-            PlatonFeedback.announce(savedMessage ?? "")
-            PlatonHaptics.error()
-            return false
-        }
-        proteinText = Double(offer.freshProtein).cleanNumber
-        carbsText = Double(offer.freshCarbs).cleanNumber
-        fatText = Double(offer.freshFat).cleanNumber
-        savedMessage = "Macros updated to \(offer.freshProtein)P / \(offer.freshCarbs)C / \(offer.freshFat)F — your centre stays \(offer.centre) Cal."
-            + (completesCheckIn ? " This didn't complete this week's check-in." : "")
-        savedMessageIsError = false
-        showSavedPill = true
-        PlatonHaptics.success()
-        return true
-    }
-
-    /// Patch 644: "Keep saved split" — remember the dismissal
-    /// against this exact (centre, split, engine version)
-    /// state. The split itself is untouched.
-    private func dismissMacroRefresh(_ offer: CustomMacroRefreshOffer) {
-        let prior = profile.customTargetsRefreshDismissedKey
-        profile.customTargetsRefreshDismissedKey = offer.dismissalKey
-        guard modelContext.platonSave() else {
-            profile.customTargetsRefreshDismissedKey = prior
-            savedMessage = "Couldn't save that choice — your split was not changed. Try again."
-            savedMessageIsError = true
-            PlatonFeedback.announce(savedMessage ?? "")
-            PlatonHaptics.error()
-            return
-        }
-        savedMessage = "Keeping your saved split — this offer won't show again for these values."
-        savedMessageIsError = false
     }
 
     /// The "Save changes (hold)" button (Patch 105): the tap
@@ -4897,7 +4616,7 @@ struct NutritionTargetsDetailView: View {
                 // Patch 295: blank calories CLEARS the
                 // override — the dialog must say so, not
                 // "Save this override?".
-                targetsAlert = calorieBlank ? .confirmClear : .confirmOverride
+                targetsAlert = useCustomTarget ? .confirmOverride : .confirmClear
             }
         }) {
             // Patch 634: from the check-in the button itself
@@ -5034,10 +4753,8 @@ struct NutritionTargetsDetailView: View {
         // Patch 634: same centre as stored is a no-op even
         // if a caller reaches here — no macro rewrite, and
         // onSaved never fires, so no check-in records.
+        if !useCustomTarget { return clearOverride() }
         if sameCentreAsStored { return false }
-        if calorieBlank {
-            return clearOverride()
-        }
         // Patch 106 (F18): only calories are overridable — the
         // macros always follow the goal split at the entered
         // calories (or the recommendation centre). Typed macro
@@ -5135,7 +4852,7 @@ struct NutritionTargetsDetailView: View {
             profile.customTargetsSourceRaw = prior.4
             profile.customMacroEngineVersion = prior.5
             profile.customTargetsRefreshDismissedKey = prior.6
-            savedMessage = "Couldn't clear — your override was not changed. Try again."
+            savedMessage = "Couldn't save — your target was not changed. Try again."
             savedMessageIsError = true
             PlatonFeedback.announce(savedMessage ?? "")
             PlatonHaptics.error()
@@ -5145,7 +4862,7 @@ struct NutritionTargetsDetailView: View {
         proteinText = ""
         carbsText = ""
         fatText = ""
-        savedMessage = "Override cleared — the recommendation is used again."
+        savedMessage = "Saved — the recommendation is now used."
         savedMessageIsError = false
         showSavedPill = true
         onSaved?()
