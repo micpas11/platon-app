@@ -2030,7 +2030,10 @@ extension PhilosopherEngine {
             }
             computed = mesocycleRangeClampedTarget(
                 mesocycleDeloadTargetAdjusted(
-                    rawTarget: raw, demonstrated: demonstrated),
+                    rawTarget: raw, demonstrated: demonstrated,
+                    repRange: range,
+                    deloadRepsPct: profile.mesocyclePercentages(on: ctx.now).deloadRepsPct,
+                    baselineWeight: referenceWeight),
                 repRange: range)
             let usualPhrase = baseline.map { "your usual \($0) reps" }
                 ?? "the middle of the \(range.lowerBound)–\(range.upperBound) range, since no earlier performance anchors it"

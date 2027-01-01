@@ -885,11 +885,46 @@ final class MesocycleTests: XCTestCase {
             rawTarget: 11, baselineBestReps: nil,
             demonstratedBestReps: nil, demonstratedRepsPct: nil,
             currentRepsPct: 0.70, demonstratedInSameWeek: false), 11)
-        // Demonstrated above target never raises it.
+        // Patch 714: demonstrated above target raises the
+        // same-week repeat to demonstrated — never below.
         XCTAssertEqual(mesocycleRampTargetAdjusted(
             rawTarget: 11, baselineBestReps: nil,
             demonstratedBestReps: 14, demonstratedRepsPct: 0.70,
-            currentRepsPct: 0.70, demonstratedInSameWeek: true), 11)
+            currentRepsPct: 0.70, demonstratedInSameWeek: true), 14)
+        // Patch 714 reported case: Pec Deck Monday Week 2
+        // 95 x 10, Thursday raw 9 at 77% reads 10.
+        XCTAssertEqual(mesocycleRampTargetAdjusted(
+            rawTarget: 9, baselineBestReps: 12,
+            demonstrated: [MesocycleDemonstratedSession(
+                bestReps: 10, repsPct: 0.775, inSameWeek: true,
+                weight: 95)],
+            currentRepsPct: 0.775, baselineWeight: 95,
+            repRange: 8...12), 10)
+        // Second reported case same workout: Straight-Bar
+        // Pushdown previous 55 x 9 same Week 2, raw target
+        // 8 with a down arrow reads 9.
+        XCTAssertEqual(mesocycleRampTargetAdjusted(
+            rawTarget: 8, baselineBestReps: 10,
+            demonstrated: [MesocycleDemonstratedSession(
+                bestReps: 9, repsPct: 0.775, inSameWeek: true,
+                weight: 55)],
+            currentRepsPct: 0.775, baselineWeight: 55,
+            repRange: 8...12), 9)
+        // Patch 714: absurd 1-rep anchor cannot target 1
+        // in a 12...20 range at 77% (floor 9).
+        XCTAssertEqual(mesocycleRampTargetAdjusted(
+            rawTarget: 1, baselineBestReps: 1,
+            demonstrated: [MesocycleDemonstratedSession(
+                bestReps: 1, repsPct: 0.70, inSameWeek: false)],
+            currentRepsPct: 0.775, repRange: 12...20), 9)
+        // Deload twin of both: same-week floor, range floor.
+        XCTAssertEqual(mesocycleDeloadTargetAdjusted(
+            rawTarget: 6,
+            demonstrated: [MesocycleDemonstratedSession(
+                bestReps: 8, repsPct: nil, inSameWeek: true)]), 8)
+        XCTAssertEqual(mesocycleDeloadTargetAdjusted(
+            rawTarget: 1, demonstrated: [],
+            repRange: 12...20, deloadRepsPct: 0.6), 7)
         // Deload twin: same-week cap, otherwise raw.
         XCTAssertEqual(mesocycleDeloadTargetAdjusted(
             rawTarget: 7, demonstratedBestReps: 5,

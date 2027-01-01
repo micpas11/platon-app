@@ -11010,7 +11010,10 @@ struct LiveWorkoutView: View {
                 repsPct: profile.mesocyclePercentages(on: date).deloadRepsPct)
             return ("Deload", mesocycleRangeClampedTarget(
                 mesocycleDeloadTargetAdjusted(
-                    rawTarget: raw, demonstrated: history.demonstratedSessions),
+                    rawTarget: raw, demonstrated: history.demonstratedSessions,
+                    repRange: range,
+                    deloadRepsPct: profile.mesocyclePercentages(on: date).deloadRepsPct,
+                    baselineWeight: history.scaledBaselineReferenceWeight),
                 repRange: range))
         }
         if let rampPct = mesocycleRampPct(

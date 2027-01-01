@@ -661,12 +661,16 @@ public func mesocycleRangeClampedTarget(
 ///   9 at 70% -> Week 2 target 10, not the midpoint's
 ///   8). The best earlier week anchors, so a later
 ///   miss cannot drag the implied usual back down.
-/// - Same week: demonstrated reps cap the rest of the
-///   week (Patch 500), at the best demonstrated this
-///   week, and the cap wins over any earlier-week
-///   raise — Monday of this week cannot raise
-///   Thursday's target, and demonstrating fewer reps
-///   this week holds the rest of the week there.
+/// - Same week (Patch 714, Michael Dec 31, 2026): a
+///   repeat later in the same mesocycle week targets
+///   exactly the best demonstrated earlier that week
+///   (load-adjusted). Pec Deck Monday Week 2 95 x 10
+///   read Thursday target 9 — the percentage asked
+///   for less than he had just done. The same-week
+///   best is now both floor and cap: never below
+///   demonstrated (714), never above it either
+///   (Patch 500: Monday 8 still caps Wednesday's 11
+///   at 8). Earlier-week raises never override it.
 public func mesocycleRampTargetAdjusted(
     rawTarget: Int,
     baselineBestReps: Int?,
@@ -719,10 +723,32 @@ public func mesocycleRampTargetAdjusted(
             candidate = bestEarlier
         }
     }
-    if let sameWeekBest = demonstrated
+    // Patch 714: same-week repeat = best demonstrated
+    // this week, expressed at the reference load.
+    // Patch 714.1: explicit closures — the trailing-
+    // closure chain ending in `}.max()` did not parse.
+    let sameWeekBest = demonstrated
         .filter({ $0.inSameWeek && $0.bestReps > 0 })
-        .map(\.bestReps).max() {
-        candidate = min(candidate, sameWeekBest)
+        .map({
+            mesocycleLoadAdjustedReps(
+                reps: $0.bestReps, fromWeight: $0.weight,
+                toWeight: baselineWeight ?? 0)
+        })
+        .max()
+    if let sameWeekBest {
+        candidate = sameWeekBest
+    }
+    // Patch 714: absurd-anchor floor — 1-2 reps on a
+    // high-rep prescription is placeholder data (Wrist
+    // Curls logged 10 lb x 1), not performance. Floor
+    // at the week's percentage of the range bottom;
+    // credible low performance (5 in 12...20) and
+    // low-rep ranges (deadlift 4...6) stay untouched.
+    if let repRange, repRange.lowerBound >= 8, candidate <= 2 {
+        let floor = Int(
+            (Double(repRange.lowerBound) * currentRepsPct).rounded())
+            + overload
+        candidate = max(candidate, floor)
     }
     // Patch 676: one outlier beat cannot lock the target
     // far past the prescribed range for the whole cycle.
@@ -757,20 +783,37 @@ public func mesocycleRampTargetAdjusted(
         currentRepsPct: currentRepsPct)
 }
 
-/// Patch 500: the deload twin of the same-week cap above —
-/// a deload target demonstrated earlier in the same deload
-/// week caps the rest of that week, downward only.
-/// Patch 649: the cap reads the best demonstrated this
-/// deload week, not only the latest session.
+/// Patch 500/714: the deload twin of the same-week rule
+/// above — a repeat in the same deload week targets
+/// exactly the best demonstrated earlier that week
+/// (floor and cap). With no same-week demonstration, an
+/// absurd anchor cannot drag the target below the
+/// deload percentage of the range floor (Patch 714).
 public func mesocycleDeloadTargetAdjusted(
     rawTarget: Int,
-    demonstrated: [MesocycleDemonstratedSession]
+    demonstrated: [MesocycleDemonstratedSession],
+    repRange: ClosedRange<Int>? = nil,
+    deloadRepsPct: Double? = nil,
+    baselineWeight: Double? = nil
 ) -> Int {
-    guard let sameWeekBest = demonstrated
+    var candidate = rawTarget
+    if let sameWeekBest = demonstrated
         .filter({ $0.inSameWeek && $0.bestReps > 0 })
-        .map(\.bestReps).max()
-    else { return rawTarget }
-    return max(1, min(rawTarget, sameWeekBest))
+        .map({
+            mesocycleLoadAdjustedReps(
+                reps: $0.bestReps, fromWeight: $0.weight,
+                toWeight: baselineWeight ?? 0)
+        })
+        .max() {
+        candidate = sameWeekBest
+    }
+    if let repRange, let deloadRepsPct,
+       repRange.lowerBound >= 8, candidate <= 2 {
+        let floor = Int(
+            (Double(repRange.lowerBound) * deloadRepsPct).rounded())
+        candidate = max(candidate, floor)
+    }
+    return max(1, candidate)
 }
 
 public func mesocycleDeloadTargetAdjusted(
