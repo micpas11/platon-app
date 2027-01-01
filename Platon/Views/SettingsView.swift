@@ -4412,83 +4412,24 @@ struct NutritionTargetsDetailView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: PlatonLayout.gap) {
-            // Patch 265 (P1-20): wording matches the actual data
-            // path — logged cardio AND logged steps now inform
-            // the measured-activity blend (7+ measured days in
-            // the last 28, per-day caps, workout steps never
-            // double-counted; below that the activity picker
-            // stands). Apple Health still syncs nothing in this
-            // build (dormant HealthKit, P1-18).
-            // Patch 59 (N-04): `.set-note` — faint 14/500,
-            // line-height 1.45.
-            setNoteText("Your starting estimate comes from your profile and activity level, and any formula like this can be off by about 10%. Logged cardio and steps can raise it, but they never lower it — if you didn't log activity, we don't assume you did none. The weekly check-in gives a better number based on what you actually ate and how your weight changed over 28 days. Apple Health isn't connected in this build, so log your steps by hand for them to count. Only set your own target here if you have a specific number in mind.")
-
-            // Patch 67 (V-73): JS `renderNutOverridePanel`
-            // (L42258–42273) — four `.prow` rows (Calories /
-            // Protein / Carbs / Fat, values muted 600; the
-            // macro values are the range TOPS, as
-            // `recommendationMacroTargets` returns) + the one
-            // `.set-note` verbatim. NO selection, checkmark,
-            // or tap: the recommendation is display-only here;
-            // clearing an override is the "Use the
-            // recommendation instead" button below. The two
-            // extra set-notes (picker-only, override-in-use)
-            // and the combined-summary selectable row are
-            // gone. With no recommendation, the JS empty-state
-            // set-note is shown instead.
-            setSectionHeading("Recommendation")
-            // Patch 644: say which target is actually in use.
-            // This section bypasses the override, so without
-            // the label the page disagreed with itself (146g
-            // here, saved 124g in use) with no explanation.
-            inUseLabel(
-                inUse: !hasOverride && recommendationCenter != nil,
-                text: hasOverride
-                    ? "Not in use — your saved override below is in use."
-                    : (recommendationCenter != nil
-                        ? "In use — no override is set."
-                        : "Not in use yet — no recommendation can be calculated."))
-            if let center = recommendationCenter, let macros = recommendationMacros {
-                prowRow {
-                    PlatonLabeledRow(label: "Calories") {
-                        Text("\(cappedInt(center)) Cal")
-                            .platonFont(PlatonType.body, weight: .semibold)
-                            .foregroundStyle(PlatonColor.muted)
-                    }
-                }
-                prowRow {
-                    PlatonLabeledRow(label: "Protein") {
-                        Text("\(cappedInt(macros.protein)) g")
-                            .platonFont(PlatonType.body, weight: .semibold)
-                            .foregroundStyle(PlatonColor.muted)
-                    }
-                }
-                prowRow {
-                    PlatonLabeledRow(label: "Carbs") {
-                        Text("\(cappedInt(macros.carbs)) g")
-                            .platonFont(PlatonType.body, weight: .semibold)
-                            .foregroundStyle(PlatonColor.muted)
-                    }
-                }
-                prowRow {
-                    PlatonLabeledRow(label: "Fat") {
-                        Text("\(cappedInt(macros.fat)) g")
-                            .platonFont(PlatonType.body, weight: .semibold)
-                            .foregroundStyle(PlatonColor.muted)
-                    }
-                }
-                setNoteText("The calorie figure is the center of your target range (±50 Cal). Protein, carbs and fat are one set that adds up to that center; the Full Breakdown shows the flexible range around each.")
-            } else {
-                // No recommendation: profile inputs complete but too
-                // little weigh-in data yet, or the profile itself is
-                // incomplete — say which, so the note never sends
-                // the user to fix something that is already done.
-                if profile.sex != nil, profile.ageYears != nil, profile.heightInches != nil {
-                    setNoteText("Your recommendation is calculated from your 7-day weight trend. Log your weight for a few days and it'll appear here.")
-                } else {
-                    setNoteText("Complete your profile to see a recommendation.")
-                }
-            }
+            // Patch 720 (closes allocated Patch 708; option A
+            // from the Dec 30, 2026 mockup board, authorized
+            // Jan 1, 2027): Override first, Recommendation
+            // below. Save used to sit half behind the floating
+            // tab pill at rest in Settings and cut off at the
+            // sheet edge in the check-in host, because the
+            // Recommendation section (and the long explainer
+            // paragraph) came first. The editable fields and
+            // Save are now the first thing on the page, fully
+            // above the pill / sheet edge at rest in both
+            // hosts; the Recommendation is one scroll away.
+            // The board drew a two-line intro; the real
+            // explainer is a nine-line paragraph, so only its
+            // last sentence stays on top (as drawn) and the
+            // rest of the paragraph moves down with the
+            // Recommendation it explains. No wording is lost
+            // or changed, fields/logic/hold-to-save untouched.
+            setNoteText("Only set your own target here if you have a specific number in mind.")
 
             // Patch 59 (N-02/N-03): `.set-sec` heading + one
             // `.prow` per override field (label left, `.pinput`
@@ -4592,6 +4533,84 @@ struct NutritionTargetsDetailView: View {
                     Text(savedMessage)
                         .platonFont(PlatonType.sub, weight: .medium)
                         .foregroundStyle(PlatonColor.volt)
+                }
+            }
+
+            // Patch 265 (P1-20): wording matches the actual data
+            // path — logged cardio AND logged steps now inform
+            // the measured-activity blend (7+ measured days in
+            // the last 28, per-day caps, workout steps never
+            // double-counted; below that the activity picker
+            // stands). Apple Health still syncs nothing in this
+            // build (dormant HealthKit, P1-18).
+            // Patch 59 (N-04): `.set-note` — faint 14/500,
+            // line-height 1.45.
+            setNoteText("Your starting estimate comes from your profile and activity level, and any formula like this can be off by about 10%. Logged cardio and steps can raise it, but they never lower it — if you didn't log activity, we don't assume you did none. The weekly check-in gives a better number based on what you actually ate and how your weight changed over 28 days. Apple Health isn't connected in this build, so log your steps by hand for them to count.")
+
+            // Patch 67 (V-73): JS `renderNutOverridePanel`
+            // (L42258–42273) — four `.prow` rows (Calories /
+            // Protein / Carbs / Fat, values muted 600; the
+            // macro values are the range TOPS, as
+            // `recommendationMacroTargets` returns) + the one
+            // `.set-note` verbatim. NO selection, checkmark,
+            // or tap: the recommendation is display-only here;
+            // clearing an override is the "Use the
+            // recommendation instead" button above. The two
+            // extra set-notes (picker-only, override-in-use)
+            // and the combined-summary selectable row are
+            // gone. With no recommendation, the JS empty-state
+            // set-note is shown instead.
+            setSectionHeading("Recommendation")
+            // Patch 644: say which target is actually in use.
+            // This section bypasses the override, so without
+            // the label the page disagreed with itself (146g
+            // here, saved 124g in use) with no explanation.
+            inUseLabel(
+                inUse: !hasOverride && recommendationCenter != nil,
+                text: hasOverride
+                    ? "Not in use — your saved override above is in use."
+                    : (recommendationCenter != nil
+                        ? "In use — no override is set."
+                        : "Not in use yet — no recommendation can be calculated."))
+            if let center = recommendationCenter, let macros = recommendationMacros {
+                prowRow {
+                    PlatonLabeledRow(label: "Calories") {
+                        Text("\(cappedInt(center)) Cal")
+                            .platonFont(PlatonType.body, weight: .semibold)
+                            .foregroundStyle(PlatonColor.muted)
+                    }
+                }
+                prowRow {
+                    PlatonLabeledRow(label: "Protein") {
+                        Text("\(cappedInt(macros.protein)) g")
+                            .platonFont(PlatonType.body, weight: .semibold)
+                            .foregroundStyle(PlatonColor.muted)
+                    }
+                }
+                prowRow {
+                    PlatonLabeledRow(label: "Carbs") {
+                        Text("\(cappedInt(macros.carbs)) g")
+                            .platonFont(PlatonType.body, weight: .semibold)
+                            .foregroundStyle(PlatonColor.muted)
+                    }
+                }
+                prowRow {
+                    PlatonLabeledRow(label: "Fat") {
+                        Text("\(cappedInt(macros.fat)) g")
+                            .platonFont(PlatonType.body, weight: .semibold)
+                            .foregroundStyle(PlatonColor.muted)
+                    }
+                }
+                setNoteText("The calorie figure is the center of your target range (±50 Cal). Protein, carbs and fat are one set that adds up to that center; the Full Breakdown shows the flexible range around each.")
+            } else {
+                // No recommendation: profile inputs complete but too
+                // little weigh-in data yet, or the profile itself is
+                // incomplete — say which, so the note never sends
+                // the user to fix something that is already done.
+                if profile.sex != nil, profile.ageYears != nil, profile.heightInches != nil {
+                    setNoteText("Your recommendation is calculated from your 7-day weight trend. Log your weight for a few days and it'll appear here.")
+                } else {
+                    setNoteText("Complete your profile to see a recommendation.")
                 }
             }
         }
