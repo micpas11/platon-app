@@ -250,6 +250,9 @@ struct WorkoutView: View {
     /// Add Activity form opens for a new log. Cleared whenever
     /// the form dismisses.
     @State private var editingActivity: ActivityLog?
+    /// Patch 718: activity awaiting delete confirmation
+    /// from the row's press-and-hold menu.
+    @State private var activityPendingDelete: ActivityLog?
     @State private var showLiveWorkout = false
     /// Patch 84 (W-56): every-4th-completion Quick Optimization
     /// check-in, gated at START per the reference (`woStartBtn`
@@ -1294,6 +1297,7 @@ struct WorkoutView: View {
             // before opening the pending workout.
             .overlay {
                 scheduleOverwriteDialog
+                activityDeleteDialog
             }
             // Patch 264: Delete Workout confirmation, naming the
             // day. The menu row only stages `pendingDeletePlan`;
@@ -1387,6 +1391,76 @@ struct WorkoutView: View {
     /// Discard & start (red) / Cancel. No scrim tap can
     /// answer it; the message names the stored workout,
     /// read live exactly as the pop did.
+    /// Patch 718: confirm before deleting a logged
+    /// activity from its row menu; Undo pill after.
+    private var activityDeleteDialog: some View {
+        Color.clear.platonDialogHost()
+            .alert("Delete activity?", isPresented: Binding(
+                get: { activityPendingDelete != nil },
+                set: { if !$0 { activityPendingDelete = nil } }
+            )) {
+                Button("Delete", role: .destructive) {
+                    if let log = activityPendingDelete {
+                        deleteActivityLog(log)
+                    }
+                    activityPendingDelete = nil
+                }
+                Button("Cancel", role: .cancel) {
+                    activityPendingDelete = nil
+                }
+            } message: {
+                Text("\(activityPendingDelete?.displayLabel ?? "This activity") will be removed from that day.")
+            }
+    }
+
+    /// Patch 718: same snapshot/Undo delete as the
+    /// editor's (Patch 558), from the schedule row.
+    private func deleteActivityLog(_ log: ActivityLog) {
+        let context = modelContext
+        let label = log.displayLabel
+        let date = log.date
+        let kind = log.kind
+        let customText = log.customText
+        let durationMinutes = log.durationMinutes
+        let calories = log.calories
+        let distance = log.distance
+        let distanceUnit = log.distanceUnit
+        let avgWatts = log.avgWatts
+        let avgSpeed = log.avgSpeed
+        let incline = log.incline
+        let avgHR = log.avgHR
+        let note = log.note
+        let source = log.source
+        let pelotonWorkoutId = log.pelotonWorkoutId
+        let maxWatts = log.maxWatts
+        let avgCadence = log.avgCadence
+        let maxCadence = log.maxCadence
+        let maxHR = log.maxHR
+        let avgResistance = log.avgResistance
+        let resistance = log.resistance
+        let maxResistance = log.maxResistance
+        let totalWorkKJ = log.totalWorkKJ
+        modelContext.delete(log)
+        guard modelContext.platonSaveChecked() else { return }
+        PlatonUndoCenter.shared.show(message: "Deleted \(label)") {
+            context.insert(ActivityLog(
+                date: date, kind: kind, customText: customText,
+                durationMinutes: durationMinutes, calories: calories,
+                distance: distance, distanceUnit: distanceUnit,
+                avgWatts: avgWatts, avgSpeed: avgSpeed,
+                incline: incline, avgHR: avgHR, note: note,
+                source: source, pelotonWorkoutId: pelotonWorkoutId,
+                maxWatts: maxWatts, avgCadence: avgCadence,
+                maxCadence: maxCadence, maxHR: maxHR,
+                avgResistance: avgResistance,
+                resistance: resistance,
+                maxResistance: maxResistance,
+                totalWorkKJ: totalWorkKJ
+            ))
+            return context.platonSaveChecked()
+        }
+    }
+
     private var scheduleOverwriteDialog: some View {
         Color.clear.platonDialogHost()
             .alert("Unfinished workout saved", isPresented: $showOverwriteWarning) {
@@ -3957,6 +4031,11 @@ struct WorkoutView: View {
                             }
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
+                        // Patch 718: chevron hint — the row
+                        // taps into Edit activity (mockup A).
+                        Image(systemName: "chevron.right")
+                            .platonFont(PlatonLayout.glyphChevron, weight: .semibold, maxScale: 1.3)
+                            .foregroundStyle(PlatonColor.muted)
                     }
                     .padding(.vertical, PlatonLayout.space10)
                     // Patch 134 (F66): the row IS the
@@ -3973,6 +4052,22 @@ struct WorkoutView: View {
                     }
                     .accessibilityAddTraits(.isButton)
                     .accessibilityHint("Edit activity")
+                    // Patch 718: press-and-hold anchored
+                    // menu (mockup C); tap still edits.
+                    .contextMenu {
+                        Button {
+                            addActivityDay = plan.date
+                            editingActivity = activity
+                            showAddActivity = true
+                        } label: {
+                            Label("Edit activity", systemImage: "pencil")
+                        }
+                        Button(role: .destructive) {
+                            activityPendingDelete = activity
+                        } label: {
+                            Label("Delete", systemImage: "trash")
+                        }
+                    }
                 }
             }
     }
