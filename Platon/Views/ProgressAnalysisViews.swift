@@ -4377,15 +4377,41 @@ struct MuscleFigureBlockView: View {
     // old static dictionary never saw customs created after
     // first access and trapped on duplicate ids.
 
+    /// Patch 719 (Michael, Jan 1, 2027 — Muscle Coverage
+    /// vs BWS audit, same Mon Dec 28 – Wed Dec 30, 2026
+    /// workouts): three buckets were missing, so their
+    /// sets were mislabelled or dropped whole. Traps
+    /// paid into Back (Platón Back 12 vs BWS Back 9 +
+    /// Traps 3); forearms/grip primaries (dead hang,
+    /// wrist work) mapped to nil and vanished, while
+    /// brachioradialis — a forearm muscle — paid Biceps;
+    /// adductors (hip adduction machine) mapped to nil
+    /// and vanished (BWS Adductors 3, Platón no row).
+    /// Each now has its own bucket, BWS-shaped. What
+    /// 719 deliberately does NOT change, pending
+    /// Michael's call: an exercise whose primaries span
+    /// two buckets still pays both in full (Patch 710
+    /// rule — e.g. face pull rear-delt + traps pays
+    /// Shoulders and Traps, where BWS paid Traps only,
+    /// which is the remaining Shoulders 8 vs 5 gap);
+    /// the flat 10-set target (BWS targets come from
+    /// its program: Back 18, Forearms 11, Quads 7…);
+    /// and the over-target "✓ N sets" display.
     private func coverageBucket(forCanonical name: String) -> String? {
         switch name {
         case "pec major": return "Chest"
         case "anterior deltoid", "lateral deltoid", "posterior deltoid", "shoulders":
             return "Shoulders"
-        case "biceps", "brachialis", "brachioradialis": return "Biceps"
+        case "biceps", "brachialis": return "Biceps"
+        case "brachioradialis", "forearms", "grip",
+             "forearm flexors", "forearm extensors",
+             "wrist flexors", "wrist extensors":
+            return "Forearms"
         case "triceps": return "Triceps"
-        case "lats", "rhomboids", "upper back", "spinal erectors", "teres major", "traps":
+        case "traps": return "Traps"
+        case "lats", "rhomboids", "upper back", "spinal erectors", "teres major":
             return "Back"
+        case "adductors", "pectineus", "gracilis": return "Adductors"
         case "quadriceps": return "Quadriceps"
         case "hamstrings", "biceps femoris", "semitendinosus", "semimembranosus":
             return "Hamstrings"
@@ -4397,7 +4423,7 @@ struct MuscleFigureBlockView: View {
     }
 
     private var coverage: (rows: [(name: String, count: Double)], counts: [String: Double], pct: Int) {
-        let muscles = ["Chest", "Back", "Shoulders", "Biceps", "Triceps", "Quadriceps", "Hamstrings", "Glutes", "Calves", "Abs"]
+        let muscles = ["Chest", "Back", "Shoulders", "Biceps", "Triceps", "Quadriceps", "Hamstrings", "Glutes", "Calves", "Abs", "Traps", "Forearms", "Adductors"]
         var counts: [String: Double] = Dictionary(uniqueKeysWithValues: muscles.map { ($0, 0.0) })
         let start = muscleCoverageWeekStart(weekOffset: weekOffset, weekStartDay: weekStartDay)
         guard let end = Calendar.current.date(byAdding: .day, value: 7, to: start) else { return ([], [:], 0) }
@@ -4446,11 +4472,14 @@ struct MuscleFigureBlockView: View {
         // muscle on the visible side lists, untrained ones
         // at 0 / 10, so the gaps show as rows the same way
         // they show as unlit muscles on the figure. The
-        // percent complete below still counts all ten
-        // buckets — flipping never changes the score.
+        // percent complete below still counts every
+        // bucket — flipping never changes the score.
+        // Patch 719: Traps + Forearms join the back side,
+        // Adductors the front side (BWS sides), same row
+        // style; the percent counts all thirteen buckets.
         let sideMuscles = showBackFigure
-            ? ["Back", "Shoulders", "Triceps", "Glutes", "Hamstrings", "Calves"]
-            : ["Chest", "Shoulders", "Biceps", "Quadriceps", "Abs"]
+            ? ["Back", "Traps", "Shoulders", "Triceps", "Forearms", "Glutes", "Hamstrings", "Calves"]
+            : ["Chest", "Shoulders", "Biceps", "Quadriceps", "Adductors", "Abs"]
         let rows = sideMuscles.map { name -> (name: String, count: Double) in
             (name, counts[name] ?? 0)
         }.sorted { $0.count != $1.count ? $0.count > $1.count : $0.name < $1.name }
@@ -4488,7 +4517,10 @@ struct MuscleFigureBlockView: View {
             ("Biceps", 0.775, 0.325, 0.090, 0.130),
             ("Abs", 0.500, 0.377, 0.150, 0.140),
             ("Quadriceps", 0.394, 0.685, 0.140, 0.150),
-            ("Quadriceps", 0.606, 0.685, 0.140, 0.150)
+            ("Quadriceps", 0.606, 0.685, 0.140, 0.150),
+            // Patch 719: inner thigh, between the quads.
+            ("Adductors", 0.462, 0.670, 0.070, 0.130),
+            ("Adductors", 0.538, 0.670, 0.070, 0.130)
         ]
         let back: [(String, CGFloat, CGFloat, CGFloat, CGFloat)] = [
             ("Shoulders", 0.235, 0.225, 0.150, 0.080),
@@ -4503,7 +4535,12 @@ struct MuscleFigureBlockView: View {
             ("Hamstrings", 0.402, 0.690, 0.140, 0.150),
             ("Hamstrings", 0.598, 0.690, 0.140, 0.150),
             ("Calves", 0.395, 0.800, 0.120, 0.150),
-            ("Calves", 0.605, 0.800, 0.120, 0.150)
+            ("Calves", 0.605, 0.800, 0.120, 0.150),
+            // Patch 719: traps across the upper back,
+            // forearms below the triceps on each arm.
+            ("Traps", 0.500, 0.190, 0.220, 0.070),
+            ("Forearms", 0.205, 0.430, 0.080, 0.120),
+            ("Forearms", 0.795, 0.430, 0.080, 0.120)
         ]
         return (showBackFigure ? back : front).enumerated().compactMap { index, spot in
             let count = counts[spot.0] ?? 0
