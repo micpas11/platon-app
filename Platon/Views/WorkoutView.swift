@@ -11297,14 +11297,20 @@ struct LiveWorkoutView: View {
         }
         }
         // Patch 537 (mockup A, slim table): flat rows — no
-        // surface slab, no extra vertical padding; the
-        // controls' own 44pt hit frames set the row height
-        // and a hairline under each row separates sets
-        // (the last row's hairline divides table from
-        // foot). A completed working/drop set keeps its
-        // green wash + trophy; warmup/deload rows stay at
-        // 0.62 opacity, done or not.
+        // surface slab; the controls' own 44pt hit frames
+        // set the row height and a hairline under each row
+        // separates sets (the last row's hairline divides
+        // table from foot). A completed working/drop set
+        // keeps its green wash + trophy; warmup/deload rows
+        // stay at 0.62 opacity, done or not.
+        // Patch 716 (mockup B, Michael Dec 31, 2026): +4pt
+        // below the row content, so the divider no longer
+        // nearly touches the 40pt LBS/REPS boxes (gap
+        // ~2pt -> ~6pt). One shared `setRowGrid`, so single
+        // and superset rows match; box size, top gap, and
+        // stack spacing above the next row are unchanged.
         .padding(.horizontal, PlatonLayout.compactPadH)
+        .padding(.bottom, PlatonLayout.space4)
         .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
         .background(isDone && !isMutedType ? PlatonColor.voltSoft : Color.clear)
         .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusM, style: .continuous))
