@@ -5069,6 +5069,9 @@ func mergeRankedResults(
         let boost: Int
         let often: Int
         let origin: Int
+        // Patch 721: kept for the exact-wall interleave
+        // below, so names fold once per row, not per check.
+        let foldedName: String
     }
     func rank(_ item: FoodItem, origin: Int) -> Rank {
         let key = item.foodKey
@@ -5093,7 +5096,8 @@ func mergeRankedResults(
         let plainGenericExact = exact == 0 && isGenericFood(item)
         return Rank(weak: weak, favorite: favorite,
                     plainGenericExact: plainGenericExact, exact: exact,
-                    boost: boostCount, often: often, origin: origin)
+                    boost: boostCount, often: often, origin: origin,
+                    foldedName: foldedName)
     }
     let tagged = bundled.enumerated().map { (item: $0.element, rank: rank($0.element, origin: $0.offset)) }
         + customs.enumerated().map { (item: $0.element, rank: rank($0.element, origin: bundled.count + $0.offset)) }
@@ -5113,7 +5117,48 @@ func mergeRankedResults(
         if a.rank.often != b.rank.often { return a.rank.often < b.rank.often }
         return a.rank.origin < b.rank.origin
     }
-    return Array(deduped(sorted.map(\.item)).prefix(100))
+    // Patch 721: re-apply the engine's branded exact-name
+    // wall diversification (see `exactWallDiversifiedOrder`
+    // in FoodDatabase.swift) so merging customs or
+    // fatsecret rows cannot rebuild the wall the engine
+    // just broke up — this merge re-sorts by exact pin,
+    // which would otherwise push the plain generic prefix
+    // rows back below every branded exact row. Candidate
+    // priority: the user's boost/often order first (their
+    // own plain row wins), then origin — bundled rows keep
+    // the engine's chosen inserts ahead of alphabetical
+    // prefix rows, and customs/fatsecret rows trail
+    // bundled ones at equal history. Single-word queries
+    // with no plain generic exact row and a >10 branded
+    // exact wall only; everything else returns `sorted`
+    // untouched, so "Burger King Whopper" and every
+    // multi-word search keep the exact pin exactly.
+    let plainCandidateIndices = sorted.enumerated()
+        .filter { _, tagged in
+            tagged.rank.weak == 0 && !tagged.rank.favorite
+                && isGenericFood(tagged.item)
+                && tagged.rank.foldedName.hasPrefix(foldedQuery + " ")
+        }
+        .sorted { a, b in
+            if a.element.rank.boost != b.element.rank.boost {
+                return a.element.rank.boost > b.element.rank.boost
+            }
+            if a.element.rank.often != b.element.rank.often {
+                return a.element.rank.often < b.element.rank.often
+            }
+            return a.element.rank.origin < b.element.rank.origin
+        }
+        .map(\.offset)
+    let diversified = exactWallDiversifiedOrder(
+        sorted,
+        foldedQuery: foldedQuery,
+        foldedName: { $0.rank.foldedName },
+        brand: { $0.item.brand },
+        isFavorite: { $0.rank.favorite },
+        isWeak: { $0.rank.weak == 1 },
+        plainCandidateIndices: plainCandidateIndices
+    )
+    return Array(deduped(diversified.map(\.item)).prefix(100))
 }
 
 /// Memo box for the browse lists (Patch 206, F185). A class in

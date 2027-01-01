@@ -1351,6 +1351,111 @@ func isPlainGenericExact(foldedName: String, foldedQuery: String, brand: String?
     !foldedQuery.isEmpty && foldedName == foldedQuery && isGenericBrand(brand)
 }
 
+/// Patch 721: branded exact-name wall diversification.
+/// Some plain food words have NO plain generic exact row
+/// in the catalogue at all — "chicken" has 35 exact rows
+/// and every one is branded, "rice" 27/27, "shrimp"
+/// 57/57 (checked against the bundled database Jan 1,
+/// 2027) — so Patch 680's plain-generic-exact rule can
+/// never fire for them and the exact-name pin fills the
+/// whole first screen (for "chicken", plain "Chicken
+/// breast" sat past row 500: 35 exact + 541 alphabetical
+/// prefix rows ahead of it, outside the 100 cap). The
+/// data gap is real and enrichment is still owed; this
+/// is the ranking-side mitigation, bounded so the
+/// settled rules survive:
+///
+/// - Single-word queries only. A multi-word query
+///   ("chicken breast", "Burger King Whopper") is
+///   specific intent: the exact pin is untouched.
+/// - Only when NO plain generic exact row exists in the
+///   strong matches (otherwise Patch 680 already tops
+///   the list) AND more than `wallThreshold` branded
+///   exact rows crowd the strong group. A short wall
+///   (banana 9, potato 8) is left exactly as before.
+/// - Favorites are never moved and never count toward
+///   the cap (Patch 258: starred strong matches lead);
+///   weak/fuzzy rows never count and are never lifted
+///   (strong before fuzzy, Patch 217).
+/// - After the first `brandedExactCap` branded exact
+///   rows, up to `plainInsertLimit` plain generic
+///   prefix rows ("chicken breast", "chicken tenders",
+///   "chicken broth") are interleaved, one per distinct
+///   name, in the caller's priority order; every other
+///   row keeps its ranked position, and no row is
+///   removed — the rest of the wall resumes right after
+///   the inserts. The engine picks candidates by
+///   catalogue name frequency (how many rows carry that
+///   exact name — the common form of the food); the
+///   view-layer merge re-applies the same interleave in
+///   origin order so customs/fatsecret blending cannot
+///   rebuild the wall.
+enum ExactWallDiversification {
+    static let brandedExactCap = 5
+    static let wallThreshold = 10
+    static let plainInsertLimit = 3
+}
+
+func exactWallDiversifiedOrder<Element>(
+    _ items: [Element],
+    foldedQuery: String,
+    foldedName: (Element) -> String,
+    brand: (Element) -> String?,
+    isFavorite: (Element) -> Bool,
+    isWeak: (Element) -> Bool,
+    plainCandidateIndices: [Int]
+) -> [Element] {
+    guard !foldedQuery.isEmpty, !foldedQuery.contains(" ") else { return items }
+    func isPlainExact(_ item: Element) -> Bool {
+        !isWeak(item) && isPlainGenericExact(
+            foldedName: foldedName(item), foldedQuery: foldedQuery, brand: brand(item))
+    }
+    func isBrandedExact(_ item: Element) -> Bool {
+        !isWeak(item) && !isFavorite(item)
+            && foldedName(item) == foldedQuery && !isGenericBrand(brand(item))
+    }
+    guard !items.contains(where: isPlainExact),
+          items.filter(isBrandedExact).count > ExactWallDiversification.wallThreshold
+    else { return items }
+    // Plain generic prefix candidates, one per distinct
+    // folded name, in the caller's priority order.
+    var seenNames = Set<String>()
+    var candidateIndices: [Int] = []
+    for index in plainCandidateIndices {
+        guard items.indices.contains(index) else { continue }
+        let item = items[index]
+        let name = foldedName(item)
+        guard !isWeak(item), !isFavorite(item), isGenericBrand(brand(item)),
+              name.hasPrefix(foldedQuery + " "),
+              seenNames.insert(name).inserted
+        else { continue }
+        candidateIndices.append(index)
+        if candidateIndices.count == ExactWallDiversification.plainInsertLimit { break }
+    }
+    guard !candidateIndices.isEmpty else { return items }
+    let candidateSet = Set(candidateIndices)
+    var diversified: [Element] = []
+    diversified.reserveCapacity(items.count)
+    var brandedExactSeen = 0
+    var inserted = false
+    for (index, item) in items.enumerated() where !candidateSet.contains(index) {
+        diversified.append(item)
+        if isBrandedExact(item) {
+            brandedExactSeen += 1
+            if brandedExactSeen == ExactWallDiversification.brandedExactCap, !inserted {
+                diversified.append(contentsOf: candidateIndices.map { items[$0] })
+                inserted = true
+            }
+        }
+    }
+    // The threshold guard guarantees the cap is reached;
+    // if a future caller breaks that, keep every row.
+    if !inserted {
+        diversified.append(contentsOf: candidateIndices.map { items[$0] })
+    }
+    return diversified
+}
+
 /// Patch 680: identical-display dedupe key for a food row.
 /// Display is what the search row actually shows — name,
 /// brand subline, whole Cal / P, serving amount + unit —
@@ -2307,9 +2412,57 @@ extension FoodDatabase {
             return a.sequence < b.sequence
         }
         guard !ordered.isEmpty else { return [] }
+        // Patch 721: branded exact-name wall diversification
+        // (see `exactWallDiversifiedOrder`). Candidate
+        // priority is catalogue name frequency over the
+        // gathered strong prefix rows — "chicken breast"
+        // (227 rows) is the common form of the food,
+        // "chicken alfredo …" long names are not — then,
+        // within one name, the user's boost/often order,
+        // then a weight-unit serving (g/oz, a known weight)
+        // ahead of slices/pieces, then ranked position.
+        // Frequency counts gathered rows only: tier fetches
+        // are capped (Patch 139), so a name deep in the
+        // alphabet can be undercounted on very broad
+        // queries; the interleave stays bounded either way.
+        var prefixNameFrequency: [String: Int] = [:]
+        if !foldedQuery.contains(" ") {
+            for item in gathered where item.tier < 4
+                && item.row.searchName.hasPrefix(foldedQuery + " ") {
+                prefixNameFrequency[item.row.searchName, default: 0] += 1
+            }
+        }
+        let plainCandidateIndices = foldedQuery.contains(" ") ? [] : ordered.enumerated()
+            .filter { _, item in
+                item.tier < 4 && !item.isFavorite
+                    && isGenericBrand(item.row.brand)
+                    && item.row.searchName.hasPrefix(foldedQuery + " ")
+            }
+            .sorted { a, b in
+                let aFrequency = prefixNameFrequency[a.element.row.searchName] ?? 0
+                let bFrequency = prefixNameFrequency[b.element.row.searchName] ?? 0
+                if aFrequency != bFrequency { return aFrequency > bFrequency }
+                if a.element.boost != b.element.boost { return a.element.boost > b.element.boost }
+                if a.element.often != b.element.often { return a.element.often < b.element.often }
+                let weightUnits: Set<String> = ["g", "gram", "grams", "oz", "ounce", "ounces"]
+                let aWeight = weightUnits.contains(a.element.row.servingUnit.lowercased())
+                let bWeight = weightUnits.contains(b.element.row.servingUnit.lowercased())
+                if aWeight != bWeight { return aWeight }
+                return a.offset < b.offset
+            }
+            .map(\.offset)
+        let diversified = exactWallDiversifiedOrder(
+            ordered,
+            foldedQuery: foldedQuery,
+            foldedName: { $0.row.searchName },
+            brand: { $0.row.brand },
+            isFavorite: { $0.isFavorite },
+            isWeak: { $0.tier == 4 },
+            plainCandidateIndices: plainCandidateIndices
+        )
         // Patch 680: identical-display rows show once; the
         // cap fills from deeper rows instead of duplicates.
-        let deduped = dedupedByDisplayKey(ordered) { item in
+        let deduped = dedupedByDisplayKey(diversified) { item in
             foodDisplayDedupeKey(name: item.row.name, brand: item.row.brand, serving: item.row.serving, servingUnit: item.row.servingUnit, calories: item.row.calories, protein: item.row.protein)
         }
         return fetchFoodItems(db: db, rowids: deduped.prefix(100).map(\.row.rowid))
