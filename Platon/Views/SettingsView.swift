@@ -3072,6 +3072,24 @@ private func setSectionHeading(_ title: String, isFirst: Bool = false) -> some V
     PlatonSectionHeader(title: title, topPadding: 0)
 }
 
+/// Patch 730: section heading whose technical wording is
+/// explained behind the shared info circle (Dec 28 rule)
+/// instead of a paragraph under the heading.
+private func setSectionHeading(
+    _ title: String,
+    infoTitle: String,
+    infoMessage: String,
+    infoLabel: String
+) -> some View {
+    PlatonSectionHeader(title: title, topPadding: 0) {
+        PlatonInfoButton(
+            title: infoTitle,
+            message: infoMessage,
+            accessibilityLabel: infoLabel,
+            glyphAlignment: .trailing)
+    }
+}
+
 /// `.set-note` explainer: faint 14/500, line-height 1.45
 /// (14pt × 1.45 ≈ 20.3pt; the 3pt line spacing is the derived
 /// addition over SwiftUI's default leading for 14pt type).
@@ -3953,7 +3971,11 @@ struct MesocycleDetailView: View {
                 // Patch 268: ramp-up. Off by default; when on,
                 // hard weeks scale reps from the start % in
                 // week 1 to the end % in the final hard week.
-                setSectionHeading("Ramp up")
+                setSectionHeading(
+                    "Ramp up",
+                    infoTitle: "Ramp up",
+                    infoMessage: "With ramp up on, your rep targets start at the Week 1 share of your usual reps and build each hard week to the final-week share. 70% of a usual 10 reps is 7 reps. The last hard week is your peak — usual reps plus one.\n\nThe percentages scale reps only; the weight stays your usual weight.",
+                    infoLabel: "About ramp up percentages")
                 mesoToggleRow(label: "Ramp up reps", isOn: rampEnabledBinding)
                 if profile.mesocycleEditingPercentages.rampEnabled {
                     setNoteText("Week 1 starts easier and each hard week builds to the final week before your deload. Exercise targets show the week's single rep number.")
@@ -3974,7 +3996,11 @@ struct MesocycleDetailView: View {
                     setNoteText(rampPreviewText)
                 }
 
-                setSectionHeading("Deload")
+                setSectionHeading(
+                    "Deload",
+                    infoTitle: "Deload percentages",
+                    infoMessage: "In a deload week every exercise scales to these shares of your usual, so you recover while still training.\n\nReps 60% of a usual 10 is 6 reps. Sets 67% of a usual 3 sets is 2 sets. Weight 100% keeps your usual weight; lower it if you want the week lighter as well.",
+                    infoLabel: "About deload percentages")
                 setNoteText("During a deload week, every exercise in the workout shows its scaled targets — reps, sets and weight.")
                 // Patch 59 (M-06): deload groups are `.prow`
                 // (column, gap 10) + `.meso-pct` buttons. Option

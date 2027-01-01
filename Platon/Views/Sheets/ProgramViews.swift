@@ -1651,12 +1651,22 @@ struct ProgramsView: View {
                     viewingProgram = program
                 } label: {
                     VStack(alignment: .leading, spacing: 0) {
-                        HStack(spacing: PlatonLayout.gapRow) {
+                        HStack(alignment: .top, spacing: PlatonLayout.gapRow) {
+                            // Patch 730: a long program name
+                            // wraps to a second line instead
+                            // of truncating against the
+                            // Active chip / kebab; the chip
+                            // keeps its full size. Locked
+                            // type — wrap, never shrink.
                             Text(program.name)
                                 .platonFont(PlatonType.body, weight: .semibold)
                                 .foregroundStyle(PlatonColor.text)
+                                .lineLimit(2)
+                                .fixedSize(horizontal: false, vertical: true)
+                                .layoutPriority(1)
                             if program.isActive {
                                 PlatonChip(text: "Active", kind: .solid)
+                                    .fixedSize(horizontal: true, vertical: false)
                             }
                         }
                         // Patch 648: count the week the
@@ -1667,12 +1677,15 @@ struct ProgramsView: View {
                         Text("\(trainingDays) training day\(trainingDays == 1 ? "" : "s") · Created \(program.createdAt, format: .dateTime.month().day())")
                             .platonFont(PlatonType.sub, weight: .medium)
                             .foregroundStyle(PlatonColor.muted)
+                            .lineLimit(2)
+                            .fixedSize(horizontal: false, vertical: true)
                             .padding(.top, PlatonLayout.space3)
                     }
                 }
                 .buttonStyle(PlatonPressOpacityStyle())
                 Spacer()
                 programKebabButton(program)
+                    .fixedSize(horizontal: true, vertical: false)
             }
             // Patch 648: the card shows its week — Mon–Sun
             // strip under the meta line, training names in
@@ -1736,18 +1749,37 @@ struct ProgramsView: View {
         .accessibilityLabel("Program options")
     }
 
+    /// Patch 730: the strip shows a day's FIRST WORD
+    /// only ("Chest + Abs" reads "Chest", "Lower B"
+    /// reads "Lower") — seven columns at locked type
+    /// (296) cannot carry full names, and "Chest,…"
+    /// truncation said less than the first word does.
+    /// Display only, in this view: the stored name is
+    /// untouched, Models/`ProgramGuardrail` are
+    /// untouched, and VoiceOver still hears the full
+    /// week (`weekSummary` below). A single very long
+    /// word still tail-truncates as the backstop.
+    private func stripDayLabel(_ dayLabel: String) -> String {
+        let first = dayLabel.split(whereSeparator: { $0.isWhitespace }).first
+        return first.map(String.init) ?? dayLabel
+    }
+
     /// Patch 648: Mon–Sun strip — seven equal columns,
     /// caption weekday over the day's short name. Locked
     /// type (296): long names truncate, never shrink.
     /// Display only; the card title still opens the editor.
+    /// Patch 730: first-word labels (above) and a small
+    /// gutter between columns so neighbouring words
+    /// never touch.
     private func programWeekStrip(_ program: TrainingProgram) -> some View {
-        HStack(alignment: .top, spacing: 0) {
+        HStack(alignment: .top, spacing: PlatonLayout.space4) {
             ForEach(ProgramGuardrail.weekEntries(days: program.days), id: \.weekday) { entry in
                 VStack(alignment: .leading, spacing: PlatonLayout.space3) {
                     Text(entry.weekdayLabel.uppercased())
                         .platonFont(PlatonType.caption, weight: .bold)
                         .foregroundStyle(PlatonColor.muted)
-                    Text(entry.dayLabel)
+                        .lineLimit(1)
+                    Text(stripDayLabel(entry.dayLabel))
                         .platonFont(PlatonType.sub, weight: entry.isRest ? .medium : .semibold)
                         .foregroundStyle(entry.isRest ? PlatonColor.muted : PlatonColor.text)
                         .lineLimit(1)
@@ -1957,68 +1989,87 @@ struct ProgramWeekEditorView: View {
     }
 
     /// Patch 100.10: one day card — weekday label outside the
-    /// card, icon tile + name/count (or Rest + Add Workout link)
-    /// + ⋯ kebab inside. The name area opens the day editor;
-    /// the kebab opens the day menu. The icon tile is
-    /// decorative: it sits outside the name button so the
-    /// "+ Add Workout" link below it stays a separate,
-    /// unambiguous tap target (no nested buttons).
+    /// card, icon tile + name/count + ⋯ kebab inside. The
+    /// name area opens the day editor; the kebab (and
+    /// long-press, Patch 570) opens the day menu.
+    ///
+    /// Patch 730: a REST day is no longer a training card
+    /// with different words. It reads as the empty slot it
+    /// is — muted weekday and "Rest", the page's own fill
+    /// instead of the card surface, a dashed outline (the
+    /// app's existing dashed-add grammar, Patch 537) — and
+    /// it carries ONE affordance: the whole row, weekday
+    /// included, is the tap that opens the Add-workout
+    /// picker. No kebab, no long-press menu, no separate
+    /// link competing with the row: the old row offered
+    /// Rest + Add link + ⋯ (three signals, two of them the
+    /// same action), so a rest day looked like a real
+    /// workout row. "Add workout" stays as the row's
+    /// second line so the tap's destination is named, and
+    /// the two-line content keeps the row the same height
+    /// as a training row. Picking still copies into this
+    /// weekday exactly as before (`copyWorkout`, Undo and
+    /// all) — only the row's look and tap shape change.
+    @ViewBuilder
     private func dayCard(_ day: ProgramDay) -> some View {
+        if day.isRest {
+            restDayRow(day)
+        } else {
+            trainingDayCard(day)
+        }
+    }
+
+    /// Patch 730: the weekday label outside the card,
+    /// shared by both row kinds — full-strength on a
+    /// training day, muted on a rest day.
+    private func dayWeekdayLabel(_ day: ProgramDay, muted: Bool) -> some View {
+        Text(Calendar.current.shortWeekdaySymbols[day.weekday - 1].uppercased())
+            .platonFont(PlatonType.body, weight: .bold)
+            .foregroundStyle(muted ? PlatonColor.muted : PlatonColor.text)
+            .lineLimit(1)
+            // Patch 100.10.3: 38pt wrapped MON (the widest
+            // abbreviation at 16pt bold — M is the widest
+            // capital) onto two lines; 42pt fits it.
+            .frame(width: 42, alignment: .leading)
+    }
+
+    private func trainingDayCard(_ day: ProgramDay) -> some View {
         HStack(spacing: PlatonLayout.space10) {
-            Text(Calendar.current.shortWeekdaySymbols[day.weekday - 1].uppercased())
-                .platonFont(PlatonType.body, weight: .bold)
-                .foregroundStyle(PlatonColor.text)
-                // Patch 100.10.3: 38pt wrapped MON (the widest
-                // abbreviation at 16pt bold — M is the widest
-                // capital) onto two lines; 42pt fits it.
-                .frame(width: 42, alignment: .leading)
+            dayWeekdayLabel(day, muted: false)
             PlatonCard(density: .flat, flatFill: PlatonColor.surface, verticalPadding: PlatonLayout.gap, horizontalPadding: PlatonLayout.cardPadV) {
             HStack(spacing: PlatonLayout.space10) {
-                dayIconTile(isRest: day.isRest)
-                VStack(alignment: .leading, spacing: PlatonLayout.space2) {
-                    Button {
-                        editingWeekday = day.weekday
-                    } label: {
-                        VStack(alignment: .leading, spacing: PlatonLayout.space2) {
-                            if day.isRest {
-                                Text("Rest")
-                                    .platonFont(PlatonType.body, weight: .semibold)
-                                    .foregroundStyle(PlatonColor.muted)
-                            } else {
-                                // Patch 144 (F86): a training day
-                                // whose stored name is blank renders
-                                // "Workout", never a blank label
-                                // (the fallback other surfaces
-                                // already use; `persist()` below
-                                // stores the same fallback).
-                                Text(day.workoutName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "Workout" : day.workoutName)
-                                    .platonFont(PlatonType.body, weight: .semibold)
-                                    .foregroundStyle(PlatonColor.text)
-                                Text("\(day.exercises.count) exercise\(day.exercises.count == 1 ? "" : "s")")
-                                    .platonFont(PlatonType.sub, weight: .medium)
-                                    .foregroundStyle(PlatonColor.muted)
-                            }
-                        }
+                dayIconTile(isRest: false)
+                Button {
+                    editingWeekday = day.weekday
+                } label: {
+                    VStack(alignment: .leading, spacing: PlatonLayout.space2) {
+                        // Patch 144 (F86): a training day
+                        // whose stored name is blank renders
+                        // "Workout", never a blank label
+                        // (the fallback other surfaces
+                        // already use; `persist()` below
+                        // stores the same fallback).
+                        // Patch 730: a long name wraps to
+                        // a second line at locked type
+                        // instead of truncating against
+                        // the kebab.
+                        Text(day.workoutName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "Workout" : day.workoutName)
+                            .platonFont(PlatonType.body, weight: .semibold)
+                            .foregroundStyle(PlatonColor.text)
+                            .lineLimit(2)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .multilineTextAlignment(.leading)
+                        Text("\(day.exercises.count) exercise\(day.exercises.count == 1 ? "" : "s")")
+                            .platonFont(PlatonType.sub, weight: .medium)
+                            .foregroundStyle(PlatonColor.muted)
+                            .lineLimit(1)
                     }
-                    .buttonStyle(PlatonPressOpacityStyle())
-                    if day.isRest {
-                        Button {
-                            pickerTitle = "Add workout"
-                            pickerWeekday = day.weekday
-                        } label: {
-                            HStack(spacing: PlatonLayout.space4) {
-                                Image(systemName: "plus.circle.fill")
-                                    .platonFont(PlatonLayout.glyphChevron, weight: .semibold, maxScale: 1.3)
-                                Text("Add workout")
-                                    .platonFont(PlatonType.body, weight: .semibold)
-                            }
-                            .foregroundStyle(PlatonColor.accent)
-                        }
-                        .buttonStyle(PlatonPressOpacityStyle())
-                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                Spacer()
+                .buttonStyle(PlatonPressOpacityStyle())
+                .layoutPriority(1)
                 dayKebabButton(day)
+                    .fixedSize(horizontal: true, vertical: false)
             }
             }
             // Patch 570 (#16): long-press the day card for
@@ -2027,6 +2078,56 @@ struct ProgramWeekEditorView: View {
                 dayMenuItems(day)
             }
         }
+    }
+
+    /// Patch 730: the rest row — muted, dashed, no kebab,
+    /// whole row taps through to the Add-workout picker
+    /// (see `dayCard`).
+    private func restDayRow(_ day: ProgramDay) -> some View {
+        Button {
+            pickerTitle = "Add workout"
+            pickerWeekday = day.weekday
+        } label: {
+            HStack(spacing: PlatonLayout.space10) {
+                dayWeekdayLabel(day, muted: true)
+                PlatonCard(density: .flat, flatFill: PlatonColor.sheetBg, verticalPadding: PlatonLayout.gap, horizontalPadding: PlatonLayout.cardPadV) {
+                HStack(spacing: PlatonLayout.space10) {
+                    dayIconTile(isRest: true)
+                    VStack(alignment: .leading, spacing: PlatonLayout.space2) {
+                        Text("Rest")
+                            .platonFont(PlatonType.body, weight: .semibold)
+                            .foregroundStyle(PlatonColor.muted)
+                            .lineLimit(1)
+                        HStack(spacing: PlatonLayout.space4) {
+                            Image(systemName: "plus.circle.fill")
+                                .platonFont(PlatonLayout.glyphChevron, weight: .semibold, maxScale: 1.3)
+                            Text("Add workout")
+                                .platonFont(PlatonType.body, weight: .semibold)
+                                .lineLimit(1)
+                        }
+                        .foregroundStyle(PlatonColor.accent)
+                    }
+                    Spacer()
+                }
+                }
+                .overlay(
+                    RoundedRectangle(cornerRadius: PlatonLayout.radiusS, style: .continuous)
+                        .strokeBorder(PlatonColor.line, style: StrokeStyle(lineWidth: 1.5, dash: [6, 5]))
+                )
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(PlatonPressOpacityStyle())
+        .accessibilityLabel(restDayAccessibilityLabel(day))
+    }
+
+    /// Patch 730: VoiceOver hears the whole rest row as
+    /// one button naming its destination.
+    private func restDayAccessibilityLabel(_ day: ProgramDay) -> String {
+        let symbols = Calendar.current.weekdaySymbols
+        let weekday = symbols.indices.contains(day.weekday - 1)
+            ? symbols[day.weekday - 1] : "This day"
+        return "\(weekday), Rest, Add workout"
     }
 
     /// Patch 100.10: the day card's icon tile — dumbbell for a
@@ -2048,11 +2149,13 @@ struct ProgramWeekEditorView: View {
 
     /// Patch 563 (Apple-feel #8): the day-row ⋯ menu as a
     /// native `Menu` on the kebab — Swap + Delete on a
-    /// training day, Add only on a rest day (the reference
-    /// shows kebabs on rest rows but never the open menu;
-    /// the link and the kebab do the same thing).
-    /// Descriptions survive as item subtitles.
-    /// Patch 570 (#16): one builder for kebab + long-press.
+    /// training day. Descriptions survive as item
+    /// subtitles. Patch 570 (#16): one builder for kebab
+    /// + long-press. Patch 730: rest rows have neither
+    /// kebab nor long-press (the whole row opens the
+    /// picker), so the rest branch below is unreachable
+    /// from the row; it stays so this builder still
+    /// answers Add if a rest day is ever passed to it.
     @ViewBuilder
     private func dayMenuItems(_ day: ProgramDay) -> some View {
             if day.isRest {
@@ -2248,13 +2351,14 @@ struct ProgramWeekEditorView: View {
                     // Patch 100.10: day CARDS (reference Weekly
                     // Schedule): the weekday label sits outside
                     // the card at the left; inside are an icon
-                    // tile, the workout name + count (or "Rest"
-                    // + an Add Workout link), and a ⋯ kebab at
-                    // the right. Tapping the name area opens the
-                    // day editor; the kebab holds Swap/Delete
-                    // (training days) or Add (rest days). No
-                    // chevron: the kebab is the row's action
-                    // affordance now.
+                    // tile and the workout name + count, with a
+                    // ⋯ kebab at the right (Swap/Delete).
+                    // Tapping the name area opens the
+                    // day editor. Patch 730: rest days are muted
+                    // dashed rows with no kebab — the whole
+                    // row opens the Add-workout picker (see
+                    // `dayCard`). No spread: rows keep natural
+                    // height and spacing (Michael, Jan 1).
                     VStack(spacing: PlatonLayout.gap) {
                         ForEach(mondayFirstDays) { day in
                             dayCard(day)
@@ -2285,8 +2389,9 @@ struct ProgramWeekEditorView: View {
                     ProgramDayEditorView(program: program, weekday: weekday, isPushed: true) {}
                 }
             }
-            // Patch 100.10: the template workout picker (Swap /
-            // Add from a day kebab or a rest day's link). Picking
+            // Patch 100.10: the template workout picker (Swap
+            // from a day kebab, Add from a rest row — Patch
+            // 730: the whole row). Picking
             // copies the chosen day into this program's day.
             .sheet(isPresented: pickerWeekdayBinding) {
                 if let weekday = pickerWeekday {
@@ -2418,10 +2523,16 @@ private struct PickerWorkoutRowLabel: View {
     var body: some View {
         HStack(spacing: PlatonLayout.space10) {
             VStack(alignment: .leading, spacing: PlatonLayout.space2) {
+                // Patch 730: a long workout name wraps
+                // to a second line at locked type instead
+                // of truncating; the source line below
+                // still tail-truncates (weekday first).
                 Text(day.workoutName)
                     .platonFont(PlatonType.sub, weight: .semibold)
                     .foregroundStyle(PlatonColor.text)
-                    .lineLimit(1)
+                    .lineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .multilineTextAlignment(.leading)
                 Text(PickerWorkoutSource.label(day: day, program: program))
                     .platonFont(PlatonType.sub, weight: .medium)
                     .foregroundStyle(PlatonColor.muted)
@@ -2842,11 +2953,52 @@ struct TemplateWorkoutPickerView: View {
 /// clamping/persisting in `onChange`, exactly as the old
 /// stepper bindings did; the pill only bounds its own taps
 /// to `range` and dims the dead end.
-private struct EditDayStepperPill: View {
+/// Patch 730 (mockup panel 666): bigger −/+ glyphs (body
+/// semibold, inside the locked 296 scale — was sub bold),
+/// a selection haptic tick per real step, a pressed
+/// segment wash, and a scroll-intent guard so a scroll
+/// starting on the pill does not step it. The Patch 566
+/// −4 negative padding is gone: each end is a true,
+/// non-overlapping 44×44 target in layout, and the number
+/// overlays the centre (never a control) so a two-digit
+/// value can never truncate on a 375pt phone, where three
+/// pills leave only ~14pt between the two targets.
+/// Internal (was private) since Patch 730: the Preview
+/// "Edit sets & reps" sheets fold onto this same pill
+/// instead of grey native steppers.
+struct EditDayStepperPill: View {
     var label: String
     var value: Int
     var range: ClosedRange<Int>
     var onChange: (Int) -> Void
+
+    /// Patch 730: which segment is under the finger, for
+    /// the press wash. Reported by the repeat buttons'
+    /// opt-in `onPressChange`; clears the moment a scroll
+    /// takes the touch, like an Apple segment highlight.
+    @State private var pressedSide: Side?
+
+    private enum Side {
+        case minus
+        case plus
+    }
+
+    // Patch 730: explicit init — the pill is built from
+    // WorkoutPreviewView.swift now, and an explicit
+    // internal init keeps that call independent of how
+    // the synthesized memberwise init treats the private
+    // `@State` above.
+    init(
+        label: String,
+        value: Int,
+        range: ClosedRange<Int>,
+        onChange: @escaping (Int) -> Void
+    ) {
+        self.label = label
+        self.value = value
+        self.range = range
+        self.onChange = onChange
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: PlatonLayout.space4) {
@@ -2858,47 +3010,112 @@ private struct EditDayStepperPill: View {
                 .platonEyebrow()
                 .lineLimit(1)
             HStack(spacing: 0) {
-                PlatonRepeatButton(action: {
-                    onChange(max(range.lowerBound, value - 1))
-                }) {
-                    Image(systemName: "minus")
-                        .platonFont(PlatonType.sub, weight: .bold)
-                        .foregroundStyle(PlatonColor.accent)
-                        // Patch 566 (Apple-feel #15): 44pt
-                        // tap width; negative padding keeps
-                        // the pill's layout width (three pills
-                        // share one row) exactly as before —
-                        // the extra reach covers the number
-                        // and pill edge, which are not
-                        // controls.
-                        .frame(width: PlatonLayout.hitTarget, height: PlatonLayout.hitTarget)
-                        .contentShape(Rectangle())
-                        .padding(.horizontal, -4)
+                PlatonRepeatButton(
+                    action: { step(by: -1) },
+                    scrollIntentGuard: true,
+                    onPressChange: { pressChanged(.minus, $0) }
+                ) {
+                    glyph("minus")
                 }
                 .disabled(value <= range.lowerBound)
                 .accessibilityLabel("Decrease \(label.lowercased())")
-                Text("\(value)")
-                    .platonFont(PlatonType.body, weight: .bold)
-                    .monospacedDigit()
-                    .foregroundStyle(PlatonColor.accent)
-                    .frame(maxWidth: .infinity)
-                PlatonRepeatButton(action: {
-                    onChange(min(range.upperBound, value + 1))
-                }) {
-                    Image(systemName: "plus")
-                        .platonFont(PlatonType.sub, weight: .bold)
-                        .foregroundStyle(PlatonColor.accent)
-                        .frame(width: PlatonLayout.hitTarget, height: PlatonLayout.hitTarget)
-                        .contentShape(Rectangle())
-                        .padding(.horizontal, -4)
+                Spacer(minLength: 0)
+                PlatonRepeatButton(
+                    action: { step(by: 1) },
+                    scrollIntentGuard: true,
+                    onPressChange: { pressChanged(.plus, $0) }
+                ) {
+                    glyph("plus")
                 }
                 .disabled(value >= range.upperBound)
                 .accessibilityLabel("Increase \(label.lowercased())")
             }
-            .background(PlatonColor.linkSoft)
-            .clipShape(Capsule())
+            .background {
+                ZStack {
+                    Capsule().fill(PlatonColor.linkSoft)
+                    // Patch 730: pressed segment wash — the
+                    // row-highlight fill at the ONE pressed
+                    // wash opacity (Patch 567), over the
+                    // pressed half of the capsule, clipped
+                    // to the capsule by the ZStack's shape
+                    // below. Instant-feeling via the shared
+                    // press motion, Reduce-Motion cut at
+                    // source like every press state.
+                    HStack(spacing: 0) {
+                        wash(isPressed: pressedSide == .minus)
+                        wash(isPressed: pressedSide == .plus)
+                    }
+                }
+                .clipShape(Capsule())
+                .animation(PlatonMotion.press, value: pressedSide)
+            }
+            .overlay {
+                // Patch 730: centred over the spacer, not
+                // in the layout — see the type comment.
+                // Never hit-testable: a tap on the digits
+                // falls through to whichever 44pt end is
+                // underneath, and the spacer between the
+                // ends stays dead, as the centre was
+                // before.
+                Text("\(value)")
+                    .platonFont(PlatonType.body, weight: .bold)
+                    .monospacedDigit()
+                    .foregroundStyle(PlatonColor.accent)
+                    .lineLimit(1)
+                    .allowsHitTesting(false)
+            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    /// Patch 730: one step, ticked. The bound guard is
+    /// load-bearing, not just tidiness: holding into the
+    /// bound keeps the repeat firing clamped actions, and
+    /// without the guard each repeat would tick (and
+    /// re-persist the same value) at a number that is not
+    /// moving. `selection` is the Patch 566 grammar for a
+    /// value change. A caller-side cross-clamp (Reps from
+    /// already equals Reps to) can still tick without the
+    /// number moving — the pill cannot see that bound;
+    /// flagged in the Patch 730 companion, not papered
+    /// over by widening this pill's API.
+    private func step(by delta: Int) {
+        let newValue = min(
+            range.upperBound,
+            max(range.lowerBound, value + delta))
+        guard newValue != value else { return }
+        PlatonHaptics.selection()
+        onChange(newValue)
+    }
+
+    private func pressChanged(_ side: Side, _ pressed: Bool) {
+        if pressed {
+            pressedSide = side
+        } else if pressedSide == side {
+            // Only the side that owns the wash clears it,
+            // so a second finger on the other end keeps
+            // its highlight when the first lifts.
+            pressedSide = nil
+        }
+    }
+
+    /// Patch 730: body semibold glyph (locked scale) in a
+    /// true 44×44 frame — no negative padding, so the two
+    /// targets and the number's space never overlap.
+    private func glyph(_ systemName: String) -> some View {
+        Image(systemName: systemName)
+            .platonFont(PlatonType.body, weight: .semibold)
+            .foregroundStyle(PlatonColor.accent)
+            .frame(
+                width: PlatonLayout.hitTarget,
+                height: PlatonLayout.hitTarget)
+            .contentShape(Rectangle())
+    }
+
+    private func wash(isPressed: Bool) -> some View {
+        PlatonColor.rowHighlight
+            .opacity(isPressed ? 0.55 : 0)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }
 

@@ -5525,7 +5525,9 @@ private struct FullBreakdownPage: View {
                 }
             }
             if hasMicroData([.vitaminC, .vitaminD, .vitaminB12], snap: snap) {
-                breakdownSection(title: "Vitamins") {
+                breakdownSection(
+                    title: "Vitamins",
+                    infoMessage: "Vitamin D is shown in IU (International Units), the unit on most supplement labels. 1 mcg of vitamin D is 40 IU, so a 15 mcg target reads 600 IU.\n\nVitamin C is in mg and vitamin B12 in mcg (micrograms — a thousandth of a milligram).") {
                     microRows(for: [.vitaminC, .vitaminD, .vitaminB12], snap: snap)
                 }
             }
@@ -5545,13 +5547,29 @@ private struct FullBreakdownPage: View {
     /// only, no top padding of its own (every section,
     /// including the first, which follows the date line). The
     /// card is surface, radius 18, padding 6/16.
-    private func breakdownSection<Content: View>(title: String, @ViewBuilder content: () -> Content) -> some View {
+    private func breakdownSection<Content: View>(
+        title: String,
+        infoMessage: String? = nil,
+        @ViewBuilder content: () -> Content
+    ) -> some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text(title)
-                .platonFont(PlatonType.body, weight: .bold)
-                .tracking(PlatonType.trackingSection)
-                .foregroundStyle(PlatonColor.text)
-                .padding(.bottom, PlatonLayout.space10)
+            HStack(alignment: .center, spacing: PlatonLayout.space6) {
+                Text(title)
+                    .platonFont(PlatonType.body, weight: .bold)
+                    .tracking(PlatonType.trackingSection)
+                    .foregroundStyle(PlatonColor.text)
+                // Patch 730: technical units (IU) explained
+                // behind the circle, Dec 28 rule.
+                if let infoMessage {
+                    PlatonInfoButton(
+                        title: title,
+                        message: infoMessage,
+                        accessibilityLabel: "About \(title.lowercased()) units")
+                        .frame(height: PlatonLayout.space15)
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(.bottom, PlatonLayout.space10)
             VStack(alignment: .leading, spacing: 0) { content() }
                 .padding(.horizontal, PlatonLayout.cardPadH)
                 .padding(.vertical, PlatonLayout.space6)
