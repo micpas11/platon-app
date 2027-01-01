@@ -4423,13 +4423,11 @@ struct NutritionTargetsDetailView: View {
             // Save are now the first thing on the page, fully
             // above the pill / sheet edge at rest in both
             // hosts; the Recommendation is one scroll away.
-            // The board drew a two-line intro; the real
-            // explainer is a nine-line paragraph, so only its
-            // last sentence stays on top (as drawn) and the
-            // rest of the paragraph moves down with the
-            // Recommendation it explains. No wording is lost
-            // or changed, fields/logic/hold-to-save untouched.
-            setNoteText("Only set your own target here if you have a specific number in mind.")
+            // Patch 726 (Michael, Jan 1, 2027): the explainer
+            // paragraph no longer sits on the page at all —
+            // it lives behind the ⓘ beside "Recommendation"
+            // below, wording unchanged. Fields/logic/
+            // hold-to-save untouched.
 
             // Patch 59 (N-02/N-03): `.set-sec` heading + one
             // `.prow` per override field (label left, `.pinput`
@@ -4545,7 +4543,6 @@ struct NutritionTargetsDetailView: View {
             // build (dormant HealthKit, P1-18).
             // Patch 59 (N-04): `.set-note` — faint 14/500,
             // line-height 1.45.
-            setNoteText("Your starting estimate comes from your profile and activity level, and any formula like this can be off by about 10%. Logged cardio and steps can raise it, but they never lower it — if you didn't log activity, we don't assume you did none. The weekly check-in gives a better number based on what you actually ate and how your weight changed over 28 days. Apple Health isn't connected in this build, so log your steps by hand for them to count.")
 
             // Patch 67 (V-73): JS `renderNutOverridePanel`
             // (L42258–42273) — four `.prow` rows (Calories /
@@ -4560,7 +4557,26 @@ struct NutritionTargetsDetailView: View {
             // and the combined-summary selectable row are
             // gone. With no recommendation, the JS empty-state
             // set-note is shown instead.
-            setSectionHeading("Recommendation")
+            // Patch 726: heading + ⓘ adjacent (Michael:
+            // "the little i should go next to
+            // Recommendation"). Same 44pt row / type /
+            // bottom tuck as PlatonSectionHeader; the
+            // shared info button opens the full explainer
+            // that used to sit on the page (720 split:
+            // long paragraph + its last sentence).
+            HStack(spacing: 2) {
+                Text("Recommendation")
+                    .platonFont(PlatonType.body, weight: .bold)
+                    .tracking(PlatonType.trackingSection)
+                    .foregroundStyle(PlatonColor.text)
+                PlatonInfoButton(
+                    title: "Recommendation",
+                    message: "Your starting estimate comes from your profile and activity level, and any formula like this can be off by about 10%. Logged cardio and steps can raise it, but they never lower it — if you didn't log activity, we don't assume you did none. The weekly check-in gives a better number based on what you actually ate and how your weight changed over 28 days. Apple Health isn't connected in this build, so log your steps by hand for them to count. Only set your own target here if you have a specific number in mind.",
+                    accessibilityLabel: "About the recommendation")
+                Spacer(minLength: 0)
+            }
+            .frame(minHeight: PlatonLayout.hitTarget)
+            .padding(.bottom, PlatonLayout.sectionHeaderBottomTuck)
             // Patch 644: say which target is actually in use.
             // This section bypasses the override, so without
             // the label the page disagreed with itself (146g
