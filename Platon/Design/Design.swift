@@ -56,6 +56,16 @@ enum PlatonType {
     static let title3: CGFloat = 16
     static let body: CGFloat = 14.7
     static let sub: CGFloat = 12.6
+    /// Patch 733 (HIG layout, type floor): the locked
+    /// scale stands and Dynamic Type stays removed
+    /// (Patch 619, Michael's call) — the guardrail is
+    /// a floor, not a resize. Nothing essential reads
+    /// below `sub` (12.6): errors, instructions and
+    /// anything needed to complete a task are `sub`
+    /// semibold minimum. `footnote`/`caption`/`micro`
+    /// are for badges, eyebrows and decorative meta
+    /// only, and no essential text sits in `faint` at
+    /// those sizes.
     static let footnote: CGFloat = 11
     static let caption: CGFloat = 10
     static let micro: CGFloat = 9
@@ -190,6 +200,31 @@ enum PlatonLayout {
     /// pushed pages using this token gain the same 24pt
     /// of scroll room; fixed footers are unaffected.
     static let bottomClearance: CGFloat = 106
+    /// Patch 733 (HIG layout 1, clearance owner): the
+    /// ONE bottom-clearance total every tab-window
+    /// scroll surface rests at — `bottomClearance`
+    /// (106, shell-owned scroll inset, MainTabView)
+    /// + the page's own `margin` (12) bottom padding
+    /// = 118 = pill top (108.5) + one `gap`. Pages
+    /// carry margin only; the shell carries the 106.
+    /// Never shrink this total (Patch 711: FRONT/flip
+    /// trapped behind the pill when it shrank).
+    static var tabPillClearance: CGFloat {
+        bottomClearance + margin
+    }
+    /// Patch 733: the return-to-workout pill's extra
+    /// stack above the tab pill — its 48pt height
+    /// (44pt target + 2pt padding x2, Patch 433;
+    /// literal because the height lives in
+    /// MainTabView's overlay, not a layout token)
+    /// + one `gap` = 57.5. Added by the same shell
+    /// owner, root and pushed alike, so a pushed
+    /// scroll page's last row clears the return
+    /// pill too (before 733 only roots and fixed
+    /// footers got this extra).
+    static var returnPillExtra: CGFloat {
+        48 + gap
+    }
     /// Patch 575: extra scroll room a tab root carries
     /// while multi-selecting, so the last row can scroll
     /// clear of the floating selection action bar (its
@@ -680,6 +715,77 @@ extension View {
     /// Patch 613: `floor` for always-pushed hosts (above).
     func platonPushedFooterClearance(floor: CGFloat = 0) -> some View {
         modifier(PlatonPushedFooterClearanceModifier(floor: floor))
+    }
+}
+
+/// Patch 733 (HIG layout 1): the shell-owned scroll
+/// bottom clearance, mirrored as an environment
+/// value. MainTabView sets it once on the tab
+/// content (`bottomClearance` 106, plus
+/// `returnPillExtra` 57.5 while the return pill is
+/// up) and applies the same value as the scroll
+/// content margin there, so every descendant scroll
+/// view in the tab window — roots and pushed pages
+/// alike — gets its clearance from the shell, not
+/// from per-page bottom math. The mirror exists
+/// for the surfaces that must conditionally stand
+/// the margin down (selection roots, pinned-footer
+/// pages whose footer comes and goes): they read
+/// this value and re-apply it as their own scroll
+/// content margin only while their footer/selection
+/// stack is absent. Default 0: sheets, covers and
+/// standalone construction reserve nothing — a
+/// presented surface sits over the tab pill and
+/// needs margin only. `PlatonSheet` and
+/// `platonPresentedBottomClearanceReset()` reset
+/// both the margin and this mirror at the
+/// presentation boundary, so a page pushed inside
+/// a sheet never inherits the tab window's 106.
+struct PlatonScrollBottomClearanceKey: EnvironmentKey {
+    static let defaultValue: CGFloat = 0
+}
+
+extension EnvironmentValues {
+    var platonScrollBottomClearance: CGFloat {
+        get { self[PlatonScrollBottomClearanceKey.self] }
+        set { self[PlatonScrollBottomClearanceKey.self] = newValue }
+    }
+}
+
+extension View {
+    /// Patch 733: presentation-boundary reset for
+    /// the shell-owned scroll clearance (above).
+    /// Apply at a sheet/cover root that does not go
+    /// through `PlatonSheet` (which applies it
+    /// itself): the presented hierarchy scrolls to
+    /// its own bottom edge with margin only, no
+    /// 106pt dead slab, and conditional surfaces
+    /// inside read a 0 mirror. A page that is ALSO
+    /// pushed in a tab stack (Add Food, Profile,
+    /// Exercise detail) is untouched here — the
+    /// reset lives at the presentation root, never
+    /// on the dual-host page itself, so its pushed
+    /// host still gets the shell clearance.
+    func platonPresentedBottomClearanceReset() -> some View {
+        contentMargins(.bottom, 0, for: .scrollContent)
+            .environment(\.platonScrollBottomClearance, 0)
+    }
+
+    /// Patch 733: pinned-footer opt-out. A page
+    /// whose fixed footer is pinned below its
+    /// ScrollView (or in a bottom safe-area inset)
+    /// already rests that footer clear of the tab
+    /// pill via `platonPushedFooterClearance`, and
+    /// its scroll viewport ends at the footer's top
+    /// edge — the shell's 106 inside the scroll
+    /// content would only add dead scroll room
+    /// above the footer. This stands the shell
+    /// margin down for that scroll view; the
+    /// environment mirror stays set, so a footer
+    /// that comes and goes can re-apply it
+    /// conditionally instead of using this.
+    func platonFooterOwnedBottomClearance() -> some View {
+        contentMargins(.bottom, 0, for: .scrollContent)
     }
 }
 
@@ -1350,6 +1456,11 @@ struct PlatonHorizontalRail<Content: View>: View {
         .scrollTargetBehavior(.viewAligned)
         .contentMargins(.leading, bleedLeading, for: .scrollContent)
         .contentMargins(.trailing, bleedTrailing, for: .scrollContent)
+        // Patch 733: a horizontal rail never takes
+        // the shell's vertical scroll clearance —
+        // stated here so the rail's height cannot
+        // grow by the tab window's 106pt.
+        .contentMargins(.bottom, 0, for: .scrollContent)
         .coordinateSpace(name: Self.coordinateSpace)
         .background {
             GeometryReader { proxy in
@@ -5280,6 +5391,11 @@ struct PlatonSheet<Content: View>: View {
             // hierarchy never depends on inheriting the app
             // root's value.
             .scrollDismissesKeyboard(.interactively)
+            // Patch 733: a sheet sits over the tab pill,
+            // so the shell-owned scroll clearance stands
+            // down at this boundary (see
+            // `platonPresentedBottomClearanceReset`).
+            .platonPresentedBottomClearanceReset()
     }
 }
 
@@ -5693,16 +5809,23 @@ extension View {
 
     /// The ONE shared pushed-page chrome (Patch 31, UH-1/UH-9):
     /// a `ScrollView` whose content carries the page margin.
-    /// Patch 711 (Michael, Dec 31, 2026): the bottom padding
-    /// is `bottomClearance`, so the last row scrolls clear
-    /// above the floating tab pill. Margin-only bottom
-    /// padding (Patch 206, restored by the Patch 693 visual
-    /// revert of Patch 681) left the Muscle Coverage
-    /// FRONT/BACK flip button trapped behind the pill with
-    /// nowhere left to scroll — the Patch 570/600 reserve
-    /// only reaches fixed footers that read it, never this
-    /// scroll content. Clearance only: no fill/spread, the
-    /// page at rest is unchanged, it just scrolls further.
+    /// Patch 711 (Michael, Dec 31, 2026): the last row
+    /// must scroll clear above the floating tab pill —
+    /// margin-only bottom padding (Patch 206, restored
+    /// by the Patch 693 visual revert of Patch 681)
+    /// left the Muscle Coverage FRONT/BACK flip button
+    /// trapped behind the pill with nowhere left to
+    /// scroll. Patch 733 moves that clearance to its
+    /// owner: the shell (MainTabView) applies
+    /// `bottomClearance` as the scroll content margin
+    /// for the whole tab window, so this helper
+    /// carries the page `margin` only and the total
+    /// is the same 118pt (margin + 106) Patch 711
+    /// proved. A pushed page inside a sheet gets the
+    /// presentation reset instead and rests at margin
+    /// above the sheet's own bottom edge. Clearance
+    /// only: no fill/spread, the page at rest is
+    /// unchanged, it just scrolls further.
     /// The glass field
     /// background is painted by `platonSheetTopChrome`
     /// (Patch 73, SH-02), NOT here: painting it in both places
@@ -5720,13 +5843,10 @@ extension View {
     func platonPushedPage() -> some View {
         ScrollView {
             self
+                // Patch 733: margin only — the shell
+                // owns the 106pt scroll clearance
+                // (see the note above), total 118pt.
                 .padding(PlatonLayout.margin)
-                // Patch 711: full tab-pill clearance
-                // (margin + bottomClearance = 118pt) so
-                // the last row — e.g. the Muscle
-                // Coverage FRONT/BACK flip — scrolls
-                // clear above the floating tab pill.
-                .padding(.bottom, PlatonLayout.bottomClearance)
         }
         .platonNoScrollEdgeGhost()
         // Patch 557: drag-to-dismiss the keyboard on every

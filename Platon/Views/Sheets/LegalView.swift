@@ -299,10 +299,9 @@ struct LegalView: View {
                     )
                 }
             }
+            // Patch 733: margin only — shell owns
+            // the 106pt clearance.
             .padding(PlatonLayout.margin)
-            // Pushed pages hide the tab bar, so bottom padding
-            // is the page margin, not tab clearance.
-            .padding(.bottom, PlatonLayout.margin)
         }
         .platonSheetTopChrome(title: document.title)
         .onAppear {

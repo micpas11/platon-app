@@ -51,6 +51,11 @@ private struct NutritionSearchRequest: Identifiable {
 
 struct NutritionView: View {
     @Environment(\.modelContext) private var modelContext
+    /// Patch 733: shell-owned scroll clearance mirror
+    /// (MainTabView) — re-applied below only while
+    /// not selecting; the selection stack owns the
+    /// bottom while selecting.
+    @Environment(\.platonScrollBottomClearance) private var scrollBottomClearance
     @Query private var profiles: [Profile]
     @Query(sort: \FoodEntry.date) private var allEntries: [FoodEntry]
     // Patch 469: newest saved meal first, matching the
@@ -399,23 +404,16 @@ struct NutritionView: View {
                 // pinned bar (see `tabRootTopInset`).
                 .padding(.top, PlatonLayout.tabRootTopInset)
                 .padding(.bottom, PlatonLayout.margin)
-                // Patch 211 (user video, Dec 13, 2026): full
-                // bottom clearance, like Workout (Patch 209).
-                // Patch 206 (F170) cut every tab root to the
-                // page margin on the theory that the tab bar's
-                // safe-area inset reserves its height; on
-                // device it does not reach the scroll content,
-                // so the last card on every tab was trapped
-                // behind the floating tab bar.
-                // Patch 575: while selecting, extra room so
-                // the last food row scrolls clear of the
-                // floating selection bar.
-                // Patch 589: while selecting, the safe-area
-                // inset below reserves the selection-bar
-                // stack, so this padding would double-count
-                // it and leave a screen of blank scroll room.
-                .padding(.bottom, selectionMode
-                    ? 0 : PlatonLayout.bottomClearance)
+                // Patch 733: margin only — the shell
+                // owns the 106pt scroll clearance
+                // (MainTabView, total 118pt; Patch 211's
+                // per-root padding, moved to its
+                // owner). While selecting, the
+                // safe-area inset below reserves the
+                // selection-bar stack (Patch 589), so
+                // the shell margin stands down on this
+                // scroll view (see below) instead of
+                // double-counting it.
                 // Patch 562: re-tap scroll-to-top anchor.
                 .id(PlatonTabRetap.topAnchorID)
                 // Patch 575: NO whole-page day swipe — a
@@ -428,6 +426,11 @@ struct NutritionView: View {
             // it can only ever freeze this root's scroll,
             // never a pushed page's.
             .scrollDisabled(reorderDragging)
+            // Patch 733: selection stack owns the
+            // bottom while selecting (Patch 589
+            // inset below); otherwise the shell
+            // clearance, return-pill extra included.
+            .contentMargins(.bottom, selectionMode ? 0 : scrollBottomClearance, for: .scrollContent)
             // Patch 589: the selection bar is a floating
             // overlay, so the scroll view thought a held
             // row under it was "visible" and scrollTo left
@@ -2538,6 +2541,10 @@ private struct CopyMealsPage: View {
             }
         }
         .platonPushedPage()
+        // Patch 733: sticky Copy footer below owns
+        // the bottom; no shell margin in the scroll
+        // content as well.
+        .platonFooterOwnedBottomClearance()
         // Patch 120 (N-32): the Copy button is sticky at the
         // bottom (`.logwrap`), not in the scroll flow. The
         // scroll content's 96pt bottom clearance (shared
@@ -3711,7 +3718,6 @@ struct SavedMealEditorView: View {
                     .accessibilityHidden(isEditorKeyboardUp)
             }
             .padding(PlatonLayout.margin)
-            .padding(.bottom, PlatonLayout.bottomClearance)
         }
         // Patch 570 (#15): push, don't sheet — one stack,
         // back chevron returns to this editor with its

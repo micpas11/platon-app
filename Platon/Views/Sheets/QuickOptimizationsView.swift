@@ -342,6 +342,9 @@ struct QuickOptimizationsView: View {
         // exit (reference `qo-close`, L38139, closes without
         // starting). Title is "{name} Check-in" (L38087).
         .platonSheetTopChrome(title: "\(workoutName) Check-in")
+        // Patch 733: sheet over the tab pill; the
+        // pinned Start footer owns its bottom.
+        .platonPresentedBottomClearanceReset()
     }
 
     /// Patch 145 (F83): the completion count this check-in

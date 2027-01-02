@@ -3425,7 +3425,6 @@ private struct ItemLogSummaryView: View {
                 .accessibilityLabel("Add more foods, keeping this selection")
             }
             .padding(PlatonLayout.margin)
-            .padding(.bottom, PlatonLayout.bottomClearance)
         }
         .platonSheetTopChrome(title: pickMode ? "Add foods" : (isDescribeEstimate ? "Review meal" : "Item log"), paintsField: false)
         // Patch 602: no Done pill over the Log-items
@@ -3683,7 +3682,6 @@ private struct AddSavedMealView: View {
                 }
             }
             .padding(PlatonLayout.margin)
-            .padding(.bottom, PlatonLayout.bottomClearance)
         }
         .platonSheetTopChrome(title: "Add meal", paintsField: false) {
             // Patch 469 (user, Dec 22, 2026): trash beside
@@ -3982,7 +3980,6 @@ private struct QuickLogPage: View {
                     .accessibilityHidden(isQuickLogKeyboardUp && fieldFocused)
             }
             .padding(PlatonLayout.margin)
-            .padding(.bottom, PlatonLayout.bottomClearance)
         }
         .scrollDismissesKeyboard(.interactively)
         // Patch 571 (#17): Return chains Name -> Calories.
@@ -4432,7 +4429,6 @@ struct CustomFoodPage: View {
                 }
             }
             .padding(PlatonLayout.margin)
-            .padding(.bottom, PlatonLayout.bottomClearance)
         }
         .scrollDismissesKeyboard(.interactively)
         // Patch 571 (#17): Return chains Name -> Brand ->

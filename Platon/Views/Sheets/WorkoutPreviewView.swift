@@ -693,6 +693,10 @@ struct WorkoutPreviewView: View {
                 .padding(.horizontal, PlatonLayout.margin)
                 .padding(.bottom, PlatonLayout.margin)
             }
+            // Patch 733: pinned footer below owns
+            // the bottom (118pt floor); no shell
+            // margin inside the scroll content.
+            .platonFooterOwnedBottomClearance()
             footerView
         }
         .onAppear { revealScrollProxy = proxy }
@@ -1857,7 +1861,6 @@ private struct PlanSupersetPickerSheet: View {
                     }
                 }
                 .padding(PlatonLayout.margin)
-                .padding(.bottom, PlatonLayout.bottomClearance)
             }
         }
     }
@@ -1960,7 +1963,6 @@ private struct SessionSupersetPickerSheet: View {
                     }
                 }
                 .padding(PlatonLayout.margin)
-                .padding(.bottom, PlatonLayout.bottomClearance)
             }
         }
     }

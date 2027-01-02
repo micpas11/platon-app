@@ -131,6 +131,10 @@ struct ProgramSetupWizardView: View {
 
     @Environment(\.dismiss) private var dismiss
     @Environment(\.modelContext) private var modelContext
+    /// Patch 733: shell clearance mirror — applied
+    /// to the scroll only on the summary step,
+    /// whose pinned footer is hidden (below).
+    @Environment(\.platonScrollBottomClearance) private var scrollBottomClearance
     @Query(sort: \TrainingProgram.createdAt) private var programs: [TrainingProgram]
 
     /// Explicit init with the finish handler LAST, so every call
@@ -389,16 +393,20 @@ struct ProgramSetupWizardView: View {
             ScrollView {
                 stepContent
                     .padding(.horizontal, PlatonLayout.margin)
-                    // Patch 728: the summary step has no
-                    // pinned footer — its Start/Save
-                    // buttons are the scroll's last rows,
-                    // so on a tab push they need the same
-                    // 118pt total clearance (margin here
-                    // + bottomClearance = 118).
-                    .padding(.bottom, step == .summary && footerClearsTabBar
-                             ? PlatonLayout.margin + PlatonLayout.bottomClearance
-                             : PlatonLayout.margin)
+                    // Patch 733: margin only — shell
+                    // owns the clearance. The summary
+                    // step has no pinned footer (its
+                    // Start/Save buttons are the
+                    // scroll's last rows), so it takes
+                    // the shell margin below; every
+                    // other step's pinned footer owns
+                    // the bottom and stands it down.
+                    // In a sheet the mirror reads 0
+                    // (presentation reset), so no dead
+                    // slab opens there either.
+                    .padding(.bottom, PlatonLayout.margin)
             }
+            .contentMargins(.bottom, step == .summary ? scrollBottomClearance : 0, for: .scrollContent)
 
             // `.pgm-foot` (v.126 L2969–2972): gap 10, Back ghost
             // 110×52, Continue flex-1. HIDDEN on the summary step
@@ -1513,7 +1521,6 @@ struct ProgramsView: View {
                             }
                         }
                         .padding(PlatonLayout.margin)
-                        .padding(.bottom, PlatonLayout.bottomClearance)
                     }
                     // ONE sticky `.logbtn` "New program" in `.logwrap`
                     // (v.126 L939 + L43166): 18pt top padding, 2pt
@@ -3224,6 +3231,11 @@ struct ProgramDayEditorView: View {
     var footerClearsTabBar: Bool = false
     var onSaved: () -> Void
 
+    /// Patch 733: shell clearance mirror — applied
+    /// to the scroll only while the footer pills
+    /// are hidden (below).
+    @Environment(\.platonScrollBottomClearance) private var scrollBottomClearance
+
     /// Patch 728: seed the draft state from the stored day
     /// in `init` instead of `onAppear`. The old defaults
     /// (`isRest = true`, empty name/exercises) rendered the
@@ -3487,9 +3499,13 @@ struct ProgramDayEditorView: View {
                             .id(PlatonRevealAnchor.addButton)
                     }
                 }
+                // Patch 733: margin only — shell
+                // owns the clearance while the
+                // footer pills are hidden; while
+                // they show, they own the bottom.
                 .padding(PlatonLayout.margin)
-                .padding(.bottom, PlatonLayout.margin)
             }
+            .contentMargins(.bottom, showFooterPills ? 0 : scrollBottomClearance, for: .scrollContent)
             .scrollDisabled(reorderDragging)
             // Patch 728: no `onAppear` load — the draft is
             // seeded from the stored day in `init`, so the
@@ -5895,7 +5911,6 @@ struct ProgressReviewsView: View {
                     }
                 }
                 .padding(PlatonLayout.margin)
-                .padding(.bottom, PlatonLayout.bottomClearance)
             }
             // Patch 73 (SH-02): the shared `.sheet-top` chrome.
             // Patch 662: no trailing Done — identical
@@ -6219,7 +6234,6 @@ struct PlanEvolvesView: View {
                     }
                 }
                 .padding(PlatonLayout.margin)
-                .padding(.bottom, PlatonLayout.bottomClearance)
             }
             // Patch 73 (SH-02): the shared `.sheet-top` chrome.
             // Patch 662: no trailing Done — identical
@@ -6348,7 +6362,6 @@ struct AccessoryWorkoutsView: View {
                             }
                         }
                         .padding(PlatonLayout.margin)
-                        .padding(.bottom, PlatonLayout.bottomClearance)
                     }
                     // ONE sticky `.logbtn` "New routine" in `.logwrap`
                     // (v.126 L939 + L43409): 18pt top, 2pt bottom,
@@ -6792,7 +6805,6 @@ struct AccessoryRoutineEditorView: View {
                     }
                 }
                 .padding(PlatonLayout.margin)
-                .padding(.bottom, PlatonLayout.bottomClearance)
             }
             // Patch 73 (SH-02): the shared `.sheet-top` chrome.
             // `paintsField: true`: this pushed page previously

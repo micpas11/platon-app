@@ -341,11 +341,13 @@ struct ProfileSetupView: View {
             VStack(spacing: PlatonLayout.gap) {
                 stepOne
             }
+            // Patch 733: margin only — shell owns
+            // the 106pt clearance when pushed (the
+            // old margin+margin trapped the last
+            // field/button behind the pill); sheet
+            // mode resets it at the PlatonSheet
+            // boundary and rests at margin.
             .padding(PlatonLayout.margin)
-            // Bottom clearance for the floating tab bar when pushed
-            // (the tab bar overlays pushed pages too); harmless
-            // extra scroll room in sheet mode.
-            .padding(.bottom, PlatonLayout.margin)
         }
         // Patch 59 (F-08): sheet mode renders the opaque
         // sheet background (the sheet's `sheetBg`), NOT the

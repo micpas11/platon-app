@@ -466,8 +466,10 @@ struct ExportView: View {
                 .disabled(isImporting || isExporting)
 
             }
+            // Patch 733: margin only — shell owns
+            // the 106pt clearance when pushed; the
+            // import cover resets it (PlatonSheet).
             .padding(PlatonLayout.margin)
-            .padding(.bottom, PlatonLayout.margin)
         }
         // Patch 31 (UH-1/UH-9): the shared `.sheet-top` chrome
         // (Patch 73, SH-02) — the field background is painted by

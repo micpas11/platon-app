@@ -110,12 +110,61 @@ struct MainTabView: View {
         // The return-pill extra (48 + `gap` = 57.5) is
         // unchanged, so with the pill up the reserve
         // totals 175.5, one `gap` above the pill.
-        var reserve: CGFloat = PlatonLayout.bottomClearance + PlatonLayout.margin
+        var reserve: CGFloat = PlatonLayout.tabPillClearance
         if returnBarInfo != nil {
-            reserve += 48 + PlatonLayout.gap
+            reserve += PlatonLayout.returnPillExtra
         }
         return reserve
     }
+
+    /// Patch 733 (HIG layout 1, clearance owner): the
+    /// shell-owned scroll bottom clearance for the
+    /// whole tab window — `bottomClearance` (106)
+    /// always, plus `returnPillExtra` (57.5) while
+    /// the return pill floats, root and pushed alike.
+    /// Applied once in `tabContent` as the scroll
+    /// content margin (the Patch 436 mechanism, which
+    /// rides the environment into every descendant
+    /// scroll view, pushed destinations included) and
+    /// mirrored in `platonScrollBottomClearance` for
+    /// the conditional stand-downs. Each page keeps
+    /// only its own `margin` bottom padding, so the
+    /// last row rests at the proven 118pt total
+    /// (175.5 with the return pill), one `gap` above
+    /// the pill, fully tappable — and no page does
+    /// its own bottom math, so a visual revert or a
+    /// new page cannot quietly drop the clearance
+    /// (the 711/720 repeat bug). Sheets/covers reset
+    /// it at the presentation boundary
+    /// (`PlatonSheet` / `platonPresentedBottomClearanceReset`):
+    /// they sit over the pill and need margin only.
+    /// Pinned-footer pages stand it down per scroll
+    /// view (`platonFooterOwnedBottomClearance`) —
+    /// their footer reserve above already lifts the
+    /// footer, and their viewport ends at its top.
+    /// Keyboard up: unchanged from the per-page era
+    /// (the padding it replaces also stayed), so the
+    /// last row still scrolls clear above the keys;
+    /// fixed footers keep standing down via
+    /// `pushedBottomReserve`. Short pages: this is
+    /// scroll room, not stretched content — a page
+    /// that fits one window rests exactly as before
+    /// (the Hydration 616 lesson), and on a shorter
+    /// screen the same room is what lets it scroll
+    /// gracefully instead of shrinking type/targets
+    /// or clipping the last row (HIG height budget:
+    /// pinned bar 44 + large title + hero 272 where
+    /// present + this 118 reserve; collapsed-by-
+    /// default sections are what make the budget
+    /// work on Michael's phone).
+    private var scrollBottomClearance: CGFloat {
+        var clearance = PlatonLayout.bottomClearance
+        if returnBarInfo != nil {
+            clearance += PlatonLayout.returnPillExtra
+        }
+        return clearance
+    }
+
     /// Patch 265: plain alert for quarantined unreadable
     /// data (see BlobQuarantine). Patch 572: presented
     /// from the topmost view controller, like checked-save
@@ -402,7 +451,14 @@ struct MainTabView: View {
         // reserved under every pushed page — the Patch
         // 437 mechanism, generalized. Roots reserve
         // nothing and keep floating under the glass.
-        .contentMargins(.bottom, (returnBarInfo == nil || selectedTabPushed) ? 0 : 57.5, for: .scrollContent)
+        // Patch 733: the shell owns scroll clearance
+        // once (see `scrollBottomClearance` above) —
+        // this replaces the return-pill-only margin
+        // and every per-page `bottomClearance`
+        // padding. The environment mirror carries the
+        // same value for conditional stand-downs.
+        .contentMargins(.bottom, scrollBottomClearance, for: .scrollContent)
+        .environment(\.platonScrollBottomClearance, scrollBottomClearance)
         // Patch 595/600: NO bottom padding on the
         // TabView or on a tab root — ancestor padding
         // never reached the pushed page inside a tab's
@@ -651,6 +707,10 @@ struct MainTabView: View {
                         : Calendar.current.component(.weekday, from: snapshot.date)
                 )
                 .presentationBackground(PlatonColor.sheetBg)
+                // Patch 733: cover sits over the tab
+                // pill — shell scroll clearance resets
+                // at this presentation boundary.
+                .platonPresentedBottomClearanceReset()
             }
         }
         .platonInstantTransition(value: showReturnWorkout)

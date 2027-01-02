@@ -887,6 +887,8 @@ struct CheckInFlowView: View {
                             recordManualSaveOnce()
                         })
                 }
+                // Patch 733: sheet over the tab pill.
+                .platonPresentedBottomClearanceReset()
             }
         }
         .platonInstantTransition(value: showManualTargets) // Patch 324
@@ -983,7 +985,6 @@ struct CheckInFlowView: View {
                     .platonSecondary()
             }
             .padding(PlatonLayout.margin)
-            .padding(.bottom, PlatonLayout.bottomClearance)
         }
         .platonSheetTopChrome(title: "Weekly check-in", onBack: { dismiss() }) { EmptyView() }
     }
@@ -1074,8 +1075,11 @@ struct CheckInFlowView: View {
                 recommendationCard
             }
             .padding(PlatonLayout.margin)
-            .padding(.bottom, PlatonLayout.bottomClearance)
         }
+        // Patch 733: pinned footer below owns the
+        // bottom (its 118pt floor); no shell margin
+        // inside the scroll content as well.
+        .platonFooterOwnedBottomClearance()
         // Patch 255 (rec 1/5): actions pin to the bottom
         // instead of floating mid-screen on the half-empty
         // no-verdict page (Dec 15 screenshot).
@@ -1767,7 +1771,6 @@ private struct CheckInManualTargetsSheet: View {
             ScrollView {
                 NutritionTargetsDetailView(profile: profile, dirty: $dirty, onSaved: onSaved, completesCheckIn: completesCheckIn)
                     .padding(PlatonLayout.margin)
-                    .padding(.bottom, PlatonLayout.bottomClearance)
             }
             // Patch 635: this sheet bypasses PlatonSheet, so
             // it never inherited interactive keyboard

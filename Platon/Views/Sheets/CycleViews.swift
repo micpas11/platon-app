@@ -165,8 +165,9 @@ struct CycleTrackingView: View {
                         message: "Cycle tracking is available when the profile sex is female."
                     )
                 }
+                // Patch 733: margin only — shell owns
+                // the 106pt clearance.
                 .padding(PlatonLayout.margin)
-                .padding(.bottom, PlatonLayout.margin)
             }
             .platonSheetTopChrome(title: "Cycle")
         }
@@ -231,8 +232,9 @@ struct CycleTrackingView: View {
                     cycleEmptyNotes
                 }
             }
+            // Patch 733: margin only — shell owns
+            // the 106pt clearance.
             .padding(PlatonLayout.margin)
-            .padding(.bottom, PlatonLayout.margin)
         }
         // The `.id` resets the scroll offset on every panel swap,
         // mirroring `cycleShowPanel`'s `scrollTop = 0` (v.126

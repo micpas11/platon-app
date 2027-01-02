@@ -630,7 +630,9 @@ struct ProgressView: View {
                 // device it does not reach the scroll content,
                 // so the last card on every tab was trapped
                 // behind the floating tab bar.
-                .padding(.bottom, PlatonLayout.bottomClearance)
+                // Patch 733: margin only here — the
+                // shell owns the 106pt clearance
+                // (MainTabView, total 118pt).
                 // Patch 562: re-tap scroll-to-top anchor.
                 .id(PlatonTabRetap.topAnchorID)
             }
@@ -2889,6 +2891,8 @@ private struct StepGoalDetailView: View {
                 existing: stepEntries.first { $0.date.isSameDay(as: selectedDay) },
                 duplicates: stepEntries.filter { $0.date.isSameDay(as: selectedDay) }
             )
+                // Patch 733: sheet over the tab pill.
+                .platonPresentedBottomClearanceReset()
                 .presentationDetents([.medium, .large]) // Patch 567 (#8): can grow to full height; opens at medium as before
                 .presentationDragIndicator(.visible)
         }
@@ -2896,6 +2900,8 @@ private struct StepGoalDetailView: View {
         .sheet(isPresented: $showGoalSheet) {
             if let profile {
                 StepGoalEditSheet(profile: profile)
+                    // Patch 733: sheet over the tab pill.
+                    .platonPresentedBottomClearanceReset()
                     .presentationDetents([.medium, .large]) // Patch 567 (#8): can grow to full height; opens at medium as before
                     .presentationDragIndicator(.visible)
             }

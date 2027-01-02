@@ -318,12 +318,11 @@ struct SettingsView: View {
             // sits `PlatonLayout.margin` below the chrome,
             // like the detail pages; rows below are separated
             // by the VStack's `PlatonLayout.gap` spacing.
+            // Patch 733: margin only — shell owns
+            // the 106pt clearance, so the last rows
+            // (Export, Legal) scroll clear above the
+            // tab pill (total 118pt).
             .padding(PlatonLayout.margin)
-            // Bottom clearance for the floating tab bar (see the
-            // file header): without it the last rows — Export and
-            // Legal — scroll under the tab bar and cannot be fully
-            // seen. Same token every other tab root uses.
-            .padding(.bottom, PlatonLayout.bottomClearance)
         }
         // Patch 31 (UH-1): the pushed Settings root renders on the
         // glass field, like every other tab root / pushed page —
@@ -533,8 +532,11 @@ struct SettingsView: View {
         case .peloton:
             ScrollView {
                 PelotonDetailView(profile: profile)
+                    // Patch 733: margin only — shell
+                    // owns the 106pt clearance (the
+                    // old margin+margin left the last
+                    // row behind the pill).
                     .padding(PlatonLayout.margin)
-                    .padding(.bottom, PlatonLayout.margin)
             }
             .platonSheetTopChrome(title: detail.title)
         case .appearance, .dexa, .checkin, .preferences, .health, .cycle, .calendar:
@@ -545,8 +547,13 @@ struct SettingsView: View {
             // background painted by `platonSheetTopChrome`.
             ScrollView {
                 detailContent(detail, profile: profile)
+                    // Patch 733: margin only — shell
+                    // owns the 106pt clearance (the
+                    // old margin+margin left the last
+                    // row behind the pill; the comment
+                    // above claimed clearance the code
+                    // did not have).
                     .padding(PlatonLayout.margin)
-                    .padding(.bottom, PlatonLayout.margin)
             }
             .platonSheetTopChrome(title: detail.title)
         }
@@ -1662,10 +1669,13 @@ private struct DexaDetailContent: View {
         .platonInstantTransition(value: showDexaDatePicker) // Patch 324
         .sheet(isPresented: $showDexaResultEntry) {
             DexaResultEntryView()
+                // Patch 733: sheet over the tab pill.
+                .platonPresentedBottomClearanceReset()
         }
         .platonInstantTransition(value: showDexaResultEntry) // Patch 324
         .sheet(item: $editTarget) { result in
             DexaResultEntryView(editing: result)
+                .platonPresentedBottomClearanceReset()
         }
         .platonInstantTransition(value: editTarget?.persistentModelID) // Patch 332: item identity
         // Patch 327: the PDF preview is the entry form itself,
@@ -1673,6 +1683,7 @@ private struct DexaDetailContent: View {
         // nothing is stored).
         .sheet(item: $pdfPrefill) { prefill in
             DexaResultEntryView(prefill: prefill)
+                .platonPresentedBottomClearanceReset()
         }
         .platonInstantTransition(value: pdfPrefill?.id) // Patch 332: item identity
         // Patch 565: non-modal banner — nothing was stored,
@@ -2321,8 +2332,9 @@ struct DexaDetailView: View {
     var body: some View {
         ScrollView {
             DexaDetailContent(profile: profile)
+                // Patch 733: margin only — shell
+                // owns the 106pt clearance.
                 .padding(PlatonLayout.margin)
-                .padding(.bottom, PlatonLayout.margin)
         }
         .platonSheetTopChrome(title: SettingsDetail.dexa.title)
     }
@@ -3285,7 +3297,6 @@ private struct NutritionDetailPage: View {
                 // the last button — "Use the recommendation
                 // instead" — rested behind the floating tab
                 // pill with nowhere left to scroll.
-                .padding(.bottom, PlatonLayout.bottomClearance)
         }
         // Patch 635: swipe the keyboard down, the Apple way
         // (same editor as the check-in sheet).
@@ -4038,8 +4049,12 @@ struct MesocycleDetailView: View {
                 setNoteText("Turn Mesocycle on to set up your training blocks, hard weeks, and deload.")
             }
         }
+        // Patch 733: margin only — shell owns the
+        // 106pt clearance, so the last Mesocycle row
+        // scrolls clear above the pill (the old
+        // margin+margin trapped it behind the pill,
+        // Michael's report).
         .padding(PlatonLayout.margin)
-        .padding(.bottom, PlatonLayout.margin)
         }
         // Patch 31 (UM-17): the ScrollView + margin + clearance
         // live INSIDE this shared view (single owner), so the

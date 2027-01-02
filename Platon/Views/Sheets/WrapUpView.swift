@@ -326,7 +326,6 @@ struct WrapUpView: View {
                 }
             }
             .padding(PlatonLayout.margin)
-            .padding(.bottom, PlatonLayout.bottomClearance)
         }
         .overlay {
             if let shareError {

@@ -1658,6 +1658,8 @@ struct DashboardView: View {
                 FatigueCheckInSheet(resetInputsOnAppear: true, onSave: {
                     mesocycleCheckInDaysRaw = recordingMesocycleCheckIn(raw: mesocycleCheckInDaysRaw, on: Date())
                 })
+                // Patch 733: sheet over the tab pill.
+                .platonPresentedBottomClearanceReset()
             }
             .platonInstantTransition(value: showMesocycleCheckIn) // Patch 324
             // Patch 265: the greeting's own foreground
@@ -1769,7 +1771,9 @@ struct DashboardView: View {
                         // device it does not reach the scroll content,
                         // so the last card on every tab was trapped
                         // behind the floating tab bar.
-                        .padding(.bottom, PlatonLayout.bottomClearance)
+                        // Patch 733: margin only here — the
+                        // shell owns the 106pt clearance
+                        // (MainTabView, total 118pt).
                         // Patch 562: re-tap scroll-to-top anchor
                         // (after the padding, like the other
                         // tab roots, so the top margin is kept).

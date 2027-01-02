@@ -780,7 +780,9 @@ struct WorkoutView: View {
                 // clear of the floating tab bar. Restored to
                 // the pre-206 value; the other tab roots keep
                 // the margin (their content fits / clears).
-                .padding(.bottom, PlatonLayout.bottomClearance)
+                // Patch 733: margin only here — the shell
+                // owns the 106pt clearance (MainTabView,
+                // total 118pt).
                 // Patch 479: expanding/collapsing a day is an
                 // instant cut, never an implicit animation —
                 // no cross-fade ghost of the collapsed card
@@ -1125,6 +1127,8 @@ struct WorkoutView: View {
                     // nothing behind the cover can show through
                     // during the slide (ghost round 2).
                     .presentationBackground(PlatonColor.sheetBg)
+                    // Patch 733: cover over the tab pill.
+                    .platonPresentedBottomClearanceReset()
             }
             .platonInstantTransition(value: showLiveWorkout) // Patch 324
     }
@@ -1147,6 +1151,8 @@ struct WorkoutView: View {
                 if let session = liveSessionToReview {
                     LiveWorkoutView(workoutName: session.workoutName, date: session.date, existingSession: session, profile: profile, templateExercises: liveWorkoutTemplate, resumeSnapshot: liveResumeSnapshot, programWeekday: liveProgramWeekday, suppressSaveScopeAsk: liveSuppressSaveScope)
                         .presentationBackground(PlatonColor.sheetBg)
+                        // Patch 733: cover over the tab pill.
+                        .platonPresentedBottomClearanceReset()
                 }
             }
             .platonInstantTransition(value: reviewDestinationBinding.wrappedValue) // Patch 324
@@ -5179,7 +5185,6 @@ private struct SwapDaySheet: View {
                 }
             }
             .padding(PlatonLayout.margin)
-            .padding(.bottom, PlatonLayout.bottomClearance)
         }
         .platonSheetTopChrome(title: "Swap workout")
         // Patch 295: recorded-workout deletion confirmation.
@@ -5404,7 +5409,6 @@ struct FatigueCheckInSheet: View {
             // Patch 538: sheet-header corner clearance on
             // top of the margin (20 total at the top).
             .padding(.top, PlatonLayout.sheetHeaderTop - PlatonLayout.margin)
-            .padding(.bottom, PlatonLayout.bottomClearance)
         }
         .background(PlatonField())
         // Patch 731: this sheet is presented bare (not via
@@ -6060,12 +6064,15 @@ struct AddActivityView: View {
                         }
                     }
                     .padding(PlatonLayout.margin)
-                    .padding(.bottom, PlatonLayout.bottomClearance)
                     // Patch 571 (#17): Return chains the
                     // name / "What was it?" field into
                     // Duration and on through the form.
                     .platonReturnAdvances()
                 }
+                // Patch 733: sticky footer below owns
+                // the bottom; no shell margin in the
+                // scroll content as well.
+                .platonFooterOwnedBottomClearance()
                 .safeAreaInset(edge: .bottom) {
                     // Sticky footer: padding-top 18,
                     // padding-bottom 2, sheet-bg; the button
@@ -8601,7 +8608,12 @@ struct LiveWorkoutView: View {
         .padding(PlatonLayout.margin)
         // Patch 380: reserve the rest bar's extra 16pt lift so
         // the last card can still scroll fully clear of it.
-        .padding(.bottom, PlatonLayout.bottomClearance + 16)
+        // Patch 733: cover over the tab pill, so no
+        // 106pt tab clearance here — the extra room
+        // is for the rest bar overlay alone (its
+        // 44pt row + one gap), so the last exercise
+        // scrolls clear above it while resting.
+        .padding(.bottom, PlatonLayout.hitTarget + PlatonLayout.gap)
     }
 
     /// Consecutive runs of superset-linked exercises form one
@@ -13500,7 +13512,6 @@ private struct SupersetPickerSheet: View {
                 }
             }
             .padding(PlatonLayout.margin)
-            .padding(.bottom, PlatonLayout.bottomClearance)
         }
         .platonSheetTopChrome(title: "Create superset")
     }
@@ -13800,7 +13811,6 @@ private struct CreateCustomExerciseView: View {
                 }
             }
             .padding(PlatonLayout.margin)
-            .padding(.bottom, PlatonLayout.bottomClearance)
         }
         .scrollDismissesKeyboard(.interactively)
         // Patch 571 (#17): Return chains Name -> standard
@@ -14065,7 +14075,11 @@ private struct AddExerciseSheet: View {
                     // list. Never pinned at the top.
                     CreateCustomExerciseRow { showCreateCustom = true }
                         .padding(.top, PlatonLayout.gapRow)
-                        .padding(.bottom, PlatonLayout.bottomClearance)
+                        // Patch 733: margin only — this
+                        // sheet sits over the tab pill;
+                        // the shell clearance resets at
+                        // the live cover boundary.
+                        .padding(.bottom, PlatonLayout.margin)
                 }
             }
             .scrollDismissesKeyboard(.interactively)
@@ -14325,7 +14339,6 @@ private struct NotesHistoryView: View {
                 }
             }
             .padding(PlatonLayout.margin)
-            .padding(.bottom, PlatonLayout.bottomClearance)
         }
         .platonSheetTopChrome(title: "Notes history", onBack: onBack) { EmptyView() } // Patch 402
         .overlay {
@@ -15745,7 +15758,6 @@ private struct LibraryDayChooserView: View {
                 }
             }
             .padding(PlatonLayout.margin)
-            .padding(.bottom, PlatonLayout.bottomClearance)
         }
         .platonSheetTopChrome(title: "Add to workout", onBack: onBack) { EmptyView() } // Patch 402
     }
@@ -16528,6 +16540,14 @@ struct ExerciseBrowserView: View {
                 }
                 .padding(.bottom, bottomPadding)
             }
+            // Patch 733: this browser manages its own
+            // bottom room per host (`bottomPadding`:
+            // Library strip + clearance, pick sheets
+            // 24/margin, inline list 0) and its letter
+            // rail clears the pill separately
+            // (`railBottomPadding`) — the shell margin
+            // stands down here so it never doubles.
+            .platonFooterOwnedBottomClearance()
             // Patch 640 (Dec 29, 2026, sliver mockup
             // panel 3): fade band pinned to the
             // ScrollView's own top edge — opaque over
@@ -18461,7 +18481,6 @@ struct ExerciseDetailView: View {
                 // segment control sits clear of the header
                 // fade below at rest.
                 .padding(.top, PlatonLayout.space11)
-                .padding(.bottom, PlatonLayout.bottomClearance)
         }
         // Patch 291 (Dec 17 video): scrolled content hard-
         // clipped against the transparent title row — rows

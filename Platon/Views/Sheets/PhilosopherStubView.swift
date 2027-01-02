@@ -165,6 +165,14 @@ struct PhilosopherStubView: View {
                     .padding(PlatonLayout.margin)
                     .padding(.bottom, PlatonLayout.margin)
                 }
+                // Patch 733: pinned composer below
+                // owns the bottom; no shell margin
+                // inside the chat scroll content.
+                // (733.1 integration fix: applied to
+                // the true 732 file — the 714 base in
+                // the original zip was stale and did
+                // not compile.)
+                .platonFooterOwnedBottomClearance()
                 .scrollDismissesKeyboard(.interactively)
                 .onChange(of: messages.count) { _, _ in
                     guard let last = messages.last else { return }

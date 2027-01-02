@@ -438,6 +438,11 @@ private enum HydrationPage: Hashable {
 
 struct HydrationView: View {
     @Environment(\.modelContext) private var modelContext
+    /// Patch 733: shell-owned scroll clearance mirror
+    /// (MainTabView) — re-applied below only while
+    /// not selecting; the selection stack owns the
+    /// bottom while selecting.
+    @Environment(\.platonScrollBottomClearance) private var scrollBottomClearance
     /// Patch 560: hero height floor at accessibility sizes.
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     // Patch 265: fetchLimit 1 — only `profiles.first` (the
@@ -804,23 +809,16 @@ struct HydrationView: View {
                 // pinned bar (see `tabRootTopInset`).
                 .padding(.top, PlatonLayout.tabRootTopInset)
                 .padding(.bottom, PlatonLayout.margin)
-                // Patch 211 (user video, Dec 13, 2026): full
-                // bottom clearance, like Workout (Patch 209).
-                // Patch 206 (F170) cut every tab root to the
-                // page margin on the theory that the tab bar's
-                // safe-area inset reserves its height; on
-                // device it does not reach the scroll content,
-                // so the last card on every tab was trapped
-                // behind the floating tab bar.
-                // Patch 575: while selecting, extra room so
-                // the last drink row scrolls clear of the
-                // floating selection bar.
-                // Patch 589: while selecting, the safe-area
-                // inset below reserves the selection-bar
-                // stack, so this padding would double-count
-                // it and leave a screen of blank scroll room.
-                .padding(.bottom, selectionMode
-                    ? 0 : PlatonLayout.bottomClearance)
+                // Patch 733: margin only — the shell
+                // owns the 106pt scroll clearance
+                // (MainTabView, total 118pt; Patch 211's
+                // per-root padding, moved to its
+                // owner). While selecting, the
+                // safe-area inset below reserves the
+                // selection-bar stack (Patch 589), so
+                // the shell margin stands down on this
+                // scroll view (see below) instead of
+                // double-counting it.
                 // Patch 562: re-tap scroll-to-top anchor.
                 .id(PlatonTabRetap.topAnchorID)
                 // Patch 575: NO whole-page day swipe — a
@@ -833,6 +831,11 @@ struct HydrationView: View {
             // it can only ever freeze this root's scroll,
             // never a pushed page's.
             .scrollDisabled(reorderDragging)
+            // Patch 733: selection stack owns the
+            // bottom while selecting (Patch 589
+            // inset below); otherwise the shell
+            // clearance, return-pill extra included.
+            .contentMargins(.bottom, selectionMode ? 0 : scrollBottomClearance, for: .scrollContent)
             // Patch 589: the selection bar is a floating
             // overlay, so the scroll view thought a held
             // row under it was "visible" and scrollTo left
@@ -944,6 +947,8 @@ struct HydrationView: View {
                 .sheet(isPresented: $showingGoalDialog) {
                     if let profile {
                         HydrationGoalDialog(profile: profile) { showingGoalDialog = false }
+                    // Patch 733: sheet over the tab pill.
+                    .platonPresentedBottomClearanceReset()
                             .presentationDetents([.medium, .large])
                             .presentationDragIndicator(.visible)
                     }
@@ -2548,7 +2553,6 @@ private struct BeverageDetailPage: View {
                 // and is not added.
             }
             .padding(PlatonLayout.margin)
-            .padding(.bottom, PlatonLayout.bottomClearance)
         }
         .scrollDismissesKeyboard(.interactively)
         }
@@ -4021,18 +4025,23 @@ private struct BeverageSearchView: View {
             ScrollView {
                 // Patch 117: the sectioned list / empty note
                 // (the list reads a single `visibleDrinks`
-                // evaluation).
+                // evaluation). Patch 733: the list carries
+                // the page margin at its foot; the shell
+                // owns the 106pt clearance below it
+                // (total 118pt — the old own bottom
+                // content margin was 106 alone, 12 short,
+                // and would have overridden the shell's
+                // return-pill extra).
                 drinkResultsList
+                    .padding(.bottom, PlatonLayout.margin)
             }
             // Scroll-content insets (Patch 130): the old inner
             // VStack's padding, carried as scrollable insets so
             // the at-rest layout is unchanged — gap above the
-            // first row, side margin, bottom clearance.
-            // `.contentMargins` is iOS 17+ (target 17.0); first
-            // use in the codebase — see the companion.
+            // first row, side margin. Bottom clearance is
+            // the shell's (Patch 733, above).
             .contentMargins(.top, PlatonLayout.gap, for: .scrollContent)
             .contentMargins(.horizontal, PlatonLayout.margin, for: .scrollContent)
-            .contentMargins(.bottom, PlatonLayout.bottomClearance, for: .scrollContent)
         }
         // Patch 158 (W6-08): the shared chrome paints the
         // glass field background, matching the Hydration root
@@ -4719,7 +4728,6 @@ private struct NewDrinkPage: View {
                 // page.
             }
             .padding(PlatonLayout.margin)
-            .padding(.bottom, PlatonLayout.bottomClearance)
         }
         .scrollDismissesKeyboard(.interactively)
         // Patch 571 (#17): Return chains Name -> Brand ->
