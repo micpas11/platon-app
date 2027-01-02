@@ -2587,6 +2587,9 @@ private struct DexaResultEntryView: View {
         // by keyboard-up (see `isDexaKeyboardUp`): the container
         // shrinks to the keyboard's top edge, so the overlap
         // alone reads zero once the keyboard settles.
+        // Patch 731: bare sheet (no PlatonSheet) — swipe
+        // the keyboard down interactively, Apple way.
+        .scrollDismissesKeyboard(.interactively)
         .background(KeyboardOverlapReader(overlap: $dexaKeyboardHeight, isKeyboardUp: $isDexaKeyboardUp))
         .background(PlatonColor.sheetBg)
         .presentationBackground(PlatonColor.sheetBg)

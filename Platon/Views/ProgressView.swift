@@ -3285,6 +3285,9 @@ private struct StepCountEditSheet: View {
             .padding(.top, PlatonLayout.sheetHeaderTop)
             .padding(.bottom, PlatonLayout.margin)
         }
+        // Patch 731: bare sheet (no PlatonSheet) — swipe
+        // the number pad down interactively, Apple way.
+        .scrollDismissesKeyboard(.interactively)
         .safeAreaInset(edge: .bottom) {
             VStack(spacing: PlatonLayout.gapRow) {
                 Button("Save") {
@@ -3401,6 +3404,9 @@ private struct StepGoalEditSheet: View {
             .padding(.top, PlatonLayout.sheetHeaderTop)
             .padding(.bottom, PlatonLayout.margin)
         }
+        // Patch 731: bare sheet (no PlatonSheet) — swipe
+        // the number pad down interactively, Apple way.
+        .scrollDismissesKeyboard(.interactively)
         .safeAreaInset(edge: .bottom) {
             VStack(spacing: PlatonLayout.gapRow) {
                 Button("Save") {

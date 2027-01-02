@@ -5407,6 +5407,12 @@ struct FatigueCheckInSheet: View {
             .padding(.bottom, PlatonLayout.bottomClearance)
         }
         .background(PlatonField())
+        // Patch 731: this sheet is presented bare (not via
+        // PlatonSheet, Patch 557), so it never inherited
+        // interactive keyboard dismissal — swipe-down on
+        // the decimal pad did nothing (Michael, Jan 1).
+        // Same fix as Patch 635 / live workout 715.
+        .scrollDismissesKeyboard(.interactively)
         .onAppear {
             guard !didResetInputs else { return }
             didResetInputs = true
