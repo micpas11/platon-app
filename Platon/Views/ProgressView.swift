@@ -1695,7 +1695,8 @@ struct ProgressView: View {
             Color.clear.platonDialogHost()
                 .platonPickerSheet(
                     isPresented: $showTDEEPopover,
-                    title: "Estimated TDEE",
+                    // Patch 735: plain words first, term second.
+                    title: "Calories you burn a day (TDEE)",
                     onClose: closeTileDialogs) {
                     // Patch 728: no content Done — the
                     // scaffold ✕ (and swipe) already
@@ -1714,15 +1715,15 @@ struct ProgressView: View {
     private var tdeeDialogContent: some View {
         VStack(alignment: .leading, spacing: PlatonLayout.space6) {
             // Patch 682: say what TDEE means before the rows.
-            Text("TDEE is roughly how many calories you burn in a day. Eat near it and your weight holds; eat under it to lose, over it to gain.")
-                .platonFont(PlatonType.sub, weight: .medium).foregroundStyle(PlatonColor.muted)
+            Text("This is roughly how many calories you burn in a day (your TDEE). Eat near it and your weight holds; eat under it to lose, over it to gain.")
+                .platonFont(PlatonType.sub, weight: .semibold).foregroundStyle(PlatonColor.muted)
             if let breakdown = tdeeBreakdown, let profile {
                 if let logged = PlatonTargets.loggedTDEE(profile: profile) {
                     Text("From your logs")
                         .platonFont(PlatonType.body, weight: .semibold)
                     breakdownRow("Average intake (28 days)", "\(logged.averageIntake.macroWholeNumber) Cal")
                     breakdownRow("Weight trend", "\(logged.ratePerWeek >= 0 ? "+" : "")\(String(format: "%.1f", logged.ratePerWeek)) lbs/week")
-                    breakdownRow("Estimated TDEE (logged)", "\(logged.tdee.macroWholeNumber) Cal")
+                    breakdownRow("Calories you burn a day (from logs)", "\(logged.tdee.macroWholeNumber) Cal")
                     Text("Intake minus 500 x your trend rate, from \(logged.eligibleDays) complete food-log days. The formula below is only a starting estimate and no longer sets this number.")
                         .platonFont(PlatonType.sub, weight: .medium).foregroundStyle(PlatonColor.muted)
                 }
@@ -1742,7 +1743,7 @@ struct ProgressView: View {
                     : "This estimate comes only from your profile and activity level. If you log activity on 7 or more days in the last 28 days, that can raise it. The weekly check-in adjusts it based on what you ate and how your weight changed.")
                     .platonFont(PlatonType.sub, weight: .medium).foregroundStyle(PlatonColor.muted)
             } else {
-                Text("Set up your profile (sex, age, height, weight) to see an estimated TDEE.")
+                Text("Set up your profile (sex, age, height, weight) to see how many calories you burn a day (your TDEE).")
                     .platonFont(PlatonType.sub, weight: .medium)
             }
         }
@@ -2830,6 +2831,16 @@ private struct StepGoalDetailView: View {
     }
 
     private var trendHasEntries: Bool { trendDays.contains { steps(for: $0) != nil } }
+
+    /// Patch 735: plain takeaway — average over logged days
+    /// only, goal days in words, drag hint.
+    private var stepsTakeaway: String {
+        let logged = trendDays.compactMap { steps(for: $0) }
+        guard !logged.isEmpty else { return "Drag to see any day." }
+        let avg = Int((Double(logged.reduce(0, +)) / Double(logged.count)).rounded())
+        let goalCount = logged.filter { $0 >= goal }.count
+        return "Averaged \(grouped(avg)) steps on logged days · goal reached on \(goalCount) of \(logged.count) logged day\(logged.count == 1 ? "" : "s"). Drag to see any day."
+    }
     private var priorHasEntries: Bool { priorDays.contains { steps(for: $0) != nil } }
 
     /// Mean over days WITH entries; nil when none logged.
@@ -3026,7 +3037,10 @@ private struct StepGoalDetailView: View {
         return VStack(alignment: .leading, spacing: PlatonLayout.gapRow) {
             Text("STEP TREND")
                 .platonEyebrow()
-            Text("Last 14 days")
+            // Patch 735: title says unit + range; the goal
+            // line is already labelled on its rule, and a
+            // plain takeaway sits under the chart.
+            Text("Steps · last 14 days")
                 .platonFont(PlatonType.title3, weight: .bold)
             if trendHasEntries {
                 ZStack(alignment: (scrubIndex ?? 0) < 7 ? .topTrailing : .topLeading) {
@@ -3095,6 +3109,9 @@ private struct StepGoalDetailView: View {
                         )
                     }
                 }
+                Text(stepsTakeaway)
+                    .platonFont(PlatonType.sub, weight: .semibold)
+                    .foregroundStyle(PlatonColor.muted)
             } else {
                 // Patch 566 (#16): the shared empty state,
                 // not a hand-rolled line.
@@ -3145,7 +3162,8 @@ private struct StepGoalDetailView: View {
                         Spacer()
                         HStack(spacing: PlatonLayout.space2) {
                             Image(systemName: delta.down ? "arrow.down" : "arrow.up")
-                            Text(grouped(delta.magnitude))
+                            // Patch 735: arrow plus word.
+                            Text("\(delta.down ? "down" : "up") \(grouped(delta.magnitude))")
                         }
                         .platonFont(PlatonType.sub, weight: .semibold)
                         .monospacedDigit()
@@ -3772,7 +3790,8 @@ private struct CheckInPage: View {
                         }
                         if let estimatedTDEE {
                             VStack(alignment: .leading, spacing: 0) {
-                                Text("Estimated TDEE")
+                                // Patch 735: plain words first.
+                                Text("Calories you burn a day (estimated TDEE)")
                                     .platonFont(PlatonType.sub, weight: .semibold)
                                     .foregroundStyle(PlatonColor.muted)
                                 HStack(alignment: .firstTextBaseline, spacing: 0) {

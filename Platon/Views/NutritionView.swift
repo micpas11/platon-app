@@ -942,7 +942,7 @@ struct NutritionView: View {
                 .padding(.bottom, PlatonLayout.space4)
                 HStack(alignment: .lastTextBaseline, spacing: PlatonLayout.space4) {
                     if showConsumed {
-                        Text(snap.calories.macroWholeNumber)
+                        Text(groupedWholeNumber(snap.calories))
                             .platonFont(PlatonType.hero, weight: .bold)
                             .tracking(PlatonType.trackingHero)
                             .monospacedDigit()
@@ -963,7 +963,8 @@ struct NutritionView: View {
                         if let low = snap.calorieRangeLow,
                            let high = snap.heroCalorieTop,
                            low > 0, low.isFinite {
-                            Text("/ \(low.macroWholeNumber)–\(high.macroWholeNumber) Cal")
+                            // Patch 735: calories of the target, in words.
+                            Text("Cal · target \(groupedWholeNumber(low))–\(groupedWholeNumber(high))")
                                 .platonFont(PlatonType.sub, weight: .semibold)
                                 .foregroundStyle(PlatonColor.muted)
                                 .lineLimit(1)
@@ -983,7 +984,7 @@ struct NutritionView: View {
                         // in amber. Patch 336 removed the range
                         // badge; this headline is the one place
                         // the over/remaining amount reads.
-                        Text((snap.isOverRange ? snap.calories - top : top - snap.calories).macroWholeNumber)
+                        Text(groupedWholeNumber(snap.isOverRange ? snap.calories - top : top - snap.calories))
                             .platonFont(PlatonType.hero, weight: .bold)
                             .tracking(PlatonType.trackingHero)
                             .monospacedDigit()
@@ -4946,8 +4947,23 @@ private struct MacroColumn: View {
     /// range"; below the floor, Patch 598 removed the
     /// caption). Nil with no range or below the floor.
     private var rangeCaption: String? {
-        guard let range else { return nil }
         if let reading = remainingRangeReading { return reading.caption }
+        // Patch 735: Consumed reads against the one target in
+        // full words under the value ("Protein / 118g / of
+        // 147 g", "Fat / 58g / of 55 g · 3 over") instead of
+        // the bare range. Protein's top stays soft: over it
+        // is never called "over" (Patch 526). Same caption
+        // line, same card height; Remaining is unchanged.
+        if !showsRemaining, let top {
+            if !softTop, value > top {
+                let over = Int((value - top).rounded())
+                return over > 0
+                    ? "of \(top.macroWholeNumber) g · \(over) over"
+                    : "of \(top.macroWholeNumber) g · over"
+            }
+            return "of \(top.macroWholeNumber) g"
+        }
+        guard let range else { return nil }
         return "\(range.lowerBound)–\(range.upperBound)g\(softTop ? "+" : "")"
     }
 
@@ -4994,13 +5010,13 @@ private struct MacroColumn: View {
                 // under the bar, muted sub size like the
                 // mockup. Patch 526.1: shown with
                 // user-picked tops too.
-                if range != nil {
+                if range != nil || top != nil {
                     // Patch 598: below the floor the caption
                     // is gone; a blank line keeps the card
                     // height steady across states/modes.
                     Text(rangeCaption ?? " ")
                         .accessibilityHidden(rangeCaption == nil)
-                        .platonFont(PlatonType.sub, weight: .medium)
+                        .platonFont(PlatonType.sub, weight: .semibold)
                         .foregroundStyle(PlatonColor.muted)
                         .lineLimit(1)
                         .minimumScaleFactor(0.8)
@@ -5522,7 +5538,7 @@ private struct FullBreakdownPage: View {
                     bdDivider
                     breakdownRangeRow(name: "Carbohydrates", consumed: snap.carbs, range: ranges.carbs, unit: "g", fill: PlatonColor.carbs, showWarn: snap.carbs > Double(ranges.carbs.upperBound))
                 } else {
-                    breakdownMetricRow(name: "Protein", consumed: snap.protein, top: positiveTargetTop(macroTop?.protein), unit: "g", fill: PlatonColor.protein, showWarn: false)
+                    breakdownMetricRow(name: "Protein", consumed: snap.protein, top: positiveTargetTop(macroTop?.protein), unit: "g", fill: PlatonColor.protein, showWarn: false, overWording: false)
                     bdDivider
                     breakdownMetricRow(name: "Fat", consumed: snap.fat, top: positiveTargetTop(macroTop?.fat), unit: "g", fill: PlatonColor.fat, showWarn: false)
                     bdDivider
@@ -5633,7 +5649,7 @@ private struct FullBreakdownPage: View {
     /// anything was consumed, else 0. Patch 120 (N-05): when
     /// `rangeLow` is set, the value reads "LOW–HIGH <unit>"
     /// instead of the top-only form.
-    private func breakdownMetricRow(name: String, consumed: Double, top: Double?, rangeLow: Double? = nil, unit: String, fill: Color, showWarn: Bool) -> some View {
+    private func breakdownMetricRow(name: String, consumed: Double, top: Double?, rangeLow: Double? = nil, unit: String, fill: Color, showWarn: Bool, overWording: Bool = true) -> some View {
         VStack(alignment: .leading, spacing: PlatonLayout.gapRow) {
             HStack(spacing: PlatonLayout.space6) {
                 Text(name)
@@ -5647,7 +5663,7 @@ private struct FullBreakdownPage: View {
                         .platonFont(PlatonType.sub, weight: .bold)
                         .monospacedDigit()
                         .foregroundStyle(PlatonColor.text)
-                    Text(metricValueSuffix(top: top, rangeLow: rangeLow, unit: unit))
+                    Text(metricValueSuffix(consumed: consumed, top: top, rangeLow: rangeLow, unit: unit, overWording: overWording))
                         .platonFont(PlatonType.sub, weight: .semibold)
                         .monospacedDigit()
                         .foregroundStyle(PlatonColor.muted)
@@ -5666,11 +5682,15 @@ private struct FullBreakdownPage: View {
     /// The muted half of a metric row's value: "LOW–HIGH <unit>"
     /// when a range low is known, otherwise the top-only form
     /// (" / TOP <unit>") or the bare unit with no target.
-    private func metricValueSuffix(top: Double?, rangeLow: Double?, unit: String) -> String {
+    private func metricValueSuffix(consumed: Double, top: Double?, rangeLow: Double?, unit: String, overWording: Bool) -> String {
+        // Patch 735: "1,450 of 1,850–1,950 Cal" / "118 of
+        // 147 g" — the word "of" replaces the slash, and
+        // over the top is said in words, not icon only.
+        let over = overWording ? (top.map { consumed > $0 ? " · \(max(1, Int((consumed - $0).rounded()))) over" : "" } ?? "") : ""
         if let low = rangeLow, let high = top {
-            return " / \(low.macroWholeNumber)–\(high.macroWholeNumber) \(unit)"
+            return " of \(low.macroWholeNumber)–\(high.macroWholeNumber) \(unit)\(over)"
         }
-        return top.map { " / \($0.macroWholeNumber) \(unit)" } ?? " \(unit)"
+        return top.map { " of \($0.macroWholeNumber) \(unit)\(over)" } ?? " \(unit)"
     }
 
     /// One macro row with the low–high range display (Patch 99).
@@ -5694,7 +5714,10 @@ private struct FullBreakdownPage: View {
                         .platonFont(PlatonType.sub, weight: .bold)
                         .monospacedDigit()
                         .foregroundStyle(PlatonColor.text)
-                    Text(" / \(range.lowerBound)–\(range.upperBound)\(unit)\(plusSuffix ? "+" : "")")
+                    // Patch 735: "of" in words, and over the
+                    // range top said in words too (protein's
+                    // soft top excepted), not colour/icon only.
+                    Text(" of \(range.lowerBound)–\(range.upperBound) \(unit)\(plusSuffix ? "+" : "")\(!plusSuffix && consumed > Double(range.upperBound) ? " · \(max(1, Int((consumed - Double(range.upperBound)).rounded()))) over" : "")")
                         .platonFont(PlatonType.sub, weight: .semibold)
                         .monospacedDigit()
                         .foregroundStyle(PlatonColor.muted)
@@ -5763,7 +5786,7 @@ private struct FullBreakdownPage: View {
                             .platonFont(PlatonType.sub, weight: .bold)
                             .monospacedDigit()
                             .foregroundStyle(PlatonColor.text)
-                        Text(" / \(target.displayTarget)")
+                        Text(" of \(target.displayTarget)\(showWarn ? " · over" : "")")
                             .platonFont(PlatonType.sub, weight: .semibold)
                             .monospacedDigit()
                             .foregroundStyle(PlatonColor.muted)
@@ -5870,6 +5893,15 @@ func isDuplicateSavedMealName(_ name: String, existingNames: [String]) -> Bool {
 /// "of -12g" and an "over" message at zero intake. No target is
 /// invented: nil means "no usable target", exactly as when no
 /// profile exists.
+/// Patch 735: thousands separators on the day summary
+/// ("1,450 of 1,850–1,950 Cal"). `macroWholeNumber` does
+/// not group and Design.swift is another patch's file, so
+/// the grouping lives here for the touched surfaces.
+func groupedWholeNumber(_ value: Double) -> String {
+    guard value.isFinite else { return "—" }
+    return cappedInt(value.rounded()).formatted()
+}
+
 func positiveTargetTop(_ top: Double?) -> Double? {
     guard let top, top > 0, top.isFinite else { return nil }
     return top

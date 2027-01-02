@@ -1661,6 +1661,24 @@ struct WeightChartView: View {
         } else {
             PlatonCard(density: .flat, flatFill: PlatonColor.surfaceSecondary, verticalPadding: 14, horizontalPadding: 16) {
                 VStack(alignment: .leading, spacing: 0) {
+                    // Patch 735: title says unit + range, hero
+                    // number is the labelled latest trend
+                    // endpoint; takeaway sentence below.
+                    HStack(alignment: .firstTextBaseline, spacing: PlatonLayout.gap) {
+                        Text("Weight trend · \(weightUnit) · \(analysisRangeTitle(range).lowercased())")
+                            .platonFont(PlatonType.body, weight: .bold)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.8)
+                        Spacer(minLength: 0)
+                        if let last = chartPoints.last {
+                            Text("\(last.trend.cleanNumber) \(weightUnit)")
+                                .platonFont(PlatonType.body, weight: .bold)
+                                .monospacedDigit()
+                                .foregroundStyle(PlatonColor.accent)
+                                .lineLimit(1)
+                        }
+                    }
+                    .padding(.bottom, PlatonLayout.space8)
                     ZStack(alignment: calloutOnTrailing ? .topTrailing : .topLeading) {
                         Chart {
                             // Patch 316 (reference layout):
@@ -1903,6 +1921,13 @@ struct WeightChartView: View {
                     .frame(maxWidth: .infinity)
                     .padding(.top, PlatonLayout.space10)
 
+                    // Patch 735: one plain takeaway sentence.
+                    // Trend wording only; drag hint included.
+                    Text(weightTakeaway(points: chartPoints))
+                        .platonFont(PlatonType.sub, weight: .semibold)
+                        .foregroundStyle(PlatonColor.muted)
+                        .padding(.top, PlatonLayout.space8)
+
                     // Range pills stay below the chart, the
                     // one placement every chart now shares.
                     // Patch 306: the pill covers the full
@@ -1921,6 +1946,22 @@ struct WeightChartView: View {
                 }
             }
         }
+    }
+
+    /// Patch 735: plain takeaway from the trend endpoints.
+    private func weightTakeaway(points: [ChartPoint]) -> String {
+        guard let first = points.first, let last = points.last else {
+            return "Drag to see any day."
+        }
+        guard points.count > 1 else {
+            return "One weigh-in in this range — log another to see the trend."
+        }
+        let change = last.trend - first.trend
+        if abs(change) < 0.05 {
+            return "Trend is level in this range · drag to see any day."
+        }
+        let direction = change < 0 ? "Down" : "Up"
+        return "\(direction) \(abs(change).cleanNumber) \(weightUnit) in this range · drag to see any day."
     }
 
     private func legendItem(color: Color, label: String, thickness: CGFloat) -> some View {
@@ -1975,8 +2016,9 @@ struct AnalysisMiniCard: View {
                     .monospacedDigit()
                     .lineLimit(1)
                     .minimumScaleFactor(0.75)
+                // Patch 735: essential subline at sub semibold.
                 Text(subline)
-                    .platonFont(PlatonType.footnote, weight: .medium)
+                    .platonFont(PlatonType.sub, weight: .semibold)
                     .foregroundStyle(PlatonColor.muted)
                     .lineLimit(1)
                     .minimumScaleFactor(0.8)
@@ -2007,12 +2049,18 @@ struct WeightMiniCardsView: View {
     var rangeTitle: String
     var isMetric: Bool = false
 
+    private func directionWord(_ value: Double?) -> String {
+        guard let value, abs(value) >= 0.05 else { return "Level" }
+        return value < 0 ? "Down" : "Up"
+    }
+
     var body: some View {
         HStack(spacing: PlatonLayout.gap) {
             AnalysisMiniCard(
                 title: "Overall change",
                 valueText: signedWeightText(overallChange, isMetric: isMetric),
-                subline: rangeTitle
+                // Patch 735: direction in words, not sign only.
+                subline: "\(directionWord(overallChange)) · \(rangeTitle.lowercased())"
             )
             AnalysisMiniCard(
                 // Patch 316: "Weekly Change / On Average" —
@@ -2023,7 +2071,7 @@ struct WeightMiniCardsView: View {
                 // overall number.
                 title: "Weekly change",
                 valueText: signedWeightText(weeklyDelta, isMetric: isMetric),
-                subline: "On average"
+                subline: "\(directionWord(weeklyDelta)) · on average"
             )
         }
     }
@@ -2205,8 +2253,10 @@ struct WeightChangeTableView: View {
             HStack(spacing: PlatonLayout.space3) {
                 Image(systemName: change == 0 ? "minus" : change > 0 ? "arrow.up.right" : "arrow.down.right")
                     .platonFont(PlatonType.caption, weight: .bold)
-                Text(abs(displayWeight(change, isMetric: isMetric)).cleanNumber)
-                    .platonFont(PlatonType.footnote, weight: .bold)
+                // Patch 735: arrow plus word, colour is only
+                // reinforcement.
+                Text("\(change == 0 ? "level" : change > 0 ? "up" : "down") \(abs(displayWeight(change, isMetric: isMetric)).cleanNumber)")
+                    .platonFont(PlatonType.sub, weight: .semibold)
                     .monospacedDigit()
                     .lineLimit(1)
             }
@@ -2630,6 +2680,29 @@ struct WeeklyMacroChartView: View {
                 if foodEntries.isEmpty {
                     PlatonEmptyState(message: "No logged foods yet.", compact: true, showsIcon: false)
                 } else {
+                    // Patch 735: title says metric + unit +
+                    // range; hero is the average over logged
+                    // days in the week shown (future/unlogged
+                    // days never averaged in as zeros).
+                    HStack(alignment: .firstTextBaseline, spacing: PlatonLayout.gap) {
+                        Text("\(metric.label) · \(unit) · \(weekOffset == 0 ? "this week" : "last week")")
+                            .platonFont(PlatonType.body, weight: .bold)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.8)
+                        Spacer(minLength: 0)
+                        let loggedValues = days.indices.compactMap { index -> Double? in
+                            guard days[index].dayStart <= todayStart,
+                                  sums[days[index].dayStart] != nil else { return nil }
+                            return values[index]
+                        }
+                        if !loggedValues.isEmpty {
+                            Text("\(analysisGroupedInteger(loggedValues.reduce(0, +) / Double(loggedValues.count))) \(unit) avg")
+                                .platonFont(PlatonType.body, weight: .bold)
+                                .monospacedDigit()
+                                .foregroundStyle(PlatonColor.accent)
+                                .lineLimit(1)
+                        }
+                    }
                     // Weeknav: left chevron to the older week,
                     // right chevron back toward this week
                     // (Patch 93.4; 44pt hit targets, Patch 158).
@@ -2795,6 +2868,13 @@ struct WeeklyMacroChartView: View {
                     .foregroundStyle(PlatonColor.muted)
                     .frame(maxWidth: .infinity)
                     .padding(.top, PlatonLayout.space9)
+                    // Patch 735: target labelled in words under
+                    // the chart, never a bare dashed band.
+                    Text(band.map { "Target \(analysisGroupedInteger($0.low))–\(analysisGroupedInteger($0.high)) \(unit) a day · drag to see any day." } ?? "Drag to see any day.")
+                        .platonFont(PlatonType.sub, weight: .semibold)
+                        .foregroundStyle(PlatonColor.muted)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.top, PlatonLayout.space8)
                     // Patch 306: full-width pill, evenly spread
                     // (was bunched on the left like the weight
                     // card's range pill).
@@ -3437,7 +3517,7 @@ struct AnalysisMicroTile: View {
                     .accessibilityLabel("Micro settings")
                 }
                 if selectedMicros.isEmpty {
-                    PlatonEmptyState(message: "No micros selected. Choose up to 4 in Micro settings.", compact: true, showsIcon: false)
+                    PlatonEmptyState(message: "No vitamins or minerals selected. Choose up to 4 in Micro settings.", compact: true, showsIcon: false)
                 }
                 // Patch 206 (W4-26): averages computed once for
                 // the tile, not once per row.
@@ -4144,6 +4224,24 @@ struct ExerciseProgressSectionView: View {
                                 < abs(ranged[$1].date.timeIntervalSince(date))
                         })
                     }
+                    // Patch 735: title says metric + unit +
+                    // range, hero is the latest value, and a
+                    // plain takeaway sits under the chart.
+                    VStack(alignment: .leading, spacing: PlatonLayout.space8) {
+                        HStack(alignment: .firstTextBaseline, spacing: PlatonLayout.gap) {
+                            Text("\(metric.label) · \(metric == .volume ? volumeUnit : weightUnit) · \(analysisRangeTitle(range).lowercased())")
+                                .platonFont(PlatonType.body, weight: .bold)
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.8)
+                            Spacer(minLength: 0)
+                            if let last = ranged.last {
+                                Text("\(chartValue(from: last).cleanNumber) \(metric == .volume ? volumeUnit : weightUnit)")
+                                    .platonFont(PlatonType.body, weight: .bold)
+                                    .monospacedDigit()
+                                    .foregroundStyle(PlatonColor.accent)
+                                    .lineLimit(1)
+                            }
+                        }
                     ZStack(alignment: (scrubIndex ?? 0) * 2 < ranged.count ? .topTrailing : .topLeading) {
                         Chart {
                             // Patch 542: pale deload-week
@@ -4257,6 +4355,12 @@ struct ExerciseProgressSectionView: View {
                                     )
                                 ]
                             )
+                        }
+                    }
+                        if let last = ranged.last {
+                            Text("Latest \(chartValue(from: last).cleanNumber) \(metric == .volume ? volumeUnit : weightUnit) on \(last.date.formatted(date: .abbreviated, time: .omitted)) · best \(high.cleanNumber) \(metric == .volume ? volumeUnit : weightUnit) in this range. Drag to see any session.")
+                                .platonFont(PlatonType.sub, weight: .semibold)
+                                .foregroundStyle(PlatonColor.muted)
                         }
                     }
                 }
@@ -4610,8 +4714,10 @@ struct MuscleFigureBlockView: View {
                 // in the section header summary line.
             }
             .padding(.top, PlatonLayout.gap)
-            Text("Sets — primary muscle only.")
-                .platonFont(PlatonType.footnote, weight: .medium)
+            // Patch 735: target named once, essential text
+            // at sub semibold.
+            Text("Target 10 sets — primary muscle only.")
+                .platonFont(PlatonType.sub, weight: .semibold)
                 .foregroundStyle(PlatonColor.muted)
                 .padding(.top, PlatonLayout.gapRow)
             // Patch 458 (mockup C, Michael's pick Dec 22,
@@ -4796,12 +4902,16 @@ private struct MuscleCoverageRowView: View {
                         .platonFont(PlatonType.sub, weight: .semibold)
                         .foregroundStyle(PlatonColor.volt)
                 }
-                Text(targetMet ? "\(count.cleanNumber) sets" : "\(count.cleanNumber) / 10")
+                // Patch 735: "5 of 10 sets" / "12 of 10 sets
+                // · 2 over" in words, never a bare fraction.
+                Text(count > 10
+                    ? "\(count.cleanNumber) of 10 sets · \((count - 10).cleanNumber) over"
+                    : "\(count.cleanNumber) of 10 sets")
                     .platonFont(PlatonType.sub, weight: .bold)
                     .monospacedDigit()
                     .foregroundStyle(targetMet ? PlatonColor.volt : PlatonColor.muted)
                     .lineLimit(1)
-                    .fixedSize(horizontal: true, vertical: false)
+                    .minimumScaleFactor(0.75)
             }
             // Patch 460: ten segments, one per target set.
             // Each segment fills by clamp(count - index), so

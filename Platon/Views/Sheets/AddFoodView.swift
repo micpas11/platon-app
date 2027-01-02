@@ -544,6 +544,14 @@ struct AddFoodView: View {
                 .background(PlatonColor.surface)
                 .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS, style: .continuous))
 
+                // Patch 735: label → field → error under the
+                // field. The reason used to sit mid-page and
+                // again at the button; now it sits where the
+                // fix is, and the button carries it too.
+                if let unavailableText = conversionUnavailableText {
+                    PlatonInlineError(message: unavailableText)
+                }
+
                 // Patch 197: the one-tap household suggestion and
                 // the custom-unit affordance. The suggestion only
                 // becomes data when tapped; the "Custom unit"
@@ -568,8 +576,17 @@ struct AddFoodView: View {
                             .foregroundStyle(PlatonColor.muted)
                             .buttonStyle(PlatonPressOpacityStyle())
                         }
-                        PlatonTextInput(placeholder: "Unit name, e.g. slice", text: $customUnitName)
+                        // Patch 735: visible labels — the
+                        // placeholder is an example, never the
+                        // only label.
+                        Text("Unit name")
+                            .platonFont(PlatonType.sub, weight: .semibold)
+                            .foregroundStyle(PlatonColor.muted)
+                        PlatonTextInput(placeholder: "e.g. slice", text: $customUnitName)
                             .focused($customUnitNameFocused)
+                        Text("Grams in one unit")
+                            .platonFont(PlatonType.sub, weight: .semibold)
+                            .foregroundStyle(PlatonColor.muted)
                         HStack(spacing: PlatonLayout.space7) {
                             PlatonPInput(text: $customUnitGramsText, accessibilityName: "Grams in one unit")
                                 .focused($customUnitGramsFocused)
@@ -598,9 +615,13 @@ struct AddFoodView: View {
                         } else {
                             // Patch 206 (F152): grams start blank;
                             // the weight comes from the user, never
-                            // from the listed serving.
-                            Text("Enter the grams in one unit — from the label or a scale.")
-                                .platonFont(PlatonType.sub, weight: .medium)
+                            // from the listed serving. Patch 735:
+                            // the help line names the exact missing
+                            // piece, so the grey Save unit is never
+                            // silent. Typed values stay as typed —
+                            // nothing is clamped or rewritten.
+                            Text(customUnitHelpText)
+                                .platonFont(PlatonType.sub, weight: .semibold)
                                 .foregroundStyle(PlatonColor.muted)
                         }
                     }
@@ -645,15 +666,6 @@ struct AddFoodView: View {
                             .frame(minHeight: PlatonLayout.hitTarget)
                             .contentShape(Rectangle())
                     }
-                }
-
-                if let unavailableText = conversionUnavailableText {
-                    // `.formnote` (direct CSS read — the task's
-                    // ".sheet-note" label conflated two classes):
-                    // muted 14/500, margin-top 12 (the stack gap).
-                    Text(unavailableText)
-                        .platonFont(PlatonType.sub, weight: .medium)
-                        .foregroundStyle(PlatonColor.muted)
                 }
 
                 // Meal selector (Patch 120, N-09): shown for ALL
@@ -1019,8 +1031,45 @@ struct AddFoodView: View {
     /// — the portion joins the meal under construction. Patch
     /// 120 (N-09): a fresh add reads "Log item" (the reference
     /// label), an edit reads "Save changes".
+    /// Patch 735: a disabled Log/Add/Save carries its reason
+    /// in the label ("Log item — enter a portion first")
+    /// instead of going grey silently. Conversion blockers
+    /// keep the short label; their full reason sits under
+    /// the portion field and above this button.
+    private var saveButtonTitle: String {
+        let base = existingEntry == nil ? (onPick != nil ? "Add item" : "Log item") : "Save changes"
+        guard scale == nil else { return base }
+        let trimmed = amountText.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed.isEmpty || (Double(trimmed) ?? 1) <= 0 {
+            return "\(base) — enter a portion first"
+        }
+        return base
+    }
+
+    /// Patch 735: exact missing piece for the custom-unit
+    /// form, in field order.
+    private var customUnitHelpText: String {
+        if customUnitName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            return "Enter a unit name — for example, slice."
+        }
+        let gramsText = customUnitGramsText.trimmingCharacters(in: .whitespacesAndNewlines)
+        if gramsText.isEmpty {
+            return "Enter the grams in one unit — from the label or a scale, for example 30."
+        }
+        guard let grams = Double(gramsText), grams.isFinite else {
+            return "Enter the grams in one unit as a number — for example, 30."
+        }
+        if grams <= 0 {
+            return "Enter grams above 0 — for example, 30."
+        }
+        if grams > 100_000 {
+            return "That weight is too large — check the grams."
+        }
+        return "Tap Save unit to use this unit for this food."
+    }
+
     private var saveButton: some View {
-        Button(existingEntry == nil ? (onPick != nil ? "Add item" : "Log item") : "Save changes") {
+        Button(saveButtonTitle) {
             save()
         }
         .platonPrimary()

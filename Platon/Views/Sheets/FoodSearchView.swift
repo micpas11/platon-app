@@ -701,6 +701,38 @@ struct FoodSearchView: View {
     /// to typed results — it must stay visible while typing,
     /// including over the empty state, so a filter that hides
     /// every match is never stranded out of reach.
+    /// Patch 735: loading skeleton for food search — plain
+    /// placeholder rows under a Searching line, distinct
+    /// from empty / no-results / error. No shimmer timer:
+    /// it shows only while a search is actually pending.
+    private var searchSkeleton: some View {
+        VStack(alignment: .leading, spacing: PlatonLayout.gap) {
+            Text("Searching for \"\(trimmedQuery)\"…")
+                .platonFont(PlatonType.sub, weight: .semibold)
+                .foregroundStyle(PlatonColor.muted)
+            ForEach(0..<4, id: \.self) { _ in
+                HStack(spacing: PlatonLayout.gap) {
+                    Circle()
+                        .fill(PlatonColor.surfaceSecondary)
+                        .frame(width: 42, height: 42)
+                    VStack(alignment: .leading, spacing: PlatonLayout.space6) {
+                        Capsule()
+                            .fill(PlatonColor.surfaceSecondary)
+                            .frame(maxWidth: 180, minHeight: 14)
+                        Capsule()
+                            .fill(PlatonColor.surfaceSecondary)
+                            .frame(maxWidth: 110, minHeight: 12)
+                    }
+                    Spacer(minLength: 0)
+                }
+                .padding(PlatonLayout.gap)
+                .background(PlatonColor.surface)
+                .clipShape(RoundedRectangle(cornerRadius: PlatonLayout.radiusS, style: .continuous))
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
     private var searchResultsHeader: some View {
         HStack(spacing: PlatonLayout.gapRow) {
             VStack(alignment: .leading, spacing: PlatonLayout.space2) {
@@ -1652,12 +1684,24 @@ struct FoodSearchView: View {
                             if recentItems.isEmpty {
                                 // Patch 295: a dead database says
                                 // so; it is not an empty history.
-                                Text(databaseAvailable
-                                    ? "Search the built-in food database, or use a tile above."
-                                    : "The built-in food database couldn't load. Your custom foods and live search still work — try searching, or add a custom food.")
-
-                                    .platonFont(PlatonType.sub, weight: .medium)
-                                    .foregroundStyle(PlatonColor.muted)
+                                // Patch 735: three empty kinds —
+                                // first time (avatar + next step)
+                                // vs couldn't load (what failed,
+                                // what still works). No-results
+                                // below keeps Clear search.
+                                if databaseAvailable {
+                                    PlatonEmptyState(
+                                        icon: "philosopher",
+                                        title: "Add your first food",
+                                        message: "Search above, scan a barcode, or use a tile — foods you log will show up here."
+                                    )
+                                } else {
+                                    PlatonEmptyState(
+                                        icon: "philosopher",
+                                        title: "Database unavailable",
+                                        message: "The built-in food database couldn't load. Your custom foods and live search still work — try searching, or add a custom food."
+                                    )
+                                }
                                 // Patch 99: pin the hint to the top
                                 // (Meals-tab precedent) — without an
                                 // expanding child the branch floated
@@ -1682,7 +1726,10 @@ struct FoodSearchView: View {
                             // point below is the existing action
                             // — no destination invented.
                             if isSearchPending || liveSearchPending || fatSecretSearchPending {
-                                PlatonEmptyState(icon: "philosopher", title: "Searching…", message: "Looking for \"\(trimmedQuery)\".")
+                                // Patch 735: loading is its own
+                                // kind — skeleton rows, never the
+                                // empty state or the avatar.
+                                searchSkeleton
                             } else if !databaseAvailable {
                                 // Patch 295: database failure is
                                 // not "no such food".
@@ -1696,9 +1743,9 @@ struct FoodSearchView: View {
                                 PlatonEmptyState(
                                     icon: "philosopher",
                                     title: "No results",
-                                    message: "No local foods found for \"\(trimmedQuery)\", and the live lookup couldn't load — it may exist online. Check your connection and search again.",
-                                    actionTitle: "Clear search",
-                                    action: { query = "" }
+                                    message: "No local foods found for \"\(trimmedQuery)\", and the live lookup couldn't load — it may exist online. Check your connection and try again.",
+                                    actionTitle: "Try again",
+                                    action: { scheduleSearch() }
                                 )
                             } else {
                                 // Patch 535: one action pill —

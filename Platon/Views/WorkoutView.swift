@@ -4895,7 +4895,7 @@ struct WorkoutView: View {
                 dots: dots(hardDone: weekIndex, hardNow: weekIndex, deloadDone: 0, deloadNow: nil),
                 guidance: mesocycleRampPct(profile: profile, phase: phaseNow).map {
                     "Ramp week \(hardWeeks) of \(hardWeeks): reps \(Int(($0 * 100).rounded()))% + 1 rep — 0–2 in reserve."
-                } ?? "Peak week: target is your usual plus 1 rep — 0–2 reps in reserve. Failure only on the last set of stable machine/isolation work — compounds stop at 1–2 RIR."
+                } ?? "Peak week: target is your usual plus 1 rep — 0–2 reps in reserve. Failure only on the last set of stable machine/isolation work — compounds stop with 1–2 reps left in the tank."
             )
         case .deload:
             let deloadIndex = weekIndex - hardWeeks
@@ -9382,7 +9382,7 @@ struct LiveWorkoutView: View {
                     repsPct: percentages.deloadRepsPct)
             case .peak:
                 // Patch 677: ramp-off peak asks usual + 1.
-                return "Peak week: target is your usual plus 1 rep — 0–2 reps in reserve. Failure only on the last set of stable machine/isolation work — compounds stop at 1–2 RIR."
+                return "Peak week: target is your usual plus 1 rep — 0–2 reps in reserve. Failure only on the last set of stable machine/isolation work — compounds stop with 1–2 reps left in the tank."
             case .build(let week) where week == 1:
                 return "Week 1 of \(profile.mesocycleHardWeeks): leave 2–3 reps in reserve on every set."
             case .build(let week) where week == 2:

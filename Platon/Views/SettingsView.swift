@@ -1392,9 +1392,12 @@ private struct DexaSeriesChartView: View {
         PlatonCard(density: .flat, flatFill: PlatonColor.surfaceSecondary, verticalPadding: 14, horizontalPadding: 16) {
             VStack(alignment: .leading, spacing: PlatonLayout.space8) {
                 HStack(alignment: .firstTextBaseline) {
-                    Text(title)
+                    // Patch 735: title says unit + range.
+                    Text("\(title) · \(unit) · by scan")
                         .platonFont(PlatonType.body, weight: .bold)
                         .tracking(PlatonType.trackingSection)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
                     Spacer()
                     if let latest {
                         Text("\(latest.value.cleanNumber) \(unit)")
@@ -1404,8 +1407,10 @@ private struct DexaSeriesChartView: View {
                 }
                 if let first, let latest {
                     let change = latest.value - first.value
-                    Text("\(change > 0 ? "+" : "")\(change.cleanNumber) \(unit) since \(first.date.formatted(date: .abbreviated, time: .omitted))")
-                        .platonFont(PlatonType.footnote, weight: .medium)
+                    // Patch 735: direction in words, essential
+                    // text at sub semibold (was footnote).
+                    Text("\(change > 0 ? "Up" : change < 0 ? "Down" : "Level —") \(abs(change).cleanNumber) \(unit) since \(first.date.formatted(date: .abbreviated, time: .omitted)) · drag to see any scan.")
+                        .platonFont(PlatonType.sub, weight: .semibold)
                         .foregroundStyle(PlatonColor.muted)
                 }
                 ZStack(alignment: scrubOnTrailing ? .topTrailing : .topLeading) {
@@ -1537,6 +1542,8 @@ private struct DexaDetailContent: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: PlatonLayout.gap) {
+            // Patch 735: plain words first.
+            setNoteText("Body-composition scan (DEXA): weight, body fat, lean mass and bone numbers from a scan.")
             mesoToggleRow(label: "DEXA countdown", isOn: dexaEnabledBinding)
             if profile.dexaEnabled {
                 prowRow {
@@ -2590,6 +2597,13 @@ private struct DexaResultEntryView: View {
                     .accessibilityHidden(isDexaKeyboardUp)
                     .accessibilityHint(parsedWeight == nil
                         ? "Enter your weight to save this result." : "")
+                // Patch 735: grey Save says why, right under it
+                // (blank weight had no message anywhere).
+                if parsedWeight == nil, !isDexaKeyboardUp {
+                    PlatonInlineError(message: weightText.trimmingCharacters(in: .whitespaces).isEmpty
+                        ? "Enter the scan weight above to save — every other field is optional."
+                        : "Fix the scan weight above to save — every other field is optional.")
+                }
             }
             .padding(.horizontal, PlatonLayout.margin)
             // Patch 538: left-aligned sheet title clears
@@ -3118,8 +3132,9 @@ private func setSectionHeading(
 /// sits in a `gap`/`gapRow` stack, so the stack spacing is
 /// the whole frame-to-frame gap after the note.
 private func setNoteText(_ text: String) -> some View {
+    // Patch 735: essential instructions at sub semibold.
     Text(text)
-        .platonFont(PlatonType.sub, weight: .medium)
+        .platonFont(PlatonType.sub, weight: .semibold)
         .foregroundStyle(PlatonColor.muted)
         .lineSpacing(3)
 }
@@ -3760,6 +3775,9 @@ struct MesocycleDetailView: View {
             // section heading moves to the toggle row.
             // Patch 59 (M-03): `.meso-toggle-row` + shared switch.
             mesoToggleRow(label: "Mesocycle", isOn: enabledBinding)
+            // Patch 735: plain words first for the hard terms
+            // on this page; headings below keep their names.
+            setNoteText("Training blocks (mesocycle): hard weeks build up, then an easier week (deload), then it repeats.")
 
             if profile.mesocycleEnabled {
                 setSectionHeading("Cycle")
@@ -3817,7 +3835,7 @@ struct MesocycleDetailView: View {
                 // the default is 1, preserving the old fixed length.
                 prowRow {
                     HStack {
-                        Text("Deload length")
+                        Text("Easier weeks (deload)")
                             .platonFont(PlatonType.body, weight: .semibold)
                         Spacer()
                         HStack(spacing: PlatonLayout.space11) {
@@ -3992,8 +4010,8 @@ struct MesocycleDetailView: View {
                 // hard weeks scale reps from the start % in
                 // week 1 to the end % in the final hard week.
                 setSectionHeading(
-                    "Ramp up",
-                    infoTitle: "Ramp up",
+                    "Build-up weeks (ramp up)",
+                    infoTitle: "Build-up weeks (ramp up)",
                     infoMessage: "With ramp up on, your rep targets start at the Week 1 share of your usual reps and build each hard week to the final-week share. 70% of a usual 10 reps is 7 reps. The last hard week is your peak — usual reps plus one.\n\nThe percentages scale reps only; the weight stays your usual weight.",
                     infoLabel: "About ramp up percentages")
                 mesoToggleRow(label: "Ramp up reps", isOn: rampEnabledBinding)
@@ -4017,8 +4035,8 @@ struct MesocycleDetailView: View {
                 }
 
                 setSectionHeading(
-                    "Deload",
-                    infoTitle: "Deload percentages",
+                    "Easier week (deload)",
+                    infoTitle: "Easier week (deload) percentages",
                     infoMessage: "In a deload week every exercise scales to these shares of your usual, so you recover while still training.\n\nReps 60% of a usual 10 is 6 reps. Sets 67% of a usual 3 sets is 2 sets. Weight 100% keeps your usual weight; lower it if you want the week lighter as well.",
                     infoLabel: "About deload percentages")
                 setNoteText("During a deload week, every exercise in the workout shows its scaled targets — reps, sets and weight.")
@@ -4426,6 +4444,11 @@ struct NutritionTargetsDetailView: View {
         if useCustomTarget && !calorieBlank && parsed(calorieText) == nil && recommendationCenter == nil {
             return "Log your weight for a few days and we'll have a recommendation you can change."
         }
+        // Patch 735: never a silent grey Save — any remaining
+        // dirty-but-unsavable state names the fix.
+        if isDirty && !canSave {
+            return "Check the calories above — Save turns on when the target can be worked out."
+        }
         return nil
     }
 
@@ -4520,9 +4543,13 @@ struct NutritionTargetsDetailView: View {
                     unit: "Cal"
                 )
             }
-            if let hint = saveHint {
+            // Patch 735: field help stays above Save only
+            // when there is no Save button to carry it; once
+            // dirty, the reason sits directly under the
+            // disabled button instead of above it.
+            if !isDirty, let hint = saveHint {
                 Text(hint)
-                    .platonFont(PlatonType.sub, weight: .medium)
+                    .platonFont(PlatonType.sub, weight: .semibold)
                     .foregroundStyle(PlatonColor.muted)
             }
             // Save appears only when something changed;
@@ -4530,10 +4557,13 @@ struct NutritionTargetsDetailView: View {
             if isDirty {
                 saveChangesButton
                     .disabled(!canSave)
+                if !canSave, let hint = saveHint {
+                    PlatonInlineError(message: hint)
+                }
                 Text(completesCheckIn
                     ? "Press and hold to save, or tap and then confirm. Saving completes this week's check-in."
                     : "Press and hold to save, or tap and then confirm, so an accidental tap cannot change your targets.")
-                    .platonFont(PlatonType.sub, weight: .medium)
+                    .platonFont(PlatonType.sub, weight: .semibold)
                     .foregroundStyle(PlatonColor.muted)
             }
             if let savedMessage {
