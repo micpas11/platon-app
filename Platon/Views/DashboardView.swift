@@ -2024,6 +2024,9 @@ private struct DailyWeighInSheet: View {
     @State private var isEditingWeight = false
     @State private var typedWeightText = ""
     @FocusState private var weightFieldFocused: Bool
+    /// Patch 734: last focus change, for the tap-outside
+    /// guard below (the live-workout Patch 715 pattern).
+    @State private var weightFocusChangedAt = Date.distantPast
     /// Patch 100 (M38): true when the system notification
     /// authorization is denied, so the sheet can explain
     /// instead of silently doing nothing on toggle-on.
@@ -2554,6 +2557,29 @@ private struct DailyWeighInSheet: View {
         // shows — same rule as every other partial sheet.
         .presentationDragIndicator(.visible)
         .presentationBackground(PlatonColor.sheetBg)
+        // Patch 734: no scroll view in this fixed-height
+        // sheet, so interactive swipe-down has nothing to
+        // ride — a tap outside the field drops the decimal
+        // pad instead (Patch 715 pattern). The tap is
+        // SIMULTANEOUS: steppers, Save, the reminder toggle
+        // and period row all keep working, and every one of
+        // them already commits typed text first, so the
+        // resign (which commits via the field's onChange)
+        // is idempotent in either order. The 0.3s guard
+        // keeps the tap INTO the field from resigning it:
+        // focus lands on touch-down, this tap fires on
+        // touch-up. No Done pill (Patch 602 stands).
+        .simultaneousGesture(
+            TapGesture().onEnded {
+                guard weightFieldFocused,
+                      Date().timeIntervalSince(weightFocusChangedAt) > 0.3
+                else { return }
+                weightFieldFocused = false
+            }
+        )
+        .onChange(of: weightFieldFocused) { _, _ in
+            weightFocusChangedAt = Date()
+        }
         .animation(PlatonMotion.spring, value: notificationsDenied)
         // Patch 100 (M38): the denied state is checked when
         // the sheet opens and on every foreground return, so

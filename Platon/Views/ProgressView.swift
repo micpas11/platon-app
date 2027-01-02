@@ -6779,6 +6779,9 @@ private struct MeasurementEditSheet: View {
     @State private var isTypingValue = false
     @State private var typedValueText = ""
     @FocusState private var typedValueFocused: Bool
+    /// Patch 734: last focus change, for the tap-outside
+    /// guard below (the live-workout Patch 715 pattern).
+    @State private var typedFocusChangedAt = Date.distantPast
 
     init(startSite: String, sites: [String],
          readings: [String: Double],
@@ -7195,6 +7198,28 @@ private struct MeasurementEditSheet: View {
         // shows — the one rule for every partial sheet.
         .presentationDragIndicator(.visible)
         .background(PlatonField())
+        // Patch 734: no scroll view in this fixed-height
+        // sheet, so interactive swipe-down has nothing to
+        // ride — a tap outside the field drops the decimal
+        // pad instead (Patch 715 pattern), committing the
+        // typed reading exactly as tapping away always has.
+        // SIMULTANEOUS, so Confirm/Next/Skip/Clear and the
+        // date field keep working; commit is idempotent
+        // (Confirm/Next commit first, Skip reseeds the next
+        // site either way) and the tape drag is not a tap.
+        // The 0.3s guard keeps the tap INTO the number from
+        // resigning it. No Done pill (Patch 602 stands).
+        .simultaneousGesture(
+            TapGesture().onEnded {
+                guard typedValueFocused,
+                      Date().timeIntervalSince(typedFocusChangedAt) > 0.3
+                else { return }
+                typedValueFocused = false
+            }
+        )
+        .onChange(of: typedValueFocused) { _, _ in
+            typedFocusChangedAt = Date()
+        }
         // Patch 602: no Done pill (Apple way). The typed
         // reading commits on focus loss and Return, and
         // Confirm/Next commit first — verified in code.

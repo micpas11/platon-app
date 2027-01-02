@@ -6113,6 +6113,13 @@ struct AddActivityView: View {
                     .platonPushedFooterClearance()
                     .background(PlatonColor.sheetBg)
                 }
+                // Patch 734: state interactive dismissal on
+                // this page's own scroll view (name/duration/
+                // note fields) instead of relying on the app
+                // root's statement reaching the pushed page.
+                // Field-to-field Return chaining (571) and
+                // the footer CTA are untouched.
+                .scrollDismissesKeyboard(.interactively)
                 .platonSheetTopChrome(title: editing == nil ? "Add activity" : "Edit activity")
                 // Patch 602: no Done pill — the footer CTA
                 // rides the keyboard; swipe down or tap it.
@@ -14340,6 +14347,12 @@ private struct NotesHistoryView: View {
             }
             .padding(PlatonLayout.margin)
         }
+        // Patch 734: this page pushes inside the live
+        // workout cover, whose Patch 715 dismissal sits on
+        // the live scroll view — a pushed destination is
+        // not its descendant, so it never reached the note
+        // composer here. State it on this scroll view.
+        .scrollDismissesKeyboard(.interactively)
         .platonSheetTopChrome(title: "Notes history", onBack: onBack) { EmptyView() } // Patch 402
         .overlay {
             // Patch 568: native destructive confirm.

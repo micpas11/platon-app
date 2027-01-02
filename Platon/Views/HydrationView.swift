@@ -4042,6 +4042,15 @@ private struct BeverageSearchView: View {
             // the shell's (Patch 733, above).
             .contentMargins(.top, PlatonLayout.gap, for: .scrollContent)
             .contentMargins(.horizontal, PlatonLayout.margin, for: .scrollContent)
+            // Patch 734: the search field is pinned above
+            // this list, outside the scroll view — state
+            // interactive dismissal on the list itself so
+            // dragging it drops the keyboard with the
+            // finger, never relying on the app root's
+            // statement reaching this pushed page.
+            // (Rebased onto 733: bottom clearance is the
+            // shell's now; this modifier composes with it.)
+            .scrollDismissesKeyboard(.interactively)
         }
         // Patch 158 (W6-08): the shared chrome paints the
         // glass field background, matching the Hydration root
@@ -4484,6 +4493,10 @@ private struct RenameDrinkEntryPage: View {
     var onSaved: (String) -> Void
 
     @State private var nameText: String
+    /// Patch 734: focus + last-change stamp for the
+    /// tap-outside guard below (Patch 715 pattern).
+    @FocusState private var nameFocused: Bool
+    @State private var nameFocusChangedAt = Date.distantPast
 
     init(currentName: String, onSaved: @escaping (String) -> Void) {
         self.currentName = currentName
@@ -4496,6 +4509,7 @@ private struct RenameDrinkEntryPage: View {
             // Patch 206 (F227): shared text input (the old
             // `platonField()` now carries the same geometry).
             PlatonTextInput(placeholder: "Drink name", text: $nameText)
+                .focused($nameFocused)
             Text("Only this logged entry is renamed. Other entries with the old name keep it, and no drink definition is changed.")
                 .platonFont(PlatonType.sub, weight: .medium)
                 .foregroundStyle(PlatonColor.muted)
@@ -4515,6 +4529,24 @@ private struct RenameDrinkEntryPage: View {
             Spacer()
         }
         .padding(PlatonLayout.margin)
+        // Patch 734: pushed page with no scroll view, so
+        // interactive swipe-down has nothing to ride — a
+        // tap outside the field drops the keyboard instead
+        // (Patch 715 pattern). SIMULTANEOUS, so Save keeps
+        // working and saves the same text; the 0.3s guard
+        // keeps the tap INTO the field from resigning it.
+        // Return still works; no Done pill (Patch 602).
+        .simultaneousGesture(
+            TapGesture().onEnded {
+                guard nameFocused,
+                      Date().timeIntervalSince(nameFocusChangedAt) > 0.3
+                else { return }
+                nameFocused = false
+            }
+        )
+        .onChange(of: nameFocused) { _, _ in
+            nameFocusChangedAt = Date()
+        }
         .platonSheetTopChrome(title: "Rename drink")
     }
 }

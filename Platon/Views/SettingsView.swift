@@ -538,6 +538,12 @@ struct SettingsView: View {
                     // row behind the pill).
                     .padding(PlatonLayout.margin)
             }
+            // Patch 734: the sign-in fields' scroll container
+            // states interactive dismissal itself, instead
+            // of relying on the app root's statement reaching
+            // this pushed page. Return still chains
+            // Email -> Password -> Go (Patch 571).
+            .scrollDismissesKeyboard(.interactively)
             .platonSheetTopChrome(title: detail.title)
         case .appearance, .dexa, .checkin, .preferences, .health, .cycle, .calendar:
             // Patch 31 (SM-12): every SettingsDetail case is

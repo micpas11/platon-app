@@ -3719,6 +3719,14 @@ struct SavedMealEditorView: View {
             }
             .padding(PlatonLayout.margin)
         }
+        // Patch 734: state interactive dismissal on the
+        // editor's own scroll view (meal name + portion
+        // fields). This page lives in two hosts — the
+        // Nutrition stack and the food-search sheet stack —
+        // and neither host's statement is this container's;
+        // hold-drag reorder and the floating save pill are
+        // untouched.
+        .scrollDismissesKeyboard(.interactively)
         // Patch 570 (#15): push, don't sheet — one stack,
         // back chevron returns to this editor with its
         // draft intact; picking appends and pops back here
