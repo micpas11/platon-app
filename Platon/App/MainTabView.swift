@@ -751,6 +751,43 @@ struct MainTabView: View {
 
     var body: some View {
         presentationContent
+        // Patch 736 (HIG option B): soft scroll-edge fade
+        // in the CONTENT only, ending one `gap` above the
+        // tab pill (the `undoPillBottomOffset` line, so it
+        // rises with the return pill exactly as the undo
+        // pill does). Rows dissolve into the field before
+        // the pill instead of being sliced by it; the pill
+        // itself stays 100% opaque (352/562/579 ghost
+        // history — translucency is not retried). This
+        // overlay changes no clearance: roots/pushed pages
+        // keep their full bottom reserve and the fade
+        // composes with it. Hidden while the keyboard is
+        // up (the pill pins under the keys; a field strip
+        // must never paint over them) and dropped entirely
+        // under Reduce Transparency, inside the component.
+        // Sheets/covers present above this shell and are
+        // unaffected. Pointer-events none.
+        .overlay(alignment: .bottom) {
+            GeometryReader { geo in
+                // Also stands down while a tab is
+                // multi-selecting: the selection action
+                // bar floats in this same strip and must
+                // never be washed by the fade.
+                if !keyboardVisible && selectingTabs.isEmpty {
+                    PlatonScrollEdgeFade(edge: .bottom)
+                        .frame(
+                            maxWidth: .infinity,
+                            maxHeight: .infinity,
+                            alignment: .bottom)
+                        .padding(
+                            .bottom,
+                            geo.safeAreaInsets.bottom
+                                + undoPillBottomOffset)
+                }
+            }
+            .allowsHitTesting(false)
+            .ignoresSafeArea(.keyboard, edges: .bottom)
+        }
         .overlay(alignment: .bottom) {
             GeometryReader { geo in
             // Patch 570 (#10): the floating bar persists on

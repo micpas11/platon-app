@@ -3882,7 +3882,8 @@ struct WorkoutView: View {
                                     HStack(spacing: PlatonLayout.space3) {
                                         Text(statusText.uppercased())
                                         if isCompleted {
-                                            Image(systemName: "checkmark.circle")
+                                            // Patch 736 icon rule: filled = state.
+                                            Image(systemName: "checkmark.circle.fill")
                                                 .platonFont(PlatonType.sub, weight: .medium)
                                             // Patch 447: same PR count
                                             // as the collapsed card.
@@ -3895,7 +3896,7 @@ struct WorkoutView: View {
                                                 .foregroundStyle(PlatonColor.amber)
                                             }
                                         } else if isMissed {
-                                            Image(systemName: "xmark.circle")
+                                            Image(systemName: "xmark.circle.fill")
                                                 .platonFont(PlatonType.sub, weight: .medium)
                                         }
                                     }
@@ -3990,7 +3991,7 @@ struct WorkoutView: View {
                                                 .lineLimit(1)
                                                 .foregroundStyle(isMissed ? PlatonColor.danger : PlatonColor.volt)
                                             if isCompleted {
-                                                Image(systemName: "checkmark.circle")
+                                                Image(systemName: "checkmark.circle.fill")
                                                     .platonFont(PlatonType.sub, weight: .medium)
                                                     .foregroundStyle(PlatonColor.volt)
                                                 // Patch 447: the day's PR
@@ -12206,10 +12207,10 @@ struct LiveWorkoutView: View {
                     .fill(isDone ? effortColor(set.effort) : Color.clear)
                     .overlay(Circle().strokeBorder(isDone ? effortColor(set.effort) : PlatonColor.surface3, lineWidth: 2))
                 if isDone {
-                    Image(systemName: "checkmark")
-                        .platonFont(PlatonType.body, weight: .bold)
-                        .foregroundStyle(PlatonColor.effortInk)
-                        .platonScaleTransition() // Patch 565: fade only under Reduce Motion
+                    // Patch 736: check, or the effort
+                    // initial under Differentiate Without
+                    // Color (hue-only level cue fixed).
+                    EffortTickMark(effort: set.effort)
                 }
             }
             .frame(width: 32, height: 32)
@@ -12219,7 +12220,12 @@ struct LiveWorkoutView: View {
         // 52pt EFFORT column so it aligns under the header.
         // Patch 196: the button's hit frame is 44pt tall, matching
         // the other row controls; the circle itself is unchanged.
-        .frame(width: 40, height: 44)
+        // Patch 736 (layout board): width 40 -> `hitTarget`
+        // so the icon-only tick is a full 44x44 hit area;
+        // the 32pt circle and row height are unchanged
+        // (the spacer before it absorbs the 4pt).
+        .frame(width: PlatonLayout.hitTarget,
+               height: PlatonLayout.hitTarget)
         .accessibilityLabel("Effort\(set.effort.map { ": \($0.label)" } ?? "")")
     }
 
@@ -13573,7 +13579,7 @@ private struct CreateCustomExerciseRow: View {
     var body: some View {
         Button(action: action) {
             HStack(spacing: PlatonLayout.space11) {
-                Image(systemName: "plus.circle.fill")
+                Image(systemName: "plus.circle")
                     .platonFont(PlatonType.hero)
                     .foregroundStyle(PlatonColor.accent)
                     .frame(width: 55, height: 55)
@@ -18818,9 +18824,17 @@ struct ExerciseDetailView: View {
                                 .frame(maxWidth: .infinity, alignment: .center)
                             HStack {
                                 Spacer()
-                                Circle()
-                                    .fill(isHold ? Color.clear : effortColor(row.set.effort))
-                                    .frame(width: 11, height: 11)
+                                // Patch 736: dot, or the effort
+                                // initial under Differentiate
+                                // Without Color.
+                                if isHold {
+                                    Circle()
+                                        .fill(Color.clear)
+                                        .frame(width: 11, height: 11)
+                                } else {
+                                    EffortHistoryMark(
+                                        effort: row.set.effort)
+                                }
                             }
                             .frame(maxWidth: .infinity, alignment: .trailing)
                         }
@@ -18964,6 +18978,70 @@ private func effortColor(_ effort: Effort?) -> Color {
     case .easy: return PlatonColor.effortEasy
     case .ideal: return PlatonColor.effortIdeal
     case .max, nil: return PlatonColor.effortMax
+    }
+}
+
+/// Patch 736 (HIG P1, color-only second cue): the effort
+/// level's initial — E / I / M, unrated reading Max like
+/// `effortColor`. Shown only when Differentiate Without
+/// Color is on, where hue alone cannot carry the level;
+/// the palette and the default look are unchanged.
+/// (Macros already carry P/C/F letters, set types W/D/L
+/// badges, the effort picker full labels — verified, no
+/// churn there.)
+private func effortCueLetter(_ effort: Effort?) -> String {
+    switch effort {
+    case .easy: return "E"
+    case .ideal: return "I"
+    case .max, nil: return "M"
+    }
+}
+
+/// Patch 736: the done-set tick's mark. Check normally
+/// (done); under Differentiate Without Color the effort
+/// initial replaces it, so Easy/Ideal/Max read without
+/// hue. Named child view reading the environment
+/// itself — no call-site plumbing.
+private struct EffortTickMark: View {
+    let effort: Effort?
+    @Environment(\.accessibilityDifferentiateWithoutColor)
+    private var differentiateWithoutColor
+
+    var body: some View {
+        if differentiateWithoutColor {
+            Text(effortCueLetter(effort))
+                .platonFont(PlatonType.body, weight: .bold)
+                .foregroundStyle(PlatonColor.effortInk)
+        } else {
+            Image(systemName: "checkmark")
+                .platonFont(PlatonType.body, weight: .bold)
+                .foregroundStyle(PlatonColor.effortInk)
+                .platonScaleTransition() // Patch 565: fade only under Reduce Motion
+        }
+    }
+}
+
+/// Patch 736: the history row's effort dot. Dot normally;
+/// under Differentiate Without Color an initial in the
+/// effort ink on its soft fill, same trailing slot.
+private struct EffortHistoryMark: View {
+    let effort: Effort?
+    @Environment(\.accessibilityDifferentiateWithoutColor)
+    private var differentiateWithoutColor
+
+    var body: some View {
+        if differentiateWithoutColor {
+            Text(effortCueLetter(effort))
+                .platonFont(PlatonType.footnote, weight: .bold)
+                .foregroundStyle(effortColor(effort))
+                .frame(width: 18, height: 18)
+                .background(effortColor(effort).opacity(0.18))
+                .clipShape(Circle())
+        } else {
+            Circle()
+                .fill(effortColor(effort))
+                .frame(width: 11, height: 11)
+        }
     }
 }
 

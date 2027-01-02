@@ -2106,7 +2106,7 @@ struct ProgramWeekEditorView: View {
                             .foregroundStyle(PlatonColor.muted)
                             .lineLimit(1)
                         HStack(spacing: PlatonLayout.space4) {
-                            Image(systemName: "plus.circle.fill")
+                            Image(systemName: "plus.circle")
                                 .platonFont(PlatonLayout.glyphChevron, weight: .semibold, maxScale: 1.3)
                             Text("Add workout")
                                 .platonFont(PlatonType.body, weight: .semibold)

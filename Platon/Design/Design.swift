@@ -225,6 +225,20 @@ enum PlatonLayout {
     static var returnPillExtra: CGFloat {
         48 + gap
     }
+    /// Patch 736 (HIG color/material, Michael-approved
+    /// option B): height of the soft scroll-edge fade
+    /// (`PlatonScrollEdgeFade`) at the top (under the
+    /// large-title / pushed-page bar) and bottom (above
+    /// the tab pill). Content-only: the pill and bars
+    /// stay 100% opaque (translucency ghosted in
+    /// 352/562/579), and this token never shrinks or
+    /// replaces `bottomClearance` — the fade composes
+    /// with the 733 shell clearance reserve, it is not
+    /// clearance. (Rebased onto 733: sits beside the
+    /// clearance tokens it must not replace.)
+    static let scrollEdgeFadeHeight: CGFloat = 52
+    /// Patch 736: Increase Contrast shortens the fade.
+    static let scrollEdgeFadeHeightHC: CGFloat = 32
     /// Patch 575: extra scroll room a tab root carries
     /// while multi-selecting, so the last row can scroll
     /// clear of the floating selection action bar (its
@@ -2050,8 +2064,10 @@ enum PlatonOpacity {
 /// Patch 206 (W7-32): the shadow recipes, named once.
 /// Apply with `.platonShadow(.card)` (etc.) — surfaces do not
 /// hand-roll shadow color/radius/offset triples.
-/// - `card`: card-shadow color / radius 14 / y 6 in Light,
-///   radius 18 / y 8 in Dark (scheme-aware, via
+/// - `card`: card-shadow color / radius 6 / y 2 in Light
+///   (Patch 736, HIG P2: Apple content cards separate by
+///   tone step + hairline, not lift — was 14 / 6),
+///   radius 18 / y 8 in Dark, unchanged (scheme-aware, via
 ///   `PlatonColor.cardShadow`).
 /// - `header`: Patch 642 — pinned-bar circles (Dashboard
 ///   avatar + gear, live-workout avatar). Same card-shadow
@@ -2079,9 +2095,12 @@ private struct PlatonShadowModifier: ViewModifier {
         case .card:
             content.shadow(
                 color: PlatonColor.cardShadow,
-                radius: colorScheme == .dark ? 18 : 14,
+                // Patch 736: Light flattens 14/6 -> 6/2;
+                // Dark keeps 18/8 (border does the work
+                // there, shadow is near-invisible).
+                radius: colorScheme == .dark ? 18 : 6,
                 x: 0,
-                y: colorScheme == .dark ? 8 : 6
+                y: colorScheme == .dark ? 8 : 2
             )
         case .header:
             content.shadow(
@@ -2313,12 +2332,32 @@ private struct PlatonLargeTitleBarModifier<Trailing: View>: ViewModifier {
                     // safeTop is passed only to offset the
                     // background field slice so its gradient
                     // still lines up with the window.
-                    bar(
-                        fade: progress(
-                            barBottomGlobal: geo.frame(in: .global).minY
-                                + PlatonLayout.largeTitleBarHeight),
-                        safeTop: geo.safeAreaInsets.top
-                    )
+                    // Patch 736: soft content fade directly
+                    // under the opaque bar, strength tied to
+                    // the same quantized scroll progress as
+                    // the small-title fade — 0 at rest (page
+                    // unchanged), full once rows reach the
+                    // bar. One overlay node beside the bar;
+                    // the bar's own opaque field slice and
+                    // hairline are untouched.
+                    ZStack(alignment: .top) {
+                        PlatonScrollEdgeFade(
+                            edge: .top,
+                            strength: progress(
+                                barBottomGlobal:
+                                    geo.frame(in: .global).minY
+                                    + PlatonLayout
+                                        .largeTitleBarHeight))
+                            .offset(
+                                y: PlatonLayout
+                                    .largeTitleBarHeight)
+                        bar(
+                            fade: progress(
+                                barBottomGlobal: geo.frame(in: .global).minY
+                                    + PlatonLayout.largeTitleBarHeight),
+                            safeTop: geo.safeAreaInsets.top
+                        )
+                    }
                 }
             }
             .onPreferenceChange(PlatonLargeTitleKey.self) { newReport in
@@ -3752,6 +3791,134 @@ struct PlatonHeaderBand: View {
                 }
         }
         .allowsHitTesting(false)
+    }
+}
+
+// MARK: - Icon fill rule (Patch 736, HIG P3)
+//
+// One rule, written down so new surfaces cannot drift:
+// outline glyph = action / navigation (chevron, pencil,
+// trash, plus); filled glyph = earned / state (trophy.fill,
+// star.fill, checkmark.circle.fill for a completed day).
+// Selected tab = pill + accent colour, glyph stays outline
+// (never double-signal with fill). `info.circle` stays the
+// one technical-term affordance. System idioms keep their
+// system form even when filled (search-field clear button,
+// photo-remove badge). Philosopher avatar: brand / app
+// icon / empty states only, never exercise cards.
+
+/// Patch 736 (HIG color/material, option B — Michael
+/// confirmed the ghost soft fade Jan 1, 2027): the soft
+/// scroll-edge fade, CONTENT ONLY. A slice of the same
+/// window-anchored `PlatonField` every page sits on
+/// (the Patch 414/588/640 technique), masked by a
+/// gradient so scrolling rows dissolve into the field
+/// as they reach the chrome instead of being sliced
+/// flat by it. The tab pill and title bars stay 100%
+/// opaque `surfaceSolid`/field — no text can ever read
+/// through them, so the 352/562/579 ghost-through class
+/// cannot return; this strip sits in the content area
+/// beside the chrome, never inside it. Named child view
+/// (view-type-depth rule): callers add one overlay node,
+/// the scroll content's type does not deepen. Pointer-
+/// events none, no layout effect, no scroll writes —
+/// place-keeping (525) is untouched. Reduce
+/// Transparency drops it entirely (today's hard edge,
+/// and an instant on-device A/B). Increase Contrast
+/// shortens it (52 -> 32pt) and strengthens the ramp,
+/// matching the HC token variants. `strength` lets a
+/// caller tie it to scroll position (0 at rest, so a
+/// resting page is pixel-identical to before); the
+/// bottom shell fade passes the default 1 with a ramp
+/// concentrated in its last stretch.
+struct PlatonScrollEdgeFade: View {
+    enum Edge { case top, bottom }
+    let edge: Edge
+    var strength: CGFloat = 1
+    @Environment(\.accessibilityReduceTransparency)
+    private var reduceTransparency
+    @Environment(\.colorSchemeContrast)
+    private var colorSchemeContrast
+
+    private var increasedContrast: Bool {
+        colorSchemeContrast == .increased
+    }
+    private var height: CGFloat {
+        increasedContrast
+            ? PlatonLayout.scrollEdgeFadeHeightHC
+            : PlatonLayout.scrollEdgeFadeHeight
+    }
+
+    var body: some View {
+        if reduceTransparency || strength <= 0 {
+            Color.clear.frame(height: 0)
+        } else {
+            GeometryReader { geo in
+                let window = UIScreen.main.bounds.size
+                let origin = geo.frame(in: .global).origin
+                PlatonField(expandsIntoSafeArea: false)
+                    .frame(width: window.width,
+                           height: window.height)
+                    .offset(x: -origin.x, y: -origin.y)
+                    .frame(width: geo.size.width,
+                           height: geo.size.height,
+                           alignment: .top)
+                    .clipped()
+                    .mask { ramp }
+            }
+            .frame(height: height)
+            .opacity(strength)
+            .allowsHitTesting(false)
+        }
+    }
+
+    /// Opaque at the chrome edge, clear into the
+    /// content. The ramp occupies only the chrome-side
+    /// stretch of the strip (45% of 52pt), so content
+    /// further from the edge is untouched and the
+    /// dissolve happens right before the chrome;
+    /// Increase Contrast starts the ramp earlier in a
+    /// shorter strip, so it lands harder.
+    private var ramp: LinearGradient {
+        let clearRun = increasedContrast ? 0.35 : 0.55
+        let stops: [Gradient.Stop] = edge == .top
+            ? [.init(color: .black, location: 0),
+               .init(color: .clear, location: 1 - clearRun),
+               .init(color: .clear, location: 1)]
+            : [.init(color: .clear, location: 0),
+               .init(color: .clear, location: clearRun),
+               .init(color: .black, location: 1)]
+        return LinearGradient(
+            stops: stops, startPoint: .top, endPoint: .bottom)
+    }
+}
+
+/// Patch 736: reports how far a scroll view has travelled
+/// from its top edge, quantized to quarter steps so the
+/// top fade re-renders at most four times per fade-in
+/// instead of every scroll frame (the Patch 579/593
+/// scroll-path lesson). Read-only: nothing writes back
+/// into the scroll view, so place-keeping is untouched.
+/// Below iOS 18 there is no report and the fade stays
+/// off — today's hard edge, never a resting wash.
+private struct PlatonScrollEdgeReporter: ViewModifier {
+    @Binding var strength: CGFloat
+    func body(content: Content) -> some View {
+        if #available(iOS 18.0, *) {
+            content.onScrollGeometryChange(
+                for: CGFloat.self
+            ) { geo in
+                min(max((geo.contentOffset.y
+                    + geo.contentInsets.top) / 28, 0), 1)
+            } action: { _, value in
+                let quantized = (value * 4).rounded() / 4
+                if quantized != strength {
+                    strength = quantized
+                }
+            }
+        } else {
+            content
+        }
     }
 }
 
@@ -5807,6 +5974,47 @@ extension View {
         modifier(PlatonSheetTopChromeModifier(title: title, onBack: onBack, showsBack: showsBack, paintsField: paintsField, exit: exit, trailing: trailing()))
     }
 
+}
+
+/// Patch 736: `platonPushedPage` as a named modifier so
+/// the pushed-page top scroll-edge fade can hold its
+/// quantized scroll strength in `@State` here instead of
+/// deepening every pushed page's own body. Geometry,
+/// clearance, and keyboard behaviour are byte-identical
+/// to the inline version it replaces; the only addition
+/// is the content-only fade overlay at the scroll
+/// view's top edge (under the opaque chrome bar),
+/// strength 0 at rest.
+private struct PlatonPushedPageModifier: ViewModifier {
+    @State private var edgeStrength: CGFloat = 0
+
+    func body(content: Content) -> some View {
+        ScrollView {
+            content
+                // Patch 733 geometry (736 rebased onto
+                // it): margin only — the shell owns the
+                // 106pt scroll clearance, total 118pt.
+                // Patch 736's fade composes with that
+                // reserve in the shell, never replaces
+                // or duplicates it (no bottomClearance
+                // padding here — that would double to
+                // 236pt on every pushed page).
+                .padding(PlatonLayout.margin)
+        }
+        .overlay(alignment: .top) {
+            PlatonScrollEdgeFade(
+                edge: .top, strength: edgeStrength)
+        }
+        .modifier(
+            PlatonScrollEdgeReporter(strength: $edgeStrength))
+        .platonNoScrollEdgeGhost()
+        // Patch 557: drag-to-dismiss the keyboard on every
+        // pushed page, interactively like the system.
+        .scrollDismissesKeyboard(.interactively)
+    }
+}
+
+extension View {
     /// The ONE shared pushed-page chrome (Patch 31, UH-1/UH-9):
     /// a `ScrollView` whose content carries the page margin.
     /// Patch 711 (Michael, Dec 31, 2026): the last row
@@ -5841,17 +6049,11 @@ extension View {
     /// pushed pages — Done lives in the chrome bar's trailing
     /// slot.
     func platonPushedPage() -> some View {
-        ScrollView {
-            self
-                // Patch 733: margin only — the shell
-                // owns the 106pt scroll clearance
-                // (see the note above), total 118pt.
-                .padding(PlatonLayout.margin)
-        }
-        .platonNoScrollEdgeGhost()
-        // Patch 557: drag-to-dismiss the keyboard on every
-        // pushed page, interactively like the system.
-        .scrollDismissesKeyboard(.interactively)
+        // Patch 736: modifier form so the pushed page
+        // can hold its top scroll-edge fade strength;
+        // geometry inside is 733's (margin only, shell
+        // owns clearance).
+        modifier(PlatonPushedPageModifier())
     }
 
     /// Patch 352 (ghost scroll, app-wide): iOS 26+'s scroll
