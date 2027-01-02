@@ -954,6 +954,48 @@ public func checkInCalibration(
     )
 }
 
+/// Patch 732: the recommendation centre from logged data,
+/// priced the SAME way the weekly check-in prices it —
+/// prior-blended (anchor = current centre − goal delta),
+/// bounded ±300 from current, intake floor on decreases.
+/// Settings/Philosopher used to show the raw observed TDEE
+/// as the maintain recommendation (Michael, Jan 1: 1,740
+/// while eating ~1,950 at a 1,900 centre — the raw number
+/// still prices holiday water + cut-window intake as burn).
+/// Raw observed stays the Estimated TDEE tile; a
+/// recommendation is a step, not a swing.
+public func calibratedRecommendationCentre(
+    logged: LoggedTDEE,
+    currentCentre: Double,
+    goal: Goal,
+    paceLbsPerWeek: Double,
+    sex: Sex? = nil
+) -> Int? {
+    guard currentCentre.isFinite, (800...8000).contains(currentCentre),
+          logged.tdee.isFinite, logged.tdee > 0 else { return nil }
+    let pace = paceLbsPerWeek.isFinite
+        ? min(max(paceLbsPerWeek, 0), paceCeilingLbsPerWeek(for: goal))
+        : 0
+    let goalDelta: Double
+    switch goal {
+    case .loseFat: goalDelta = -500 * pace
+    case .maintain: goalDelta = 0
+    case .leanBulk: goalDelta = 500 * pace
+    }
+    let priorTDEE = currentCentre - goalDelta
+    guard priorTDEE > 0 else { return nil }
+    let observedWeight = min(0.6, 0.15 + 0.45 * Double(logged.eligibleDays - 10) / 18)
+    let calibrated = observedWeight * logged.tdee + (1 - observedWeight) * priorTDEE
+    var desired = Int(((calibrated + goalDelta) / 10).rounded()) * 10
+    desired = min(max(desired, Int(currentCentre.rounded()) - 300), Int(currentCentre.rounded()) + 300)
+    desired = min(max(desired, recommendedCalorieFloor(sex: sex)), 8000)
+    if desired < Int(currentCentre.rounded()), logged.averageIntake < currentCentre {
+        let intakeFloor = Int((logged.averageIntake / 10).rounded(.up)) * 10
+        desired = min(max(desired, intakeFloor), max(Int(currentCentre.rounded()), recommendedCalorieFloor(sex: sex)))
+    }
+    return desired
+}
+
 // MARK: - Visual check-in (Patch 284)
 //
 // Adoption item (BWS logic/flow only, own code): a weekly

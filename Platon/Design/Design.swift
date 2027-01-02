@@ -9201,6 +9201,18 @@ enum PlatonTargets {
     /// all four are set; do not change that behaviour — callers
     /// that need the true recommendation use these helpers.
     static func recommendationCalorieCenter(profile: Profile, weightLbs: Double?) -> Double? {
+        // Patch 732: with logs + a current centre, price the
+        // recommendation like the check-in (blend/bound/
+        // intake floor), never raw observed TDEE — maintain
+        // read 1,740 at a 1,900 centre eating ~1,950.
+        if let logged = loggedTDEE(profile: profile),
+           let current = profile.customCalorieCenter,
+           let centre = calibratedRecommendationCentre(
+               logged: logged, currentCentre: current,
+               goal: profile.goal, paceLbsPerWeek: profile.paceLbsPerWeek,
+               sex: profile.sex) {
+            return Double(centre)
+        }
         guard let tdee = tdee(profile: profile, weightLbs: weightLbs) else { return nil }
         return Double(calorieTargetCenter(tdee: tdee, goal: profile.goal, paceLbsPerWeek: profile.paceLbsPerWeek, weightLbs: weightLbs, sex: profile.sex))
     }

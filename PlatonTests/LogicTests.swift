@@ -2239,6 +2239,19 @@ final class CheckInTests: XCTestCase {
         XCTAssertNil(loggedTDEE(dailyIntake: Array(intake.prefix(9)), ratePerWeek: 0))
     }
 
+    // Patch 732: Settings maintain recommendation is
+    // calibrated like the check-in, not raw observed.
+    // Michael Jan 1: observed 1,740, avg intake 1,860,
+    // centre 1,900 maintain, 28 eligible days. Blend
+    // 0.6x1740+0.4x1900=1804 -> 1800, intake floor
+    // lifts the decrease to 1,860.
+    func testCalibratedRecommendationCentre() {
+        let logged = LoggedTDEE(tdee: 1740, averageIntake: 1860, eligibleDays: 28, ratePerWeek: 0.24)
+        XCTAssertEqual(calibratedRecommendationCentre(
+            logged: logged, currentCentre: 1900, goal: .maintain,
+            paceLbsPerWeek: 0, sex: .male), 1860)
+    }
+
     // Patch 637: a prior that already advanced this
     // due-week does not blend the same data again.
     // Prior 1,858, observed 1,748: fresh blend centres
