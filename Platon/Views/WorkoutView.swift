@@ -730,27 +730,7 @@ struct WorkoutView: View {
                     // the current week starts here.
                     scheduleWeekPager
 
-                    // Patch 730: which program this week
-                    // is reading from, named quietly
-                    // under the pager — with several
-                    // saved programs, the schedule alone
-                    // never said which one was active.
-                    // Under the pager, not in the title
-                    // row, so Patch 717's tightened
-                    // title-to-pager gap is untouched;
-                    // one line, tail-truncated, so a
-                    // long name cannot push the week
-                    // down. No caption with no active
-                    // program: the setup card below
-                    // already says so. Display only.
-                    if let activeProgram,
-                       !activeProgram.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                        Text("Program: \(activeProgram.name)")
-                            .platonFont(PlatonType.sub, weight: .medium)
-                            .foregroundStyle(PlatonColor.muted)
-                            .lineLimit(1)
-                            .truncationMode(.tail)
-                    }
+                    // Patch 738 (Michael): Program caption removed.
 
                     // Patch 679: the mesocycle card is
                     // CURRENT-cycle status (today's
@@ -4411,7 +4391,12 @@ struct WorkoutView: View {
                     // is locked/unchanged. The circle keeps
                     // its full 44x44 hit target (no 15pt
                     // height squeeze), glyph right-aligned.
-                    HStack(alignment: .center, spacing: PlatonLayout.space11) {
+                    // Patch 738 (Michael): info circle literally
+                    // after the title ("...Week 3 of 5 (i)"),
+                    // BUILD pill stays top right. Compact
+                    // circle so its 44pt frame no longer
+                    // inflates the header row.
+                    HStack(alignment: .center, spacing: PlatonLayout.space6) {
                         Text(state.title)
                             .platonFont(PlatonType.body, weight: .bold)
                             .tracking(PlatonType.trackingSection)
@@ -4419,24 +4404,16 @@ struct WorkoutView: View {
                             .lineLimit(1)
                             .minimumScaleFactor(0.85)
                             .layoutPriority(1)
-                        Spacer(minLength: PlatonLayout.gapRow)
-                        // Patch 206 (F228): shared chip, soft
-                        // token fills via `pillBackground`.
-                        PlatonChip(text: state.pillText, color: state.pillForeground, uppercase: true, background: state.pillBackground)
-                            .fixedSize(horizontal: true, vertical: false)
-                        // Patch 730: ramp %, deload %, volume
-                        // check and reps-in-reserve explained
-                        // in plain English behind the circle
-                        // (Dec 28 rule), not on the card.
-                        // Volume wording is primary-only
-                        // (Patch 710), not ex-682's half-credit.
                         PlatonInfoButton(
                             title: "Mesocycle",
                             message: "A mesocycle is a block of hard training weeks followed by an easier deload week, then it repeats.\n\nRamp week reps %: in a ramp week your rep target is that share of your usual reps — 77% of a usual 10 reps is about 8. It builds week by week to the final hard week.\n\nDeload %: in the deload week, weight, reps and sets scale to those shares of usual so you recover.\n\nReps in reserve: how many more reps you could have done when you stop a set.\n\nVolume check: muscles under 10 sets a week may be under-trained; over 20 may be more than you can recover from. Sets count toward the primary muscle only.",
                             accessibilityLabel: "About mesocycle percentages",
-                            glyphAlignment: .trailing)
+                            compact: true)
+                        Spacer(minLength: PlatonLayout.gapRow)
+                        PlatonChip(text: state.pillText, color: state.pillForeground, uppercase: true, background: state.pillBackground)
+                            .fixedSize(horizontal: true, vertical: false)
                     }
-                    .padding(.bottom, PlatonLayout.space12)
+                    .padding(.bottom, PlatonLayout.space6)
                     // Subline: muted, 500, 14. Patch 445:
                     // active-cycle states carry none — the
                     // "Cycle 1 · Build phase · Deload in…"
@@ -4903,7 +4880,6 @@ struct WorkoutView: View {
                     : week == 2
                     ? "Week 2 of \(hardWeeks): leave 1–2 reps in reserve."
                     : "Week \(week) of \(hardWeeks): leave 0–1 reps in reserve — nearly to failure."))
-                    + (volumeAuditLine().map { "\n" + $0 } ?? "")
             )
         case .peak:
             return MesoCardState(

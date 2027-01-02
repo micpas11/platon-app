@@ -4277,6 +4277,9 @@ struct PlatonInfoButton: View {
     var message: String
     var accessibilityLabel: String
     var glyphAlignment: Alignment = .leading
+    /// Patch 738: compact 20pt frame for inline-after-title
+    /// placement (mesocycle card); default 44pt hit target.
+    var compact: Bool = false
     @State private var showInfo = false
 
     var body: some View {
@@ -4286,9 +4289,9 @@ struct PlatonInfoButton: View {
             Image(systemName: "info.circle")
                 .platonFont(PlatonType.caption, weight: .semibold)
                 .foregroundStyle(PlatonColor.muted)
-                .frame(width: PlatonLayout.hitTarget,
-                       height: PlatonLayout.hitTarget,
-                       alignment: glyphAlignment)
+                .frame(width: compact ? 20 : PlatonLayout.hitTarget,
+                       height: compact ? 20 : PlatonLayout.hitTarget,
+                       alignment: compact ? .center : glyphAlignment)
                 .contentShape(Rectangle())
         }
         .buttonStyle(PlatonPressOpacityStyle())
