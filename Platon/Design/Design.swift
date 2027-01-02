@@ -251,9 +251,21 @@ enum PlatonLayout {
     /// the strip; rows still dissolve over its last
     /// ~21pt while scrolling toward the pill. Clearance
     /// itself is untouched (733 shell-owned).
-    static let scrollEdgeFadeHeightBottom: CGFloat = 28
+    // Patch 740: 28 -> 20, and the shell strip now ends
+    // AT the pill top (MainTabView), not one gap above
+    // it. 737's math mixed screen and safe-area
+    // coordinates: the strip bottom sat on the resting
+    // last row's bottom line, so its bottom 28pt washed
+    // resting content (Sunday Rest, Settings'
+    // attribution). A 20pt strip ending at the pill top
+    // with a clear upper ramp (below) leaves a resting
+    // row — bottom one gap above the pill — unwashed,
+    // while rows scrolling behind the pill still
+    // dissolve in its last stretch. Clearance untouched.
+    static let scrollEdgeFadeHeightBottom: CGFloat = 20
     /// Patch 737: Increase Contrast bottom fade.
-    static let scrollEdgeFadeHeightBottomHC: CGFloat = 20
+    /// Patch 740: 20 -> 14, same geometry as above.
+    static let scrollEdgeFadeHeightBottomHC: CGFloat = 14
     /// Patch 575: extra scroll room a tab root carries
     /// while multi-selecting, so the last row can scroll
     /// clear of the floating selection action bar (its
@@ -2356,13 +2368,22 @@ private struct PlatonLargeTitleBarModifier<Trailing: View>: ViewModifier {
                     // the bar's own opaque field slice and
                     // hairline are untouched.
                     ZStack(alignment: .top) {
+                        // Patch 740: edge fade reaches full
+                        // strength in ~8pt of travel
+                        // (progress runs over 28 for the
+                        // small title), before the large
+                        // title touches the bar edge one
+                        // gap in — at progress strength it
+                        // was ~1/3 there and the title
+                        // sliced sharp mid-glyph under
+                        // the opaque bar (Jan 2 Simulator).
                         PlatonScrollEdgeFade(
                             edge: .top,
-                            strength: progress(
+                            strength: min(progress(
                                 barBottomGlobal:
                                     geo.frame(in: .global).minY
                                     + PlatonLayout
-                                        .largeTitleBarHeight))
+                                        .largeTitleBarHeight) * 3.5, 1))
                             .offset(
                                 y: PlatonLayout
                                     .largeTitleBarHeight)
@@ -3906,8 +3927,13 @@ struct PlatonScrollEdgeFade: View {
         switch (edge, increasedContrast) {
         case (.top, false): clearRun = 0.30
         case (.top, true): clearRun = 0.45
-        case (.bottom, false): clearRun = 0.25
-        case (.bottom, true): clearRun = 0.15
+        // Patch 740: bottom ramp clear through its
+        // upper half — a resting last row's bottom
+        // (one gap above the pill, mid-strip) sits in
+        // the clear zone and is never washed; only
+        // the last stretch before the pill dissolves.
+        case (.bottom, false): clearRun = 0.55
+        case (.bottom, true): clearRun = 0.40
         }
         let stops: [Gradient.Stop] = edge == .top
             ? [.init(color: .black, location: 0),
@@ -3936,8 +3962,17 @@ private struct PlatonScrollEdgeReporter: ViewModifier {
             content.onScrollGeometryChange(
                 for: CGFloat.self
             ) { geo in
+                // Patch 740: full strength by 8pt of
+                // travel, not 28. At 28 the fade was
+                // only ~1/3 strength when content
+                // reached the chrome edge, so rows
+                // still sliced sharp under the bar
+                // (Jan 2 Simulator: schedule title cut
+                // mid-glyph). The spatial ramp does
+                // the softening; strength must already
+                // be full when content touches the edge.
                 min(max((geo.contentOffset.y
-                    + geo.contentInsets.top) / 28, 0), 1)
+                    + geo.contentInsets.top) / 8, 0), 1)
             } action: { _, value in
                 let quantized = (value * 4).rounded() / 4
                 if quantized != strength {

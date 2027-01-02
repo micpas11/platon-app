@@ -779,10 +779,16 @@ struct MainTabView: View {
                             maxWidth: .infinity,
                             maxHeight: .infinity,
                             alignment: .bottom)
+                        // Patch 740: strip ends AT the pill
+                        // top, not one gap above it — ending
+                        // a gap higher put the strip over a
+                        // resting last row and washed it
+                        // (see scrollEdgeFadeHeightBottom).
                         .padding(
                             .bottom,
                             geo.safeAreaInsets.bottom
-                                + undoPillBottomOffset)
+                                + undoPillBottomOffset
+                                - PlatonLayout.gap)
                 }
             }
             .allowsHitTesting(false)

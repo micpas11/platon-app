@@ -580,6 +580,12 @@ struct WorkoutView: View {
             .disabled(weekOffset == 0)
             .accessibilityLabel("Next week")
         }
+        // Patch 740: pager row is 44pt of hit frames
+        // around ~18pt of text; -4 vertical reclaims
+        // 8pt of layout height for the one-window
+        // schedule fit (see scheduleWeekList) while
+        // every control keeps its 44pt hit frame.
+        .padding(.vertical, -4)
     }
 
     /// Day targets for the Library "Add to workout" flow (Patch 99),
@@ -774,6 +780,30 @@ struct WorkoutView: View {
             // Patch 573: pinned large-title bar; the
             // schedule kebab rides it.
             .platonLargeTitleBar { scheduleHeaderMenu }
+            // Patch 740: expanding a late-week day
+            // (Sat/Sun) left its actions behind the
+            // tab pill — Add activity half-hidden,
+            // Open/Preview below it. Scroll the
+            // expanded card to 72% of the viewport
+            // so its actions rest clear above the
+            // pill; early-week days are already
+            // above that line and the scroll clamps
+            // at the top, so they do not move.
+            // Async so the expanded layout lands
+            // before the scroll measures it.
+            .onChange(of: expandedDay) { _, newDay in
+                guard let newDay,
+                      let plan = weekPlans.first(where: {
+                          $0.date.isSameDay(as: newDay)
+                      }) else { return }
+                DispatchQueue.main.async {
+                    withAnimation(PlatonMotion.spring) {
+                        scrollProxy.scrollTo(
+                            plan.id,
+                            anchor: UnitPoint(x: 0.5, y: 0.72))
+                    }
+                }
+            }
             // Patch 562 (Apple-feel #7): re-tapping the
             // Workout tab pops this stack to the schedule,
             // or scrolls the schedule to the top. This tab's
@@ -1646,9 +1676,19 @@ struct WorkoutView: View {
             // assignments, this week only. The tip
             // anchors to the first workout day card.
             let tipAnchorID = weekPlans.first(where: { !$0.isRest })?.id
+            // Patch 740: schedule-only density so the
+            // whole week (mesocycle card + Mon-Sun)
+            // fits one window at rest — Sunday Rest
+            // sat half behind the tab pill, washed by
+            // the bottom fade (Jan 2 Simulator). List
+            // spacing 9.5 -> 6.5, collapsed card
+            // vertical padding 6.5 -> 4.5 (dayRow),
+            // pager -4 vertical (scheduleWeekPager):
+            // ~54pt reclaimed, uniform on every day,
+            // type/margin/tab order untouched.
             HoldDragReorderList(
                 items: weekPlans,
-                spacing: PlatonLayout.gap,
+                spacing: 6.5,
                 shiftsNeighbours: false,
                 isDraggable: { plan in
                     expandedDay == nil
@@ -3610,7 +3650,9 @@ struct WorkoutView: View {
             // Patch 206 (F165): the shared row-density card;
             // expanded rows take 16pt vertical padding, and
             // today/done rows carry the highlighted border.
-            PlatonCard(density: .row, highlighted: isToday || isCompleted, verticalPadding: isExpanded ? 16 : nil) {
+            // Patch 740: collapsed padding 4.5 (was
+            // rowPadV 6.5) — see scheduleWeekList.
+            PlatonCard(density: .row, highlighted: isToday || isCompleted, verticalPadding: isExpanded ? 16 : 4.5) {
                 VStack(alignment: .leading, spacing: isExpanded ? 0 : PlatonLayout.gapRow) {
                     if isExpanded {
                         // Expanded header (`.wk-today-top`, W-09):
@@ -3696,6 +3738,10 @@ struct WorkoutView: View {
             }
             // Patch 699: hold rearranges; kebab holds options.
         }
+        // Patch 740: scroll identity so expanding a
+        // late-week day can scroll its actions clear
+        // of the tab pill (see scheduleScrollContent).
+        .id(plan.id)
         // PUSHED (Patch 28): SwapDaySheet is defined in this file
         // with no own NavigationStack anymore, so it pushes onto
         // the tab's single NavigationStack. UN-4(e): the
