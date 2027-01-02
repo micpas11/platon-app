@@ -4399,11 +4399,31 @@ struct WorkoutView: View {
                     // `.card-head` (L452): baseline row, gap 14,
                     // margin-bottom 12. Title 16/700, −0.015em;
                     // pill 11/700, 0.04em, uppercase, 4/9, r99.
-                    HStack(alignment: .firstTextBaseline, spacing: PlatonLayout.space11) {
+                    // Patch 737 (Michael): title + week
+                    // leading on ONE line, phase pill, then
+                    // the info circle trailing at the right
+                    // edge. Patch 730 put the circle mid-row
+                    // in an expanding frame, which squeezed
+                    // "Mesocycle · Week N of M" onto two
+                    // lines. Title keeps layout priority and
+                    // scales a touch before ever truncating
+                    // (last resort only); type size itself
+                    // is locked/unchanged. The circle keeps
+                    // its full 44x44 hit target (no 15pt
+                    // height squeeze), glyph right-aligned.
+                    HStack(alignment: .center, spacing: PlatonLayout.space11) {
                         Text(state.title)
                             .platonFont(PlatonType.body, weight: .bold)
                             .tracking(PlatonType.trackingSection)
                             .foregroundStyle(PlatonColor.text)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.85)
+                            .layoutPriority(1)
+                        Spacer(minLength: PlatonLayout.gapRow)
+                        // Patch 206 (F228): shared chip, soft
+                        // token fills via `pillBackground`.
+                        PlatonChip(text: state.pillText, color: state.pillForeground, uppercase: true, background: state.pillBackground)
+                            .fixedSize(horizontal: true, vertical: false)
                         // Patch 730: ramp %, deload %, volume
                         // check and reps-in-reserve explained
                         // in plain English behind the circle
@@ -4413,12 +4433,8 @@ struct WorkoutView: View {
                         PlatonInfoButton(
                             title: "Mesocycle",
                             message: "A mesocycle is a block of hard training weeks followed by an easier deload week, then it repeats.\n\nRamp week reps %: in a ramp week your rep target is that share of your usual reps — 77% of a usual 10 reps is about 8. It builds week by week to the final hard week.\n\nDeload %: in the deload week, weight, reps and sets scale to those shares of usual so you recover.\n\nReps in reserve: how many more reps you could have done when you stop a set.\n\nVolume check: muscles under 10 sets a week may be under-trained; over 20 may be more than you can recover from. Sets count toward the primary muscle only.",
-                            accessibilityLabel: "About mesocycle percentages")
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .frame(height: PlatonLayout.space15)
-                        // Patch 206 (F228): shared chip, soft
-                        // token fills via `pillBackground`.
-                        PlatonChip(text: state.pillText, color: state.pillForeground, uppercase: true, background: state.pillBackground)
+                            accessibilityLabel: "About mesocycle percentages",
+                            glyphAlignment: .trailing)
                     }
                     .padding(.bottom, PlatonLayout.space12)
                     // Subline: muted, 500, 14. Patch 445:

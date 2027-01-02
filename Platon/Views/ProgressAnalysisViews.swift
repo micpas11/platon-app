@@ -1768,7 +1768,7 @@ struct WeightChartView: View {
                                 .foregroundStyle(PlatonColor.volt)
                                 .lineStyle(StrokeStyle(lineWidth: 2, lineCap: .round))
                                 .annotation(position: .top, alignment: .center) {
-                                    Text(tick.change > 0 ? "+\(tick.change) Cal" : "\(tick.change) Cal")
+                                    Text(tick.change > 0 ? "+\(tick.change.formatted()) Cal" : "\(tick.change.formatted()) Cal")
                                         .platonFont(PlatonType.caption, weight: .bold)
                                         .foregroundStyle(PlatonColor.volt)
                                         .lineLimit(1)

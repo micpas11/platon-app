@@ -1056,7 +1056,7 @@ struct SettingsView: View {
            profile.customProteinTop != nil,
            profile.customCarbsTop != nil,
            profile.customFatTop != nil {
-            return "Overridden · \(cappedInt(custom)) Cal"
+            return "Overridden · \(cappedInt(custom).formatted()) Cal"
         }
         if PlatonTargets.calorieCenter(profile: profile, weightLbs: calculationWeight) != nil {
             return "Recommended from your profile"

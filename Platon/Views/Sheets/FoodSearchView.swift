@@ -3549,7 +3549,7 @@ private struct ItemLogSummaryView: View {
                 VStack(alignment: .trailing, spacing: PlatonLayout.space1) {
                     if let calories = queued.wrappedValue.scaledCalories,
                        let protein = queued.wrappedValue.scaledProtein {
-                        Text("\(cappedInt(calories)) Cal • \(cappedInt(protein)) P")
+                        Text("\(cappedInt(calories).formatted()) Cal • \(cappedInt(protein).formatted()) P")
                             .platonFont(PlatonType.sub, weight: .semibold)
                             .monospacedDigit()
                             .foregroundStyle(PlatonColor.text)
@@ -3711,7 +3711,7 @@ private struct AddSavedMealView: View {
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
                         VStack(alignment: .trailing, spacing: PlatonLayout.space1) {
-                            Text("\(cappedInt(item.calories)) Cal")
+                            Text("\(cappedInt(item.calories).formatted()) Cal")
                                 .platonFont(PlatonType.sub, weight: .semibold)
                                 .monospacedDigit()
                                 .foregroundStyle(PlatonColor.text)
@@ -4154,7 +4154,7 @@ private struct QuickLogPage: View {
               protein + carbs + fat > 0 else { return nil }
         let implied = protein * 4 + carbs * 4 + fat * 9
         guard abs(implied - calories) > max(30, calories * 0.15) else { return nil }
-        return "Macros add up to about \(cappedInt(implied)) Cal — you entered \(cappedInt(calories)) Cal."
+        return "Macros add up to about \(cappedInt(implied).formatted()) Cal — you entered \(cappedInt(calories).formatted()) Cal."
     }
 
 }

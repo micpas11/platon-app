@@ -1050,7 +1050,7 @@ struct ProgressView: View {
             if let change, let amount = checkInVerdictAmount(record),
                change != amount {
                 let sign = amount > 0 ? "+" : "−"
-                return ("Edited after applying — originally \(sign)\(abs(amount)) Cal/day",
+                return ("Edited after applying — originally \(sign)\(abs(amount).formatted()) Cal/day",
                         "pencil.circle", false)
             }
             return ("Applied to target", "checkmark.circle.fill", true)
@@ -2249,7 +2249,7 @@ private struct GoalPickerPage: View {
     }
 
     private func rangeText(_ center: Double) -> String {
-        "\(cappedInt(center - 50))–\(cappedInt(center + 50)) Cal"
+        "\(cappedInt(center - 50).formatted())–\(cappedInt(center + 50).formatted()) Cal"
     }
 
     private var customTarget: Double? {
@@ -2645,8 +2645,8 @@ private struct GoalPickerPage: View {
                 // a Patch 462 transition, which replaces it
                 // with the first step (said plainly here).
                 Text(transitionPlan == nil
-                    ? "You have a custom target of \(cappedInt(customTarget)) Cal. Accepting updates our recommendation, but your custom target stays until you change it in Nutrition targets or accept a check-in change."
-                    : "You have a custom target of \(cappedInt(customTarget)) Cal. Accepting starts from there — your target moves to the first step above, then changes by 100 Cal at each weekly check-in.")
+                    ? "You have a custom target of \(cappedInt(customTarget).formatted()) Cal. Accepting updates our recommendation, but your custom target stays until you change it in Nutrition targets or accept a check-in change."
+                    : "You have a custom target of \(cappedInt(customTarget).formatted()) Cal. Accepting starts from there — your target moves to the first step above, then changes by 100 Cal at each weekly check-in.")
                     .platonFont(PlatonType.sub, weight: .semibold)
                     .foregroundStyle(PlatonColor.amber)
             }

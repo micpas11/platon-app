@@ -239,6 +239,21 @@ enum PlatonLayout {
     static let scrollEdgeFadeHeight: CGFloat = 52
     /// Patch 736: Increase Contrast shortens the fade.
     static let scrollEdgeFadeHeightHC: CGFloat = 32
+    /// Patch 737: the BOTTOM fade is shorter than the top.
+    /// The shell strip ends one `gap` above the pill
+    /// (84pt above the safe-area bottom, no return pill),
+    /// so a 52pt strip reached 136pt up — past the 118pt
+    /// line a fully-scrolled last row rests on, washing
+    /// resting content (Settings' RepDB attribution).
+    /// 28pt tops out at 112pt, below that resting line
+    /// (and below 175.5 with the return pill up: strip
+    /// 141.5–169.5), so a resting last row is never in
+    /// the strip; rows still dissolve over its last
+    /// ~21pt while scrolling toward the pill. Clearance
+    /// itself is untouched (733 shell-owned).
+    static let scrollEdgeFadeHeightBottom: CGFloat = 28
+    /// Patch 737: Increase Contrast bottom fade.
+    static let scrollEdgeFadeHeightBottomHC: CGFloat = 20
     /// Patch 575: extra scroll room a tab root carries
     /// while multi-selecting, so the last row can scroll
     /// clear of the floating selection action bar (its
@@ -3844,9 +3859,14 @@ struct PlatonScrollEdgeFade: View {
         colorSchemeContrast == .increased
     }
     private var height: CGFloat {
-        increasedContrast
-            ? PlatonLayout.scrollEdgeFadeHeightHC
-            : PlatonLayout.scrollEdgeFadeHeight
+        // Patch 737: bottom strip shorter (see the token
+        // note) so resting last rows stay out of it.
+        switch (edge, increasedContrast) {
+        case (.top, false): return PlatonLayout.scrollEdgeFadeHeight
+        case (.top, true): return PlatonLayout.scrollEdgeFadeHeightHC
+        case (.bottom, false): return PlatonLayout.scrollEdgeFadeHeightBottom
+        case (.bottom, true): return PlatonLayout.scrollEdgeFadeHeightBottomHC
+        }
     }
 
     var body: some View {
@@ -3873,14 +3893,22 @@ struct PlatonScrollEdgeFade: View {
     }
 
     /// Opaque at the chrome edge, clear into the
-    /// content. The ramp occupies only the chrome-side
-    /// stretch of the strip (45% of 52pt), so content
-    /// further from the edge is untouched and the
-    /// dissolve happens right before the chrome;
-    /// Increase Contrast starts the ramp earlier in a
-    /// shorter strip, so it lands harder.
+    /// content. Patch 737: the top ramp softens — it now
+    /// occupies the chrome-side 70% of the 52pt strip
+    /// (~36pt, was 45%/~23pt), so rows dissolve gradually
+    /// instead of still slicing hard in the last stretch
+    /// (736 Simulator note). The bottom ramp occupies
+    /// the chrome-side 75% of its shorter 28pt strip
+    /// (~21pt). Increase Contrast keeps a shorter strip
+    /// with a harder ramp in both cases.
     private var ramp: LinearGradient {
-        let clearRun = increasedContrast ? 0.35 : 0.55
+        let clearRun: CGFloat
+        switch (edge, increasedContrast) {
+        case (.top, false): clearRun = 0.30
+        case (.top, true): clearRun = 0.45
+        case (.bottom, false): clearRun = 0.25
+        case (.bottom, true): clearRun = 0.15
+        }
         let stops: [Gradient.Stop] = edge == .top
             ? [.init(color: .black, location: 0),
                .init(color: .clear, location: 1 - clearRun),
@@ -5612,6 +5640,9 @@ struct PlatonSheet<Content: View>: View {
 ///   site was migrated, and no other worker should depend on
 ///   this name.
 struct PlatonSheetScaffold<Content: View>: View {
+    // Patch 737: top scroll-edge fade strength for the
+    // sheet's scroll content (see PlatonSheetTopChromeModifier).
+    @State private var edgeStrength: CGFloat = 0
     let title: String
     let onDismiss: () -> Void
     let cancelLabel: String?
@@ -5643,7 +5674,25 @@ struct PlatonSheetScaffold<Content: View>: View {
             PlatonInstantNavigationStack {
                 VStack(spacing: 0) {
                     sheetTopRow
+                    // Patch 737: sheets/covers got no top
+                    // fade in 736 (only tab roots and
+                    // platonPushedPage pages did), so their
+                    // rows still sliced flat at the scroll
+                    // viewport's top edge under the bar.
+                    // The shared chrome owns it now: same
+                    // content-only fade, strength 0 at
+                    // rest, reported by the scroll view
+                    // inside `content`. A non-scrolling
+                    // sheet never reports, so it stays
+                    // pixel-identical at rest.
                     content
+                        .overlay(alignment: .top) {
+                            PlatonScrollEdgeFade(
+                                edge: .top, strength: edgeStrength)
+                        }
+                        .modifier(
+                            PlatonScrollEdgeReporter(
+                                strength: $edgeStrength))
                 }
                 .toolbar(.hidden, for: .navigationBar)
             }
@@ -5853,13 +5902,36 @@ private struct PlatonSheetTopChromeModifier<Trailing: View>: ViewModifier {
     let trailing: Trailing
 
     @Environment(\.dismiss) private var dismiss
+    // Patch 737: top scroll-edge fade strength (below).
+    @State private var edgeStrength: CGFloat = 0
 
     func body(content: Content) -> some View {
         VStack(spacing: 0) {
             PlatonSheetTopBar(title: title, onBack: {
                 if let onBack { onBack() } else { dismiss() }
             }, exit: exit, showsBack: showsBack) { trailing }
+            // Patch 737: the top fade lives in the shared
+            // chrome, not only in `platonPushedPage`.
+            // Pushed pages with their own inline
+            // ScrollView (Settings root + details, Legal,
+            // Export, FoodSearch, AddFood, Philosopher,
+            // CheckIn, Program, WorkoutPreview via the
+            // scaffold, …) got NO top fade in 736 and
+            // still sliced hard under the bar. One owner
+            // here covers every chrome page exactly once;
+            // `PlatonPushedPageModifier` no longer adds
+            // its own, so pages using both never stack
+            // two fades. Strength 0 at rest (resting page
+            // unchanged), reported by the scroll view
+            // inside `content`; the bar stays opaque and
+            // untouched, clearance unchanged.
             content
+                .overlay(alignment: .top) {
+                    PlatonScrollEdgeFade(
+                        edge: .top, strength: edgeStrength)
+                }
+                .modifier(
+                    PlatonScrollEdgeReporter(strength: $edgeStrength))
         }
         // Patch 324: the pushed page itself is full-frame
         // (top-aligned) before its background paints. Without
@@ -5986,8 +6058,12 @@ extension View {
 /// view's top edge (under the opaque chrome bar),
 /// strength 0 at rest.
 private struct PlatonPushedPageModifier: ViewModifier {
-    @State private var edgeStrength: CGFloat = 0
-
+    // Patch 737: no fade state here any more — the
+    // shared chrome (`PlatonSheetTopChromeModifier` /
+    // `PlatonSheetScaffold`) owns the top fade for every
+    // pushed/sheet page, inline-ScrollView pages
+    // included, exactly once. Geometry below is 733's,
+    // unchanged.
     func body(content: Content) -> some View {
         ScrollView {
             content
@@ -6001,12 +6077,6 @@ private struct PlatonPushedPageModifier: ViewModifier {
                 // 236pt on every pushed page).
                 .padding(PlatonLayout.margin)
         }
-        .overlay(alignment: .top) {
-            PlatonScrollEdgeFade(
-                edge: .top, strength: edgeStrength)
-        }
-        .modifier(
-            PlatonScrollEdgeReporter(strength: $edgeStrength))
         .platonNoScrollEdgeGhost()
         // Patch 557: drag-to-dismiss the keyboard on every
         // pushed page, interactively like the system.
@@ -9062,7 +9132,16 @@ extension Double {
         guard isFinite else { return "—" }
         let rounded = self.rounded()
         guard rounded < Double(Int.max), rounded > Double(Int.min) else { return "—" }
-        return String(Int(rounded))
+        // Patch 737: thousands separators in the ONE shared
+        // formatter. Patch 735 grouped only Nutrition's day
+        // summary (a local helper), so Dashboard / Full
+        // Breakdown still read "1930–2030" beside Nutrition's
+        // "1,930–2,030". Grouping here fixes every surface
+        // that renders through this property at once; values
+        // under 1,000 render exactly as before. Display-only:
+        // nothing parses this text back (editable fields keep
+        // `cleanNumber` / plain field text).
+        return Int(rounded).formatted()
     }
 }
 

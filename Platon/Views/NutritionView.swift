@@ -2942,7 +2942,7 @@ struct NutritionTotalsRow: View {
                 // concatenation — each run carries its own
                 // scaled font (platonFont is a View modifier).
                 HStack(alignment: .firstTextBaseline, spacing: 0) {
-                    Text("\(cappedInt(value))")
+                    Text("\(cappedInt(value).formatted())")
                         .platonFont(PlatonType.title3, weight: .bold)
                         .monospacedDigit()
                     if showsGrams {
@@ -3845,7 +3845,7 @@ struct SavedMealEditorView: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     VStack(alignment: .trailing, spacing: PlatonLayout.space1) {
                         if let displayed {
-                            Text("\(cappedInt(displayed.calories)) Cal")
+                            Text("\(cappedInt(displayed.calories).formatted()) Cal")
                                 .platonFont(PlatonType.sub, weight: .semibold)
                                 .monospacedDigit()
                                 .foregroundStyle(PlatonColor.text)
@@ -5686,7 +5686,7 @@ private struct FullBreakdownPage: View {
         // Patch 735: "1,450 of 1,850–1,950 Cal" / "118 of
         // 147 g" — the word "of" replaces the slash, and
         // over the top is said in words, not icon only.
-        let over = overWording ? (top.map { consumed > $0 ? " · \(max(1, Int((consumed - $0).rounded()))) over" : "" } ?? "") : ""
+        let over = overWording ? (top.map { consumed > $0 ? " · \(max(1, Int((consumed - $0).rounded())).formatted()) over" : "" } ?? "") : ""
         if let low = rangeLow, let high = top {
             return " of \(low.macroWholeNumber)–\(high.macroWholeNumber) \(unit)\(over)"
         }
@@ -5717,7 +5717,7 @@ private struct FullBreakdownPage: View {
                     // Patch 735: "of" in words, and over the
                     // range top said in words too (protein's
                     // soft top excepted), not colour/icon only.
-                    Text(" of \(range.lowerBound)–\(range.upperBound) \(unit)\(plusSuffix ? "+" : "")\(!plusSuffix && consumed > Double(range.upperBound) ? " · \(max(1, Int((consumed - Double(range.upperBound)).rounded()))) over" : "")")
+                    Text(" of \(range.lowerBound.formatted())–\(range.upperBound.formatted()) \(unit)\(plusSuffix ? "+" : "")\(!plusSuffix && consumed > Double(range.upperBound) ? " · \(max(1, Int((consumed - Double(range.upperBound)).rounded())).formatted()) over" : "")")
                         .platonFont(PlatonType.sub, weight: .semibold)
                         .monospacedDigit()
                         .foregroundStyle(PlatonColor.muted)

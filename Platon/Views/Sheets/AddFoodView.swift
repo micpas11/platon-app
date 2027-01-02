@@ -1095,7 +1095,7 @@ struct AddFoodView: View {
                 // concatenation — each run carries its own
                 // scaled font (platonFont is a View modifier).
                 HStack(alignment: .firstTextBaseline, spacing: 0) {
-                    Text("\(cappedInt(value))")
+                    Text("\(cappedInt(value).formatted())")
                         .platonFont(PlatonType.title3, weight: .bold)
                         .monospacedDigit()
                     if unitSmall {

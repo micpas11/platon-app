@@ -968,7 +968,9 @@ enum PhilosopherEngine {
     // MARK: Formatting
 
     static func whole(_ value: Double) -> String {
-        String(cappedInt(value.rounded()))
+        // Patch 737: grouped like everywhere else
+        // ("1,930–2,030 Cal", not "1930–2030").
+        cappedInt(value.rounded()).formatted()
     }
     static func oneDecimal(_ value: Double) -> String {
         String(format: "%.1f", value)

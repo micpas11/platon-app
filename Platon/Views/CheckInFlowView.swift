@@ -512,14 +512,14 @@ struct CheckInFlowView: View {
             text += " Rate \(rate >= 0 ? "+" : "")\(shown(rate).cleanNumber) \(unit)/week; target \(target >= 0 ? "+" : "")\(shown(target).cleanNumber) \(unit)/week."
         }
         if let averageIntake {
-            text += " You ate an average of \(cappedInt(averageIntake)) Cal a day. Days where you logged at least 80% of your target count more."
+            text += " You ate an average of \(cappedInt(averageIntake).formatted()) Cal a day. Days where you logged at least 80% of your target count more."
         }
         if let calibration {
             // Patch 420 honest label: intake is self-reported
             // (underreports 12-21% vs DLW), so this is
             // calibrated LOGGED TDEE — the right target in
             // logged calories, not measured expenditure.
-            text += " Based on your logs, you burn about \(cappedInt(calibration.observedTDEE)) Cal a day. That's from \(calibration.eligibleDays) days of complete food logging over the last 28 days, where you ate an average of \(cappedInt(calibration.averageIntake)) Cal a day."
+            text += " Based on your logs, you burn about \(cappedInt(calibration.observedTDEE).formatted()) Cal a day. That's from \(calibration.eligibleDays) days of complete food logging over the last 28 days, where you ate an average of \(cappedInt(calibration.averageIntake).formatted()) Cal a day."
             // Patch 643: a repriced prior names itself —
             // the centre moved because the estimator
             // changed, not because the logs did.
@@ -822,11 +822,11 @@ struct CheckInFlowView: View {
         let diff = averageInt - targetInt
         let direction: String
         if diff > 0 {
-            direction = "was \(diff) Cal higher than your daily target of \(targetInt)"
+            direction = "was \(diff.formatted()) Cal higher than your daily target of \(targetInt.formatted())"
         } else if diff < 0 {
-            direction = "was \(-diff) Cal lower than your daily target of \(targetInt)"
+            direction = "was \((-diff).formatted()) Cal lower than your daily target of \(targetInt.formatted())"
         } else {
-            direction = "matched your daily target of \(targetInt)"
+            direction = "matched your daily target of \(targetInt.formatted())"
         }
         switch intakeTier {
         case .good:
@@ -959,7 +959,7 @@ struct CheckInFlowView: View {
                 CheckInSummaryCard(
                     systemImage: "flame.fill",
                     label: "Average calorie intake",
-                    value: averageIntake.map { "\(cappedInt($0)) Cal/day" } ?? "No logs yet",
+                    value: averageIntake.map { "\(cappedInt($0).formatted()) Cal/day" } ?? "No logs yet",
                     pill: pill(for: intakeTier, greatText: "GOOD", goodText: "GOOD", lowText: "OFF PACE"),
                     isExpanded: expandedCards.contains(2),
                     onToggle: { toggleCard(2) },
@@ -1219,7 +1219,7 @@ struct CheckInFlowView: View {
                     Text(guardReason ?? "Two weeks of weigh-ins are needed for a check-in verdict.")
                         .platonFont(PlatonType.body, weight: .medium)
                         .lineSpacing(PlatonType.body * 0.35)
-                    Text("\(summaryWeekLabel): \(weighInDayCount) of 7 weigh-in days · \(loggedFoodDayCount) of 7 food-log days\(averageIntake.map { " · average intake \(cappedInt($0)) Cal/day" } ?? "").")
+                    Text("\(summaryWeekLabel): \(weighInDayCount) of 7 weigh-in days · \(loggedFoodDayCount) of 7 food-log days\(averageIntake.map { " · average intake \(cappedInt($0).formatted()) Cal/day" } ?? "").")
                         .platonFont(PlatonType.sub, weight: .medium)
                         .lineSpacing(14 * 0.5)
                         .foregroundStyle(PlatonColor.text)
@@ -1317,7 +1317,7 @@ struct CheckInFlowView: View {
             return "Based on what you've been eating and how your weight has been trending, we suggest changing your daily calorie target to keep you on pace with your goal."
         case .keep:
             if guidance == .adherenceHold, let averageIntake, let current = currentCalorieCenter {
-                return "You're already eating an average of \(cappedInt(averageIntake)) Cal a day, which is \(averageIntake > current ? "above" : "below") your \(cappedInt(current)) Cal target. Changing the target now wouldn't fix that. Keep your target, aim to hit it this week, and we'll look at your trend again at the next check-in."
+                return "You're already eating an average of \(cappedInt(averageIntake).formatted()) Cal a day, which is \(averageIntake > current ? "above" : "below") your \(cappedInt(current).formatted()) Cal target. Changing the target now wouldn't fix that. Keep your target, aim to hit it this week, and we'll look at your trend again at the next check-in."
             }
             return "Based on what you've been eating and how your weight has been trending, you're on pace with your goal. Your daily calorie target stays where it is."
         case .noVerdict, .noTarget:
