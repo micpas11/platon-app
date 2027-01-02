@@ -4000,7 +4000,15 @@ struct WorkoutView: View {
                                             .platonFont(PlatonType.body, weight: .semibold)
                                             .tracking(PlatonType.trackingRow)
                                             .foregroundStyle(isCompleted ? PlatonColor.muted : PlatonColor.text)
-                                            .lineLimit(2)
+                                            // Patch 739: one line always —
+                                            // a long name wrapping to two
+                                            // lines made that day's card
+                                            // taller than its neighbours
+                                            // and opened an extra gap in
+                                            // the week. Truncate instead;
+                                            // full name shows expanded.
+                                            .lineLimit(1)
+                                            .truncationMode(.tail)
                                     } else if plan.isRest {
                                         Text("Rest day")
                                             .platonFont(PlatonType.body, weight: .semibold)
@@ -4066,6 +4074,13 @@ struct WorkoutView: View {
                             dayMenu(plan: plan)
                                 .accessibilityLabel("Options for \(expandedName)")
                         }
+                        // Patch 739: uniform collapsed height for
+                        // workout days (status + one-line name +
+                        // chip row), whether or not this day has
+                        // a status/chip — no day sits taller or
+                        // shorter than its neighbours. Rest days
+                        // stay short so the week still fits.
+                        .frame(minHeight: plan.isRest ? nil : 54)
     }
 
     // Patch 549: SwapDaySheet pick handling, verbatim from
